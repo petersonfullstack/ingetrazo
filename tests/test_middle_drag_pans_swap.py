@@ -140,3 +140,54 @@ def test_right_drag_uses_preset_without_opening_the_menu(vp, monkeypatch, altern
         after = vp.camera.distance
         assert (after < before) if closer else (after > before)
         before = after
+
+
+def _pose(vp):
+    return vp.camera.yaw, vp.camera.pitch
+
+
+@pytest.mark.parametrize(
+    "view", ["top", "bottom", "front", "back", "left", "right"])
+def test_in_a_flat_view_the_bare_drag_pans_and_never_turns_it(vp, view):
+    """A plan or an elevation is moved round with the wheel held, as in a
+    CAD program; it turned at the first slip."""
+    vp._middle_drag_pans = False
+    vp.window()._on_standard_view(view)
+    pose, target = _pose(vp), vp.camera.target
+    _press(vp)
+    _move(vp, 230)
+    _move(vp, 260)
+    _release(vp)
+    assert _pose(vp) == pose
+    assert (vp.camera.target - target).length() > 0.01
+
+
+def test_back_in_3d_the_bare_drag_orbits_again(vp):
+    vp._middle_drag_pans = False
+    vp.window()._on_standard_view("top")
+    vp.window()._on_standard_view("iso")
+    pose = _pose(vp)
+    _press(vp)
+    _move(vp, 230)
+    _move(vp, 260)
+    _release(vp)
+    assert _pose(vp) != pose
+
+
+def test_shift_turns_a_flat_view_through_the_whole_drag(vp):
+    """The first move leaves the flat view: the drag goes on orbiting."""
+    vp._middle_drag_pans = False
+    vp.window()._on_standard_view("top")
+    _press(vp, Qt.ShiftModifier)
+    _move(vp, 220, Qt.ShiftModifier)
+    first = _pose(vp)
+    _move(vp, 260, Qt.ShiftModifier)
+    assert vp._pan_mode is False and _pose(vp) != first
+    _release(vp)
+
+
+def test_walking_level_along_an_axis_is_no_elevation(vp):
+    vp._middle_drag_pans = False
+    vp.window()._on_standard_view("front")
+    vp.active_tool = type("Walk", (), {"on_look": lambda self, *a: None})()
+    assert not vp._middle_drag_slides()

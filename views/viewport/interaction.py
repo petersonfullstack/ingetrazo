@@ -363,6 +363,17 @@ class InteractionMixin:
         part_locked = getattr(self.camera, "part_locked", None)
         return bool(part_locked("orbit")) if callable(part_locked) else False
 
+    def _middle_drag_slides(self) -> bool:
+        """Whether a wheel drag that starts now pans and Shift orbits: as
+        the preference says, and always in a flat standard view — a plan or
+        an elevation is moved round, not turned by a slip of the wheel.
+        Walking, the eye may look level along an axis: that is no elevation."""
+        if getattr(self, "_middle_drag_pans", False):
+            return True
+        flat = getattr(self.camera, "in_flat_view", None)
+        return (callable(flat) and flat()
+                and not callable(getattr(self.active_tool, "on_look", None)))
+
     def _set_middle_drag_pan_mode(self, shift: bool) -> None:
         """Switch an active MMB drag between orbit and pan.
 
@@ -370,7 +381,8 @@ class InteractionMixin:
         """
         if not self._middle_drag_active or self.nav_mode is not None:
             return
-        pan = bool(shift) != bool(getattr(self, "_middle_drag_pans", False))
+        # As it was at the press: a Shift orbit leaves the flat view at once.
+        pan = bool(shift) != bool(getattr(self, "_middle_drag_slid", False))
         # A left button held during the drag pans whatever Shift says
         # (PR #525); its release puts back the mode from before. A view
         # whose orbit is locked (#1772) pans too: it cannot turn.
@@ -652,9 +664,10 @@ class InteractionMixin:
         self._right_drag_start = None
         if ev.button() == Qt.MiddleButton:
             self._middle_drag_active = True
+            self._middle_drag_slid = self._middle_drag_slides()
             self._begin_camera_drag(
                 ev.position(), pan=(bool(ev.modifiers() & Qt.ShiftModifier)
-                                    != self._middle_drag_pans))
+                                    != self._middle_drag_slid))
             return
         # Nav buttons: left-drag orbits/pans the camera.
         # Hold Shift while orbiting to pan temporarily (matches MMB+Shift).

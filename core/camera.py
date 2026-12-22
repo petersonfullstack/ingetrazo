@@ -1467,6 +1467,16 @@ class OrbitCamera:
             return
         self.yaw, self.pitch = preset
 
+    def in_flat_view(self) -> bool:
+        """Whether the camera is exactly in one of the flat standard views
+        — Top, Front, Right… —, whatever its projection. Turned off it,
+        however little, it is not; the isometric is no flat view."""
+        return any(
+            abs(self.pitch - pitch) < 1e-6
+            and abs(math.remainder(self.yaw - yaw, math.tau)) < 1e-6
+            for name, (yaw, pitch) in self._STANDARD_VIEWS.items()
+            if name != "iso")
+
     def snap_iso(self) -> None:
         """Snap to the isometric orientation nearest the current camera pose.
 

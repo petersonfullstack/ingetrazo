@@ -13,6 +13,7 @@ Navigation:
 - Middle-button drag: orbit
 - Shift + Middle-button drag: pan
   (the two swap with Preferences ▸ "Middle-button drag pans")
+  (and in the flat standard views: Top, Front, Right…)
 - Right-button drag: pan when middle drag orbits, and orbit when it pans
 - Wheel: zoom
 - P: toggle perspective / parallel projection
