@@ -523,10 +523,20 @@ def _holds(path, data) -> bool:
         return False
 
 
-#: Pictures re-tinted at once, and the largest (bytes) that go so: each takes
-#: some hundred bytes a pixel while it is worked on.
+#: Pictures re-tinted at once, and the largest (pixels) that go so: each takes
+#: some hundred bytes a pixel while it is worked on, whatever its file's size.
 _TINT_WORKERS = 4
-_TINT_TOGETHER_MAX = 3 * 1024 * 1024
+_TINT_TOGETHER_MAX = 2048 * 2048
+
+
+def _pixels(data) -> int:
+    """How many pixels the picture ``data`` has, from its header alone."""
+    from PySide6.QtCore import QBuffer, QByteArray
+    from PySide6.QtGui import QImageReader
+    raw = QByteArray(data)
+    buf = QBuffer(raw)              # the reader does not keep it alive
+    size = QImageReader(buf).size()
+    return size.width() * size.height() if size.isValid() else 0
 
 
 def _tinted_pictures(materials) -> dict:
@@ -544,7 +554,8 @@ def _tinted_pictures(materials) -> dict:
         ctype = getattr(mat, "colorize_type", 0)
         of[mid] = key = (id(data), tuple(color), ctype)
         jobs[key] = (data, color, ctype)
-    small = all(len(job[0]) <= _TINT_TOGETHER_MAX for job in jobs.values())
+    small = all(_pixels(job[0]) <= _TINT_TOGETHER_MAX
+                for job in jobs.values())
     if len(jobs) < 2 or not small:
         done = {key: _cached_colorize(*job) for key, job in jobs.items()}
     else:

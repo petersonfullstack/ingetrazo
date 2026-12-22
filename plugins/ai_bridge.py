@@ -583,7 +583,7 @@ class _Bridge(BridgeTools, QObject):
         src = absolute(_expand(path), must_exist=True)
         win = self._window()
         suffix = src.suffix.lower()
-        known = (".igz", ".dae", ".skp", ".dxf", ".dwg",
+        known = (".igz", ".dae", ".skp", ".skb", ".dxf", ".dwg",
                  *getattr(win, "file_openers", {}))
         if suffix not in known:
             raise ValueError(f"IngeTrazo does not open {suffix!r} files; "

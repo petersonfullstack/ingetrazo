@@ -90,7 +90,18 @@ def test_failures_are_retried_and_results_have_a_byte_budget(monkeypatch):
     assert calls[2:] == [b"a", b"b", b"c", b"b", b"too large to retain"]
 
 
-@pytest.mark.parametrize("limit", [0, 3 * 1024 * 1024])
+def test_a_pictures_size_is_its_pixels_not_its_bytes():
+    from PySide6.QtCore import QBuffer
+    image = QImage(400, 300, QImage.Format_RGB32)
+    image.fill(0)
+    buf = QBuffer()
+    buf.open(QBuffer.WriteOnly)
+    image.save(buf, "JPG")
+    assert skp._pixels(bytes(buf.data())) == 400 * 300
+    assert skp._pixels(b"no picture") == 0
+
+
+@pytest.mark.parametrize("limit", [-1, 2048 * 2048])
 def test_pictures_tinted_together_come_out_as_one_by_one(monkeypatch, limit):
     from types import SimpleNamespace as NS
     from formats import skp_openskp as so

@@ -162,7 +162,8 @@ def add_recent_document(path) -> bool:
         return False
     try:
         document = Path(path).resolve()
-        if document.suffix.lower() not in {".igz", ".skp"} or not document.is_file():
+        if document.suffix.lower() not in {".igz", ".skp", ".skb"} \
+                or not document.is_file():
             return False
         executable, arguments = _launch_command(document)
         with _com() as ole32, _shell_link(ole32) as link:

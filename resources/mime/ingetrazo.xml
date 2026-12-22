@@ -37,5 +37,6 @@
     <comment xml:lang="es">Modelo SKP</comment>
     <icon name="application-vnd.sketchup.skp"/>
     <glob pattern="*.skp"/>
+    <glob pattern="*.skb"/>
   </mime-type>
 </mime-info>

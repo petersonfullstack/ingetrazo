@@ -559,7 +559,7 @@ if sys.platform == 'darwin':
                 },
                 {
                     'CFBundleTypeName': 'SKP document',
-                    'CFBundleTypeExtensions': ['skp'],
+                    'CFBundleTypeExtensions': ['skp', 'skb'],
                     'CFBundleTypeRole': 'Editor',
                     'LSHandlerRank': 'Alternate',
                 },

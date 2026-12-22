@@ -193,6 +193,7 @@ Root: HKA; Subkey: "Software\Classes\IngeTrazo.Document\ShellEx\{{E357FCCD-A995-
 ; listed before what goes inside it, and goes only if nothing else is left there.
 Root: HKA; Subkey: "Software\Classes\.dae"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.skp"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.skb"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\IngeTrazo.dae"; ValueType: string; \
     ValueData: "{cm:DaeModel}"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\IngeTrazo.dae"; ValueType: string; \
@@ -214,6 +215,10 @@ Root: HKA; Subkey: "Software\Classes\IngeTrazo.skp\DefaultIcon"; \
 Root: HKA; Subkey: "Software\Classes\IngeTrazo.skp\shell\open\command"; \
     ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\.skp\OpenWithProgids"; \
+    ValueType: string; ValueName: "IngeTrazo.skp"; ValueData: ""; \
+    Flags: uninsdeletevalue uninsdeletekeyifempty
+; .skb: the backup copy of a .skp, the same format.
+Root: HKA; Subkey: "Software\Classes\.skb\OpenWithProgids"; \
     ValueType: string; ValueName: "IngeTrazo.skp"; ValueData: ""; \
     Flags: uninsdeletevalue uninsdeletekeyifempty
 ; Optional task: make IngeTrazo the DEFAULT opener for .skp (double-click).
