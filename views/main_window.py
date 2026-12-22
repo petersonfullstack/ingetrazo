@@ -2981,7 +2981,6 @@ class MainWindow(QMainWindow):
             "Show the model's red, green and blue drawing axes. Inference "
             "along them keeps working while they are hidden."))
         self._act_show_axes.setCheckable(True)
-        self._act_show_axes.setChecked(True)
         self._act_show_axes.toggled.connect(self._set_show_axes)
         camera_menu.addAction(self._act_show_axes)
         # Camera ▸ Grid / Snap to Grid / Grid Settings… (#780): the drawing
@@ -7422,7 +7421,7 @@ class MainWindow(QMainWindow):
         from core.grid import set_grid
         set_grid(self.viewport.scene, **changes)
         self._sync_grid_actions()
-        for vp in self.all_viewports():
+        for vp in self.shown_viewports():
             vp.update()
 
     def _set_grid_snap(self, on: bool) -> None:
@@ -7707,7 +7706,8 @@ class MainWindow(QMainWindow):
         repaint; nothing else depends on the axes being drawn."""
         from core.modeling_style import set_modeling_visibility
         set_modeling_visibility(self.viewport.scene, "show_axes", on)
-        self.viewport.update()
+        for vp in self.shown_viewports():
+            vp.update()
         panel = getattr(self, "styles_panel", None)
         if panel is not None:
             panel.refresh()

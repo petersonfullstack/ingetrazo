@@ -101,6 +101,7 @@ def win():
     for _ in range(10):
         _app.processEvents()
     vp = w.viewport
+    vp.scene.show_axes = True
     if getattr(vp, "_gl", None) is None or not vp.isValid():
         w.close()
         pytest.skip("no OpenGL context on this platform")

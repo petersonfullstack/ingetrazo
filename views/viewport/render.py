@@ -291,7 +291,7 @@ class RenderMixin:
         _fmark("ground")
 
         # The infinite axes are the spatial reference; the drawing grid
-        # (#780, off by default) goes over the model's static passes, see
+        # (#780) goes over the model's static passes, see
         # _paint_static.
 
         # Persistent edges + faces
@@ -377,7 +377,7 @@ class RenderMixin:
                 if settled:
                     self._frame_cache_store(fc, w, h)
             self._draw_previews_after(mvp)
-            self._paint_hover(mvp, w, h)
+            self._paint_hover(mvp, w, h, style)
         # A preview drawn over the kept model writes depth of its own.
         tool = self.active_tool
         provider = getattr(tool, "preview_faces", None) if tool else None
@@ -1325,6 +1325,7 @@ class RenderMixin:
         versions (a selection bumps it), every buffer sent to the GPU since
         (``_gpu_epoch``), the style, the open group, the guides, the
         textures loaded, the shadow map."""
+        from core.grid import grid_of
         if not _FRAME_CACHE or self._export_size is not None:
             return None
         sc = self.scene
@@ -1357,7 +1358,7 @@ class RenderMixin:
                 id(sc.edit_group), self._edit_rest_mode,
                 self.edit_rest_fade,
                 getattr(sc, "show_axes", True),
-                repr(getattr(sc, "grid", None)),
+                repr(grid_of(sc)),          # its spacing follows the units
                 tuple((id(g), v3(g.point), v3(getattr(g, "direction", None)),
                        v3(getattr(g, "origin", None)),
                        getattr(g, "radius", None), g in sc.selection)
@@ -1418,24 +1419,20 @@ class RenderMixin:
         self._scene_fbo.bind()
         self._gl.glViewport(0, 0, w, h)
 
-    def _paint_hover(self, mvp, w, h) -> None:
+    def _paint_hover(self, mvp, w, h, style) -> None:
         """The cursor's cues over the kept model: the dots of the face under
-        it, then — on those dots only — the axes, guides and group box the
-        full frame draws after them, so they read as before; the edge
-        under it on top. Where an edge lies at the same depth as an axis
-        the edge keeps it (``GL_LESS``), as when it was drawn later."""
+        it, then — on those dots only — the axes, guides, group box and grid
+        the full frame draws after them, so they read as before; the edge
+        under it on top, the grid over it. Where an edge lies at the same
+        depth as an axis the edge keeps it (``GL_LESS``), as when it was
+        drawn later."""
         hovered = self._hover_entity
         if isinstance(hovered, Face) and hovered not in self.scene.selection:
             hover_count = self._upload_hover_face(hovered,
                                                   self._hover_placement)
             if hover_count > 0:
                 self._set_section_clip(True)
-                self._gl.glClearStencil(0)
-                self._gl.glClear(GL_STENCIL_BUFFER_BIT)
-                self._gl.glEnable(GL_STENCIL_TEST)
-                self._gl.glStencilMask(0xFF)
-                self._gl.glStencilFunc(GL_ALWAYS, 1, 0xFF)
-                self._gl.glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE)
+                self._mark_what_is_drawn()
                 self._gl.glEnable(GL_POLYGON_OFFSET_FILL)
                 self._gl.glPolygonOffset(1.0, 1.0)
                 self._gl.glDepthMask(GL_FALSE)
@@ -1451,15 +1448,15 @@ class RenderMixin:
                 self._gl.glDepthMask(GL_TRUE)
                 self._gl.glDisable(GL_POLYGON_OFFSET_FILL)
                 self._set_section_clip(False)
-                self._gl.glStencilFunc(GL_EQUAL, 1, 0xFF)
-                self._gl.glStencilMask(0x00)
+                self._only_where_marked()
                 self._gl.glDepthFunc(GL_LESS)
                 self._draw_scaffold(mvp, w, h)
                 self._program.setUniformValue(self._loc_mvp, mvp)
                 self._gl.glDepthFunc(GL_LEQUAL)
-                self._gl.glStencilMask(0xFF)
-                self._gl.glDisable(GL_STENCIL_TEST)
+                self._draw_grid(mvp, style)
+                self._stop_marking()
         if isinstance(hovered, Edge):
+            self._mark_what_is_drawn()
             self._set_section_clip(True)
             hover_count = self._upload_hover_edge(hovered)
             self._set_color(0.30, 0.55, 0.95, 1.0)
@@ -1467,6 +1464,28 @@ class RenderMixin:
             self._gl.glDrawArrays(GL_LINES, 0, hover_count)
             self._hover_edges_vao.release()
             self._set_section_clip(False)
+            self._only_where_marked()
+            self._draw_grid(mvp, style)
+            self._stop_marking()
+
+    def _mark_what_is_drawn(self) -> None:
+        """From here on every pixel drawn is marked in the stencil…"""
+        self._gl.glClearStencil(0)
+        self._gl.glClear(GL_STENCIL_BUFFER_BIT)
+        self._gl.glEnable(GL_STENCIL_TEST)
+        self._gl.glStencilMask(0xFF)
+        self._gl.glStencilFunc(GL_ALWAYS, 1, 0xFF)
+        self._gl.glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE)
+
+    def _only_where_marked(self) -> None:
+        """…then only those pixels take what is drawn…"""
+        self._gl.glStencilFunc(GL_EQUAL, 1, 0xFF)
+        self._gl.glStencilMask(0x00)
+
+    def _stop_marking(self) -> None:
+        """…until this puts the stencil away."""
+        self._gl.glStencilMask(0xFF)
+        self._gl.glDisable(GL_STENCIL_TEST)
 
     def _set_cutout(self, on) -> None:
         """The foliage cutout switch of the face shader, and with it the
@@ -1768,15 +1787,19 @@ class RenderMixin:
         if not grid_of(self.scene)["visible"]:
             return False
         return (self._export_size is None and self.plano_style is None
+                and getattr(self, "photo_view", None) is None
                 and not self._base_map_showing()
                 and not self._terrain_showing() and not self._photo_showing())
 
     def _draw_grid(self, mvp, style) -> None:
         """The grid on the Z=0 plane, depth-tested against the model (what
-        stands in front of it hides it) without writing depth itself."""
+        stands in front of it hides it) without writing depth itself: a
+        sheet of even lines in 3D; seen straight down, endless, a stronger
+        line every few, its spacing following the zoom."""
         if not self._grid_showing():
             return
-        from core.grid import grid_of, line_color
+        from core.grid import (PLAN_ALPHA, PLAN_MAJOR_ALPHA, SHEET_ALPHA,
+                               grid_of, line_color, plan_step, sheet_extent)
         inverse, valid = mvp.inverted()
         if not valid:
             return
@@ -1785,16 +1808,30 @@ class RenderMixin:
         if program is None:
             return
         grid = grid_of(self.scene)
+        # Under a sky with no ground of its own the backdrop's is seen.
         base = (style.ground_color if self._style_ground_visible(style)
+                or (style.ground is None and style.sky)
                 else style.background)
+        cam, step = self.camera, float(grid["spacing"])
+        if abs(cam.forward().z()) > 1.0 - 1e-7:      # Military too
+            depth = abs(cam.eye().z()) if cam.perspective else cam.distance
+            px_per_metre = self.height() / max(
+                2.0 * depth * math.tan(math.radians(cam.fov_deg) / 2.0), 1e-9)
+            step = plan_step(step, grid["major"], px_per_metre)
+            extent, alpha, major_alpha = 0.0, PLAN_ALPHA, PLAN_MAJOR_ALPHA
+        else:
+            extent = sheet_extent(step, *self.scene.bounds())
+            alpha = major_alpha = SHEET_ALPHA
         program.bind()
         program.setUniformValue("u_mvp", mvp)
         program.setUniformValue("u_inverse_mvp", inverse)
         program.setUniformValue("u_color", QVector3D(
             *line_color(self.scene, base)))
-        program.setUniformValue1f("u_spacing", float(grid["spacing"]))
+        program.setUniformValue1f("u_spacing", step)
         program.setUniformValue1f("u_major", float(grid["major"]))
-        program.setUniformValue1f("u_alpha", 1.0)
+        program.setUniformValue1f("u_alpha", alpha)
+        program.setUniformValue1f("u_major_alpha", major_alpha)
+        program.setUniformValue1f("u_extent", extent)
         quad = array("f", [-1, -1, 0, 1, -1, 0, 1, 1, 0,
                            -1, -1, 0, 1, 1, 0, -1, 1, 0])
         self._ground_vbo.bind()

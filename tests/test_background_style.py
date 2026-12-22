@@ -239,6 +239,7 @@ def test_live_view_updates_ground_without_stale_cached_frames(cube_viewport):
 
     vp = cube_viewport
     style = _ground_scene(vp)
+    vp.scene.grid = {"visible": False}         # the bare ground is measured
 
     def live_sample():
         for _ in range(3):

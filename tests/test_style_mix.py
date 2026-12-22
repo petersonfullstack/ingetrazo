@@ -172,6 +172,7 @@ def test_modeling_only_applies_its_scene_visibility(library):
     window, panel = _editor()
     try:
         scene = window.viewport.scene
+        scene.show_axes = True
         guide = Guide(V())
         scene.guides.append(guide)
         scene.selection.add(guide)

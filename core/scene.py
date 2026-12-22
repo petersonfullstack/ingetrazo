@@ -300,12 +300,13 @@ class Scene:
     # False for hidden things; the ghost pass draws them.
     show_hidden_objects: bool = False
     show_hidden_geometry: bool = False
-    # Camera ▸ Axes: the world's red/green/blue drawing axes. Only the
+    # Camera ▸ Axes: the world's red/green/blue drawing axes, off in a new
+    # document (the grid is its reference). Only the
     # drawing hides — axis inference and the arrow-key locks still work,
     # and an open group keeps showing its own axes.
-    show_axes: bool = True
+    show_axes: bool = False
     #: View ▸ Grid (#780): the drawing grid on the ground and Snap to Grid,
-    #: as ``core.grid`` reads them; None = never set (hidden, snap off).
+    #: as ``core.grid`` reads them; None = never set (shown, snap off).
     #: Travels in the .igz.
     grid: dict | None = None
     # Tools ▸ North without a location: where true north lies, degrees
@@ -1164,13 +1165,14 @@ class Scene:
             self.show_section_cuts = True
             self.show_hidden_objects = False
             self.show_hidden_geometry = False
-            self.show_axes = True
             self.north_deg = 0.0
             self.version += 1
         # Outside the guard: an empty document has a camera to forget too.
         self.camera_home = None
         self.views_home = None
         self.grid = None                 # the grid of #780, as new
+        self.show_axes = False
+        self.display_style.modeling_visibility.pop("show_axes", None)
         self.ifc_namespace = new_identity()
         self.ifc_project = {}
         self.units = {"length": "m", "precision": 2}

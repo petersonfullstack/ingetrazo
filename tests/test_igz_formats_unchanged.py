@@ -77,6 +77,7 @@ def _deterministic(monkeypatch):
 
 def _scene(texture: Path | None = None) -> Scene:
     scene = Scene()
+    scene.show_axes = True                 # the default these files were made with
     m = scene.mesh
     slab = m.add_face(
         [V(0, 0, 0), V(10, 0, 0), V(10, 10, 0), V(0, 10, 0)],

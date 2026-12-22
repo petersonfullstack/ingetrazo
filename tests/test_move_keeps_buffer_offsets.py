@@ -76,6 +76,7 @@ def test_a_picked_up_group_leaves_zeros_in_its_place_and_draws_nothing_there():
         sc = vp.scene
         sc.guides.clear()
         sc.show_axes = False
+        sc.grid = {"visible": False}            # the bare ground is measured
         before = Group(_square(-6.0, 0.0, color=(0.2, 0.4, 0.9)), name="A")
         mover = Group(_square(2.0, 2.0, color=AMARILLO), name="M")
         after = Group(_square(5.0, -3.0, color=(0.2, 0.7, 0.3)), name="B")

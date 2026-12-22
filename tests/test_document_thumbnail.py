@@ -205,6 +205,7 @@ def _two_scenes(vp):
 
 def test_a_model_without_scenes_shows_the_view_square():
     vp = _Viewport()
+    vp.scene.show_axes = True
     vp.camera.yaw = 0.5
     data = document_thumbnail.for_save(vp)
     shot = vp.seen[-1]

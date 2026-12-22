@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Marco Sumari Tellez and IngeTrazo contributors.
 """The drawing grid with its snap (#780).
 
-Off by default; spacing, major lines and colour per document (they travel
+Shown by default, its snap off; spacing, major lines and colour per document (they travel
 in the .igz); a free point on the ground goes to the nearest crossing
 while every named inference keeps winning; and the status bar's switches
 for the grid, its snap and the point inferences.
@@ -37,17 +37,17 @@ def _all_inferences_on():
 
 # ---- Settings -------------------------------------------------------------------
 
-def test_a_new_document_has_no_grid_and_no_snap():
+def test_a_new_document_shows_the_grid_without_snap():
     scene = Scene()
     grid = gridmod.grid_of(scene)
-    assert grid["visible"] is False and grid["snap"] is False
+    assert grid["visible"] is True and grid["snap"] is False
     assert scene.grid is None
     assert not gridmod.snap_active(scene)
     assert gridmod.snap_point(scene, V(0.4, 0.6)) is None
 
 
 @pytest.mark.parametrize("unit, spacing", [
-    ("m", 1.0), ("cm", 0.1), ("mm", 0.1), ("in", 0.3048), ("ft-in", 0.3048)])
+    ("m", 1.0), ("cm", 1.0), ("mm", 1.0), ("in", 0.3048), ("ft-in", 0.3048)])
 def test_the_first_spacing_follows_the_units(unit, spacing):
     scene = Scene()
     scene.units = {"length": unit, "precision": 2}
@@ -57,10 +57,10 @@ def test_the_first_spacing_follows_the_units(unit, spacing):
 @pytest.mark.parametrize("raw, spacing, major", [
     ({"spacing": 0.25, "major": 4}, 0.25, 4),
     ({"spacing": -1, "major": 0}, 1.0, 1),
-    ({"spacing": "abc", "major": "x"}, 1.0, 10),
+    ({"spacing": "abc", "major": "x"}, 1.0, 5),
     ({"spacing": float("nan"), "major": 500}, 1.0, 100),
-    ({"spacing": 1e9}, gridmod.MAX_SPACING, 10),
-    ({"spacing": 1e-9}, gridmod.MIN_SPACING, 10),
+    ({"spacing": 1e9}, gridmod.MAX_SPACING, 5),
+    ({"spacing": 1e-9}, gridmod.MIN_SPACING, 5),
 ])
 def test_broken_settings_fall_back(raw, spacing, major):
     grid = gridmod.normalized(raw)
@@ -93,7 +93,7 @@ def test_a_point_off_the_ground_is_left_alone():
 
 def test_snap_acts_only_with_the_grid_shown():
     scene = Scene()
-    gridmod.set_grid(scene, snap=True)
+    gridmod.set_grid(scene, snap=True, visible=False)
     assert gridmod.snap_point(scene, V(0.4, 0.6)) is None    # grid hidden
     gridmod.set_grid(scene, visible=True)
     p = gridmod.snap_point(scene, V(0.4, 0.6))
@@ -117,7 +117,7 @@ def test_the_grid_travels_in_the_igz(tmp_path):
     assert gridmod.grid_of(back) == gridmod.grid_of(scene)
 
 
-def test_an_untouched_document_stores_no_grid_and_opens_without_one(tmp_path):
+def test_an_untouched_document_stores_no_grid_and_opens_with_the_new_one(tmp_path):
     from formats.igz import load_into, save_scene
     scene = Scene()
     scene.mesh.add_face([V(0, 0), V(1, 0), V(1, 1), V(0, 1)])
@@ -125,10 +125,10 @@ def test_an_untouched_document_stores_no_grid_and_opens_without_one(tmp_path):
     path = tmp_path / "plain.igz"
     save_scene(scene, path)
     other = Scene()
-    gridmod.set_grid(other, visible=True)
+    gridmod.set_grid(other, visible=False, spacing=0.25)
     load_into(other, path)                 # the old grid does not leak in
     assert other.grid is None
-    assert gridmod.grid_of(other)["visible"] is False
+    assert gridmod.grid_of(other) == gridmod.defaults()
 
 
 def test_a_new_document_forgets_the_grid():
@@ -258,12 +258,12 @@ def test_the_shader_reads_its_uniforms():
 
 def test_the_kept_frame_knows_the_grid():
     """Showing the grid with the camera still must redraw: the frame cache
-    key reads the document's grid."""
+    key reads the document's grid, whose spacing follows the units."""
     import inspect
     from views.viewport import render
     src = inspect.getsource(render.RenderMixin._frame_cache_key) \
         if hasattr(render, "RenderMixin") else inspect.getsource(render)
-    assert 'getattr(sc, "grid", None)' in src
+    assert 'repr(grid_of(sc))' in src
 
 
 def _live(vp):
@@ -296,6 +296,81 @@ def test_the_grid_is_drawn_on_the_ground_and_not_in_exports(cube_viewport):
     exported = vp.render_image(300, 200, overlays=False)
     gridmod.set_grid(scene, visible=False)
     assert exported == vp.render_image(300, 200, overlays=False)
+
+
+# ---- How it is drawn: a sheet in 3D, endless and by the zoom in plan ---------
+
+def test_the_sheet_is_sixty_metres_and_grows_with_the_model():
+    assert gridmod.sheet_extent(1.0) == 30.0
+    assert gridmod.sheet_extent(1.0, V(0, 0), V(8, 5, 3)) == 30.0
+    assert gridmod.sheet_extent(1.0, V(-2, 0), V(36, 40, 1)) == 50.0
+    assert gridmod.sheet_extent(0.01) == pytest.approx(3.0)
+    assert gridmod.sheet_extent(1.0, V(500000, 7000000), V(500040, 7000040)) == 0
+
+
+def test_the_plan_step_follows_the_zoom():
+    assert gridmod.plan_step(1.0, 5, 40) == 1.0
+    assert gridmod.plan_step(1.0, 5, 4) == 5.0
+    assert gridmod.plan_step(1.0, 5, 0.5) == 25.0
+    assert gridmod.plan_step(1.0, 1, 4) == gridmod.DEFAULT_MAJOR
+    assert gridmod.plan_step(1.0, 100, 4) == gridmod.DEFAULT_MAJOR
+
+
+def test_an_oblique_from_above_is_a_plan_and_one_from_the_front_is_not():
+    """The oblique views do not look along their pitch."""
+    from core.camera import Oblique, OrbitCamera
+    cam = OrbitCamera()
+    cam.set_oblique(Oblique("military", 45.0))
+    assert abs(cam.forward().z()) > 1.0 - 1e-7
+    cam = OrbitCamera()
+    cam.set_view("top")
+    assert abs(cam.forward().z()) > 1.0 - 1e-7
+    cam.set_oblique(Oblique("cavalier", 45.0))
+    assert abs(cam.forward().z()) < 0.5
+
+
+def test_with_several_views_the_grid_and_the_axes_change_in_all(monkeypatch):
+    win = _window()
+    try:
+        win.set_view_layout("four")
+        drawn = []
+        for vp in win.shown_viewports():
+            monkeypatch.setattr(vp, "update", lambda v=vp: drawn.append(v))
+        assert len(win.shown_viewports()) == 4
+        for act in (win._act_grid_show, win._act_show_axes):
+            drawn.clear()
+            act.trigger()
+            assert set(map(id, drawn)) >= set(map(id, win.shown_viewports()))
+    finally:
+        win._saved_version = win.viewport.scene.version
+        win.close()
+
+
+def _contrast(image, plain):
+    return np.abs(image - plain).sum(axis=2) / 3.0
+
+
+def test_the_lines_are_soft_and_the_sheet_ends(cube_viewport):
+    from core.style import Style
+    vp = cube_viewport
+    scene = vp.scene
+    scene.clear()
+    scene.display_style = Style(sky=False, ground=False, edges=False,
+                                profiles=False, background=(.82, .82, .82))
+    scene.version += 1
+    vp.camera.perspective = False
+    for view, distance in (("top", 20), ("iso", 120)):
+        vp.camera.set_view(view)
+        vp.camera.target, vp.camera.distance = V(0, 0), distance
+        gridmod.set_grid(scene, visible=False)
+        plain = _live(vp)
+        gridmod.set_grid(scene, visible=True)
+        drawn = _contrast(_live(vp), plain)
+        assert 5 < drawn.max() < 40            # there, and faint
+        if view == "iso":
+            assert drawn[:10, :10].max() == 0  # past the sheet: nothing
+        else:
+            assert drawn[:40, :40].max() > 0
 
 
 # ---- The window ------------------------------------------------------------------------------
@@ -335,7 +410,7 @@ def test_the_status_bar_has_two_icon_switches_with_tooltips():
         assert win._act_grid_show.shortcut().toString() == "F7"
         assert win._act_grid_snap.shortcut().toString() == "F9"
         assert not win._act_grid_switch.isCheckable()   # never highlighted
-        assert not win._act_grid_show.isChecked()
+        assert win._act_grid_show.isChecked()
         assert not win._act_grid_snap.isChecked()
         # Inferences opens a list: it is no switch, never highlighted.
         assert not win._act_inferences_switch.isCheckable()
@@ -370,11 +445,11 @@ def test_a_click_on_the_grid_icon_lists_its_checks_and_changes_nothing():
                                           QTimer.singleShot(0, menu.close)))
         button.click()
         assert shown and not button.isChecked()
-        assert not gridmod.grid_of(scene)["visible"]
+        assert gridmod.grid_of(scene)["visible"]
         assert all(a.isCheckable() for a in (win._act_grid_show,
                                               win._act_grid_snap))
         win._act_grid_show.trigger()                # the grid from its list
-        assert gridmod.grid_of(scene)["visible"]
+        assert not gridmod.grid_of(scene)["visible"]
         assert not button.isChecked()               # the icon stays plain
         win._act_grid_snap.trigger()
         assert gridmod.snap_active(scene)
@@ -387,6 +462,7 @@ def test_the_switches_drive_the_documents_grid():
     win = _window()
     try:
         scene = win.viewport.scene
+        win._act_grid_show.trigger()
         win._act_grid_snap.trigger()               # snap on shows the grid
         assert gridmod.grid_of(scene)["visible"] and gridmod.snap_active(scene)
         assert win._act_grid_show.isChecked()
@@ -397,7 +473,8 @@ def test_the_switches_drive_the_documents_grid():
         assert win._act_grid_snap.isChecked()
         scene.grid = None                          # as a new document has it
         win._sync_section_menu()
-        assert not win._act_grid_show.isChecked()
+        assert win._act_grid_show.isChecked()
+        assert not win._act_grid_snap.isChecked()
     finally:
         win.close()
         win.deleteLater()
@@ -541,9 +618,19 @@ def test_the_grid_has_its_own_submenu_and_f7_f9_still_work():
         _app.processEvents()
         QTest.keyClick(win.viewport, Qt.Key_F7)
         _app.processEvents()
-        assert win._act_grid_show.isChecked()
+        assert not win._act_grid_show.isChecked()
         QTest.keyClick(win.viewport, Qt.Key_F9)
         _app.processEvents()
         assert win._act_grid_snap.isChecked()
     finally:
+        win.close()
+
+
+def test_the_menu_starts_with_the_grid_on_and_the_axes_off():
+    win = _window()
+    try:
+        assert win._act_grid_show.isChecked()
+        assert not win._act_show_axes.isChecked()
+    finally:
+        win._saved_version = win.viewport.scene.version
         win.close()

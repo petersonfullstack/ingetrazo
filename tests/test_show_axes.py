@@ -32,8 +32,8 @@ def _square(x0, y0=0.0):
 
 # ---- the document ----------------------------------------------------------
 
-def test_axes_are_shown_by_default():
-    assert Scene().show_axes is True
+def test_a_new_scene_has_no_axes():
+    assert Scene().show_axes is False
 
 
 def test_hidden_axes_travel_in_the_file(tmp_path):
@@ -51,6 +51,7 @@ def test_hidden_axes_travel_in_the_file(tmp_path):
 def test_shown_axes_stay_implicit_and_older_files_open_with_them(tmp_path):
     s = Scene()
     s.mesh = _square(0)
+    s.show_axes = True
     path = tmp_path / "con-ejes.igz"
     igz.save_scene(s, path)
     assert b"axes_hidden" not in path.read_bytes()
@@ -60,12 +61,15 @@ def test_shown_axes_stay_implicit_and_older_files_open_with_them(tmp_path):
     assert back.show_axes is True
 
 
-def test_a_new_document_brings_the_axes_back():
+def test_a_new_document_forgets_the_axes():
     s = Scene()
     s.mesh = _square(0)
-    s.show_axes = False
+    s.show_axes = True
     s.clear()
-    assert s.show_axes is True
+    assert s.show_axes is False
+    s.show_axes = True                   # with nothing drawn, too
+    s.clear()
+    assert s.show_axes is False
 
 
 # ---- the menu --------------------------------------------------------------
@@ -84,14 +88,14 @@ def test_the_view_menu_switches_the_scene_flag():
     w = _window()
     try:
         act = w._act_show_axes
-        assert act.isCheckable() and act.isChecked()
+        assert act.isCheckable() and not act.isChecked()
         camera_actions = [a for m in w.menuBar().actions() if m.menu()
                         for a in m.menu().actions()]
         assert act in camera_actions
         act.trigger()
-        assert w.viewport.scene.show_axes is False
-        act.trigger()
         assert w.viewport.scene.show_axes is True
+        act.trigger()
+        assert w.viewport.scene.show_axes is False
     finally:
         w._saved_version = w.viewport.scene.version
         w.close()
@@ -160,6 +164,7 @@ def test_hiding_drops_the_world_axes_but_an_open_group_keeps_its_own():
         vp.camera.target = V(2, 2.5, 0)
         vp.camera.distance = 20
 
+        w._act_show_axes.setChecked(True)
         on_world_x = V(3, 0, 0)
         if not _reddish_near(vp, on_world_x):
             pytest.skip("the platform draws nothing (offscreen GL)")
