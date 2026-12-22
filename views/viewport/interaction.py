@@ -339,6 +339,18 @@ class InteractionMixin:
         self._pan_mode = pan
         self._orbit_pivot = self._orbit_pivot_at(pos.x(), pos.y())
         self._pan_depth = self._depth_of(self._orbit_pivot)
+        self._show_drag_cursor(pan)
+
+    def _show_drag_cursor(self, pan: bool) -> None:
+        """The orbit or pan icon for a camera drag. A flat view moved round
+        with the wheel keeps the pointer it had: moving is all the wheel
+        does there."""
+        if (pan and self._middle_drag_active
+                and getattr(self, "_middle_drag_flat", False)
+                and self.camera.in_flat_view()):       # Shift may have turned it
+            if self.nav_mode is None:
+                self._apply_tool_cursor()
+            return
         from views.icons import tool_cursor
         cur = tool_cursor("pan" if pan else "orbit")
         if cur is not None:
@@ -368,11 +380,12 @@ class InteractionMixin:
         the preference says, and always in a flat standard view — a plan or
         an elevation is moved round, not turned by a slip of the wheel.
         Walking, the eye may look level along an axis: that is no elevation."""
-        if getattr(self, "_middle_drag_pans", False):
-            return True
         flat = getattr(self.camera, "in_flat_view", None)
-        return (callable(flat) and flat()
-                and not callable(getattr(self.active_tool, "on_look", None)))
+        self._middle_drag_flat = (
+            callable(flat) and flat()
+            and not callable(getattr(self.active_tool, "on_look", None)))
+        return (self._middle_drag_flat
+                or bool(getattr(self, "_middle_drag_pans", False)))
 
     def _set_middle_drag_pan_mode(self, shift: bool) -> None:
         """Switch an active MMB drag between orbit and pan.
@@ -391,10 +404,7 @@ class InteractionMixin:
         if self._pan_mode == pan:
             return
         self._pan_mode = pan
-        from views.icons import tool_cursor
-        cur = tool_cursor("pan" if pan else "orbit")
-        if cur is not None:
-            self.setCursor(cur)
+        self._show_drag_cursor(pan)
 
     def set_nav_mode(self, mode: Optional[str]) -> None:
         """Enter a camera navigation mode ("orbit" / "pan").
@@ -643,10 +653,7 @@ class InteractionMixin:
                 and ev.buttons() & Qt.MiddleButton):
             self._left_pan_restore = self._pan_mode
             self._pan_mode = True
-            from views.icons import tool_cursor
-            cur = tool_cursor("pan")
-            if cur is not None:
-                self.setCursor(cur)
+            self._show_drag_cursor(True)
             return
         if ev.button() == Qt.LeftButton and self._press_on_box_chip(ev):
             return
@@ -1111,10 +1118,7 @@ class InteractionMixin:
             restore, self._left_pan_restore = self._left_pan_restore, None
             if self._last_pos is not None and ev.buttons() & Qt.MiddleButton:
                 self._pan_mode = restore
-                from views.icons import tool_cursor
-                cur = tool_cursor("pan" if restore else "orbit")
-                if cur is not None:
-                    self.setCursor(cur)
+                self._show_drag_cursor(restore)
             return
 
         if ev.button() == Qt.LeftButton and self._zoom_box_active:

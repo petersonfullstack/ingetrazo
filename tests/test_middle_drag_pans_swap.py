@@ -162,6 +162,36 @@ def test_in_a_flat_view_the_bare_drag_pans_and_never_turns_it(vp, view):
     assert (vp.camera.target - target).length() > 0.01
 
 
+def test_moving_a_flat_view_keeps_the_pointer(vp):
+    """No hand icon for a plan moved with the wheel; 3D and a Shift orbit
+    show theirs."""
+    vp._middle_drag_pans = False
+    vp.window()._on_standard_view("top")
+    vp._apply_tool_cursor()
+    before = vp.cursor().pixmap().cacheKey(), vp.cursor().shape()
+    _press(vp)
+    _move(vp, 230)
+    assert (vp.cursor().pixmap().cacheKey(), vp.cursor().shape()) == before
+    _move(vp, 240, Qt.ShiftModifier)           # Shift: it turns, and says so
+    assert (vp.cursor().pixmap().cacheKey(), vp.cursor().shape()) != before
+    _move(vp, 250)                             # out of the plan by now
+    assert (vp.cursor().pixmap().cacheKey(), vp.cursor().shape()) != before
+    _release(vp)
+    vp.window()._on_standard_view("top")
+    _press(vp)                                 # wheel, then left as well
+    both = Qt.MiddleButton | Qt.LeftButton
+    vp.mousePressEvent(_event(QEvent.MouseButtonPress, 200, 200,
+                              Qt.LeftButton, both))
+    vp.mouseReleaseEvent(_event(QEvent.MouseButtonRelease, 200, 200,
+                                Qt.LeftButton, Qt.MiddleButton))
+    assert (vp.cursor().pixmap().cacheKey(), vp.cursor().shape()) == before
+    _release(vp)
+    vp.window()._on_standard_view("iso")
+    _press(vp)
+    assert (vp.cursor().pixmap().cacheKey(), vp.cursor().shape()) != before
+    _release(vp)
+
+
 def test_back_in_3d_the_bare_drag_orbits_again(vp):
     vp._middle_drag_pans = False
     vp.window()._on_standard_view("top")
