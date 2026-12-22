@@ -971,7 +971,8 @@ def selected_points(scene) -> list:
     """World survey points in the selection: guide points, the ends of
     selected edges and the vertices of selected groups. With none of them
     selected, every guide point the model shows (a survey imported from a
-    drawing arrives as guide points)."""
+    drawing arrives as guide points) and every survey point imported from
+    a CSV (``scene.geo_points``)."""
     from core.group import Group, world_mesh
     from core.mesh import Edge
     out = []
@@ -986,7 +987,8 @@ def selected_points(scene) -> list:
         return out
     shown = getattr(scene, "entity_selectable", None)
     return [QVector3D(g.point) for g in getattr(scene, "guides", ())
-            if _is_guide_point(g) and (shown is None or shown(g))]
+            if _is_guide_point(g) and (shown is None or shown(g))] + \
+        [QVector3D(p.position) for p in getattr(scene, "geo_points", ())]
 
 
 def _is_guide_point(item) -> bool:

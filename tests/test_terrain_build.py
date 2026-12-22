@@ -235,6 +235,23 @@ def test_from_points_takes_every_guide_point_when_none_is_selected():
     assert len(scene.groups[0].mesh.faces) < n
 
 
+def test_points_tool_builds_from_an_imported_survey():
+    """Survey points brought in from a CSV (``scene.geo_points``) are the
+    ground's points too, on their own or beside guide points."""
+    from core.history import AddGeoPointsCommand
+    from georef.points import GeoPoint
+    scene = Scene()
+    vp = _Vp(scene)
+    vp.history.execute(AddGeoPointsCommand(
+        [GeoPoint(QVector3D(x, y, 0.1 * y)) for x in range(4)
+         for y in range(5)]))
+    assert len(selected_points(scene)) == 20
+    TerrainFromPointsTool().on_activate(vp)
+    assert len(scene.groups[0].mesh.vertices) == 20
+    assert max(v.position.z() for v in scene.groups[0].mesh.vertices) == \
+        pytest.approx(0.4)
+
+
 def test_set_height_lifts_a_whole_loose_contour():
     scene = Scene()
     chain = [scene.mesh.add_edge(a, b) for a, b in
