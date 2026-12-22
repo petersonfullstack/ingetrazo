@@ -1554,7 +1554,7 @@
  "Silhouette": "Silueta",
  "Size": "Mida",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;Tots (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;Tots (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "Cel",
  "Sky and ground colors show with the sky on.": "Els colors del cel i del terra es veuen amb el cel activat.",

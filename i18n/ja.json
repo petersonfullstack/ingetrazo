@@ -1398,7 +1398,7 @@
  "Silhouette": "シルエット",
  "Size": "サイズ",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;すべてのファイル (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;すべてのファイル (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "空",
  "Sky color": "空の色",

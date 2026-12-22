@@ -1411,7 +1411,7 @@
  "Silhouette": "Силует",
  "Size": "Размер",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;Всички файлове (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;Всички файлове (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "Небе",
  "Sky and ground colors show with the sky on.": "Цветовете на небето и земята се показват при включено небе.",

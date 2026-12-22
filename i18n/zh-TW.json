@@ -1410,7 +1410,7 @@
  "Silhouette": "輪廓線",
  "Size": "大小",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;所有檔案 (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;所有檔案 (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "天空",
  "Sky and ground colors show with the sky on.": "開啟天空時會顯示天空與地面顏色。",

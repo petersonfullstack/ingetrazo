@@ -1261,7 +1261,7 @@
  "Silhouette": "Σιλουέτα",
  "Size": "Μέγεθος",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;Όλα τα αρχεία (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;Όλα τα αρχεία (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "Ουρανός",
  "Sky color": "Χρώμα ουρανού",

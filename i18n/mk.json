@@ -1261,7 +1261,7 @@
  "Silhouette": "Силуета",
  "Size": "Големина",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;Сите датотеки (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;Сите датотеки (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "Небо",
  "Sky color": "Боја на небото",

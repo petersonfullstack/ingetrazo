@@ -1410,7 +1410,7 @@
  "Silhouette": "실루엣",
  "Size": "크기",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;모든 파일 (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;모든 파일 (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "하늘",
  "Sky color": "하늘 색상",

@@ -117,3 +117,25 @@ def test_empty_or_failed_skp_import_keeps_the_camera(
 
     assert (cam.target, cam.distance, cam.yaw, cam.pitch) == before
     assert window.viewport.scene.groups == before_groups
+
+
+def test_a_sketchup_backup_opens_as_the_model_it_copies(monkeypatch, tmp_path):
+    """File ▸ Open, a drop and a double-click: a .skb is a .skp by another
+    suffix; it was read as an .igz («'utf-8' codec can't decode byte 0xff»)."""
+    from pathlib import Path
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from views.main_window import MainWindow, OPEN_FILE_FILTER
+    path = tmp_path / "casa.skb"
+    path.write_bytes(b"\xff\xfe\xff\x0eS\x00k\x00e\x00t\x00c\x00h\x00")
+    win = MainWindow()
+    try:
+        read = []
+        monkeypatch.setattr(win, "import_skp_path",
+                            lambda p: read.append(Path(p)) or True)
+        assert win.open_path(path) is True
+        assert read == [path]
+        assert ".skb" in win.OPENABLE and "*.skb" in OPEN_FILE_FILTER
+    finally:
+        win._saved_version = win.viewport.scene.version
+        win.close()

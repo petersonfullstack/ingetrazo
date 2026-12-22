@@ -1411,7 +1411,7 @@
  "Silhouette": "Bóng",
  "Size": "Kích cỡ",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;Tất cả các tập tin (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;Tất cả các tập tin (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "Bầu trời",
  "Sky color": "Màu trời",

@@ -106,6 +106,8 @@ from views.viewport import Viewport
 
 
 IGZ_FILE_FILTER = "IngeTrazo document (*.igz);;All files (*)"
+#: Before it in File ▸ Open: names and suffixes only, nothing to translate.
+OPEN_FILE_FILTER = "IngeTrazo, SketchUp (*.igz *.skp *.skb);;"
 
 # What each command does, for the status bar, the button tooltips and F3
 # (Blender's descriptions): a sentence, in English — ``tr`` translates it
@@ -11167,7 +11169,7 @@ class MainWindow(QMainWindow):
     # ---- every project closed: the empty area (views/empty_area.py) --------
     #: What a file dropped on the empty area may be, besides an extension's
     #: own types (``open_path``).
-    OPENABLE = (".igz", ".dae", ".skp", ".dxf", ".dwg")
+    OPENABLE = (".igz", ".dae", ".skp", ".skb", ".dxf", ".dwg")
 
     def _openable_suffixes(self) -> tuple:
         extra = tuple(s for s in getattr(self, "file_openers", {})
@@ -12416,7 +12418,7 @@ class MainWindow(QMainWindow):
             self,
             tr("Open IngeTrazo document"),
             "",
-            tr(IGZ_FILE_FILTER),
+            OPEN_FILE_FILTER + tr(IGZ_FILE_FILTER),
         )
         if not path_str:
             return
@@ -12497,7 +12499,7 @@ class MainWindow(QMainWindow):
             return False
         if suffix == ".dae":
             return self._import_dae_path(path)
-        if suffix == ".skp":
+        if suffix in (".skp", ".skb"):          # .skb: SketchUp's backup copy
             return self.import_skp_path(path)
         if suffix == ".dxf":
             return self._import_dxf_path(path)
@@ -13678,7 +13680,7 @@ class MainWindow(QMainWindow):
     def _on_import_skp(self) -> None:
         path_str, _ = file_dialogs.getOpenFileName(
             self, tr("Import SKP"), "",
-            tr("SKP (*.skp);;All files (*)"))
+            tr("SKP (*.skp *.skb);;All files (*)"))
         if not path_str:
             return
         self.import_skp_path(Path(path_str))

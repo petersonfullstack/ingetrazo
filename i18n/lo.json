@@ -1411,7 +1411,7 @@
  "Silhouette": "ຮູບເງົາທຶບ (Silhouette)",
  "Size": "ຂະໜາດ",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;ທຸກໄຟລ໌ (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;ທຸກໄຟລ໌ (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "ທ້ອງຟ້າ",
  "Sky color": "ສີທ້ອງຟ້າ",

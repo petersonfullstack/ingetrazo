@@ -88,3 +88,24 @@ def test_failures_are_retried_and_results_have_a_byte_budget(monkeypatch):
         assert skp._cached_colorize(data, (1, 2, 3), 0) == b"result:" + data
         assert sum(map(len, skp._colorize_cache.values())) <= 16
     assert calls[2:] == [b"a", b"b", b"c", b"b", b"too large to retain"]
+
+
+@pytest.mark.parametrize("limit", [0, 3 * 1024 * 1024])
+def test_pictures_tinted_together_come_out_as_one_by_one(monkeypatch, limit):
+    from types import SimpleNamespace as NS
+    from formats import skp_openskp as so
+    monkeypatch.setattr(so, "_TINT_TOGETHER_MAX", limit)
+    monkeypatch.setattr(so, "_needs_tint", lambda data, color: data != b"plain")
+    monkeypatch.setattr(so, "_cached_colorize",
+                        lambda data, color, ctype: (data, tuple(color), ctype))
+
+    def mat(data, color, colorized=True):
+        return NS(texture=NS(data=data), color=color, colorized=colorized,
+                  colorize_type=1)
+    shared = b"brick"
+    out = so._tinted_pictures({
+        1: mat(shared, (9, 8, 7)), 2: mat(shared, (1, 2, 3)),
+        3: mat(shared, (9, 8, 7)), 4: mat(b"plain", (0, 0, 0)),
+        5: mat(b"wood", (5, 5, 5), colorized=False), 6: NS(texture=None)})
+    assert out == {1: (shared, (9, 8, 7), 1), 2: (shared, (1, 2, 3), 1),
+                   3: (shared, (9, 8, 7), 1)}

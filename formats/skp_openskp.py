@@ -523,6 +523,38 @@ def _holds(path, data) -> bool:
         return False
 
 
+#: Pictures re-tinted at once, and the largest (bytes) that go so: each takes
+#: some hundred bytes a pixel while it is worked on.
+_TINT_WORKERS = 4
+_TINT_TOGETHER_MAX = 3 * 1024 * 1024
+
+
+def _tinted_pictures(materials) -> dict:
+    """``material_id`` → its picture re-tinted towards the material's colour,
+    for the colourized copies that need it (:func:`_needs_tint`). Several at
+    once: one after another they took 3 s of a 65 MB file."""
+    jobs: dict = {}
+    of: dict = {}
+    for mid, mat in materials.items():
+        data = getattr(getattr(mat, "texture", None), "data", None)
+        color = getattr(mat, "color", None)
+        if (not data or not getattr(mat, "colorized", False)
+                or not _needs_tint(data, color)):
+            continue
+        ctype = getattr(mat, "colorize_type", 0)
+        of[mid] = key = (id(data), tuple(color), ctype)
+        jobs[key] = (data, color, ctype)
+    small = all(len(job[0]) <= _TINT_TOGETHER_MAX for job in jobs.values())
+    if len(jobs) < 2 or not small:
+        done = {key: _cached_colorize(*job) for key, job in jobs.items()}
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(_TINT_WORKERS) as pool:
+            done = dict(zip(jobs, pool.map(
+                lambda job: _cached_colorize(*job), jobs.values())))
+    return {mid: done[key] for mid, key in of.items()}
+
+
 def _material_attrs(model, skp_path):
     """Map ``material_id`` → IngeTrazo ``Face.attrs`` dict.
 
@@ -540,7 +572,9 @@ def _material_attrs(model, skp_path):
     (one dict per named material, `.igz`-shaped)."""
     attrs: dict = {}
     tex_dir = None
-    for mid, mat in (getattr(model, "materials_by_id", None) or {}).items():
+    by_id = getattr(model, "materials_by_id", None) or {}
+    tinted = _tinted_pictures(by_id)
+    for mid, mat in by_id.items():
         tex = getattr(mat, "texture", None)
         if tex is not None and getattr(tex, "data", None):
             if tex_dir is None:
@@ -553,8 +587,7 @@ def _material_attrs(model, skp_path):
             # the material id.
             data = tex.data
             safe = _texture_file_name(tex.filename, data)
-            if getattr(mat, "colorized", False) and \
-                    _needs_tint(data, getattr(mat, "color", None)):
+            if mid in tinted:
                 # Colourized copy ("[Name]1"): the stored image is SHARED
                 # with the source material — re-tint it toward the material
                 # colour (the .skp shift/tint) and keep it under its own
@@ -562,9 +595,7 @@ def _material_attrs(model, skp_path):
                 # guard skips materials whose declared colour already IS the
                 # image average (the legacy colourized flag is greedy —
                 # e.g. geolocation snapshots would go greyscale otherwise).
-                data = _cached_colorize(
-                    data, getattr(mat, "color", (128, 128, 128)),
-                    getattr(mat, "colorize_type", 0))
+                data = tinted[mid]
                 safe = f"{mid}_{safe or 'material.png'}"
             img = tex_dir / (safe or f"material_{mid}.png")
             try:
@@ -1707,6 +1738,8 @@ def _census(defn, by_id, uses, depth, stack) -> None:
 #: cliff, an embankment — but a group whose textured area is mostly steep
 #: was projected along another axis.
 _DRAPE_STEEP_MAX = 0.25
+#: Fewer faces than this with one mapping are too few to judge a drape.
+_DRAPE_MIN_FACES = 8
 #: |normal.z| below this counts as steep: the plan projection squeezes such a
 #: face's picture to under a quarter of its height.
 _DRAPE_STEEP_NZ = 0.25
@@ -1754,19 +1787,38 @@ def _mark_projected_faces(defn, attr_map) -> None:
     face-local path first (:func:`_steep_share`)."""
     from collections import defaultdict
 
-    groups: dict = defaultdict(list)
+    by_material: dict = defaultdict(list)
     for f in getattr(defn, "faces", {}).values():
         mid = getattr(f, "material_id", None)
-        uvm = getattr(f, "uv_transform", None)
-        if mid is None or not uvm:
+        if mid is None or not getattr(f, "uv_transform", None):
             continue
         tex = attr_map.get(mid)
         if not tex or "texture" not in tex:
             continue
-        groups[(mid, tuple(round(x, 1) for x in uvm))].append(f)
+        by_material[mid].append(f)
+    # One term of the matrix after another, the few alike in them left out
+    # at each: most faces have a matrix of their own, and rounding the whole
+    # of every one took 2 s of a 300 000-face file.
+    groups: dict = defaultdict(list)
+    for mid, faces in by_material.items():
+        alike = [faces]
+        for term in range(max(len(f.uv_transform) for f in faces)):
+            split = []
+            for some in alike:
+                if len(some) < _DRAPE_MIN_FACES:
+                    continue
+                parts: dict = defaultdict(list)
+                for f in some:
+                    uvm = f.uv_transform
+                    parts[round(uvm[term], 1) if term < len(uvm)
+                          else None].append(f)
+                split.extend(parts.values())
+            alike = split
+        for some in alike:
+            groups[(mid, id(some))] = some
 
     for (mid, _key), faces in groups.items():
-        if len(faces) < 8:                     # too few to judge a drape
+        if len(faces) < _DRAPE_MIN_FACES:      # too few to judge a drape
             continue
         if _steep_share(defn, faces) > _DRAPE_STEEP_MAX:
             # Not cast from above: plan-XY would smear the picture down

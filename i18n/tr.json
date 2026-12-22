@@ -1261,7 +1261,7 @@
  "Silhouette": "Siluet",
  "Size": "Boyut",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;Tüm dosyalar (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;Tüm dosyalar (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "Gökyüzü",
  "Sky color": "Gökyüzü rengi",

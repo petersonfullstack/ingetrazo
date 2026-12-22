@@ -1388,7 +1388,7 @@
  "Silhouette": "Silhouette",
  "Size": "Dimensione",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;Tutti i file (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;Tutti i file (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "Cielo",
  "Sky color": "Colore del cielo",

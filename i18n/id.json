@@ -1390,7 +1390,7 @@
  "Silhouette": "Siluet",
  "Size": "Ukuran",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;Semua (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;Semua (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "Langit",
  "Sky color": "Warna langit",

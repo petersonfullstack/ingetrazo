@@ -1451,7 +1451,7 @@
  "Silhouette": "صورة ظلية",
  "Size": "الحجم",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;جميع الملفات (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;جميع الملفات (*)",
  "SKP (.skp)…": "SKP (.skp)...",
  "Sky": "السماء",
  "Sky color": "لون السماء",

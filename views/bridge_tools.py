@@ -40,7 +40,7 @@ PROJECTIONS = ("perspective", "parallel", "two_point", "oblique")
 #: Units of the formats that record none (OBJ, STL, DXF): metres per unit.
 UNITS = {"m": 1.0, "cm": 0.01, "mm": 0.001, "in": 0.0254, "ft": 0.3048}
 #: What ``import_file`` reads, by suffix.
-IMPORT_SUFFIXES = (".igz", ".dae", ".glb", ".gltf", ".skp", ".obj", ".stl",
+IMPORT_SUFFIXES = (".igz", ".dae", ".glb", ".gltf", ".skp", ".skb", ".obj", ".stl",
                    ".dxf", ".dwg")
 #: What ``export_file`` writes, by suffix.
 EXPORT_SUFFIXES = (".ifc", ".glb", ".usdz", ".usda", ".dae", ".stl", ".obj",
@@ -678,7 +678,7 @@ class BridgeTools:
                 ok = win._import_dae_path(src)
             elif suffix in (".glb", ".gltf"):
                 ok = win._import_glb_path(src)
-            elif suffix == ".skp":
+            elif suffix in (".skp", ".skb"):
                 ok = win.import_skp_path(src)
             elif suffix == ".obj":
                 from formats.obj import suggest_unit

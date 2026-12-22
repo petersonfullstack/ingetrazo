@@ -1410,7 +1410,7 @@
  "Silhouette": "ภาพเงา",
  "Size": "ขนาด",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;ไฟล์ทั้งหมด (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;ไฟล์ทั้งหมด (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "ท้องฟ้า",
  "Sky color": "สีท้องฟ้า",

@@ -1261,7 +1261,7 @@
  "Silhouette": "Silueta",
  "Size": "Tamaina",
  "SKP (*.skp)": "SKP (*.skp)",
- "SKP (*.skp);;All files (*)": "SKP (*.skp);;Guztiak (*)",
+ "SKP (*.skp *.skb);;All files (*)": "SKP (*.skp *.skb);;Guztiak (*)",
  "SKP (.skp)…": "SKP (.skp)…",
  "Sky": "Zerua",
  "Sky color": "Zeruaren Kolorea",
