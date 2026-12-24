@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The side tray's **Project** tab. Its first section is the levels: a name, a
-height and Add, in any order — the list keeps them by height. There each is
-renamed, moved or deleted."""
+"""The side tray's **Project** tab: the levels — a name, a height and Add, in
+any order, the list keeps them by height — and below them the views of each
+discipline, where every level has its floor plan."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
@@ -9,12 +9,16 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDockWidget,
                                QFrame, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QPushButton, QTableWidget,
-                               QTableWidgetItem, QToolButton, QVBoxLayout,
-                               QWidget)
+                               QTableWidgetItem, QToolButton, QTreeWidget,
+                               QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from core import levels as L
+from core import project_views as V
 from core import units
 from core.i18n import tr
+
+#: The list grows to this many levels, then scrolls: the views follow it.
+ROWS_SHOWN = 8
 
 COL_NAME, COL_HEIGHT, COL_DELETE = range(3)
 
@@ -77,7 +81,7 @@ class LevelsSection(QWidget):
         delete = QShortcut(QKeySequence.Delete, self.table)
         delete.setContext(Qt.WidgetShortcut)
         delete.activated.connect(self.remove_selected)
-        box.addWidget(self.table, 1)
+        box.addWidget(self.table)
         self.refresh()
 
     # ---- the document ---------------------------------------------------------
@@ -199,7 +203,78 @@ class LevelsSection(QWidget):
                 self.table.setCellWidget(row, COL_DELETE, button)
         finally:
             self._updating = False
+        rows = min(max(len(levels), 1), ROWS_SHOWN)
+        self.table.setFixedHeight(
+            rows * self.table.verticalHeader().defaultSectionSize() + 2)
         self.sync_view()
+
+
+class ViewsSection(QWidget):
+    """The views by discipline (core.project_views). A double click, or
+    Enter, opens one in the view being worked in; the open one is bold."""
+
+    def __init__(self, window) -> None:
+        super().__init__()
+        self._window = window
+        self._shown = None
+        box = QVBoxLayout(self)
+        box.setContentsMargins(8, 6, 8, 6)
+        box.addWidget(QLabel(f"<b>{tr('Views')}</b>"))
+        self.tree = QTreeWidget()
+        self.tree.setFrameShape(QFrame.NoFrame)
+        self.tree.setHeaderHidden(True)
+        self.tree.setIndentation(16)
+        self.tree.setExpandsOnDoubleClick(False)
+        self.tree.setToolTip(tr("Double-click a view to open it"))
+        self.tree.itemDoubleClicked.connect(self._activated)
+        for key in (Qt.Key_Return, Qt.Key_Enter):
+            enter = QShortcut(QKeySequence(key), self.tree)
+            enter.setContext(Qt.WidgetShortcut)
+            enter.activated.connect(
+                lambda: self._activated(self.tree.currentItem()))
+        box.addWidget(self.tree, 1)
+        self._kinds = []
+        for discipline, kinds in V.DISCIPLINES:
+            top = QTreeWidgetItem(self.tree, [tr(discipline)])
+            for kind, source in kinds:
+                item = QTreeWidgetItem(top, [tr(kind)])
+                if source:
+                    self._kinds.append((item, source))
+                    item.setExpanded(True)
+            top.setExpanded(any(source for _kind, source in kinds))
+        self.refresh()
+
+    def _scene(self):
+        return self._window.viewport.scene
+
+    def _activated(self, item, _column=0) -> None:
+        key = item.data(0, Qt.UserRole) if item is not None else None
+        if key is not None:
+            self._window.open_project_view(key)
+        elif item is not None:
+            item.setExpanded(not item.isExpanded())
+
+    def refresh(self) -> None:
+        """The views as the levels and the section planes are now."""
+        scene = self._scene()
+        shown = [V.views_of(scene, source) for _item, source in self._kinds]
+        if shown != self._shown:
+            self._shown = shown
+            for (kind, _source), views in zip(self._kinds, shown):
+                kind.takeChildren()
+                for key, name in views:
+                    item = QTreeWidgetItem(kind, [name])
+                    item.setData(0, Qt.UserRole, key)
+        self.sync_view()
+
+    def sync_view(self) -> None:
+        now = V.current(self._scene(), self._window._active_view().camera)
+        for kind, _source in self._kinds:
+            for i in range(kind.childCount()):
+                item = kind.child(i)
+                font = item.font(0)
+                font.setBold(tuple(item.data(0, Qt.UserRole)) == now)
+                item.setFont(0, font)
 
 
 class ProjectDock(QDockWidget):
@@ -212,8 +287,26 @@ class ProjectDock(QDockWidget):
         self.setFeatures(QDockWidget.DockWidgetMovable
                          | QDockWidget.DockWidgetClosable)
         self.levels = LevelsSection(window)
-        self.setWidget(self.levels)
+        self.views = ViewsSection(window)
+        page = QWidget()
+        box = QVBoxLayout(page)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(0)
+        box.addWidget(self.levels)
+        box.addWidget(self.views, 1)
+        self.setWidget(page)
         self.setMinimumWidth(240)
 
     def on_scene_changed(self) -> None:
         self.levels.on_scene_changed()
+        plan = self.levels._scene().plan_cut
+        if plan is not None and all(
+                abs(lv["z"] - plan.level) >= L.SAME
+                for lv in L.items_of(self.levels._scene())):
+            self.levels._scene().plan_cut = None    # its level is gone
+        self.views.refresh()
+
+    def sync_view(self) -> None:
+        """Another view is shown, or worked in."""
+        self.levels.sync_view()
+        self.views.sync_view()

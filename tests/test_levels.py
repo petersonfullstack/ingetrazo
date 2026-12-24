@@ -132,3 +132,64 @@ def test_the_levels_show_only_in_the_views_chosen(win):
     vp.camera.set_view("right")
     vp.scene.set_active_section(None)
     assert seen() == ["right", "iso"]
+
+
+def _views(win):
+    """``{key: item}`` of the Project tab's tree of views."""
+    from PySide6.QtCore import Qt
+    return {tuple(item.data(0, Qt.UserRole)): item
+            for kind, _source in win.project_dock.views._kinds
+            for item in map(kind.child, range(kind.childCount()))}
+
+
+def _open(win, key):
+    win.project_dock.views._activated(_views(win)[key])
+    win.viewport._sync_projection()
+    assert [k for k, item in _views(win).items()
+            if item.font(0).bold()] == [key]
+
+
+def test_every_level_has_its_floor_plan(win):
+    def plans():
+        win.project_dock.on_scene_changed()
+        return [(k[1], item.text(0)) for k, item in _views(win).items()
+                if k[0] == "plan"]
+    assert plans() == []
+    _type(win, ("Casa", "0"), ("Cobertura", "3"), ("Garagem", "-1"))
+    assert plans() == [(-1.0, "Garagem"), (0.0, "Casa"), (3.0, "Cobertura")]
+    win.viewport.history.undo()
+    assert plans() == [(0.0, "Casa"), (3.0, "Cobertura")]
+
+
+def test_a_floor_plan_is_cut_only_while_open(win):
+    from PySide6.QtGui import QVector3D as V
+    from core.section import SectionPlane
+    _type(win, "0", "3")
+    win.project_dock.on_scene_changed()
+    vp, scene = win.viewport, win.viewport.scene
+    own = SectionPlane(V(0, 0, 0), V(1, 0, 0), active=True)
+    scene.section_planes.append(own)
+    win.project_dock.on_scene_changed()
+    version = scene.version
+    _open(win, ("plan", 3.0))
+    assert scene.active_section().point.z() == pytest.approx(4.2)
+    assert vp.camera.standard_view() == "top" and not vp.camera.perspective
+    assert scene.version == version and scene.section_planes == [own]
+    vp.camera.yaw += 0.3                       # turned: the plan is left
+    vp._sync_projection()
+    assert scene.active_section() is own
+    _open(win, ("plan", 0.0))
+    win._on_standard_view("top")
+    assert scene.active_section() is own
+    _open(win, ("elevation", "right"))
+    assert scene.active_section() is None
+    _open(win, ("section", own.uid))
+    assert scene.active_section() is own
+    _open(win, ("3d",))
+    assert scene.active_section() is None and vp.camera.perspective
+    _open(win, ("plan", 3.0))
+    table = win.project_dock.levels.table
+    table.cellWidget(0, 2).click()             # the open plan's level goes
+    QApplication.processEvents()
+    win.project_dock.on_scene_changed()
+    assert scene.plan_cut is None

@@ -2342,7 +2342,7 @@ class MainWindow(QMainWindow):
         if self.__dict__.get("_projection_actions"):
             self._sync_projection_buttons(
                 self._active_view().camera.projection_mode())
-        self.project_dock.levels.sync_view()
+        self.project_dock.sync_view()
 
     def _refresh_toolbar_icons(self) -> None:
         """Re-draw the programmatic toolbar icons for the current palette so a
@@ -7821,18 +7821,54 @@ class MainWindow(QMainWindow):
 
     def _on_align_view_to_section(self) -> None:
         """Align View: look straight at the cut face."""
-        import math as _math
         planes = self._selected_section_planes()
         plane = planes[0] if planes else self.viewport.scene.active_section()
-        if plane is None:
-            return
-        cam = self.viewport.camera
+        if plane is not None:
+            self._look_at_section(self.viewport, plane)
+
+    def _look_at_section(self, vp, plane) -> None:
+        import math as _math
+        cam = vp.camera
         n = plane.normal
         cam.target = QVector3D(plane.point)
         cam.pitch = _math.asin(max(-1.0, min(1.0, n.z())))
         if abs(n.x()) > 1e-9 or abs(n.y()) > 1e-9:
             cam.yaw = _math.atan2(n.y(), n.x())
-        self.viewport.update()
+        vp.update()
+
+    def open_project_view(self, key: tuple) -> None:
+        """Open a view of the Project tab (core.project_views) in the view
+        being worked in: a floor plan cut above its level, an elevation, a
+        section, the whole from above or in 3D."""
+        from core.history import SetActiveSectionCommand
+        from core.project_views import PLAN_CUT
+        from core.section import PlanCut
+        kind, *what = key
+        vp, scene = self._active_view(), self.viewport.scene
+        plane = None
+        if kind == "section":
+            plane = next((sp for sp in scene.section_planes
+                          if sp.uid == what[0]), None)
+            if plane is None:
+                return
+        scene.plan_cut = None
+        if kind != "plan" and scene.active_section() is not plane:
+            self.viewport.history.execute(SetActiveSectionCommand(plane))
+        if plane is not None:
+            self._look_at_section(vp, plane)
+        else:
+            self._show_standard_view(what[0] if kind == "elevation"
+                                     else "iso" if kind == "3d" else "top")
+        vp.set_projection("perspective" if kind == "3d" else "parallel")
+        if kind == "plan" and vp.camera.standard_view() == "top":
+            scene.plan_cut = PlanCut(what[0], PLAN_CUT, id(vp))
+        bounds = self._extents_bounds()
+        if (vp is self.viewport and bounds is not None
+                and not self._box_in_view(*bounds)):
+            vp.camera.fit_box(*bounds)
+        for shown in self.shown_viewports():
+            shown.update()
+        self.project_dock.sync_view()
 
     # ---- Display styles ----------------------------------------------------
     def _active_view(self):
@@ -10111,6 +10147,11 @@ class MainWindow(QMainWindow):
     def _on_standard_view(self, key: str) -> None:
         """A standard view (Views bar, Ctrl+1…7) in the view being worked
         in; one of several extra views takes it as its cell's view."""
+        self.viewport.scene.plan_cut = None      # Top is no floor plan
+        self._show_standard_view(key)
+        self.project_dock.sync_view()
+
+    def _show_standard_view(self, key: str) -> None:
         vp = self._active_view()
         if vp is not self.viewport:
             grid = self._doc.view_grid
@@ -10928,7 +10969,7 @@ class MainWindow(QMainWindow):
             return lambda *a: fn(*a) if vp is self.viewport else None
         vp.projectionChanged.connect(live(self._sync_projection_buttons))
         vp.shownViewChanged.connect(
-            live(lambda: self.project_dock.levels.sync_view()))
+            live(lambda: self.project_dock.sync_view()))
         # A trackpad's smart zoom (PR #788), on every project's view.
         vp.smartZoomRequested.connect(live(lambda: self._on_smart_zoom()))
         for name in ("project_dock", "tray", "bim_tray", "georef_tray",

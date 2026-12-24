@@ -249,6 +249,21 @@ class SectionPlane:
         return f"SectionPlane({self.symbol or self.uid}{state})"
 
 
+class PlanCut(SectionPlane):
+    """The cut of a level's floor plan while it is open
+    (``scene.plan_cut``): the way a view looks, not a plane of the document
+    — in no list, no file and no undo. ``level`` is the level's height and
+    ``view`` the ``id`` of the viewport showing the plan."""
+
+    __slots__ = ("level", "view")
+
+    def __init__(self, level: float, height: float, view: int) -> None:
+        super().__init__(QVector3D(0.0, 0.0, level + height),
+                         QVector3D(0.0, 0.0, 1.0), active=True, uid=0)
+        self.level = float(level)
+        self.view = view
+
+
 # ---- The section box ---------------------------------------------------------
 
 #: The thinnest a section box gets along any axis: dragging a face past its

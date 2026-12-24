@@ -289,6 +289,9 @@ class Scene:
     # ``active`` (the cut) in the model context; the two flags mirror
     # View ▸ Section Planes / Section Cuts toggles.
     section_planes: list = field(default_factory=list)
+    # The open floor plan's cut (core.section.PlanCut): it cuts in the place
+    # of the active plane, which cuts again once the plan is left.
+    plan_cut: object = None
     show_section_planes: bool = True
     # Section boxes (core.section.SectionBox), named. At most ONE is
     # ``active``: it cuts with its six faces beside the active plane.
@@ -580,6 +583,8 @@ class Scene:
         """The section plane currently cutting the model, or ``None``.
         ``owner``: a group's uid — that group's own active cut instead
         (#1776); each group has one, apart from the model's."""
+        if owner is None and self.plan_cut is not None:
+            return self.plan_cut
         for sp in self.section_planes:
             if sp.active and getattr(sp, "owner", None) == owner:
                 # A plane on a hidden layer cuts nothing (#316).
@@ -605,6 +610,11 @@ class Scene:
         context: the model's unless a group's uid is given."""
         if plane is not None:
             owner = getattr(plane, "owner", None)
+        if owner is None:
+            from core.section import PlanCut
+            self.plan_cut = plane if isinstance(plane, PlanCut) else None
+            if self.plan_cut is not None:
+                return
         for sp in self.section_planes:
             if getattr(sp, "owner", None) == owner:
                 sp.active = sp is plane
@@ -1168,6 +1178,7 @@ class Scene:
             self.north_deg = 0.0
             self.version += 1
         # Outside the guard: an empty document has a camera to forget too.
+        self.plan_cut = None
         self.camera_home = None
         self.views_home = None
         self.grid = None                 # the grid of #780, as new

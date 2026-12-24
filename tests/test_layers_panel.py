@@ -568,8 +568,8 @@ def win():
 
 def test_the_layers_tab_sits_beside_the_browser_and_left_properties(win):
     order = [d.objectName() for d in win._default_tray_order()]
-    assert order[:3] == ["tray_properties", "tray_project_browser",
-                         "tray_layers"]
+    assert order[:4] == ["tray_project", "tray_properties",
+                         "tray_project_browser", "tray_layers"]
     assert not hasattr(win.tray, "layers")
     assert not win.layers_dock.isHidden()
 

@@ -413,6 +413,10 @@ class GLSetupMixin:
         if mode != getattr(self, "_shown_projection", None):
             self._shown_projection = mode
             self.projectionChanged.emit(mode)
+        plan = getattr(self.scene, "plan_cut", None)
+        if (plan is not None and plan.view == id(self)
+                and self.camera.standard_view() != "top"):
+            self.scene.plan_cut = None       # turned off the plan: left it
         from core.levels import view_key
         view = view_key(self.scene, self.camera)
         if view != getattr(self, "_shown_view", ""):
