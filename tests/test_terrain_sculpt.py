@@ -35,7 +35,8 @@ def _at(ground, x, y):
 
 
 def _mound(ground, x, y, radius, height):
-    ground.push(ground.points[:, 2].copy(), (x, y), radius, height)
+    ground.push(ground.points[:, 2].copy(),
+                ground.shares((x, y), radius), height)
 
 
 def test_a_push_moves_the_ground_within_the_radius_alone():
@@ -76,6 +77,7 @@ def test_the_brush_makes_small_triangles_only_where_it_works():
     assert len(fine.tris) > few and size[here].max() < 6 < size.max()
     assert [_at(fine, x, y) for x, y in ((50, 50), (53, 47), (12, 80))] \
         == pytest.approx(before, abs=1e-4)
+    fine.write()
     assert max(len(e.faces) for e in fine.mesh.edges) == 2
     rim = sum(e.length() if hasattr(e, "length") else (e.b - e.a).length()
               for e in fine.mesh.edges if len(e.faces) == 1)
@@ -219,7 +221,8 @@ def test_contour_lines_are_at_their_heights():
     from core import terrain_contours as C
     ground = S.Ground(_mesh(side=60, height=_hills))
     ends, level = C.lines(ground.points, ground.tris, 0.5)
-    assert np.allclose(ends[:, :, 2], level[:, None] * 0.5, atol=1e-5)
+    assert np.allclose(ends[:, :, 2], (level[:, None] + C.HAIR) * 0.5,
+                       atol=1e-5)
     # Every one of them goes on into the next, or out at the rim.
     corner, count = np.unique(ends.reshape(-1, 3).round(4), axis=0,
                               return_counts=True)
@@ -233,16 +236,24 @@ def test_a_level_ground_has_no_line_round_it():
     _mound(ground, 30, 30, 10, 3.5)
     _ends, level = C.lines(ground.points, ground.tris, 1.0)
     assert set(level.tolist()) == {1, 2, 3}
-    assert C.interval(ground.points[:, 2]) in (0.2, 0.5)
+    assert C.interval(ground.points[:, 2]) in (0.1, 0.2)
     assert C.interval(np.zeros(9)) == 0
 
 
-def test_colours_go_from_blue_to_red_and_a_level_ground_keeps_its_own():
+def test_the_colours_are_the_legends_and_a_level_ground_keeps_its_own():
     from core import terrain_contours as C
-    base = (0.9, 0.9, 0.9)
-    low, high = C.tinted(base, np.array([0.0, 50.0]), 100.0)
-    assert low[2] > low[0] and high[0] > high[2]
-    assert np.allclose(C.tinted(base, np.zeros(3), 100.0), base)
+    base, heights = (0.9, 0.9, 0.9), np.array([-30.0, -1, 1, 12.5, 62.5, 124])
+    assert C.interval(np.array([0.0, 124.0])) == 5
+    legend = C.bands(heights, 5.0)
+    assert [b[:2] for b in legend] == [(k * 25.0, k * 25.0 + 25)
+                                       for k in range(-2, 5)]
+    colour = C.tinted(base, heights, 1000.0, legend)
+    assert np.allclose(colour[3], legend[2][2]) \
+        and np.allclose(colour[4], legend[4][2])
+    assert (colour[:2, 2] > colour[:2, 0]).all()        # blue under zero
+    assert colour[2, 1] > colour[2, 0] > colour[2, 2]   # green by the shore
+    assert colour[5, 0] > colour[5, 1] > colour[5, 2]   # brown at the top
+    assert np.allclose(C.tinted(base, np.zeros(3), 100.0, []), base)
 
 
 def test_a_contour_line_is_dragged_with_the_slope(win):
@@ -267,12 +278,13 @@ def test_a_contour_line_is_dragged_with_the_slope(win):
     at = live.ends[live.level == 4][0].mean(0)
     tool.on_click(_ctx(win, *at))
     assert tool._line == 4
+    high = 4 + C.HAIR
     tool.on_hover(_ctx(win, at[0] + 3, at[1], at[2]))
     tool.on_release(vp)
     assert _at(S.Ground(group.mesh), at[0] + 3, at[1]) == pytest.approx(
-        4.0, abs=0.12)
+        high, abs=0.12)
     vp.history.undo()
-    assert _at(S.Ground(group.mesh), *at[:2]) == pytest.approx(4.0, abs=1e-3)
+    assert _at(S.Ground(group.mesh), *at[:2]) == pytest.approx(high, abs=1e-3)
 
 
 def test_the_contour_setting_is_undone_and_travels_in_the_file(
@@ -289,3 +301,96 @@ def test_the_contour_setting_is_undone_and_travels_in_the_file(
     assert win.viewport.contour_runs() == [(b"", b"", [])]     # it is level
     win.viewport.history.undo()
     assert C.setting(terrain) is None and not win.viewport.contour_runs()
+
+
+# ---- a shape pulled whole, and an island by its contours ---------------------
+
+#: A bean, no part of it round.
+BEAN = [(12, 14), (18, 10), (30, 12), (44, 11), (50, 18), (46, 26), (38, 22),
+        (28, 21), (20, 27), (12, 24)]
+
+
+def test_a_whole_shape_rises_and_its_slope_ends_at_the_radius():
+    import shapely
+    shape = shapely.Polygon(BEAN)
+    ground = S.Ground(_mesh(side=60, cell=4))
+    ground = S.refine(ground, None, None, 5, shape=shape)
+    ground.push(ground.points[:, 2].copy(), ground.shares_round(shape, 5), 12)
+    for x, y in ((15, 20), (30, 15), (47, 18)):
+        assert _at(ground, x, y) == pytest.approx(12)
+    assert _at(ground, 28, 30) == 0 and _at(ground, 55.5, 18) < 0.5
+    assert 0 < _at(ground, 30, 24) < 12            # the bay is no circle
+
+
+def test_deform_pulls_the_selected_shape(win, terrain):
+    from PySide6.QtTest import QTest
+    vp, tool = win.viewport, win._tools["terrain_deform"]
+    half = [(x * 0.6, y * 0.9) for x, y in BEAN]
+    face = vp.scene.mesh.add_face([V(x, y, 0) for x, y in half])
+    vp.scene.selection = {face}
+    win._activate_tool("terrain_deform")
+    assert tool._shape.area == pytest.approx(face_area(half), rel=1e-4)
+    if tool._live is None:                       # no picture without OpenGL
+        tool._take(vp, terrain.mesh, terrain, None)
+    tool._live.shown, tool._live.show = True, lambda: None
+    tool._live._laid = lambda: None
+    tool._live.stop = lambda: None
+    tool.radius = 3
+    steps = len(vp.history.undo_stack)
+    tool.on_click(_ctx(win, 18, 14))
+    QTest.keyClick(vp, "7")
+    QTest.keyClick(vp, Qt.Key_Return)
+    ground = S.Ground(terrain.mesh)
+    assert [_at(ground, x, y) for x, y in ((9, 18), (18, 14), (28, 16))] \
+        == pytest.approx([7, 7, 7], abs=1e-3)
+    assert _at(ground, 16, 28) == 0
+    assert len(vp.history.undo_stack) == steps + 1
+    vp.history.undo()
+    assert _top(terrain) == 0
+
+
+def face_area(points):
+    return abs(sum(a[0] * b[1] - b[0] * a[1]
+                   for a, b in zip(points, points[1:] + points[:1]))) / 2
+
+
+def _ring(points, z):
+    corner = [V(x, y, z) for x, y in points]
+    return list(zip(corner, corner[1:] + corner[:1]))
+
+
+def test_a_terrain_by_contours_keeps_the_bays_of_its_coast():
+    from core.terrain_build import contour_terrain
+    hill = [(18, 14), (24, 13), (24, 18), (18, 19)]
+    vertices, triangles = contour_terrain(
+        _ring(BEAN, 0) + _ring(hill, 5), 1.0)
+    ground = S.Ground(terrain_mesh(vertices, triangles))
+    assert ground.normals[:, 2].sum() / 2 == pytest.approx(
+        face_area(BEAN), rel=2e-3)
+    assert (ground.normals[:, 2] > -1e-5).all()
+    assert ground.hit((24, 25.5, 99), (0, 0, -1)) is None       # the bay
+    assert _at(ground, 21, 16) == pytest.approx(5, abs=0.05)
+    assert _at(ground, 18, 14) == pytest.approx(5, abs=1e-3)
+    assert 0 < _at(ground, 35, 16) < 5
+
+
+def test_open_contours_still_make_a_terrain():
+    from core.terrain_build import contour_terrain
+    lines = [(V(0, y, y), V(20, y, y)) for y in range(0, 21, 5)]
+    vertices, triangles = contour_terrain(lines, 1.0)
+    assert len(triangles) > 100 and max(v.z() for v in vertices) == 20
+
+
+def test_every_hill_and_hollow_says_its_height():
+    from core import terrain_contours as C
+    ground = S.Ground(_mesh(side=80))
+    for x, y, radius, height in ((20, 20, 10, 7), (55, 25, 12, 13),
+                                 (40, 60, 10, -5)):
+        _mound(ground, x, y, radius, height)
+    tops = C.tops(ground.points, ground.edges,
+                  np.unique(S.rim_of(ground.tris)), 1.0)
+    assert sorted((h, kind) for h, _at, kind in tops) == [
+        (-5, "bottom"), (7, "top"), (13, "top")]
+    ends, level = C.lines(ground.points, ground.tris, 1.0)
+    tags = C.tags(ends, level, 1.0)
+    assert sorted(h for h, _at in tags) == [0, 0, 5, 5, 10]

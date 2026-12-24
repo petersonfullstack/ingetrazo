@@ -2485,7 +2485,7 @@ class RenderMixin:
             lined = getattr(self, "_live_contours", None) is not None
             if lined:
                 self._gl.glEnable(GL_POLYGON_OFFSET_FILL)
-                self._gl.glPolygonOffset(2.0, 2.0)
+                self._gl.glPolygonOffset(1.0, 1.0)
             self._gl.glDrawArrays(GL_TRIANGLES, 0, n)
             if lined:
                 self._gl.glDisable(GL_POLYGON_OFFSET_FILL)
@@ -2526,7 +2526,9 @@ class RenderMixin:
             # With the ground they are on: the model's own are in the kept
             # picture a pointer move reuses.
             self._draw_contour_lines(self._pv_contour_vao, run[0], run[1],
-                                     mvp * m, self._effective_style())
+                                     mvp * m, self.CONTOUR_INK
+                                     if run[3][0]
+                                     else self._effective_style().edge_color)
         vpv = getattr(self, "_verts_preview", None)
         if vpv is not None and "dots" in vpv:
             self._draw_rider_looks(vpv)
@@ -2764,17 +2766,24 @@ class RenderMixin:
         self._terrain_grid_vao.release()
 
     # ---- contour lines (core.terrain_contours) --------------------------------
+    #: On the colours of a relief map: earth brown.
+    CONTOUR_INK = (0.32, 0.21, 0.13)
+
     @staticmethod
-    def _contour_run(points, tris, wanted):
+    def _contour_run(ground, wanted):
         """``(minor, major, tags)`` of a ground: the ends of its lines,
         float32 bytes, and the heights to write."""
+        import numpy as np
         from core import terrain_contours as tc
+        from core.terrain_sculpt import rim_of
+        points, tris = ground.points, ground.tris
         step = tc.interval(points[:, 2], wanted)
         ends, level = tc.lines(points, tris, step)
         strong = level % tc.MAJOR == 0
         return (ends[~strong].astype("f4").tobytes(),
                 ends[strong].astype("f4").tobytes(),
-                tc.tags(ends, level, step))
+                tc.tags(ends, level, step)
+                + tc.tops(points, ground.edges, np.unique(rim_of(tris)), step))
 
     def contour_runs(self) -> list:
         """The contour lines of the terrains that show theirs, but the one
@@ -2795,7 +2804,7 @@ class RenderMixin:
             run = kept.get(key)
             if run is None:
                 ground = Ground(g.mesh, place)
-                run = (self._contour_run(ground.points, ground.tris, wanted)
+                run = (self._contour_run(ground, wanted)
                        if ground.ok else (b"", b"", []))
             cache[key] = run
             out.append(run)
@@ -2820,14 +2829,14 @@ class RenderMixin:
             self._contour_vbo.bind()
             self._contour_vbo.allocate(minor + major, len(minor) + len(major))
             self._contour_vbo.release()
-        self._draw_contour_lines(self._contour_vao, minor, major, mvp, style)
+        self._draw_contour_lines(self._contour_vao, minor, major, mvp,
+                                 style.edge_color)
 
-    def _draw_contour_lines(self, vao, minor, major, mvp, style) -> None:
+    def _draw_contour_lines(self, vao, minor, major, mvp, ec) -> None:
         # A hair nearer than the ground they lie on.
         nearer = QMatrix4x4()
         nearer.translate(0.0, 0.0, -1e-5)
         self._program.setUniformValue(self._loc_mvp, nearer * mvp)
-        ec = style.edge_color
         vao.bind()
         for start, raw, alpha in ((0, minor, 0.45),
                                   (len(minor) // 12, major, 0.9)):

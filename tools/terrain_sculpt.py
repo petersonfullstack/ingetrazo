@@ -50,6 +50,7 @@ class Live:
         self.ground = S.Ground(mesh, xform)
         self.shown = False
         self.ends, self.level, self.step = np.empty((0, 2, 3)), (), 0.0
+        self._tops, self._topped = [], 0.0
         self.version = vp.scene.version
         if self.ground.ok and group is not None and any(
                 g is group for g in vp.scene.groups):
@@ -111,7 +112,9 @@ class Live:
         other = next(iter(self._paint.values()))
         self._base = np.array([self._paint.get(self._kind(f), other)
                                for f in g.faces], dtype=np.float32)
-        self._rim = S._rim(g.tris)
+        if g.come is not None:
+            self._base = self._base[g.come]
+        self._rim = S.rim_of(g.tris)
         self.show()
 
     def show(self) -> None:
@@ -132,26 +135,40 @@ class Live:
         out = np.empty((len(g.tris), 3, 6), dtype=np.float32)
         out[:, :, :3] = g.points[g.tris]
         height = g.points[:, 2]
+        self.step = C.interval(height, C.setting(self.group))
+        legend = C.bands(height, self.step) if by_height() else []
         if by_height():
-            colour = C.tinted(self._base.mean(0), height,
-                              float(np.ptp(g.points[:, :2], axis=0).max()))
+            colour = C.tinted(
+                self._base.mean(0), height,
+                float(np.ptp(g.points[:, :2], axis=0).max()), legend)
             colour = colour[g.tris]
         else:
             colour = self._base[:, None, :]
         out[:, :, 3:] = np.minimum(colour * shade[g.tris][:, :, None], 1.0)
-        self.step = C.interval(height, C.setting(self.group))
         self.ends, self.level = C.lines(g.points, g.tris, self.step)
         strong = self.level % C.MAJOR == 0
         self.vp.set_ground_preview(
             out.tobytes(), g.points[self._rim].astype(np.float32).tobytes(),
             (self.ends[~strong].astype(np.float32).tobytes(),
              self.ends[strong].astype(np.float32).tobytes(),
-             C.tags(self.ends, self.level, self.step)))
+             C.tags(self.ends, self.level, self.step) + self._heights(),
+             (legend, self.step)))
         self.vp.update()
 
+    def _heights(self) -> list:
+        """The hills' tops, looked for a few times a second."""
+        now = time.monotonic()
+        if now - self._topped > 0.15:
+            self._topped = now
+            self._tops = C.tops(self.ground.points, self.ground.edges,
+                                np.unique(self._rim), self.step)
+        return self._tops
+
     # ---- detail, and the end ------------------------------------------------
-    def refine(self, centre, radius) -> bool:
-        fine = S.refine(self.ground, self.xform, centre, radius * 1.15)
+    def refine(self, centre, radius, shape=None, detail=S.DETAIL) -> bool:
+        fine = S.refine(self.ground, self.xform, centre,
+                        radius if shape is not None else radius * 1.15,
+                        shape=shape, detail=detail)
         if fine is self.ground:
             return False
         self.ground = fine
@@ -160,9 +177,16 @@ class Live:
         return True
 
     def commit(self, before) -> None:
+        more = self.ground.come is not None
         self.ground.write()
         self.vp.history.execute(S.SculptCommand.made(before, self.mesh))
         self.version = self.vp.scene.version
+        if self.shown and more:
+            self._topped = 0.0
+            self._laid()
+        elif self.shown:
+            self._topped = 0.0
+            self.show()
 
     def restore(self, before) -> None:
         self.mesh.restore_state(before)
@@ -544,7 +568,7 @@ class ContourDragTool(_GroundTool, Tool):
         live = self._live
         self._before = live.mesh.capture_state()
         self.start_point = QVector3D(*self._at)
-        live.refine(self._at, self.radius)
+        live.refine(self._at, self.radius, detail=S.FINE)
         self._rest = live.ground.points[:, 2].copy()
         self._tree = live.ground.tree()
         self._to = self._at
@@ -577,23 +601,58 @@ class ContourDragTool(_GroundTool, Tool):
 
 
 class LiveDeformTool(_GroundTool, TerrainDeformTool):
-    """Deform Terrain with the ground following the drag. With vertices
-    selected, or a ground that is not all triangles, it is the one of old:
-    lines show where it goes."""
+    """Deform Terrain with the ground following the drag: round the click,
+    or — with a closed shape selected, a face or its outline — the ground
+    under the whole shape, its slope running out to the radius. With
+    vertices of the open ground selected, or a ground that is not all
+    triangles, it is the one of old: lines show where it goes."""
 
     uses_snap = TerrainDeformTool.uses_snap
 
     def __init__(self) -> None:
         super().__init__()
-        self._rest = None
+        self._rest = self._shares = None
+        #: The selected shape on the plan (shapely), and its slope's foot.
+        self._shape = self._foot = None
+
+    @staticmethod
+    def _selected_shape(viewport):
+        """The closed shape selected, drawn apart from the terrain."""
+        from shapely import Polygon
+        from core.terrain_mesh import is_terrain
+        from core.terrain_outline import selected_shape
+        scene = viewport.scene
+        if getattr(scene, "edit_group", None) is not None \
+                or not any(is_terrain(g) for g in scene.groups):
+            return None
+        got = selected_shape(scene)
+        if got is None:
+            return None
+        shape = Polygon([(p.x(), p.y()) for p in got[0]]).buffer(0)
+        return shape if shape.area > 1e-6 else None
+
+    def on_activate(self, viewport) -> None:
+        self._shape = self._foot = None
+        shape = self._selected_shape(viewport)
+        super().on_activate(viewport)
+        self._shape = shape
+        if shape is not None:
+            if self._live is None:
+                self._offer(viewport)
+            viewport.flash_status(tr(
+                "The whole shape goes up or down: click, move and click "
+                "again, or type its height"), 8000)
+
+    def _by_vertices(self, viewport) -> bool:
+        return self._shape is None and bool(self.selected_count(viewport))
 
     def _offer(self, viewport) -> None:
-        if not self.selected_count(viewport):
+        if not self._by_vertices(viewport):
             super()._offer(viewport)
 
     def on_click(self, ctx: ToolContext) -> None:
         vp = ctx.viewport
-        if self.start_point is not None or self.selected_count(vp):
+        if self.start_point is not None or self._by_vertices(vp):
             TerrainDeformTool.on_click(self, ctx)
             return
         self._check()
@@ -618,12 +677,15 @@ class LiveDeformTool(_GroundTool, TerrainDeformTool):
         if self._rest is not None:
             live.ground.points[:, 2] = self._rest
             live.ground.moved(np.arange(len(self._rest)))
-        live.refine(self.start_point.toTuple(), self.radius)
+        centre = self.start_point.toTuple()
+        live.refine(centre, self.radius, self._shape, S.FINE)
         self._rest = live.ground.points[:, 2].copy()
+        self._shares = (
+            live.ground.shares(centre, self.radius) if self._shape is None
+            else live.ground.shares_round(self._shape, self.radius))
 
     def _push(self, height) -> None:
-        self._live.ground.push(self._rest, self.start_point.toTuple(),
-                               self.radius, height)
+        self._live.ground.push(self._rest, self._shares, height)
 
     def on_hover(self, ctx: ToolContext) -> None:
         if self.start_point is None:
@@ -654,7 +716,7 @@ class LiveDeformTool(_GroundTool, TerrainDeformTool):
 
     def status_clause(self) -> str:
         if self._anchors or (self._viewport is not None
-                             and self.selected_count(self._viewport)):
+                             and self._by_vertices(self._viewport)):
             return TerrainDeformTool.status_clause(self)
         return super().status_clause()
 
@@ -677,8 +739,34 @@ class LiveDeformTool(_GroundTool, TerrainDeformTool):
                 return super().rubber_band_lines()
             return TerrainDeformTool.rubber_band_lines(self)
         top = self.start_point + QVector3D(0.0, 0.0, self.height())
-        return self._ring(self.start_point) + [
-            (QVector3D(self.start_point), top)]
+        return self._brush_rim() + [(QVector3D(self.start_point), top)]
+
+    def _brush_rim(self):
+        """Round the click its circle; of a shape, the shape and the foot of
+        its slope."""
+        live = self._live
+        if self._shape is None or live is None:
+            if self.start_point is not None:
+                return self._ring(self.start_point)
+            return super()._brush_rim()
+        kept = self._foot
+        if kept is None or kept[0] != self.radius:
+            foot = self._shape.buffer(self.radius)
+            kept = self._foot = (self.radius, [
+                np.array(ring.coords) for area in (self._shape, foot)
+                for part in getattr(area, "geoms", [area])
+                for ring in [part.simplify(self.radius * 0.02).exterior]])
+        points = (live.ground.points if self._before is None
+                  else np.column_stack([live.ground.points[:, :2],
+                                        self._rest]))
+        out = []
+        for ring in kept[1]:
+            at = [int(np.argmin(np.hypot(*(points[:, :2] - p).T)))
+                  for p in ring]
+            line = [QVector3D(x, y, points[k, 2])
+                    for (x, y), k in zip(ring.tolist(), at)]
+            out += zip(line, line[1:])
+        return out
 
 
 def brushes() -> dict:

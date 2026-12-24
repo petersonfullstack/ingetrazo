@@ -222,6 +222,7 @@ class OverlayMixin:
         self._draw_section_box_chip(painter)
         self._draw_scale_bar(painter)
         self._draw_contour_heights(painter)
+        self._draw_height_legend(painter)
         self._draw_cut_arrows(painter)
         # Tool-owned overlay (the Flip planes; the future Axes gizmo): a tool
         # exposing ``draw_overlay(viewport, painter)`` paints after the
@@ -344,31 +345,107 @@ class OverlayMixin:
         from core.units import model_unit
         runs = getattr(self, "contour_runs", list)()
         live = getattr(self, "_live_contours", None)
-        spots = [t for run in (*runs, *([live] if live else ()))
-                 for t in run[2]]
+        # The tops first: where two would overlap, theirs is the one kept.
+        spots = sorted((t for run in (*runs, *([live] if live else ()))
+                        for t in run[2]), key=len, reverse=True)
         if not spots:
             return
         painter.save()
         font = QFont()
         font.setPointSize(8)
         painter.setFont(font)
-        fm, taken = painter.fontMetrics(), []
-        for height, at in spots:
+        strong, taken = QFont(font), []
+        strong.setPointSize(9)
+        strong.setBold(True)
+        for height, at, *top in spots:
             pixel = self._world_to_pixel(QVector3D(*at))
             if pixel is None:
                 continue
             text = short_length(abs(height), model_unit()) if height else "0"
             text = ("−" if height < 0 else "") + text
-            box = QRectF(fm.boundingRect(text)).adjusted(-3, -1, 3, 1)
+            if top:
+                text = ("▲ " if top[0] == "top" else "▼ ") + text
+            painter.setFont(strong if top else font)
+            box = QRectF(painter.fontMetrics().boundingRect(text))
             box.moveCenter(QPointF(*pixel))
             if any(box.intersects(other) for other in taken):
                 continue
-            taken.append(box)
+            taken.append(box.adjusted(-6, -3, 6, 3))
+            painter.setPen(QColor(255, 255, 255, 215))
+            for dx, dy in ((-1.4, 0), (1.4, 0), (0, -1.4), (0, 1.4)):
+                painter.drawText(box.translated(dx, dy),
+                                 Qt.AlignCenter | Qt.TextDontClip, text)
+            painter.setPen(QColor(38, 30, 24) if top else QColor(92, 60, 38))
+            painter.drawText(box, Qt.AlignCenter | Qt.TextDontClip, text)
+        painter.restore()
+
+    def _draw_height_legend(self, painter: QPainter) -> None:
+        """While a terrain is coloured by height: what each colour stands
+        for and how far apart the contour lines are, bottom right."""
+        live = getattr(self, "_live_contours", None)
+        if self._export_size is not None or not live or not live[3][0]:
+            return
+        from core.scale_bar import short_length
+        from core.terrain_contours import MAJOR
+        from core.units import model_unit
+        rows, step = live[3]
+        unit = model_unit()
+
+        def said(metres):
+            text = short_length(abs(metres), unit) if metres else "0"
+            return ("−" if metres < 0 else "") + text
+        lines = [(QColor.fromRgbF(*colour), f"{said(low)} – {said(high)}")
+                 for low, high, colour in reversed(rows)]
+        curves = [(2.2, tr("Main contour every {size}",
+                           size=short_length(step * MAJOR, unit))),
+                  (1.0, tr("Contour every {size}",
+                           size=short_length(step, unit)))]
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        font, head = QFont(), QFont()
+        font.setPointSize(9)
+        head.setPointSize(9)
+        head.setWeight(QFont.DemiBold)
+        painter.setFont(font)
+        fm = painter.fontMetrics()
+        tall = max(fm.height() + 5, 20)
+        wide = 46 + max(fm.horizontalAdvance(t) for _c, t in lines + curves)
+        title = tr("Heights of the terrain")
+        painter.setFont(head)
+        wide = max(wide, 28 + painter.fontMetrics().horizontalAdvance(title))
+        high = 40 + tall * (len(lines) + len(curves)) + 10
+        if high > self.height() - 40 or wide > self.width() / 2:
+            painter.restore()
+            return
+        card = QRectF(self.width() - wide - 26, self.height() - high - 14,
+                      wide + 12, high)
+        painter.setPen(QPen(QColor(20, 30, 45, 28), 1.0))
+        painter.setBrush(QColor(255, 255, 255, 238))
+        painter.drawRoundedRect(card, 10, 10)
+        x, y = card.left() + 14, card.top() + 12
+        painter.setPen(QColor(28, 36, 48))
+        painter.drawText(QRectF(x, y, wide, tall),
+                         Qt.AlignLeft | Qt.AlignVCenter, title)
+        painter.setFont(font)
+        y += tall + 4
+        for colour, text in lines:
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(255, 255, 255, 215))
-            painter.drawRoundedRect(box, 3, 3)
-            painter.setPen(QColor(60, 50, 40))
-            painter.drawText(box, Qt.AlignCenter, text)
+            painter.setBrush(colour)
+            # One runs into the next, as on the ground.
+            painter.drawRect(QRectF(x, y, 22, tall))
+            painter.setPen(QColor(62, 72, 86))
+            painter.drawText(QRectF(x + 32, y, wide, tall),
+                             Qt.AlignLeft | Qt.AlignVCenter, text)
+            y += tall
+        y += 6
+        for thick, text in curves:
+            painter.setPen(QPen(QColor.fromRgbF(*self.CONTOUR_INK), thick))
+            painter.drawLine(QPointF(x, y + tall / 2),
+                             QPointF(x + 22, y + tall / 2))
+            painter.setPen(QColor(62, 72, 86))
+            painter.drawText(QRectF(x + 32, y, wide, tall),
+                             Qt.AlignLeft | Qt.AlignVCenter, text)
+            y += tall
         painter.restore()
 
     def _draw_scale_bar(self, painter: QPainter) -> None:

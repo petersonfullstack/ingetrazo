@@ -6075,8 +6075,9 @@ class MainWindow(QMainWindow):
                 tint = menu.addAction(tr("Colours by Height"))
                 tint.setStatusTip(tr(
                     "While a sculpting tool is active, the terrain goes from "
-                    "blue in its lowest parts to red in its highest. With "
-                    "any other tool it has its own colours."))
+                    "green in its lowest parts to brown in its highest, blue "
+                    "under zero, with a legend. With any other tool it has "
+                    "its own colours."))
                 tint.setCheckable(True)
                 tint.toggled.connect(self._on_colours_by_height)
                 menu.aboutToShow.connect(lambda: (

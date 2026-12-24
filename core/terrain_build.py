@@ -285,12 +285,86 @@ def _harmonic(fixed, values):
     return _relax(Z, fixed, iters, tol)
 
 
+def _outline_of(segs):
+    """The area (shapely) inside the outermost of the lines, when it is one
+    closed line that holds all of them; None otherwise."""
+    import shapely
+    ends = [[(a.x(), a.y()), (b.x(), b.y())] for a, b in segs]
+    areas = shapely.get_parts(shapely.polygonize([shapely.unary_union(
+        shapely.linestrings(ends))]))
+    if not len(areas):
+        return None
+    whole = shapely.union_all(areas)
+    if whole.geom_type != "Polygon":
+        return None
+    whole = shapely.Polygon(whole.exterior)
+    slack = whole.buffer(math.sqrt(whole.area) * 1e-5)
+    held = shapely.contains(slack, shapely.points(
+        [p for pair in ends for p in pair]))
+    return whole if held.all() else None
+
+
+def _within(outline, segs, Z, x0, y0, dx, dy):
+    """The ground inside ``outline``: a corner at every point of the lines,
+    at its line's height, and between them the grid's nodes at theirs
+    (``Z``)."""
+    import numpy as np
+    import shapely
+    cell = min(dx, dy)
+    on: dict = {}
+    for a, b in segs:
+        k = max(1, int(math.ceil(math.hypot(b.x() - a.x(), b.y() - a.y())
+                                 / cell)))
+        for i in range(k + 1):
+            t = i / k
+            x, y = a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t
+            on.setdefault((round(x, 4), round(y, 4)), []).append(
+                (x, y, a.z() + (b.z() - a.z()) * t))
+    line = np.array([np.mean(v, axis=0) for v in on.values()])
+    jj, ii = np.nonzero(np.ones_like(Z, dtype=bool))
+    node = np.column_stack([x0 + ii * dx, y0 + jj * dy, Z[jj, ii]])
+    at = shapely.points(node[:, :2])
+    near = shapely.STRtree(shapely.points(line[:, :2])).query(
+        at, predicate="dwithin", distance=0.6 * cell)[0]
+    free = np.ones(len(node), dtype=bool)
+    free[near] = False
+    shapely.prepare(outline)
+    free &= shapely.contains_properly(outline, at)
+    points = np.vstack([line, node[free]])
+    made = shapely.get_parts(shapely.delaunay_triangles(
+        shapely.MultiPoint(points[:, :2])))
+    made = made[shapely.contains_properly(outline, shapely.centroid(made))]
+    if abs(shapely.area(made).sum() - outline.area) > 1e-3 * outline.area:
+        return None
+    index = {tuple(p): k for k, p in enumerate(points[:, :2].tolist())}
+    corner = shapely.get_coordinates(made).reshape(-1, 4, 2)[:, :3]
+    tris = np.array([[index[tuple(p)] for p in t] for t in corner.tolist()])
+    e1 = points[tris[:, 1], :2] - points[tris[:, 0], :2]
+    e2 = points[tris[:, 2], :2] - points[tris[:, 0], :2]
+    turn = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+    tris[turn < 0] = tris[turn < 0][:, [0, 2, 1]]
+    # Along a straight stretch of the coast its own points make triangles of
+    # no width: out.
+    pairs = np.sort(tris[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1)
+    _e, which, times = np.unique(pairs, axis=0, return_inverse=True,
+                                 return_counts=True)
+    rim = (times[which.reshape(-1)] == 1).reshape(-1, 3).any(1)
+    tris = tris[~(rim & (np.abs(turn) < 1e-4 * cell * cell))]
+    used = np.unique(tris)
+    place = np.zeros(len(points), dtype=np.int64)
+    place[used] = np.arange(len(used))
+    return ([QVector3D(*p) for p in points[used].tolist()],
+            [tuple(t) for t in place[tris].tolist()])
+
+
 def contour_terrain(segments, cell: float):
     """A ground through contour lines: world segments ``[(a, b), ...]``,
     each at its contour's height. ``(vertices, triangles)`` on a grid of
     about ``cell`` (at most :data:`MAX_CELLS`
     cells a side),
-    clipped to the contours' convex hull. Raises :class:`TerrainBuildError`
+    cut along the outermost line when that is closed and holds the others —
+    bays and all, every line then a line of the ground — and else clipped to
+    their convex hull. Raises :class:`TerrainBuildError`
     with no contour or all of them at one point."""
     import numpy as np
 
@@ -323,6 +397,11 @@ def contour_terrain(segments, cell: float):
     fixed = count > 0
     values = np.where(fixed, total / np.maximum(count, 1.0), 0.0)
     Z = _harmonic(fixed, values)
+    outline = _outline_of(segs)
+    if outline is not None:
+        made = _within(outline, segs, Z, x0, y0, dx, dy)
+        if made is not None:
+            return made
     # Clip to the contours' outline: a cell stays when its centre is inside.
     hull = convex_hull(list(zip(xs, ys)))
     ci, cj = np.meshgrid(np.arange(nx), np.arange(ny))

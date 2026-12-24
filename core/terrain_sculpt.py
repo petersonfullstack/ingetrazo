@@ -18,8 +18,11 @@ from core.history import SnapshotMutation
 FLATTEN, SMOOTH = "flatten", "smooth"
 #: How fast a held brush closes what is left to do, a second.
 SETTLE = 6.0
-#: The brush wants the triangles under it this small, in radii, …
-DETAIL = 0.28
+#: A brush wants the triangles under it this small, in radii, and a push —
+#: whose slope carries a contour line every few of them — smaller, …
+DETAIL, FINE = 0.24, 0.16
+#: … but no push cuts its slope in many more than so many.
+SLOPE_TRIANGLES = 5000
 #: … as long as the terrain has fewer than so many.
 MAX_TRIANGLES = 60_000
 
@@ -30,6 +33,10 @@ class Ground:
 
     def __init__(self, mesh, xform=None) -> None:
         self.mesh = mesh
+        self.xform = xform
+        #: Which of ``faces`` each triangle is a piece of, once there are
+        #: more of them than the mesh has (:func:`refine`); None before.
+        self.come = None
         self.verts = list(mesh.vertices)
         self.ok = bool(self.verts) and all(
             len(f.loop) == 3 and not f.hole_loops for f in mesh.faces)
@@ -42,6 +49,7 @@ class Ground:
             dtype=np.int64, count=3 * len(self.faces)).reshape(-1, 3)
         local = np.array([v.position.toTuple() for v in self.verts],
                          dtype=np.float64)
+        self.local = local
         self._turn, self._shift = np.eye(3), np.zeros(3)
         if xform is not None:
             m = np.array(xform.data(), dtype=np.float64).reshape(4, 4).T
@@ -135,11 +143,21 @@ class Ground:
         self.moved(near)
         return near
 
-    def push(self, rest, centre, radius, height):
-        """The ground of ``rest`` (heights) pushed by ``height`` at
-        ``centre``: what Deform Terrain shows while it is dragged."""
+    def shares_round(self, shape, radius):
+        """As :meth:`shares` for a shape drawn on the plan (shapely): all of
+        the push inside it, less and less out to ``radius`` from its edge."""
+        import shapely
+        shapely.prepare(shape)
+        far = shapely.distance(shape, shapely.points(self.points[:, :2]))
+        near = np.flatnonzero(far < max(radius, 1e-9))
+        return near, 0.5 * (1.0 + np.cos(
+            math.pi * far[near] / max(radius, 1e-9)))
+
+    def push(self, rest, shares, height):
+        """The ground of ``rest`` (heights) pushed by ``height``, each point
+        by its share: what Deform Terrain shows while it is dragged."""
         was = self.points[:, 2].copy()
-        near, share = self.shares(centre, radius)
+        near, share = shares
         self.points[:, 2] = rest
         self.points[near, 2] += share * height
         self.moved(np.flatnonzero(self.points[:, 2] != was))
@@ -185,7 +203,7 @@ class Ground:
         self.moved(np.flatnonzero(self.points[:, 2] != was))
 
     # ---- detail -------------------------------------------------------------
-    def coarse(self, centre, radius):
+    def coarse(self, centre, radius, detail=DETAIL):
         """The edges under the brush too long for it: ``(k, 2)`` points."""
         if len(self.tris) >= MAX_TRIANGLES:
             return np.empty((0, 2), dtype=np.int64)
@@ -196,11 +214,31 @@ class Ground:
         t = np.clip(-np.einsum("ij,ij->i", a, d) / np.maximum(size, 1e-18),
                     0.0, 1.0)
         far = np.hypot(*(a + d * t[:, None]).T)
-        long = size > (DETAIL * radius) ** 2
+        long = size > (detail * radius) ** 2
         # A triangle larger than the brush holds it with no edge in reach.
         near = far < radius
         near |= self._around(centre)
         return self.edges[long & near]
+
+    def coarse_round(self, shape, radius, detail=FINE):
+        """:meth:`coarse` for a push by ``shape``: the long edges of the
+        triangles its slope runs over."""
+        import shapely
+        if len(self.tris) >= MAX_TRIANGLES:
+            return np.empty((0, 2), dtype=np.int64)
+        corner = shapely.polygons(
+            self.points[self.tris][:, [0, 1, 2, 0], :2])
+        slope = shape.buffer(radius)
+        least = math.sqrt(4.0 * (slope.area - shape.area) / SLOPE_TRIANGLES)
+        shapely.prepare(slope)
+        shapely.prepare(shape)
+        on = shapely.intersects(slope, corner) \
+            & ~shapely.contains_properly(shape, corner)
+        pairs = np.unique(np.sort(
+            self.tris[on][:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1), axis=0)
+        size = np.hypot(*(self.points[pairs[:, 0], :2]
+                          - self.points[pairs[:, 1], :2]).T)
+        return pairs[size > max(detail * radius, least)]
 
     def _around(self, centre):
         """The edges of the triangle ``centre`` stands in, as a mask."""
@@ -218,16 +256,25 @@ class Ground:
         return out
 
     def write(self) -> None:
-        """Put the mesh where the arrays are."""
+        """Put the mesh where the arrays are, new triangles and all."""
         from PySide6.QtGui import QVector3D
         changed = np.flatnonzero((self.points != self._synced).any(1))
-        if not len(changed):
-            return
-        local = ((self.points[changed] - self._shift)
-                 @ np.linalg.inv(self._turn).T)
-        for k, p in zip(changed.tolist(), local.tolist()):
-            self.mesh.place_vertex(self.verts[k], QVector3D(*p))
+        self.local[changed] = ((self.points[changed] - self._shift)
+                               @ np.linalg.inv(self._turn).T)
         self._synced = self.points.copy()
+        if self.come is None:
+            for k in changed.tolist():
+                self.mesh.place_vertex(self.verts[k],
+                                       QVector3D(*self.local[k].tolist()))
+            return
+        from core.terrain_mesh import terrain_mesh
+        made = terrain_mesh([QVector3D(*p) for p in self.local.tolist()],
+                            [tuple(t) for t in self.tris.tolist()])
+        if any(f.attrs for f in self.faces):
+            for f, k in zip(made.faces, self.come.tolist()):
+                f.attrs = dict(self.faces[k].attrs)
+        self.mesh.restore_state(made.capture_state())
+        self.__init__(self.mesh, self.xform)
 
 
 def relief(normals, right=(1.0, 0.0), ahead=(0.0, 1.0), above=1.0):
@@ -245,20 +292,83 @@ def relief(normals, right=(1.0, 0.0), ahead=(0.0, 1.0), above=1.0):
     return np.clip(1.0 + 0.62 * (n @ sun - sun[2]), 0.55, 1.25)
 
 
-def refine(ground: Ground, xform, centre, radius, passes: int = 6) -> Ground:
-    """The ground with the triangles under the brush small enough for it:
-    their long edges cut in the middle, and again. The shape stays."""
+def _split(tris, edges, cut, first):
+    """``tris`` with the ``edges`` of the rows ``cut`` halved: a triangle in
+    two, three or four, the new points numbered from ``first``. Also which
+    triangle each came from."""
+    count = int(edges.max()) + 1
+    key = edges[:, 0] * count + edges[:, 1]
+    middle = np.full(len(edges), -1, dtype=np.int64)
+    middle[cut] = first + np.arange(len(cut))
+    pair = np.sort(np.stack([tris, np.roll(tris, -1, axis=1)], 2), 2)
+    m = middle[np.searchsorted(key, pair[..., 0] * count + pair[..., 1])]
+    have = (m >= 0).sum(1)
+    out, come = [tris[have == 0]], [np.flatnonzero(have == 0)]
+
+    def turned(rows, to):
+        """The triangles of ``rows`` begun at the side ``to``."""
+        at = (to[:, None] + np.arange(3)) % 3
+        return (np.take_along_axis(tris[rows], at, 1).T,
+                np.take_along_axis(m[rows], at, 1).T)
+
+    def add(rows, *corners):
+        for c in corners:
+            out.append(np.column_stack(c))
+            come.append(rows)
+    rows = np.flatnonzero(have == 1)
+    (a, b, c), (ab, _bc, _ca) = turned(rows, (m[rows] >= 0).argmax(1))
+    add(rows, (a, ab, c), (ab, b, c))
+    rows = np.flatnonzero(have == 2)
+    (a, b, c), (_ab, bc, ca) = turned(rows, (m[rows] < 0).argmax(1))
+    add(rows, (bc, c, ca), (a, b, bc), (a, bc, ca))
+    rows = np.flatnonzero(have == 3)
+    (a, b, c), (ab, bc, ca) = tris[rows].T, m[rows].T
+    add(rows, (a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca))
+    return np.concatenate(out), np.concatenate(come)
+
+
+def refine(ground: Ground, xform, centre, radius, passes: int = 8,
+           shape=None, detail=DETAIL) -> Ground:
+    """The ground with the triangles under the brush — or on the slope round
+    ``shape`` — small enough for it: their long edges cut in the middle, and
+    again. The ground stays as it is."""
+    import copy
     from core.terrain_mesh import split_edges
+    mesh, now = ground.mesh, ground
+    drawn = ground.come is None and any(
+        len(e.faces) > 1 and not e.soft for e in mesh.edges)
     for _ in range(passes):
-        pairs = ground.coarse(centre, radius)
-        if not len(pairs):
+        pairs = (now.coarse(centre, radius, detail) if shape is None
+                 else now.coarse_round(shape, radius, detail))
+        if not len(pairs) or len(now.tris) + 2 * len(pairs) > MAX_TRIANGLES:
             break
-        ground.write()
-        edges = [ground.mesh.find_edge(ground.verts[a], ground.verts[b])
-                 for a, b in pairs.tolist()]
-        split_edges(ground.mesh, [e for e in edges if e is not None])
-        ground = Ground(ground.mesh, xform)
-    return ground
+        if drawn:
+            # A line cut into the ground is an edge to keep: one by one.
+            now.write()
+            edges = [mesh.find_edge(now.verts[a], now.verts[b])
+                     for a, b in pairs.tolist()]
+            split_edges(mesh, [e for e in edges if e is not None])
+            now = Ground(mesh, xform)
+            continue
+        if now is ground:
+            now = copy.copy(ground)
+        count = len(now.points)
+        cut = np.searchsorted(
+            now.edges[:, 0] * count + now.edges[:, 1],
+            pairs[:, 0] * count + pairs[:, 1])
+        now.tris, at = _split(now.tris, now.edges, cut, count)
+        now.come = at if now.come is None else now.come[at]
+        for name in ("points", "local", "_synced"):
+            old = getattr(now, name)
+            setattr(now, name, np.vstack(
+                [old, (old[pairs[:, 0]] + old[pairs[:, 1]]) / 2]))
+        both = np.sort(now.tris[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1)
+        now.edges = np.unique(both, axis=0)
+    if now is not ground and not drawn:
+        # The mesh takes them at the end of the stroke, with the rest.
+        now.normals = now._normals(slice(None))
+        now.shade_of = now._smooth(np.arange(len(now.points)))
+    return now
 
 
 class SculptCommand(SnapshotMutation):
@@ -282,7 +392,7 @@ class SculptCommand(SnapshotMutation):
 
 # ---- fewer triangles ----------------------------------------------------------
 
-def _rim(tris):
+def rim_of(tris):
     """The points on the edges of one triangle alone."""
     pairs = np.sort(tris[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1)
     edges, count = np.unique(pairs, axis=0, return_counts=True)
@@ -295,7 +405,7 @@ def simplified(points, tris, tolerance: float):
     the second. The outline stays. None when it is not a plain ground — a
     hole in it, an overhang — or nothing is gained."""
     import shapely
-    rim = _rim(tris)
+    rim = rim_of(tris)
     links: dict = {}
     for a, b in rim.tolist():
         links.setdefault(a, []).append(b)

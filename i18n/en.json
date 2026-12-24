@@ -377,12 +377,16 @@
  "Contour lines": "Contour lines",
  "Keeps the terrain's contour lines in sight, and says how far apart they are. The sculpting tools always show them.": "Keeps the terrain's contour lines in sight, and says how far apart they are. The sculpting tools always show them.",
  "Colours by Height": "Colours by Height",
- "While a sculpting tool is active, the terrain goes from blue in its lowest parts to red in its highest. With any other tool it has its own colours.": "While a sculpting tool is active, the terrain goes from blue in its lowest parts to red in its highest. With any other tool it has its own colours.",
  "Always show them": "Always show them",
  "Automatic": "Automatic",
  "Distance between lines:": "Distance between lines:",
  "Shift + wheel or type: radius {size}.": "Shift + wheel or type: radius {size}.",
  "Press on a contour line and drag it.": "Press on a contour line and drag it.",
  "Hold and drag: the ground goes level with the point where you pressed.": "Hold and drag: the ground goes level with the point where you pressed.",
- "Hold and drag over the ground to smooth it.": "Hold and drag over the ground to smooth it."
+ "Hold and drag over the ground to smooth it.": "Hold and drag over the ground to smooth it.",
+ "The whole shape goes up or down: click, move and click again, or type its height": "The whole shape goes up or down: click, move and click again, or type its height",
+ "Heights of the terrain": "Heights of the terrain",
+ "Main contour every {size}": "Main contour every {size}",
+ "Contour every {size}": "Contour every {size}",
+ "While a sculpting tool is active, the terrain goes from green in its lowest parts to brown in its highest, blue under zero, with a legend. With any other tool it has its own colours.": "While a sculpting tool is active, the terrain goes from green in its lowest parts to brown in its highest, blue under zero, with a legend. With any other tool it has its own colours."
 }

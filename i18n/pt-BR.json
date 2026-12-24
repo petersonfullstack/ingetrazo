@@ -5634,11 +5634,15 @@
  "Contour lines": "Curvas de nível",
  "Keeps the terrain's contour lines in sight, and says how far apart they are. The sculpting tools always show them.": "Mantém à vista as curvas de nível do terreno e define a distância entre elas. As ferramentas de esculpir sempre mostram.",
  "Colours by Height": "Cores por altura",
- "While a sculpting tool is active, the terrain goes from blue in its lowest parts to red in its highest. With any other tool it has its own colours.": "Enquanto uma ferramenta de esculpir está ativa, o terreno vai do azul, na parte mais baixa, ao vermelho, na mais alta. Com qualquer outra, ele fica com a cor normal.",
  "Always show them": "Mostrar sempre",
  "Distance between lines:": "Distância entre as curvas:",
  "Shift + wheel or type: radius {size}.": "Shift + rodinha ou digite: raio {size}.",
  "Press on a contour line and drag it.": "Aperte em cima de uma curva de nível e arraste.",
  "Hold and drag: the ground goes level with the point where you pressed.": "Segure e arraste: o terreno se nivela com o ponto onde você apertou.",
- "Hold and drag over the ground to smooth it.": "Segure e arraste sobre o terreno para alisar."
+ "Hold and drag over the ground to smooth it.": "Segure e arraste sobre o terreno para alisar.",
+ "The whole shape goes up or down: click, move and click again, or type its height": "A forma inteira sobe ou desce: clique, mova e clique de novo, ou digite a altura",
+ "Heights of the terrain": "Alturas do terreno",
+ "Main contour every {size}": "Curva mestra a cada {size}",
+ "Contour every {size}": "Curva a cada {size}",
+ "While a sculpting tool is active, the terrain goes from green in its lowest parts to brown in its highest, blue under zero, with a legend. With any other tool it has its own colours.": "Enquanto uma ferramenta de esculpir está ativa, o terreno vai do verde, na parte mais baixa, ao marrom, na mais alta, e azul abaixo de zero, com legenda. Com qualquer outra, ele fica com a cor normal."
 }
