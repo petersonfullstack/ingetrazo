@@ -88,8 +88,9 @@ def test_the_levels_travel_in_the_file(tmp_path):
     igz.save_scene(scene, tmp_path / "a.igz")
     back = Scene()
     igz.load_into(back, tmp_path / "a.igz")
-    assert L.levels_of(back) == [{"name": "Viga", "z": 2.8, "plan": False},
-                                 {"name": "Terreno", "z": -1.5, "plan": True}]
+    assert L.items_of(back) == L.items_of(scene)
+    assert [(lv["name"], lv["z"], lv["plan"]) for lv in L.levels_of(back)] == [
+        ("Viga", 2.8, False), ("Terreno", -1.5, True)]
 
 
 def _drawn(vp):

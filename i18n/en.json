@@ -415,5 +415,9 @@
  "Ceramic brick": "Ceramic brick",
  "Paint coat": "Paint coat",
  "Cement plaster": "Cement plaster",
- "Cement roughcast": "Cement roughcast"
+ "Cement roughcast": "Cement roughcast",
+ "An object of another project: it is a plain group here": "An object of another project: it is a plain group here",
+ "Part of a component: it is out of the BIM tables now": "Part of a component: it is out of the BIM tables now",
+ "BIM data missing": "BIM data missing",
+ "“{name}” came without its BIM files (the folder beside it): its walls opened as plain groups, out of the tables.": "“{name}” came without its BIM files (the folder beside it): its walls opened as plain groups, out of the tables."
 }

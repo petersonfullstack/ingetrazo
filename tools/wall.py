@@ -25,46 +25,50 @@ class WallTool(LineTool):
         super().on_activate(viewport)
         bim_link.of(viewport.scene).warm()
 
-    @staticmethod
-    def level_at(scene, z: float) -> float:
-        """The height of the level a wall drawn at ``z`` stands on: the open
-        floor plan's, else the highest not above the point."""
-        if scene.plan_cut is not None:
-            return scene.plan_cut.level
-        heights = [lv["z"] for lv in levels.levels_of(scene)]
-        return next((h for h in heights if h <= z + bim_link.SAME),
-                    heights[-1] if heights else 0.0)
-
     def on_click(self, ctx) -> None:
-        viewport = ctx.viewport
-        z = (self.level_at(viewport.scene, ctx.world.z())
-             if self.start_point is None else self.start_point.z())
+        scene = ctx.viewport.scene
+        if self.start_point is not None:
+            z = self.start_point.z()
+        elif scene.plan_cut is not None:
+            z = scene.plan_cut.level
+        else:
+            z = levels.under(scene, ctx.world.z())
         point = QVector3D(ctx.world.x(), ctx.world.y(), z)
         if self.start_point is None:
             self.work_plane = (point, QVector3D(0, 0, 1))
-        self._waiting(viewport, lambda: super(WallTool, self).on_click(
+        self._waiting(ctx.viewport, lambda: super(WallTool, self).on_click(
             replace(ctx, world=point)))
+        self._level_hover()
 
     def on_hover(self, ctx) -> None:
-        if self.start_point is not None:
-            ctx = replace(ctx, world=QVector3D(
-                ctx.world.x(), ctx.world.y(), self.start_point.z()))
         super().on_hover(ctx)
+        self._level_hover()
+
+    def _level_hover(self) -> None:
+        """The wall being drawn stays on its level, wherever the cursor
+        is."""
+        if self.start_point is not None and self.hover_point is not None:
+            self.hover_point = QVector3D(self.hover_point.x(),
+                                         self.hover_point.y(),
+                                         self.start_point.z())
 
     def on_value(self, viewport, value) -> bool:
+        if isinstance(value, tuple) and len(value) == 3:
+            value = (*value[:2], 0.0)
         return self._waiting(viewport, lambda: super(WallTool, self).on_value(
             viewport, value))
 
     def _waiting(self, viewport, act):
-        """``act`` under the hourglass; a wall the engine refused ends the
-        chain and says why."""
-        viewport.history.last_rejected = None
+        """``act`` under the hourglass; a wall that could not be made ends
+        the chain and says why."""
+        history = viewport.history
+        history.last_rejected = history.last_error = None
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             out = act()
         finally:
             QApplication.restoreOverrideCursor()
-        reason = viewport.history.last_rejected
+        reason = history.last_rejected or history.last_error
         if reason:
             self._reset()
             viewport.flash_status(reason)

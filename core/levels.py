@@ -16,12 +16,14 @@ SAME = 1e-4
 
 
 def items_of(scene) -> list[dict]:
-    """The levels as stored, the highest first: ``{"name", "z", "plan"}``,
-    the name empty while the user gave none; ``plan`` False for a level that
-    is only a reference (the top of a beam, a lintel) and has no floor
-    plan."""
+    """The levels as stored, the highest first: ``{"id", "name", "z",
+    "plan"}``, the name empty while the user gave none; ``plan`` False for a
+    level that is only a reference (the top of a beam, a lintel) and has no
+    floor plan. The ``id`` is the level's own whatever becomes of its name
+    and height: one stored before levels had it goes by its height."""
     data = (getattr(scene, "plugin_data", None) or {}).get(KEY) or {}
-    return sorted(({"name": str(lv["name"]), "z": float(lv["z"]),
+    return sorted(({"id": str(lv.get("id") or f"{float(lv['z']):g}"),
+                    "name": str(lv["name"]), "z": float(lv["z"]),
                     "plan": bool(lv.get("plan", True))}
                    for lv in data.get("items", ())), key=lambda lv: -lv["z"])
 
@@ -63,7 +65,17 @@ def view_key(scene, camera) -> str | None:
 
 
 def payload(items, shown=()) -> dict:
-    return {"items": [dict(lv) for lv in items], "shown": sorted(shown)}
+    from core.group import new_uid
+    return {"items": [{**lv, "id": lv.get("id") or new_uid()}
+                      for lv in items], "shown": sorted(shown)}
+
+
+def under(scene, z: float) -> float:
+    """The height of the level that something at ``z`` stands on: the
+    highest not above it, else the lowest; zero without levels."""
+    heights = [lv["z"] for lv in items_of(scene)]
+    return next((h for h in heights if h <= z + SAME),
+                heights[-1] if heights else 0.0)
 
 
 def outlines(scene, margin: float = 1.0) -> list:

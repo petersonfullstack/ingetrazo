@@ -439,21 +439,30 @@ class History:
         (core/bim_link.py): what this command did to their groups, or to
         the levels, done in the engine too - in this same undo step."""
         from core import bim_link
-        from core.i18n import tr
-        notice = None
         try:
-            made = bim_link.follow(self.scene, cmd)
+            made, notice = bim_link.follow(self.scene, cmd)
             cmd._followers = list(getattr(cmd, "_followers", None)
                                   or ()) + made
-            if any(m.result for m in made):
-                notice = tr("Edited as a plain group: it is out of the BIM "
-                            "tables now")
         except CommandRejected as exc:
             notice = str(exc)
         except Exception as exc:  # noqa: BLE001 - the command itself stands
             self._log_failure(cmd, exc)
+            notice = f"{type(exc).__name__}: {exc}"
         if notice and callable(self.on_notice):
             self.on_notice(notice)
+
+    def _keep_open_element(self) -> None:
+        from core import bim_link
+        bim_link.keep_open(self.scene)
+
+    def _bim_ready(self, cmd) -> bool:
+        """Whether ``cmd`` can be undone or done again: False, and said,
+        when it needs a BIM engine that is not to be had."""
+        from core import bim_link
+        reason = bim_link.why_not(self.scene, cmd)
+        if reason and callable(self.on_notice):
+            self.on_notice(reason)
+        return reason is None
 
     def _follow_openings(self, cmd, openings_before) -> None:
         from core import openings
@@ -566,7 +575,7 @@ class History:
         return ok
 
     def undo(self) -> bool:
-        if not self.undo_stack:
+        if not self.undo_stack or not self._bim_ready(self.undo_stack[-1]):
             return False
         cmd = self.undo_stack.pop()
         before = getattr(self.scene, "content_version", None)
@@ -576,6 +585,7 @@ class History:
                 f.undo(self.scene)
             cmd.undo(self.scene)
         self._in_command_mesh(cmd, back)
+        self._keep_open_element()
         self._keep_paint_cv(cmd, before)
         self.redo_stack.append(cmd)
         self._sync_live_cuts()
@@ -583,7 +593,7 @@ class History:
         return True
 
     def redo(self) -> bool:
-        if not self.redo_stack:
+        if not self.redo_stack or not self._bim_ready(self.redo_stack[-1]):
             return False
         cmd = self.redo_stack.pop()
         before = getattr(self.scene, "content_version", None)
@@ -594,6 +604,7 @@ class History:
             for f in getattr(cmd, "_followers", None) or ():
                 f.do(self.scene)
         self._in_command_mesh(cmd, again)
+        self._keep_open_element()
         self._keep_paint_cv(cmd, before)
         self._tag_new_objects(objs_before)
         self.undo_stack.append(cmd)
@@ -6373,11 +6384,24 @@ class ReshareInstanceCommand(Command):
     def do(self, scene) -> None:
         if self._before is None:
             self._before = self.proto.capture_state()
+            again = ()
+        else:
+            again = self._bim_steps()
         scene.share_back(self.group, self.proto, self.xform, self.edited)
         self._restore_images(self._image_after)
+        for step in again:
+            step.do(scene)
         scene.version += 1
 
+    def _bim_steps(self) -> list:
+        """What the session did in the BIM engine: a wall drawn meanwhile
+        stands outside the definition, and undoes with the session."""
+        from core.bim_link import steps_of
+        return [s for c in self.inner for s in steps_of(c)]
+
     def undo(self, scene) -> None:
+        for step in reversed(self._bim_steps()):
+            step.undo(scene)
         self.proto.restore_state(self._before)
         self.proto.note_rewound()
         self.group.mesh = self.proto
@@ -6444,7 +6468,9 @@ class ReshareDefinitionCommand(Command):
             # Redo: the session's frame as it opened, then its commands.
             self.parts.to_world(self.parts.kids, self.parts.world)
             g.mesh = self.edited
-            self._replay(scene, lambda c: c.do(scene), self.inner)
+            self._replay(scene, lambda c: [
+                x.do(scene) for x in (c, *(getattr(c, "_followers", None)
+                                           or ()))], self.inner)
         self._end = (list(g.children or ()),
                      [QMatrix4x4(k.xform) if k.xform is not None else None
                       for k in g.children or ()])
@@ -6460,7 +6486,10 @@ class ReshareDefinitionCommand(Command):
         g = self.group
         self.parts.to_world(*self._end)
         g.mesh = self.edited
-        self._replay(scene, lambda c: c.undo(scene), reversed(self.inner))
+        self._replay(scene, lambda c: [
+            x.undo(scene) for x in (*reversed(getattr(c, "_followers", None)
+                                              or ()), c)],
+                     reversed(self.inner))
         # Back where the copy was opened: the definition as it was, the
         # parts in its frame.
         self.proto.restore_state(self._before)

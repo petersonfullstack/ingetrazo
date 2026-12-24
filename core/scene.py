@@ -262,6 +262,8 @@ class Scene:
     #: The BIM side (core.bim_link.BimLink): the engine's project and the
     #: groups that show its elements. None until something needs it.
     bim: object = None
+    #: The document just opened came without the BIM files it names.
+    bim_lost: bool = False
     #: The model's variables, ``{name: text}`` as typed (``3.20m``, ``4``,
     #: ``=ancho-2*muro``): what a calculation after «=» reads by name
     #: (``core.units.model_variables``). Travels in the .igz; changed

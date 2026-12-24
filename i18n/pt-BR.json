@@ -5663,5 +5663,9 @@
  "Ceramic brick": "Tijolo cerâmico",
  "Paint coat": "Pintura",
  "Cement plaster": "Reboco",
- "Cement roughcast": "Chapisco"
+ "Cement roughcast": "Chapisco",
+ "An object of another project: it is a plain group here": "Objeto de outro projeto: aqui ele é um grupo comum",
+ "Part of a component: it is out of the BIM tables now": "Parte de um componente: saiu das tabelas BIM",
+ "BIM data missing": "Faltam os dados BIM",
+ "“{name}” came without its BIM files (the folder beside it): its walls opened as plain groups, out of the tables.": "“{name}” veio sem os arquivos BIM (a pasta que o acompanha): as paredes abriram como grupos comuns, fora das tabelas."
 }

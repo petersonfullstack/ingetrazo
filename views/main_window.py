@@ -13000,6 +13000,14 @@ class MainWindow(QMainWindow):
                    n=repaired, name=path.name), QMessageBox.Ok, self)
             box.setAttribute(Qt.WA_DeleteOnClose)
             box.open()                       # not modal to the event loop
+        if self.viewport.scene.bim_lost:
+            box = QMessageBox(
+                QMessageBox.Warning, tr("BIM data missing"),
+                tr("“{name}” came without its BIM files (the folder beside "
+                   "it): its walls opened as plain groups, out of the "
+                   "tables.", name=path.name), QMessageBox.Ok, self)
+            box.setAttribute(Qt.WA_DeleteOnClose)
+            box.open()
         # The project's other views show what came in, not what was there.
         grid = self._doc.view_grid
         if grid is not None:
