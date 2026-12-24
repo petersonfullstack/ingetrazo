@@ -5562,5 +5562,7 @@
  "Ukrainian translation of the interface. The request for hinges.": "インターフェースのウクライナ語翻訳。ヒンジの要望。",
  "Hold and drag: the ground goes level with the point where you pressed.": "押したままドラッグ：押した点の高さに地面が平らになります。",
  "Hold and drag over the ground to smooth it.": "押したまま地面の上をドラッグすると滑らかになります。",
- "Press on a contour line and drag it.": "等高線を押してドラッグします。"
+ "Press on a contour line and drag it.": "等高線を押してドラッグします。",
+ "Click the point where the wall divides.": "壁を分割する点をクリックします。",
+ "Click a modelled block to turn it into walls.": "モデリングしたブロックをクリックして壁に変換します。"
 }

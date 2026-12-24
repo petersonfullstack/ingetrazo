@@ -5598,5 +5598,7 @@
  "Ukrainian translation of the interface. The request for hinges.": "الترجمة الأوكرانية للواجهة. طلب المفصلات.",
  "Hold and drag: the ground goes level with the point where you pressed.": "اضغط مع السحب: تستوي الأرض مع النقطة التي ضغطت عليها.",
  "Hold and drag over the ground to smooth it.": "اضغط مع السحب فوق الأرض لتنعيمها.",
- "Press on a contour line and drag it.": "اضغط على خط كنتور واسحبه."
+ "Press on a contour line and drag it.": "اضغط على خط كنتور واسحبه.",
+ "Click the point where the wall divides.": "انقر على النقطة التي ينقسم عندها الجدار.",
+ "Click a modelled block to turn it into walls.": "انقر على كتلة منمذجة لتحويلها إلى جدران."
 }

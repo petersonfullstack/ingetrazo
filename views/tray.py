@@ -11211,6 +11211,9 @@ class Tray(QDockWidget):
         from views.dynamic_panel import ComponentOptionsPanel
         #: Dynamic components: the selected one's options (core/dynamic).
         self.component_options = ComponentOptionsPanel(window)
+        from views.wall_panel import WallPanel
+        #: The selected walls of the BIM engine.
+        self.walls = WallPanel(window)
         self.materials = MaterialsPanel(window)
         self.components = ComponentsPanel(window)
         self.parts = PartsPanel(window)
@@ -11227,6 +11230,7 @@ class Tray(QDockWidget):
         # their own on-demand docks (toolbar toggles) — the always-open tray
         # was drowning.
         self.setWidget(_scrolled([
+            (tr("Wall"), self.walls),
             (tr("Entity info"), self.entity_info),
             (tr("Soften Edges"), self.soften),
             (tr("Component options"), self.component_options),
@@ -11289,6 +11293,12 @@ class Tray(QDockWidget):
         self.entity_info.refresh()
         self.soften.refresh()
         self._fit_to_selection()
+        self.walls.refresh()
+
+    def refresh_walls(self) -> None:
+        """A tool was picked: the Wall one has its type to show."""
+        self._fit_to_selection()
+        self.walls.refresh()
 
     def _fit_to_selection(self) -> None:
         """Only what the selection has: the softening of its edges, the
@@ -11298,11 +11308,13 @@ class Tray(QDockWidget):
         sel = getattr(getattr(window, "viewport", None), "scene", None)
         sel = sel.selection if sel is not None else ()
         for panel, there in (
+                (self.walls, self.walls.concerns()),
                 (self.soften, bool(self.soften._held)
                  or any(isinstance(e, (Edge, Face)) for e in sel)),
                 (self.component_options,
                  len(sel) == 1 and isinstance(next(iter(sel)), Group)
-                 and not is_terrain(next(iter(sel))))):
+                 and not is_terrain(next(iter(sel)))
+                 and not self.walls.concerns())):
             section = panel.parentWidget()
             if section is not None:
                 section.setVisible(there)

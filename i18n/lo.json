@@ -5565,5 +5565,7 @@
  "Ukrainian translation of the interface. The request for hinges.": "ການແປສ່ວນຕິດຕໍ່ເປັນພາສາຢູແກຣນ.ຄຳຮ້ອງເລື່ອງບານພັບ.",
  "Hold and drag: the ground goes level with the point where you pressed.": "ກົດຄ້າງແລ້ວລາກ: ພື້ນດິນຈະພຽງສະເໝີກັບຈຸດທີ່ກົດ.",
  "Hold and drag over the ground to smooth it.": "ກົດຄ້າງແລ້ວລາກເທິງພື້ນດິນເພື່ອເຮັດໃຫ້ລຽບ.",
- "Press on a contour line and drag it.": "ກົດໃສ່ເສັ້ນຄວາມສູງແລ້ວລາກ."
+ "Press on a contour line and drag it.": "ກົດໃສ່ເສັ້ນຄວາມສູງແລ້ວລາກ.",
+ "Click the point where the wall divides.": "ຄລິກຈຸດທີ່ຝາແບ່ງອອກ.",
+ "Click a modelled block to turn it into walls.": "ຄລິກບລັອກທີ່ສ້າງແບບເພື່ອປ່ຽນເປັນຝາ."
 }

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtGui import QVector3D
 
-from core import bim_engine, bim_link, levels
+from core import bim_engine, bim_link, bim_walls, levels
 from core.group import copy_group
 from core.history import (DeleteGroupCommand, History, InsertGroupCommand,
                           MoveGroupCommand, RenameMaterialCommand,
@@ -46,7 +46,7 @@ def model():
     history.notices = []
     history.on_notice = history.notices.append
     history.execute(_levels(3.05))
-    assert history.execute(bim_link.add_wall((0, 0), (5, 0), 0.2))
+    assert history.execute(bim_walls.add_wall((0, 0), (5, 0), 0.2))
     yield scene, history
     bim_link.close(scene)
 
@@ -83,10 +83,10 @@ def test_a_wall_goes_from_its_level_to_the_next_in_layers(model):
 def test_the_top_level_and_a_near_level_do_not_flatten_a_wall(model):
     scene, history = model
     # The pavement at 0.20 is no ceiling for a wall on the ground.
-    history.execute(bim_link.add_wall((0, 5), (5, 5), 0.0))
+    history.execute(bim_walls.add_wall((0, 5), (5, 5), 0.0))
     assert _box(scene.groups[-1])[2::3] == (0, 3.05)
     # Over the last level there is nothing to go up to.
-    history.execute(bim_link.add_wall((0, 9), (5, 9), 3.05))
+    history.execute(bim_walls.add_wall((0, 9), (5, 9), 3.05))
     assert _box(scene.groups[-1])[2::3] == (3.05, 6.05)
 
 
@@ -139,7 +139,7 @@ def test_a_wall_reshaped_by_hand_becomes_a_plain_group(model):
 @pytest.mark.parametrize("fmt", ("auto", "json"))
 def test_saved_and_opened_again(model, tmp_path, fmt):
     scene, history = model
-    history.execute(bim_link.add_wall((5, 0), (5, 4), 0.2))
+    history.execute(bim_walls.add_wall((5, 0), (5, 4), 0.2))
     igz.save_scene(scene, tmp_path / "house.igz", fmt=fmt)
     other = Scene()
     igz.load_into(other, tmp_path / "house.igz")
@@ -160,7 +160,7 @@ def test_saved_and_opened_again(model, tmp_path, fmt):
 
 def test_an_engine_that_stops_comes_back_with_its_undo(model):
     scene, history = model
-    history.execute(bim_link.add_wall((5, 0), (5, 4), 0.2))
+    history.execute(bim_walls.add_wall((5, 0), (5, 4), 0.2))
     _kill(scene)
     history.undo()
     assert _walls(scene) == [[0, 0, 5, 0]]
@@ -177,7 +177,7 @@ def test_without_the_engine_the_wall_is_refused_and_says_why(monkeypatch):
     monkeypatch.setenv(bim_engine.ENV, "nowhere")
     scene = Scene()
     history = History(scene)
-    assert not history.execute(bim_link.add_wall((0, 0), (5, 0), 0.0))
+    assert not history.execute(bim_walls.add_wall((0, 0), (5, 0), 0.0))
     assert "not installed" in history.last_rejected
     assert not scene.groups and not history.undo_stack
 
@@ -202,7 +202,7 @@ def test_an_engine_that_dies_halfway_through_a_change_forgets_it(model):
         _kill(_scene)
         link.run("architecture.addWall", x1=0, y1=9, x2=5, y2=9)
     assert not history.execute(bim_link.BimCommand(work))
-    assert history.execute(bim_link.add_wall((0, 4), (5, 4), 0.2))
+    assert history.execute(bim_walls.add_wall((0, 4), (5, 4), 0.2))
     assert _walls(scene) == [[0, 0, 5, 0], [0, 4, 5, 4]]
     assert len(scene.groups) == 2
     history.undo()
@@ -212,7 +212,7 @@ def test_an_engine_that_dies_halfway_through_a_change_forgets_it(model):
 def test_without_its_engine_a_document_saves_and_undo_waits(
         model, tmp_path, monkeypatch):
     scene, history = model
-    history.execute(bim_link.add_wall((5, 0), (5, 4), 0.2))
+    history.execute(bim_walls.add_wall((5, 0), (5, 4), 0.2))
     _kill(scene)
     with monkeypatch.context() as gone:
         gone.setenv(bim_engine.ENV, "nowhere")
@@ -281,15 +281,26 @@ def test_a_material_renamed_is_renamed_in_the_engine(model):
     assert "Block" in names and "Ceramic brick" not in names
 
 
-def test_a_wall_pasted_in_another_document_is_a_plain_group(model):
+def test_a_wall_pasted_in_another_document_is_a_wall_there(model):
     scene, _history = model
     other = Scene()
     history = History(other)
-    history.on_notice = lambda text: said.append(text)
+    pasted = copy_group(scene.groups[0], QVector3D(0, 3, 0))
+    try:
+        history.execute(InsertGroupCommand(pasted))
+        assert _walls(other) == [[0, 3, 5, 3]]
+        assert bim_link.element_id(pasted) in other.bim.shown
+        assert _walls(scene) == [[0, 0, 5, 0]]
+    finally:
+        bim_link.close(other)
+    # One no open document knows is a plain group, and says so.
+    stray = copy_group(scene.groups[0])
+    stray.ext = {bim_link.KEY: {"id": "nobody"}}
+    history = History(Scene())
     said = []
-    pasted = copy_group(scene.groups[0])
-    history.execute(InsertGroupCommand(pasted))
-    assert bim_link.element_id(pasted) is None and "another" in said[0]
+    history.on_notice = said.append
+    history.execute(InsertGroupCommand(stray))
+    assert bim_link.element_id(stray) is None and "another" in said[0]
 
 
 def test_a_document_that_lost_its_bim_files_says_so(model, tmp_path):
@@ -313,7 +324,7 @@ def test_a_wall_drawn_while_a_component_is_open_undoes_with_it(model):
     chair = Group(proto)
     chair.xform = QMatrix4x4()
     scene.groups.append(chair)
-    drawn = bim_link.add_wall((0, 6), (5, 6), 0.2)
+    drawn = bim_walls.add_wall((0, 6), (5, 6), 0.2)
     history.execute(drawn)
     # What leaving the component does with the steps of its session.
     history.undo_stack.remove(drawn)
@@ -339,7 +350,7 @@ def test_a_wall_open_for_editing_and_drawn_again_keeps_its_editor(model):
 
 def test_far_from_the_origin_a_wall_still_turns_as_a_wall(model):
     scene, history = model
-    history.execute(bim_link.add_wall((5000, 5000), (5005, 5000), 0.2))
+    history.execute(bim_walls.add_wall((5000, 5000), (5005, 5000), 0.2))
     history.execute(RotateGroupCommand(
         scene.groups[-1], QVector3D(5000, 5000, 0), QVector3D(0, 0, 1), 30))
     assert bim_link.element_id(scene.groups[-1]) and not history.notices
@@ -354,8 +365,180 @@ def test_an_engine_that_breaks_while_starting_is_an_error_not_a_wait(
     monkeypatch.setattr(bim_link, "_rehearse", broken)
     scene = Scene()
     history = History(scene)
-    assert not history.execute(bim_link.add_wall((0, 0), (5, 0), 0.0))
+    assert not history.execute(bim_walls.add_wall((0, 0), (5, 0), 0.0))
     assert "KeyError" in history.last_rejected
+
+
+# ---- types, blocks and copies ------------------------------------------------
+
+def _id(group):
+    return bim_link.element_id(group)
+
+
+def _block(scene, walls=((0, 6, 8, 6.2), (0, 6.2, 0.15, 9))):
+    """A modelled block of plain boxes, 2.85 m tall, painted red outside."""
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+
+    from core.group import Group
+    from core.mesh import Mesh
+    mesh = Mesh()
+    bim_walls._prism(mesh, unary_union([box(*w) for w in walls]), 0.2, 3.05)
+    for face in mesh.faces:
+        if face.normal().y() < -0.9:
+            face.attrs["color"] = (1.0, 0.0, 0.0)
+    block = Group(mesh)
+    block.layer = "Walls"
+    scene.groups.append(block)
+    return block
+
+
+def _convert(scene, *blocks):
+    from core.wall_trace import trace
+    out = []
+    for block in blocks:
+        found = trace(bim_walls.faces_of(block.mesh, None))
+        out.append((block, None, [(w, None) for w in found.walls],
+                    bim_walls.leftover(block, None, found, found.walls)))
+    return bim_walls.convert(out)
+
+
+def test_a_block_gives_way_to_walls_and_comes_back(model):
+    from core.solids import solid_volume
+    scene, history = model
+    block = _block(scene)
+    size = solid_volume(block)
+    assert history.execute(_convert(scene, block))
+    made = [g for g in scene.groups if _id(g)][1:]
+    link = scene.bim
+    assert len(made) == 2 and {g.layer for g in made} == {"Walls"}
+    assert {t["name"] for t in bim_walls.types(link)} == {
+        "Wall 20 cm", "Wall 15 cm"}
+    assert bim_walls.measure(link, [_id(g) for g in made])[
+        "volume"] == pytest.approx(size, abs=1e-3)
+    # What was modelled is kept, out of sight; its paint is on the wall.
+    assert block in scene.groups and not scene.layer(block.layer).visible
+    red = [f for g in made for f in g.mesh.faces
+           if f.attrs.get("color") == (1.0, 0.0, 0.0)]
+    assert sum(f.area() for f in red) == pytest.approx(8 * 2.85, abs=1e-2)
+    history.undo()
+    assert block.layer == "Walls" and len(scene.groups) == 2
+    assert scene.layer("Original model") is None and len(_walls(scene)) == 1
+    history.redo()
+    assert len(_walls(scene)) == 3
+
+
+def test_the_openings_of_a_block_are_openings_of_the_wall(model):
+    from core.wall_trace import Wall
+    import numpy as np
+    scene, history = model
+    wall = Wall(np.array((0.0, 6.0)), np.array((5.0, 6.0)), 0.2, 0.2, 3.05,
+                [(1.4, 0.0, 0.8, 2.1), (3.5, 1.1, 1.2, 1.0)])
+    block = _block(scene)
+    assert history.execute(bim_walls.convert([(block, None, [(wall, None)],
+                                               None)]))
+    made = [_id(g) for g in scene.groups if _id(g)][1:]
+    m = bim_walls.measure(scene.bim, made)
+    assert m["openings"] == 2 and m["open"] == pytest.approx(0.8 * 2.1 + 1.2)
+    assert m["area"] == pytest.approx(5 * 2.85 - 0.8 * 2.1 - 1.2)
+    assert not any("oncre" in name for name, *_r in m["materials"])
+
+
+def test_the_layers_of_a_type_change_in_all_its_walls(model):
+    scene, history = model
+    history.execute(bim_walls.add_wall((0, 4), (5, 4), 0.2))
+    link = scene.bim
+    kind = bim_walls.type_of(link, _id(scene.groups[0]))
+    assert bim_walls.count(link, kind["id"]) == 2
+    layers = [{"material": "Concrete block", "color": (0.6, 0.6, 0.6),
+               "thickness": 0.14, "core": True},
+              {"material": "Gypsum plaster", "color": (0.9, 0.9, 0.9),
+               "thickness": 0.01, "core": False}]
+    side = max(scene.groups[0].mesh.faces, key=lambda f: f.area())
+    side.attrs.update(color=(1.0, 0.0, 0.0), mat="Mine")
+    assert history.execute(bim_walls.change_type(kind["id"], "Block", layers))
+    now = bim_walls.type_of(link, _id(scene.groups[0]))
+    assert now["name"] == "Block" and [
+        (lay["material"], lay["thickness"], lay["core"])
+        for lay in now["layers"]] == [("Concrete block", 0.14, True),
+                                      ("Gypsum plaster", 0.01, False)]
+    # The new layers show on both; what the user painted is still there
+    # only where the side stands on the same plane.
+    assert {f.attrs["mat"] for f in scene.groups[1].mesh.faces} == {
+        "Concrete block", "Gypsum plaster"}
+    m = bim_walls.measure(link, [_id(g) for g in scene.groups])
+    assert [r[0] for r in m["materials"]] == ["Concrete block",
+                                              "Gypsum plaster"]
+    history.undo()
+    assert bim_walls.type_of(link, _id(scene.groups[0])) == kind
+    # Only one of them: a type of its own.
+    history.execute(bim_walls.new_type("Block", layers,
+                                       [_id(scene.groups[0])]))
+    assert bim_walls.type_of(link, _id(scene.groups[1])) == kind
+    history.execute(bim_walls.set_type([_id(scene.groups[0])], kind["id"]))
+    assert bim_walls.count(link, kind["id"]) == 2
+
+
+def test_a_wall_split_keeps_its_paint_on_both(model):
+    scene, history = model
+    wall = scene.groups[0]
+    for f in wall.mesh.faces:
+        if f.normal().y() > 0.9:
+            f.attrs.update(color=(1.0, 0.0, 0.0), mat="Mine")
+    assert history.execute(bim_walls.split(scene.bim, _id(wall), (2, 0.4)))
+    assert _walls(scene) == [[0, 0, 2, 0], [2, 0, 5, 0]]
+    m = bim_walls.measure(scene.bim, [_id(g) for g in scene.groups])
+    assert dict(m["painted"])["Mine"] == pytest.approx(5 * 2.85, abs=1e-2)
+    history.undo()
+    assert _walls(scene) == [[0, 0, 5, 0]] and scene.groups == [wall]
+
+
+def test_a_wall_let_go_is_a_plain_group(model):
+    scene, history = model
+    wall = scene.groups[0]
+    history.execute(bim_walls.let_go([wall]))
+    assert _id(wall) is None and not _walls(scene) and wall in scene.groups
+    history.undo()
+    assert _id(wall) and _walls(scene) == [[0, 0, 5, 0]]
+
+
+def test_cut_and_pasted_a_wall_is_a_wall_again(model):
+    scene, history = model
+    wall = scene.groups[0]
+    clip = copy_group(wall)
+    history.execute(DeleteGroupCommand(wall))
+    history.execute(InsertGroupCommand(copy_group(clip, QVector3D(1, 2, 0))))
+    assert _walls(scene) == [[1, 2, 6, 2]] and not history.notices
+    history.execute(InsertGroupCommand(copy_group(clip,
+                                                  QVector3D(0, 5, 2.85))))
+    assert _walls(scene) == [[0, 5, 5, 5], [1, 2, 6, 2]]
+    assert _box(scene.groups[-1])[2] == 3.05
+    history.undo()
+    history.undo()
+    history.undo()
+    assert _walls(scene) == [[0, 0, 5, 0]]
+
+
+def test_a_component_with_a_wall_has_one_in_each_copy(model):
+    from PySide6.QtGui import QMatrix4x4
+    from core.group import Group
+    scene, history = model
+    wall = scene.groups.pop()
+    room = Group(name="Room")
+    room.adopt([wall])
+    room.component = True
+    scene.groups.append(room)
+    history.execute(MoveGroupCommand(room, QVector3D(0, 1, 0)))
+    assert _walls(scene) == [[0, 1, 5, 1]]
+    twin = copy_group(room)
+    twin.xform = QMatrix4x4()
+    twin.xform.translate(0, 7, 0)
+    history.execute(InsertGroupCommand(twin))
+    assert _walls(scene) == [[0, 1, 5, 1], [0, 7, 5, 7]]
+    assert _id(room.children[0]) != _id(twin.children[0])
+    assert not history.notices
+    history.undo()
+    assert _walls(scene) == [[0, 1, 5, 1]]
 
 
 # ---- the tool ----------------------------------------------------------------
@@ -412,6 +595,6 @@ def test_the_open_floor_plan_says_the_level(tool, model):
 def test_a_wall_that_fails_ends_the_chain_and_says_why(tool, monkeypatch):
     wall, viewport, at = tool
     at("on_click", 0, 2)
-    monkeypatch.setattr(bim_link, "_wall_type", lambda *_a: 1 / 0)
+    monkeypatch.setattr(bim_walls, "current_type", lambda *_a: 1 / 0)
     at("on_click", 5, 2)
     assert "division" in viewport.said[-1] and wall.start_point is None

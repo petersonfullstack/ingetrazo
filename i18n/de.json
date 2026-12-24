@@ -5562,5 +5562,7 @@
  "Ukrainian translation of the interface. The request for hinges.": "Ukrainische Übersetzung der Oberfläche. Die Anfrage nach Scharnieren.",
  "Hold and drag: the ground goes level with the point where you pressed.": "Halten und ziehen: Das Gelände wird auf die Höhe des angeklickten Punkts geebnet.",
  "Hold and drag over the ground to smooth it.": "Halten und über das Gelände ziehen, um es zu glätten.",
- "Press on a contour line and drag it.": "Auf eine Höhenlinie drücken und sie ziehen."
+ "Press on a contour line and drag it.": "Auf eine Höhenlinie drücken und sie ziehen.",
+ "Click the point where the wall divides.": "Klicken Sie auf den Punkt, an dem sich die Wand teilt.",
+ "Click a modelled block to turn it into walls.": "Klicken Sie auf einen modellierten Block, um ihn in Wände umzuwandeln."
 }

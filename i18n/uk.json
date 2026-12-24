@@ -5570,5 +5570,7 @@
  "Ukrainian translation of the interface. The request for hinges.": "Переклад інтерфейсу українською. Запит на завіси.",
  "Hold and drag: the ground goes level with the point where you pressed.": "Утримуйте й ведіть: земля вирівнюється за точкою натискання.",
  "Hold and drag over the ground to smooth it.": "Утримуйте й ведіть по землі, щоб згладити її.",
- "Press on a contour line and drag it.": "Натисніть на горизонталь і перетягніть її."
+ "Press on a contour line and drag it.": "Натисніть на горизонталь і перетягніть її.",
+ "Click the point where the wall divides.": "Клацніть точку, у якій ділиться стіна.",
+ "Click a modelled block to turn it into walls.": "Клацніть змодельований блок, щоб перетворити його на стіни."
 }

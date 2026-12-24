@@ -83,7 +83,7 @@ from tools.terrain import (TerrainDetailTool,
 from tools.tape import TapeMeasureTool
 from tools.text import TextTool
 from tools.move import MoveTool
-from tools.wall import WallTool
+from tools.wall import ConvertWallTool, SplitWallTool, WallTool
 from tools.rotate import RotateTool
 from tools.scale import ScaleTool
 from tools.fillet import FilletTool
@@ -834,6 +834,8 @@ class MainWindow(QMainWindow):
             # Topography: ground out of triangles, and pushing it
             # up and down (tools/terrain.py, core/terrain_mesh.py).
             "wall": WallTool(),
+            "wall_convert": ConvertWallTool(),
+            "wall_split": SplitWallTool(),
             "terrain_grid": TerrainGridTool(),
             "terrain_contours": TerrainFromContoursTool(),
             "terrain_points": TerrainFromPointsTool(),
@@ -1962,7 +1964,8 @@ class MainWindow(QMainWindow):
             # Topography's tools (TOOLBARS_HIDDEN_BY_DEFAULT).
             ("terrain", tr("Terrain"), list(TERRAIN_TOOLS)),
             # The BIM engine's elements (core/bim_link.py).
-            ("architecture", tr("Architecture"), ["wall"]),
+            ("architecture", tr("Architecture"),
+             ["wall", "wall_convert", "wall_split"]),
         ]
         for oname, title, keys in layout:
             tb = self._new_toolbar(title, oname)
@@ -3103,9 +3106,12 @@ class MainWindow(QMainWindow):
         shapes_menu.menuAction().setProperty("source_text", "Shapes")
         for key in ("rectangle", "rotated_rect", "circle", "polygon"):
             shapes_menu.addAction(self._tool_actions[key])
-        draw_menu.addSeparator()
-        draw_menu.addAction(self._tool_actions["wall"])
         self._build_topography_menu(menubar)
+        # Architecture: what the BIM engine keeps (core/bim_link.py).
+        building_menu = menubar.addMenu(tr("Architecture"))
+        building_menu.menuAction().setProperty("source_text", "Architecture")
+        for key in ("wall", "wall_convert", "wall_split"):
+            building_menu.addAction(self._tool_actions[key])
 
         # Tools menu (select/modify/measure — drawing lives in Draw)
         tools_menu = menubar.addMenu(tr("Tools"))
@@ -6568,6 +6574,7 @@ class MainWindow(QMainWindow):
         self._tool_label.setText(tr("Tool: {name}", name=tr(tool.name)))
         self._refresh_vcb()
         self._update_status_hint()
+        self.tray.refresh_walls()
         # Select is where Repeat is pressed FROM, and the two tools entered
         # from a right-click need the face or group that click was on.
         if key not in ("select", "texture_position", "change_axes",
@@ -8850,6 +8857,16 @@ class MainWindow(QMainWindow):
                         tr("Save to My Library…"),
                         lambda d=definition:
                             self.save_component_to_library(d))
+            from core import bim_walls
+            if bim_walls.selected(self.viewport.scene):
+                menu.addAction(tool_icon("wall_split"), tr("Split Wall"),
+                               lambda: self._activate_tool("wall_split"))
+                menu.addAction(tr("Let go of the BIM"),
+                               self.tray.walls._let_go)
+            else:
+                menu.addAction(tool_icon("wall_convert"),
+                               tr("Turn into Walls"),
+                               lambda: self._activate_tool("wall_convert"))
             # Cut Opening (#1272): a window or a door opens its own hole in
             # the wall it sits on, and the hole follows it.
             from core.openings import cutting_targets, wants_opening

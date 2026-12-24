@@ -1851,6 +1851,33 @@ def _wall(p, ink):
                              QPointF(38.5, 22.4), QPointF(34.5, 25)]))
 
 
+def _wall_convert(p, ink):
+    """Architecture ▸ Turn into Walls: a plain block, dashed, and the
+    accent arrow into the wall that takes its place."""
+    _guide(p, ink, (5, 14), (19, 14))
+    _guide(p, ink, (19, 14), (19, 34))
+    _guide(p, ink, (19, 34), (5, 34))
+    _guide(p, ink, (5, 34), (5, 14))
+    p.setBrush(Qt.NoBrush)
+    p.drawRect(QRectF(33, 9, 10, 30))
+    p.drawLine(QPointF(36.3, 9), QPointF(36.3, 39))
+    p.drawLine(QPointF(39.7, 9), QPointF(39.7, 39))
+    p.setPen(_Pen(_accent(), 2.6))
+    p.drawLine(QPointF(22, 24), QPointF(30, 24))
+    p.drawPolyline(QPolygonF([QPointF(26.5, 20.5), QPointF(30, 24),
+                              QPointF(26.5, 27.5)]))
+
+
+def _wall_split(p, ink):
+    """Architecture ▸ Split Wall: a wall in elevation and the accent line
+    that parts it."""
+    p.setBrush(Qt.NoBrush)
+    p.drawRect(QRectF(5, 14, 15, 20))
+    p.drawRect(QRectF(28, 14, 15, 20))
+    p.setPen(_Pen(_accent(), 2.6))
+    p.drawLine(QPointF(24, 7), QPointF(24, 41))
+
+
 def _north(p, ink):
     """Tools ▸ North: a compass circle, its arrow in the accent colour
     pointing up, and the N above it."""
@@ -3840,6 +3867,7 @@ _DRAW = {
     "text": _text, "text3d": _text3d,
     "eraser": _eraser, "tape": _tape, "protractor": _protractor,
     "north": _north, "wall": _wall,
+    "wall_convert": _wall_convert, "wall_split": _wall_split,
     "guide_point": _guide_point,
     "section": _section, "section_box": _section_box,
     "section_box_cut": _section_box_cut,
@@ -4122,6 +4150,8 @@ _CURSOR_HOTSPOTS = {
     "protractor": (24, 24),         # the protractor's vertex
     "north": (24, 28),              # the compass centre
     "wall": (6, 35),                # the wall's near corner
+    "wall_convert": (12, 24),       # inside the block
+    "wall_split": (24, 24),         # on the parting line
     "guide_point": (24, 24),        # the cross: where the point goes
     "terrain_grid": (8, 33),        # the first corner
     "terrain_deform": (24, 14),      # the top of the mound

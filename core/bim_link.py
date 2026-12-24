@@ -28,6 +28,8 @@ from __future__ import annotations
 import base64
 import json
 import math
+import weakref
+from collections import deque
 from concurrent.futures import Future
 from threading import Thread
 
@@ -51,11 +53,17 @@ LEAST_STOREY = 1.8
 #: Two shapes closer than this (metres) are the same, near the origin.
 SAME = 2e-4
 
+#: Every document's link: an element pasted from another one is copied from
+#: it. The last ones loaded are kept a while, though their scene is gone: a
+#: document inserted in another is read into a scene of passage.
+_links: weakref.WeakSet = weakref.WeakSet()
+_loaded: deque = deque(maxlen=4)
+
 
 def of(scene) -> "BimLink":
     """The document's link, made when it has none."""
     if scene.bim is None:
-        scene.bim = BimLink()
+        scene.bim = BimLink(scene)
     return scene.bim
 
 
@@ -64,8 +72,9 @@ def attach(scene, files: dict | None) -> None:
     :meth:`BimLink.files` (None: without any)."""
     close(scene)
     if files:
-        scene.bim = BimLink()
+        scene.bim = BimLink(scene)
         scene.bim.adopt(scene, files)
+        _loaded.append(scene.bim)
 
 
 def release(scene) -> None:
@@ -94,7 +103,11 @@ def follow(scene, cmd) -> tuple:
     if isinstance(cmd, BimCommand):
         return [], None
     if link is None or not link.has_project:
-        return _strangers(scene)
+        from core.group import Group
+        if not any(True for _g in _marked(
+                [g for g in scene.selection if isinstance(g, Group)])):
+            return [], None
+        link = of(scene)                  # an element pasted in: the first
     renames = list(_renames(cmd))
     found = link.compare(scene)
     if not (renames or found or link.levels_changed(scene)):
@@ -111,20 +124,6 @@ def follow(scene, cmd) -> tuple:
     return [step], found.notice
 
 
-def _strangers(scene) -> tuple:
-    """Elements of another document, pasted or inserted in one with no BIM
-    project: plain groups here."""
-    from core.group import Group
-    from core.history import SetGroupExtCommand
-    made = []
-    for top in [g for g in scene.selection if isinstance(g, Group)]:
-        for group, _matrix, _free in _marked([top]):
-            made.append(SetGroupExtCommand(group, KEY, None))
-            made[-1].do(scene)
-    return made, (tr("An object of another project: it is a plain group "
-                     "here") if made else None)
-
-
 def _renames(cmd):
     """``(old name, new name)`` of the materials ``cmd`` renamed."""
     from core.history import CompoundCommand, RestampMaterialCommand
@@ -139,9 +138,13 @@ def _renames(cmd):
 def steps_of(cmd):
     """The :class:`BimCommand` that go with ``cmd``, in the order they ran:
     its own followers and those of the edit session it absorbed."""
-    from core.history import ReshareDefinitionCommand, ReshareInstanceCommand
+    from core.history import (CompoundCommand, ReshareDefinitionCommand,
+                              ReshareInstanceCommand)
     if isinstance(cmd, (ReshareDefinitionCommand, ReshareInstanceCommand)):
         for c in cmd.inner:
+            yield from steps_of(c)
+    elif isinstance(cmd, CompoundCommand):
+        for c in cmd.commands:
             yield from steps_of(c)
     if isinstance(cmd, BimCommand):
         yield cmd
@@ -233,10 +236,12 @@ def _mesh_of(parts, look):
     return mesh
 
 
-def _carry_paint(old, new, before, after, look) -> None:
-    """What the user painted on ``old`` stays on ``new``: a face takes the
-    paint of the one it stood on, where that is not what the engine gives.
-    ``before`` and ``after`` are the meshes' matrices."""
+def carry_paint(old, new, before, given, own=None) -> None:
+    """What the user painted on ``old`` (its matrix ``before``) stays on
+    ``new``, in the world: a face takes the paint of the one it stood on.
+    ``given`` names the materials the engine had put there, which are no
+    paint; ``own`` is the paint of the old group itself."""
+    from core.materials import effective_attrs
     paints = ("color", "texture", "opacity", "mat")
 
     def laid(mesh, matrix):
@@ -247,21 +252,22 @@ def _carry_paint(old, new, before, after, look) -> None:
                 pts = pts @ m[:3, :3].T + m[:3, 3]
             n = np.cross(pts - pts[0], np.roll(pts, -1, 0) - pts[0]).sum(0)
             yield f, pts, n / (np.linalg.norm(n) or 1.0)
-    given = [{k: a.get(k) for k in paints} for a in look]
-    painted = [(f, p, n) for f, p, n in laid(old, before)
-               if {k: f.attrs.get(k) for k in paints} not in given]
+    painted = []
+    for f, p, n in laid(old, before):
+        attrs = effective_attrs(dict(f.attrs), own)
+        if attrs.get("mat") not in given and any(k in attrs for k in paints):
+            painted.append((attrs, p, n))
     if not painted:
         return
-    for f, pts, n in laid(new, after):
+    for f, pts, n in laid(new, None):
         middle = pts.mean(0)
-        for g, was, m in painted:
+        for attrs, was, m in painted:
             if (n @ m > 0.9999 and abs((was[0] - middle) @ n) < 1e-3
                     and (was.min(0) - 1e-3 <= middle).all()
                     and (middle <= was.max(0) + 1e-3).all()):
                 for k in paints:
                     f.attrs.pop(k, None)
-                f.attrs.update({k: g.attrs[k] for k in paints
-                                if k in g.attrs})
+                f.attrs.update({k: attrs[k] for k in paints if k in attrs})
                 break
 
 
@@ -271,13 +277,19 @@ class BimCommand(Command):
     """``work(link, scene)`` — calls of :meth:`BimLink.run` — as one step of
     the engine and of the history. What ``work`` returned is ``result``."""
 
-    def __init__(self, work) -> None:
+    def __init__(self, work, then=None) -> None:
         self._work = work
+        #: ``then(link, scene, step)`` once its groups are drawn, for what
+        #: the engine does not know of them: their paint, their layer.
+        self._then = then
         self.result = None
         #: Whether the engine has a step for it: a change of nothing has none.
         self._stepped = False
         #: ``(group, before, after)`` of each group it changed.
         self._changes: list = []
+        #: ``(instance, children before, after)`` of the component copies
+        #: that took walls of their own.
+        self._parts: list = []
         self._materials: tuple = ()
         #: The elements the model showed before and after it.
         self._shown: list = []
@@ -291,6 +303,8 @@ class BimCommand(Command):
         if self._stepped:
             link.step("doc.redo")
         scene.materials.update(self._materials)
+        for holder, _before, after in self._parts:
+            holder.children = list(after)
         for group, before, after in self._changes:
             _put(scene, group, before, after)
         link.show_again(self._shown[1])
@@ -302,6 +316,8 @@ class BimCommand(Command):
             link.step("doc.undo")
         for group, before, after in reversed(self._changes):
             _put(scene, group, after, before)
+        for holder, before, _after in self._parts:
+            holder.children = list(before)
         for name, _material in self._materials:
             scene.materials.pop(name, None)
         link.show_again(self._shown[0])
@@ -333,9 +349,9 @@ class _Shown:
     """An element as the model shows it: its group, and what that was like
     when the engine last drew it or was told of it."""
 
-    __slots__ = ("mark", "group", "key", "points", "size")
+    __slots__ = ("mark", "group", "key", "points", "size", "given")
 
-    def __init__(self, mark, group, matrix) -> None:
+    def __init__(self, mark, group, matrix, given=()) -> None:
         #: The ``{"id": …}`` its group carries: an id may be another after
         #: the engine started again.
         self.mark = mark
@@ -343,6 +359,8 @@ class _Shown:
         self.seen(matrix)
         self.points = _points(group.mesh, matrix)
         self.size = _size(group.mesh)
+        #: The materials the engine gave its faces: any other is paint.
+        self.given = list(given)
 
     def seen(self, matrix) -> None:
         self.key = _place_key(self.group, matrix)
@@ -358,20 +376,25 @@ def _place_key(group, matrix):
 
 
 class _Found:
-    """What :meth:`BimLink.compare` found: ``gone`` ids, ``moved`` and
-    ``copies`` as ``(group, matrix, id, way)``, and ``loose`` groups as
-    ``(group, id)``, the id None for one the engine keeps."""
+    """What :meth:`BimLink.compare` found: ``gone`` ids; ``moved``,
+    ``copies`` and ``pasted`` as ``(group, matrix, id, way)``; ``shared``,
+    the copies that are one same group in another copy of a component, as
+    ``(holder, group, matrix, id, way)``; and ``loose`` groups as ``(group,
+    id)``, the id None for one the engine keeps."""
 
     def __init__(self) -> None:
-        self.gone, self.moved, self.copies, self.loose = [], [], [], []
-        self.notice = None
+        self.gone, self.moved, self.copies, self.pasted = [], [], [], []
+        self.shared, self.loose, self.notice = [], [], None
 
     def __bool__(self) -> bool:
-        return bool(self.gone or self.moved or self.copies or self.loose)
+        return any((self.gone, self.moved, self.copies, self.pasted,
+                    self.shared, self.loose))
 
 
 class BimLink:
-    def __init__(self) -> None:
+    def __init__(self, scene) -> None:
+        #: The document it is of, while that is open.
+        self.home = weakref.ref(scene)
         #: The project the journal starts from (None: a new one), and as
         #: last read or written.
         self._opened: bytes | None = None
@@ -400,6 +423,10 @@ class BimLink:
         #: What :meth:`catch_up` has to do to the groups, once the engine
         #: took its part.
         self._after = None
+        #: ``{id: (clip, _Shown)}`` of the elements taken away, for one cut
+        #: and pasted back.
+        self._cut: dict = {}
+        _links.add(self)
 
     # ---- the engine -----------------------------------------------------------
     @property
@@ -530,6 +557,31 @@ class BimLink:
         _read(self.nodes, self._engine.diffs)
         return out
 
+    def ask(self, query: str, **args):
+        """One of the engine's queries."""
+        self.ready()
+        return self._engine.call("doc.query", name=query, args=args)
+
+    def quantities(self, ids: list) -> dict:
+        """``{id: its quantity sets}``."""
+        self.ready()
+        out: dict = {}
+        for k in range(0, len(ids), 100):
+            out.update(self._engine.call("quantities.many",
+                                         ids=ids[k:k + 100]))
+        return out
+
+    def warmed(self) -> bool:
+        """Whether :meth:`asleep` answers at once: the engine :meth:`warm`
+        sent for came up, or could not."""
+        return self.awake or (self._starting is not None
+                              and self._starting.done())
+
+    @property
+    def awake(self) -> bool:
+        """Whether the engine answers at once, without being started."""
+        return self._engine is not None and self._engine.alive
+
     def step(self, method: str) -> None:
         """The engine's undo or redo of one step."""
         self.ready()
@@ -550,6 +602,7 @@ class BimLink:
                 *(i for _g, i in found.loose if i in self.shown)]
         state = {"levels": self.level_ids, "wall_type": self.wall_type,
                  "synced": self._synced,
+                 "given": {i: s.given for i, s in self.shown.items()},
                  # Elements the engine has not followed yet.
                  "late": {i: [self.shown[i].points.tolist(),
                               self.shown[i].size] for i in late}}
@@ -582,11 +635,12 @@ class BimLink:
         self._journal = state.get("calls", [])
         self._stale = bool(self._journal)
         late = state["late"]
-        for group, matrix, _free in _marked(scene.groups):
+        for group, matrix, _holder in _marked(scene.groups):
             mark = group.ext[KEY]
             self._marks.append(mark)
             if mark["id"] not in self.shown:
-                self.shown[mark["id"]] = _Shown(mark, group, matrix)
+                self.shown[mark["id"]] = _Shown(
+                    mark, group, matrix, state["given"].get(mark["id"], ()))
         for i, (points, size) in late.items():
             shown = self.shown.get(i)
             if shown is None:                 # erased, and it was not told
@@ -636,6 +690,8 @@ class BimLink:
             self._after = None
         for i, drawing in drawn.items():
             self._show(scene, step, i, drawing)
+        if step._then is not None:
+            step._then(self, scene, step)
         step._shown = [shown, list(self.shown.values())]
         step._materials = tuple((n, m) for n, m in scene.materials.items()
                                 if n not in known)
@@ -654,6 +710,12 @@ class BimLink:
         ours = set(self.level_ids.values())
         return next((s["id"] for s in _storeys(self.nodes) if s["id"] in ours
                      and s["z"] >= storey["z"] + LEAST_STOREY), None)
+
+    def level_at(self, z: float) -> str | None:
+        """The document's level at exactly ``z``."""
+        ours = set(self.level_ids.values())
+        return next((s["id"] for s in _storeys(self.nodes) if s["id"] in ours
+                     and abs(s["z"] - z) < 1e-3), None)
 
     def levels_changed(self, scene) -> bool:
         wanted = _wanted_levels(scene)
@@ -743,8 +805,8 @@ class BimLink:
         if mine is not None:
             return mine.face_attrs()
         color = part["color"].lstrip("#")
-        return {"color": tuple(int(color[k:k + 2], 16) / 255
-                               for k in (0, 2, 4))}
+        return {"mat": name, "color": tuple(int(color[k:k + 2], 16) / 255
+                                            for k in (0, 2, 4))}
 
     def _show(self, scene, step: BimCommand, i: str, drawing) -> None:
         from core.bim import tag_group
@@ -776,12 +838,13 @@ class BimLink:
             inside = _parent_matrix(scene, group)
             old = (group.xform if inside is None else
                    inside if group.xform is None else inside * group.xform)
-            _carry_paint(group.mesh, mesh, old, None, looks.values())
+            carry_paint(group.mesh, mesh, old, shown.given)
             if inside is not None:
                 from core.group import transformed_mesh
                 mesh = transformed_mesh(mesh, inside.inverted()[0])
             group.mesh, group.xform = mesh, None
-        self.shown[i] = _Shown(mark, group, _parent_matrix(scene, group))
+        self.shown[i] = _Shown(mark, group, _parent_matrix(scene, group),
+                               sorted({a["mat"] for a in looks.values()}))
         step._changes.append((group, before, _state(scene, group)))
 
     # ---- following ------------------------------------------------------------
@@ -789,40 +852,42 @@ class BimLink:
         """What the model did to the elements that the engine does not know
         yet."""
         out, found = _Found(), {}
-        for group, matrix, free in _marked(scene.groups):
+        for group, matrix, holder in _marked(scene.groups):
             found.setdefault(element_id(group), []).append(
-                (group, matrix, free))
+                (group, matrix, holder))
         out.gone = [i for i in self.shown if i not in found]
-        by_hand = tr("Edited as a plain group: it is out of the BIM tables "
-                     "now")
         for i, groups in found.items():
             shown = self.shown.get(i)
             if shown is None:
-                out.loose += [(g, None) for g, _m, _f in groups]
-                out.notice = tr("An object of another project: it is a "
-                                "plain group here")
+                source = _source(i)
+                for group, matrix, _holder in groups:
+                    way = source and _way(source[1], group, matrix)
+                    if way:
+                        out.pasted.append((group, matrix, i, way))
+                    else:
+                        out.loose.append((group, None))
+                        out.notice = tr("An object of another project: it "
+                                        "is a plain group here")
                 continue
-            within = [g for g, _m, free in groups if not free]
-            if within:
-                # An element stands in one place; a component in many.
-                groups = [x for x in groups if x[2]]
-                out.loose += [(g, None if groups else i) for g in
-                              {id(g): g for g in within}.values()]
-                out.notice = tr("Part of a component: it is out of the BIM "
-                                "tables now")
-                if not groups:
-                    continue
-            own = next((g for g, _m, _f in groups if g is shown.group),
+            own = next((g for g, _m, _h in groups if g is shown.group),
                        groups[0][0])
-            for group, matrix, _free in groups:
-                if (group is shown.group
+            seen: set = set()
+            for group, matrix, holder in groups:
+                again = id(group) in seen
+                # In two places of one holder, or under a holder that is
+                # itself in two: nothing to tell them apart by.
+                twice = (id(group), id(holder)) in seen
+                seen |= {id(group), (id(group), id(holder))}
+                if (group is shown.group and not again
                         and _place_key(group, matrix) == shown.key):
                     continue
-                way = (rigid(shown.points, _points(group.mesh, matrix))
-                       if _size(group.mesh) == shown.size else None)
-                if way is None:
+                way = _way(shown, group, matrix)
+                if again and way and not twice:
+                    out.shared.append((holder, group, matrix, i, way))
+                elif way is None or again:
                     out.loose.append((group, i if group is own else None))
-                    out.notice = by_hand
+                    out.notice = tr("Edited as a plain group: it is out of "
+                                    "the BIM tables now")
                 elif group is not own:
                     out.copies.append((group, matrix, i, way))
                 elif group is shown.group and _still(way):
@@ -840,11 +905,19 @@ class BimLink:
                     self.run("material.update", id=i, name=new)
         # Copies first: they are taken from where the engine has the
         # original, which may have moved too.
-        made = [(group, matrix, self._transform(i, way, copy=True))
+        made = [(group, matrix, self._transform(i, way, copy=True), i)
                 for group, matrix, i, way in found.copies]
+        made += [(group, matrix, self._paste(i, way), None)
+                 for group, matrix, i, way in found.pasted]
+        parts = [(holder, group, matrix, self._transform(i, way, copy=True),
+                  i) for holder, group, matrix, i, way in found.shared]
         for _group, _matrix, i, way in found.moved:
             if not _still(way):
                 self._transform(i, way)
+        for i in found.gone:
+            if i in self.nodes:
+                self._cut[i] = (self.ask("clip.copy", ids=[i])["text"],
+                                self.shown[i])
         dead = dict.fromkeys(found.gone + [i for _g, i in found.loose
                                            if i is not None])
         if dead:
@@ -859,17 +932,57 @@ class BimLink:
                     self._marks.append(mark)
                 group.ext = group.ext or None
                 step._changes.append((group, before, _state(scene, group)))
-            for i in dead:
-                del self.shown[i]
-            for group, _i in found.loose:
-                marked(group, None)
-            for group, matrix, i in made:
+
+            def given(i):
+                return self.shown[i].given if i in self.shown else ()
+            for holder, group, matrix, i, was in parts:
+                # This copy of the component gets a wall of its own; the
+                # rest of it stays shared.
+                from core.group import copy_group
+                mine = copy_group(group)
+                mark = {"id": i}
+                self._marks.append(mark)
+                mine.ext = {**(mine.ext or {}), KEY: mark}
+                before = list(holder.children)
+                holder.children = [mine if c is group else c for c in before]
+                step._parts.append((holder, before, list(holder.children)))
+                self.shown[i] = _Shown(mark, mine, matrix, given(was))
+            for group, matrix, i, was in made:
                 mark = {"id": i}
                 marked(group, mark)
-                self.shown[i] = _Shown(mark, group, matrix)
+                self.shown[i] = _Shown(mark, group, matrix, given(was))
             for group, matrix, i, _way in found.moved:
-                self.shown[i] = _Shown(group.ext[KEY], group, matrix)
+                self.shown[i] = _Shown(group.ext[KEY], group, matrix,
+                                       given(i))
+            for group, _i in found.loose:
+                marked(group, None)
+            for i in dead:
+                del self.shown[i]
         self._after = after
+
+    def _paste(self, i: str, way) -> str:
+        """The element ``i`` of another document, or one cut from this one,
+        made here and taken where its group stands."""
+        clip, shown = _source(i)
+        low = float(shown.points[:, 2].min())
+        z = low + way[2][2]
+        made = self.run("clip.paste", text=clip(), storeys="active",
+                        storeyId=self.storey_at(self.home(), z)["id"])["ids"][0]
+        # On another level it stands at another height: brought to its own.
+        here = min(float(part["positions"][2::3].min())
+                   for d in self._engine.diffs for r in d["render"]
+                   if r["nodeId"] == made for part in r["parts"])
+        angle, center, (x, y, _z) = way
+        return self._transform(made, (angle, center,
+                                      (x, y, round(z - here, 5))))
+
+    def _clip(self, i: str) -> str:
+        """The element as text another project can take in."""
+        text = self.ask("clip.copy", ids=[i])["text"]
+        home = self.home()
+        if home is None or home.bim is not self:
+            self.close()                  # woken for this alone
+        return text
 
     def _transform(self, i: str, way, copy: bool = False) -> str:
         """The element turned and shifted by ``way``, or a copy of it; the
@@ -888,6 +1001,25 @@ class BimLink:
         return i
 
 
+def _source(i: str):
+    """``(its clip as a call, its _Shown)`` of an element known to any
+    document's link; None for one nobody knows."""
+    for link in list(_links):
+        if i in link._cut:
+            text, shown = link._cut[i]
+            return (lambda: text), shown
+        if i in link.shown:
+            return (lambda: link._clip(i)), link.shown[i]
+    return None
+
+
+def _way(shown: _Shown, group, matrix):
+    """How ``group`` stands from where ``shown`` stood (:func:`rigid`); None
+    when it is no longer the same shape."""
+    return (rigid(shown.points, _points(group.mesh, matrix))
+            if _size(group.mesh) == shown.size else None)
+
+
 def _still(way) -> bool:
     return abs(way[0]) < 1e-4 and max(map(abs, way[2])) < SAME
 
@@ -900,6 +1032,13 @@ def _read(nodes: dict, diffs) -> dict:
         for n in d.get("nodes") or ():
             nodes[n["id"]] = n
         for i in d.get("removedNodes") or ():
+            nodes.pop(i, None)
+        # What ties them: a wall to its type, a type to its layers.
+        for r in d.get("relations") or ():
+            nodes[r["id"]] = {"type": r["class"], "name": "", "props": {},
+                              "relating": r["relating"],
+                              "related": r["related"]}
+        for i in d.get("removedRelations") or ():
             nodes.pop(i, None)
         for r in d.get("render") or ():
             drawn[r["nodeId"]] = r
@@ -944,18 +1083,18 @@ def _hex(color) -> str:
                          for c in color[:3])
 
 
-def _marked(groups, base=None, free=True):
-    """``(group, world matrix, free)`` of every group among ``groups`` that
-    shows an element, however deep; ``free`` False in a component."""
+def _marked(groups, base=None, holder=None):
+    """``(group, world matrix, holder)`` of every group among ``groups``
+    that shows an element, however deep; ``holder`` is what it is directly
+    in, None at the top."""
     for group in groups:
         matrix = group.xform
         if base is not None:
             matrix = base if matrix is None else base * matrix
-        alone = free and not group.is_component()
         if element_id(group) is not None:
-            yield group, matrix, alone
+            yield group, matrix, holder
         if group.children:
-            yield from _marked(group.children, matrix, alone)
+            yield from _marked(group.children, matrix, group)
 
 
 def _parent_matrix(scene, group):
@@ -966,45 +1105,3 @@ def _parent_matrix(scene, group):
             if group in (getattr(holder, "children", None) or ()):
                 return matrix
     return None
-
-
-# ---- Walls -------------------------------------------------------------------
-
-#: The wall a document starts with: name, colour and thickness (metres) of
-#: each layer from one side to the other; the core is the thickest.
-WALL_LAYERS = (("Paint coat", (0.96, 0.95, 0.93), 0.001),
-               ("Cement plaster", (0.82, 0.80, 0.76), 0.019),
-               ("Cement roughcast", (0.62, 0.61, 0.59), 0.005),
-               ("Ceramic brick", (0.72, 0.42, 0.29), 0.15),
-               ("Cement roughcast", (0.62, 0.61, 0.59), 0.005),
-               ("Cement plaster", (0.82, 0.80, 0.76), 0.019),
-               ("Paint coat", (0.96, 0.95, 0.93), 0.001))
-
-
-def _wall_type(link: BimLink, scene) -> str:
-    """The project's wall type of :data:`WALL_LAYERS`, made when it has
-    none."""
-    if link.wall_type not in link.nodes:
-        core = max(t for _n, _c, t in WALL_LAYERS)
-        layers = []
-        for name, color, thickness in WALL_LAYERS:
-            link.material(scene, tr(name), color)
-            layers.append({"material": tr(name), "thickness": thickness,
-                           "core": thickness == core})
-        link.wall_type = link.run("architecture.createWallType",
-                                  name=tr("Wall 20 cm"), layers=layers)["id"]
-    return link.wall_type
-
-
-def add_wall(a, b, z: float) -> BimCommand:
-    """A wall from ``a`` to ``b`` (x, y) on the level at ``z``, up to the
-    next one."""
-    def work(link, scene):
-        storey = link.storey_at(scene, z)
-        top = link.top_of(storey)
-        return link.run("architecture.addWall", storeyId=storey["id"],
-                        typeId=_wall_type(link, scene), x1=a[0], y1=a[1],
-                        x2=b[0], y2=b[1],
-                        **({"top": top} if top else
-                           {"top": "unconnected", "height": TOP_HEIGHT}))
-    return BimCommand(work)

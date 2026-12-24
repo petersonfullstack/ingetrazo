@@ -5561,5 +5561,7 @@
  "Ukrainian translation of the interface. The request for hinges.": "Interfazearen ukrainera itzulpena. Gontzen eskaera.",
  "Hold and drag: the ground goes level with the point where you pressed.": "Eutsi eta arrastatu: lurra sakatu duzun puntuarekin berdintzen da.",
  "Hold and drag over the ground to smooth it.": "Eutsi eta arrastatu lurraren gainean leuntzeko.",
- "Press on a contour line and drag it.": "Sakatu sestra-kurba baten gainean eta arrastatu."
+ "Press on a contour line and drag it.": "Sakatu sestra-kurba baten gainean eta arrastatu.",
+ "Click the point where the wall divides.": "Egin klik horma zatitzen den puntuan.",
+ "Click a modelled block to turn it into walls.": "Egin klik modelatutako bloke batean horma bihurtzeko."
 }

@@ -5561,5 +5561,7 @@
  "Ukrainian translation of the interface. The request for hinges.": "Traducere ucraineană a interfeței. Cererea pentru balamale.",
  "Hold and drag: the ground goes level with the point where you pressed.": "Țineți apăsat și trageți: terenul se nivelează la punctul în care ați apăsat.",
  "Hold and drag over the ground to smooth it.": "Țineți apăsat și trageți peste teren pentru a-l netezi.",
- "Press on a contour line and drag it.": "Apăsați pe o curbă de nivel și trageți-o."
+ "Press on a contour line and drag it.": "Apăsați pe o curbă de nivel și trageți-o.",
+ "Click the point where the wall divides.": "Faceți clic pe punctul în care se împarte peretele.",
+ "Click a modelled block to turn it into walls.": "Faceți clic pe un bloc modelat pentru a-l transforma în pereți."
 }

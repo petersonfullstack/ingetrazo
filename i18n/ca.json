@@ -5564,5 +5564,7 @@
  "Ukrainian translation of the interface. The request for hinges.": "Traducció a l'ucraïnès de la interfície. La petició de les frontisses.",
  "Hold and drag: the ground goes level with the point where you pressed.": "Mantén premut i arrossega: el terreny s'anivella amb el punt on has premut.",
  "Hold and drag over the ground to smooth it.": "Mantén premut i arrossega sobre el terreny per suavitzar-lo.",
- "Press on a contour line and drag it.": "Prem sobre una corba de nivell i arrossega-la."
+ "Press on a contour line and drag it.": "Prem sobre una corba de nivell i arrossega-la.",
+ "Click the point where the wall divides.": "Feu clic al punt on es divideix la paret.",
+ "Click a modelled block to turn it into walls.": "Feu clic en un bloc modelat per convertir-lo en parets."
 }

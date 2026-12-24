@@ -5565,5 +5565,7 @@
  "Ukrainian translation of the interface. The request for hinges.": "Terjemahan antarmuka ke bahasa Ukraina. Permintaan engsel.",
  "Hold and drag: the ground goes level with the point where you pressed.": "Tahan dan seret: tanah menjadi rata dengan titik yang Anda tekan.",
  "Hold and drag over the ground to smooth it.": "Tahan dan seret di atas tanah untuk menghaluskannya.",
- "Press on a contour line and drag it.": "Tekan pada garis kontur lalu seret."
+ "Press on a contour line and drag it.": "Tekan pada garis kontur lalu seret.",
+ "Click the point where the wall divides.": "Klik titik tempat dinding terbagi.",
+ "Click a modelled block to turn it into walls.": "Klik blok yang dimodelkan untuk mengubahnya menjadi dinding."
 }

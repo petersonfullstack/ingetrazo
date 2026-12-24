@@ -5561,5 +5561,7 @@
  "Ukrainian translation of the interface. The request for hinges.": "Arayüzün Ukraynaca çevirisi. Menteşe isteği.",
  "Hold and drag: the ground goes level with the point where you pressed.": "Basılı tutup sürükleyin: zemin bastığınız noktanın seviyesine gelir.",
  "Hold and drag over the ground to smooth it.": "Zemini yumuşatmak için basılı tutup üzerinde sürükleyin.",
- "Press on a contour line and drag it.": "Bir eş yükselti eğrisine basıp sürükleyin."
+ "Press on a contour line and drag it.": "Bir eş yükselti eğrisine basıp sürükleyin.",
+ "Click the point where the wall divides.": "Duvarın bölüneceği noktaya tıklayın.",
+ "Click a modelled block to turn it into walls.": "Modellenmiş bir bloğu duvarlara dönüştürmek için tıklayın."
 }

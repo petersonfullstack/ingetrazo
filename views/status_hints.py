@@ -63,6 +63,8 @@ HINTS: dict = {
              "Click the end point, or type the length and Enter."),
     "wall": ("Click the start point. Arrows lock an axis, Shift locks the inference.",
              "Click the end point, or type the length and Enter."),
+    "wall_convert": "Click a modelled block to turn it into walls.",
+    "wall_split": "Click the point where the wall divides.",
     "freehand": "Press and drag to draw a freehand line.",
     "rectangle": ("Click the first corner. Arrows pick the plane; Ctrl = centre.",
                   "Click the opposite corner, or type width;height and Enter."),

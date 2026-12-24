@@ -5561,5 +5561,7 @@
  "Ukrainian translation of the interface. The request for hinges.": "Украински превод на интерфејсот. Барањето за шарки.",
  "Hold and drag: the ground goes level with the point where you pressed.": "Држете и влечете: теренот се израмнува со точката каде што притиснавте.",
  "Hold and drag over the ground to smooth it.": "Држете и влечете по теренот за да го измазните.",
- "Press on a contour line and drag it.": "Притиснете на изохипса и влечете ја."
+ "Press on a contour line and drag it.": "Притиснете на изохипса и влечете ја.",
+ "Click the point where the wall divides.": "Кликнете на точката каде што се дели ѕидот.",
+ "Click a modelled block to turn it into walls.": "Кликнете на моделиран блок за да го претворите во ѕидови."
 }
