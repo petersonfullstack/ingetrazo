@@ -30,6 +30,8 @@ from core.terrain_mesh import grid_cells
 
 #: Points closer than this in plan count as one (model units).
 MERGE = 1e-3
+#: The most cells a side of the grid laid through contour lines.
+MAX_CELLS = 200
 
 
 class TerrainBuildError(ValueError):
@@ -286,7 +288,7 @@ def _harmonic(fixed, values):
 def contour_terrain(segments, cell: float):
     """A ground through contour lines: world segments ``[(a, b), ...]``,
     each at its contour's height. ``(vertices, triangles)`` on a grid of
-    about ``cell`` (at most :data:`core.terrain_mesh.MAX_CELLS_PER_SIDE`
+    about ``cell`` (at most :data:`MAX_CELLS`
     cells a side),
     clipped to the contours' convex hull. Raises :class:`TerrainBuildError`
     with no contour or all of them at one point."""
@@ -301,7 +303,7 @@ def contour_terrain(segments, cell: float):
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
     if x1 - x0 < MERGE or y1 - y0 < MERGE:
         raise TerrainBuildError("The contour lines have no width or depth.")
-    nx, ny = grid_cells(x1 - x0, y1 - y0, cell)
+    nx, ny = grid_cells(x1 - x0, y1 - y0, cell, MAX_CELLS)
     dx, dy = (x1 - x0) / nx, (y1 - y0) / ny
     # Every contour sampled finely and dropped on its nearest node.
     total = np.zeros((ny + 1, nx + 1))

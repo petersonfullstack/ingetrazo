@@ -73,7 +73,8 @@ from tools.line import LineTool
 from tools.protractor import ProtractorTool
 from tools.north import NorthTool
 from tools.guide_point import GuidePointTool
-from tools.terrain import (TerrainDeformTool, TerrainDetailTool,
+from tools.terrain_sculpt import LiveDeformTool, brushes
+from tools.terrain import (TerrainDetailTool,
                            TerrainDrapeTool, TerrainFlipTool,
                            TerrainFromContoursTool,
                            TerrainFromPointsTool, TerrainGridTool,
@@ -696,8 +697,10 @@ class _FloatingPanels(QMainWindow):
 #: The Topography menu's tools (tools/terrain.py), in the Terrain toolbar's
 #: order.
 TERRAIN_TOOLS = ("terrain_grid", "terrain_contours", "terrain_points",
-                 "terrain_height", "terrain_deform", "terrain_stamp",
-                 "terrain_drape", "terrain_detail", "terrain_flip")
+                 "terrain_height", "terrain_raise", "terrain_lower",
+                 "terrain_flatten", "terrain_smooth", "terrain_deform",
+                 "terrain_stamp", "terrain_drape", "terrain_detail",
+                 "terrain_flip")
 #: The window's own toolbars that start hidden — a new window, and Restore
 #: default toolbars, leave them off; turned on, the saved layout keeps them.
 TOOLBARS_HIDDEN_BY_DEFAULT = ("terrain", "live", "components")
@@ -817,7 +820,8 @@ class MainWindow(QMainWindow):
             "terrain_contours": TerrainFromContoursTool(),
             "terrain_points": TerrainFromPointsTool(),
             "terrain_height": TerrainHeightTool(),
-            "terrain_deform": TerrainDeformTool(),
+            "terrain_deform": LiveDeformTool(),
+            **brushes(),
             "terrain_stamp": TerrainStampTool(),
             "terrain_drape": TerrainDrapeTool(),
             "terrain_detail": TerrainDetailTool(),
@@ -6048,11 +6052,19 @@ class MainWindow(QMainWindow):
             lambda: (relief.setChecked(site.terrain3d.isChecked()),
                      relief.setEnabled(site.terrain3d.isEnabled())))
         for keys in (("terrain_points", "terrain_contours", "terrain_grid"),
-                     ("terrain_height", "terrain_deform", "terrain_detail",
-                      "terrain_flip"),
+                     ("terrain_raise", "terrain_lower", "terrain_flatten",
+                      "terrain_smooth", "terrain_deform", "terrain_height",
+                      "terrain_detail", "terrain_flip"),
                      ("terrain_stamp", "terrain_drape"), ("geopath",)):
             for key in keys:
                 menu.addAction(self._tool_actions[key])
+            if keys[-1] == "terrain_flip":
+                lighter = menu.addAction(tr("Simplify Terrain"))
+                lighter.setStatusTip(tr(
+                    "Leaves large triangles where the terrain is even and "
+                    "small ones where it is not: the same ground, much "
+                    "lighter."))
+                lighter.triggered.connect(self._on_simplify_terrain)
             if keys != ("geopath",):
                 menu.addSeparator()
         action_profile = QAction(tr("Terrain profile of selection"), self)
@@ -6075,6 +6087,28 @@ class MainWindow(QMainWindow):
         menu.aboutToShow.connect(lambda: panel.setChecked(
             not self.georef_tray.isHidden()
             and not self.tray_is_temporary(self.georef_tray)))
+
+    def _on_simplify_terrain(self) -> None:
+        """The selected terrain — or the only one — with the triangles its
+        relief needs and no more."""
+        from core.terrain_mesh import is_terrain
+        from core.terrain_sculpt import simplify_command
+        scene = self.viewport.scene
+        found = [g for g in scene.selection if g in scene.groups
+                 and is_terrain(g)] or [g for g in scene.groups
+                                        if is_terrain(g)]
+        if len(found) != 1:
+            text = tr("Select the terrain first.")
+        else:
+            before = len(found[0].mesh.faces)
+            cmd, text = simplify_command(found[0])
+            if cmd is not None:
+                self.viewport.history.execute(cmd)
+                text = tr("{before} triangles are now {after}; the ground "
+                          "moved {gap} at most", before=before,
+                          after=len(found[0].mesh.faces), gap=text)
+        self.viewport.flash_status(text, 8000)
+        self.viewport.update()
 
     def _separator(self) -> QAction:
         sep = QAction(self)

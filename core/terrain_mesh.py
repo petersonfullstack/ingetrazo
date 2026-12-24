@@ -45,10 +45,11 @@ from PySide6.QtGui import QVector3D
 
 from core.history import Command
 
-#: The most cells a grid takes along one side. A typed cell far too small
-#: for the rectangle is widened to this, so a slip of the keyboard cannot
-#: ask for millions of triangles: 200 × 200 cells = 80 000 triangles.
-MAX_CELLS_PER_SIDE = 200
+#: The most cells a grid takes along one side; a smaller cell is widened to
+#: this. A new terrain starts light — 64 × 64 cells, 8 192 triangles — and
+#: gets finer ones only where it is worked: the sculpting brushes and Deform
+#: split what is under them, Add Detail the rest.
+MAX_CELLS_PER_SIDE = 64
 
 #: The shortest side or cell a grid accepts, in model units (metres).
 MIN_SIZE = 1e-3
@@ -56,7 +57,8 @@ MIN_SIZE = 1e-3
 
 # ---- Grid --------------------------------------------------------------------
 
-def grid_cells(width: float, depth: float, cell: float) -> tuple[int, int]:
+def grid_cells(width: float, depth: float, cell: float,
+               most: int | None = None) -> tuple[int, int]:
     """How many cells a ``width`` × ``depth`` grid gets along X and Y for a
     wanted ``cell`` size: the nearest whole count (at least one, at most
     :data:`MAX_CELLS_PER_SIDE`), so the cells fill the rectangle exactly and
@@ -65,7 +67,8 @@ def grid_cells(width: float, depth: float, cell: float) -> tuple[int, int]:
     cell = max(abs(cell), MIN_SIZE)
 
     def count(side: float) -> int:
-        return max(1, min(MAX_CELLS_PER_SIDE, int(round(side / cell))))
+        return max(1, min(most or MAX_CELLS_PER_SIDE,
+                          int(round(side / cell))))
 
     return count(width), count(depth)
 
@@ -1051,10 +1054,17 @@ def add_detail(mesh, center: QVector3D, radius: float, xform=None) -> int:
     three), so no crack opens. The new edges are soft; the halves of a cut
     edge keep its flags and every piece its face's paint. Returns how many
     triangles were split in four."""
-    from core.mesh import edge_flags, stamp_edge_flags
     chosen, marked = _detail_marks(mesh, center, radius, xform)
-    if not chosen:
-        return 0
+    if chosen:
+        split_edges(mesh, marked.values())
+    return len(chosen)
+
+
+def split_edges(mesh, edges) -> None:
+    """Cut ``edges`` at their middles and the faces on them with them, as
+    :func:`add_detail` describes."""
+    from core.mesh import edge_flags, stamp_edge_flags
+    marked = {id(e): e for e in edges}
     faces = {}
     for e in marked.values():
         for f in e.faces:
@@ -1087,7 +1097,6 @@ def add_detail(mesh, center: QVector3D, radius: float, xform=None) -> int:
             half = mesh.find_edge(mesh.vertex_at(end), vm) if vm else None
             if half is not None:
                 stamp_edge_flags(half, flags)
-    return len(chosen)
 
 
 # ---- Commands ----------------------------------------------------------------

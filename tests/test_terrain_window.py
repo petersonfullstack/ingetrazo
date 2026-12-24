@@ -12,7 +12,8 @@ from PySide6.QtWidgets import QApplication
 _app = QApplication.instance() or QApplication([])
 
 KEYS = ("terrain_grid", "terrain_contours", "terrain_points",
-        "terrain_height", "terrain_deform", "terrain_stamp", "terrain_drape",
+        "terrain_height", "terrain_raise", "terrain_lower",
+        "terrain_flatten", "terrain_smooth", "terrain_deform", "terrain_stamp", "terrain_drape",
         "terrain_detail", "terrain_flip")
 
 

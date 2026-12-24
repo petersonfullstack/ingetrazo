@@ -125,7 +125,11 @@ HINTS: dict = {
     "terrain_grid": ("Click the first corner, or select a face beforehand. Type cell or cell;relief first.",
                      "Click the opposite corner, or type width;height and Enter."),
     "terrain_deform": ("Click the ground to push. Type the radius first.",
-                       "Move up or down and click, or type the height and Enter."),
+                       "Move up or down and click, or type the height and Enter. Wheel = radius."),
+    "terrain_raise": "Hold and drag over the terrain. Ctrl = lower, Shift = smooth. Wheel while holding (or Shift + wheel) = radius.",
+    "terrain_lower": "Hold and drag over the terrain. Ctrl = raise, Shift = smooth. Wheel while holding (or Shift + wheel) = radius.",
+    "terrain_flatten": "Hold and drag: the ground goes to the height where you pressed. Wheel while holding (or Shift + wheel) = radius.",
+    "terrain_smooth": "Hold and drag over what is too sharp. Wheel while holding (or Shift + wheel) = radius.",
     "terrain_stamp": {
         "idle": "Click the face with the platform's shape. Type the slope in percent first.",
         "ground": "Click the ground to stamp the platform into.",

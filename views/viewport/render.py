@@ -1968,6 +1968,7 @@ class RenderMixin:
             self._expand_placements(g, movers, above=open_paint)
         groups = movers
         self._preview_external = external
+        self._pv_edges_color = (1.0, 0.45, 0.0)  # selection orange: moving
         if not external:
             self._frozen_cache_version = self.scene.version
             self._edges_version = -1      # one resync WITHOUT the movers
@@ -2038,6 +2039,28 @@ class RenderMixin:
         it; the piece alone only knows its own (#1101)."""
         proxies = getattr(self, "_placement_proxies", None) or {}
         return self._group_chunk(proxies.get(id(g), g))
+
+    def set_ground_preview(self, faces: bytes, edges: bytes) -> None:
+        """While one terrain is previewed (:meth:`begin_groups_preview`):
+        its picture as a sculpting tool has it now — ``faces`` position and
+        colour of every triangle's corners, ``edges`` the ends of its
+        outline, float32 (tools.terrain_sculpt)."""
+        if self._program is None or not getattr(self, "_pv_vcol_vbo", None):
+            return
+        ink = self._effective_style().edge_color
+        self._pv_edges_color = (ink[0], ink[1], ink[2])
+        self.makeCurrent()
+        try:
+            for vbo, raw in ((self._pv_vcol_vbo, faces),
+                             (self._pv_edges_vbo, edges)):
+                vbo.bind()
+                vbo.allocate(raw or b"\0" * 24, max(len(raw), 24))
+                vbo.release()
+            self._pv_vcol_count = len(faces) // 24
+            self._pv_edges_count = len(edges) // 12
+            self._pv_tex_runs = []
+        finally:
+            self.doneCurrent()
 
     def end_groups_preview(self) -> None:
         if getattr(self, "_verts_preview", None) is not None:
@@ -2471,7 +2494,8 @@ class RenderMixin:
         self._set_face_lighting(False)
         n = getattr(self, "_pv_edges_count", 0)
         if n:
-            self._set_color(1.0, 0.45, 0.0, 1.0)   # selection orange: moving
+            self._set_color(*getattr(self, "_pv_edges_color",
+                                     (1.0, 0.45, 0.0)), 1.0)
             self._pv_edges_vao.bind()
             self._gl.glDrawArrays(GL_LINES, 0, n)
             self._pv_edges_vao.release()

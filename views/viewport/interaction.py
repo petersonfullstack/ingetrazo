@@ -1206,6 +1206,12 @@ class InteractionMixin:
         steps = ev.angleDelta().y() / 120.0
         if self._invert_wheel:          # Preferences ▸ General (the usual
             steps = -steps              # Compatibility ▸ invert wheel)
+        # A tool may take it: the radius of a sculpting brush.
+        taken = getattr(self.active_tool, "on_wheel", None)
+        if steps and callable(taken) and taken(self, steps, ev.modifiers()):
+            ev.accept()
+            self.update()
+            return
         now = _time.monotonic()
         # A Mac trackpad's two-finger scroll (and a free-spinning wheel)
         # arrives as dozens of slivers of a notch: each taking the whole

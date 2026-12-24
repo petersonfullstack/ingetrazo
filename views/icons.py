@@ -1685,6 +1685,40 @@ def _terrain_deform(p, ink):
     _dot(p, 24, 14, 2.9)
 
 
+def _terrain_brush(kind):
+    """Topography's brushes, in section: the ground before (dashed) and
+    after, and which way the brush takes it."""
+    def draw(p, ink):
+        p.setBrush(Qt.NoBrush)
+        up = kind != "lower"
+        if kind in ("raise", "lower"):
+            _guide(p, ink, (10, 31 if up else 17), (38, 31 if up else 17))
+            y, top = (36, 20) if up else (12, 28)
+            path = QPainterPath(QPointF(5, y))
+            path.cubicTo(QPointF(16, y), QPointF(16, top), QPointF(24, top))
+            path.cubicTo(QPointF(32, top), QPointF(32, y), QPointF(43, y))
+            p.drawPath(path)
+            if up:
+                _solid_arrow(p, _accent(), 24, 16, 24, 5)
+            else:
+                _solid_arrow(p, _accent(), 24, 32, 24, 43)
+            return
+        rough = [(5, 33), (12, 18), (18, 29), (25, 13), (32, 27), (37, 17),
+                 (43, 31)]
+        for a, b in zip(rough, rough[1:]):
+            _guide(p, ink, a, b)
+        p.save()
+        p.setPen(QPen(_accent(), 3.0, Qt.SolidLine, Qt.RoundCap))
+        if kind == "flatten":
+            p.drawLine(QPointF(5, 25), QPointF(43, 25))
+        else:
+            path = QPainterPath(QPointF(5, 33))
+            path.cubicTo(QPointF(16, 14), QPointF(32, 14), QPointF(43, 31))
+            p.drawPath(path)
+        p.restore()
+    return draw
+
+
 def _terrain_stamp(p, ink):
     """Topography ▸ Stamp Platform, in section: a hillside with a level
     platform cut into it — the slope filled below it, cut back above — and
@@ -3798,6 +3832,8 @@ _DRAW = {
     "terrain_stamp": _terrain_stamp, "terrain_drape": _terrain_drape,
     "terrain_contours": _terrain_contours, "terrain_points": _terrain_points,
     "terrain_height": _terrain_height,
+    **{f"terrain_{kind}": _terrain_brush(kind)
+       for kind in ("raise", "lower", "flatten", "smooth")},
     "terrain_detail": _terrain_detail, "terrain_flip": _terrain_flip,
     "styles": _styles_icon, "fog": _fog_icon, "shadows": _shadows_icon,
     "panel_variables": _panel_variables,
