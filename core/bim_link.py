@@ -236,11 +236,14 @@ def _mesh_of(parts, look):
     return mesh
 
 
-def carry_paint(old, new, before, given, own=None) -> None:
+def carry_paint(old, new, before, given, own=None, reach=1e-3,
+                at=None) -> None:
     """What the user painted on ``old`` (its matrix ``before``) stays on
     ``new``, in the world: a face takes the paint of the one it stood on.
     ``given`` names the materials the engine had put there, which are no
-    paint; ``own`` is the paint of the old group itself."""
+    paint; ``own`` is the paint of the old group itself, ``reach`` how far
+    the new face may stand from the old one's plane, ``at`` the matrix
+    ``new`` is under."""
     from core.materials import effective_attrs
     paints = ("color", "texture", "opacity", "mat")
 
@@ -259,16 +262,18 @@ def carry_paint(old, new, before, given, own=None) -> None:
             painted.append((attrs, p, n))
     if not painted:
         return
-    for f, pts, n in laid(new, None):
+    for f, pts, n in laid(new, at):
         middle = pts.mean(0)
-        for attrs, was, m in painted:
-            if (n @ m > 0.9999 and abs((was[0] - middle) @ n) < 1e-3
-                    and (was.min(0) - 1e-3 <= middle).all()
-                    and (middle <= was.max(0) + 1e-3).all()):
-                for k in paints:
-                    f.attrs.pop(k, None)
-                f.attrs.update({k: attrs[k] for k in paints if k in attrs})
-                break
+        under = [(abs((was[0] - middle) @ n), k)
+                 for k, (_attrs, was, m) in enumerate(painted)
+                 if n @ m > 0.9999 and abs((was[0] - middle) @ n) < reach
+                 and (was.min(0) - reach <= middle).all()
+                 and (middle <= was.max(0) + reach).all()]
+        if under:
+            attrs = painted[min(under)[1]][0]
+            for k in paints:
+                f.attrs.pop(k, None)
+            f.attrs.update({k: attrs[k] for k in paints if k in attrs})
 
 
 # ---- One change --------------------------------------------------------------
@@ -277,11 +282,13 @@ class BimCommand(Command):
     """``work(link, scene)`` — calls of :meth:`BimLink.run` — as one step of
     the engine and of the history. What ``work`` returned is ``result``."""
 
-    def __init__(self, work, then=None) -> None:
+    def __init__(self, work, then=None, beside=None) -> None:
         self._work = work
         #: ``then(link, scene, step)`` once its groups are drawn, for what
         #: the engine does not know of them: their paint, their layer.
         self._then = then
+        #: The group in whose holder and layer the new elements go.
+        self._beside = beside
         self.result = None
         #: Whether the engine has a step for it: a change of nothing has none.
         self._stepped = False
@@ -376,8 +383,9 @@ def _place_key(group, matrix):
 
 
 class _Found:
-    """What :meth:`BimLink.compare` found: ``gone`` ids; ``moved``,
-    ``copies`` and ``pasted`` as ``(group, matrix, id, way)``; ``shared``,
+    """What :meth:`BimLink.compare` found: ``gone`` ids; ``moved`` and
+    ``copies`` as ``(group, matrix, id, way)``; ``pasted``, with its source
+    (:func:`_from_source`) instead of the id; ``shared``,
     the copies that are one same group in another copy of a component, as
     ``(holder, group, matrix, id, way)``; and ``loose`` groups as ``(group,
     id)``, the id None for one the engine keeps."""
@@ -411,10 +419,13 @@ class BimLink:
         self.shown: dict = {}
         #: Every ``{"id": …}`` handed to a group.
         self._marks: list = []
+        #: ``{id: the one it has now}``, for who read one before the engine
+        #: was started again.
+        self._renamed: dict = {}
         #: The engine's levels as it opened, the lowest first.
         self._first: list = []
         #: ``{level id: the engine's}``, and the engine's type of
-        #: :data:`WALL_LAYERS`. An undone one stays: it is good again when
+        #: the next wall. An undone one stays: it is good again when
         #: it is done again.
         self.level_ids: dict = {}
         self.wall_type: str | None = None
@@ -512,11 +523,7 @@ class BimLink:
         renamed = dict(zip(self._first, first))
 
         def rename(v):
-            if isinstance(v, dict):
-                return {k: rename(x) for k, x in v.items()}
-            if isinstance(v, list):
-                return [rename(x) for x in v]
-            return renamed.get(v, v) if isinstance(v, str) else v
+            return _renamed(v, renamed)
 
         def pair(a, b):
             if isinstance(a, dict) and isinstance(b, dict):
@@ -543,6 +550,9 @@ class BimLink:
         for mark in self._marks:
             mark["id"] = renamed.get(mark["id"], mark["id"])
         self.show_again(list(self.shown.values()))
+        self._renamed = {**{old: renamed.get(new, new) for old, new
+                            in self._renamed.items()}, **renamed}
+        self._cut = {renamed.get(i, i): c for i, c in self._cut.items()}
         self.level_ids = rename(self.level_ids)
         self.wall_type = rename(self.wall_type)
 
@@ -553,9 +563,14 @@ class BimLink:
 
     def run(self, command: str, **args):
         """One of the engine's commands, inside a :class:`BimCommand`."""
+        args = self.now(args)
         out = self._call("doc.execute", command=command, args=args)
         _read(self.nodes, self._engine.diffs)
         return out
+
+    def now(self, value):
+        """``value`` with the ids in it as they are now."""
+        return _renamed(value, self._renamed) if self._renamed else value
 
     def ask(self, query: str, **args):
         """One of the engine's queries."""
@@ -679,19 +694,29 @@ class BimLink:
                 raise
             step._stepped = (self._engine.call("doc.history")["undoCount"]
                              > before)
-        except (EngineError, EngineRefused) as exc:
+        except EngineRefused as exc:
+            raise CommandRejected(why(str(exc))) from exc
+        except EngineError as exc:
             raise CommandRejected(tr("BIM engine: {reason}",
                                      reason=exc)) from exc
         drawn = _read(self.nodes, self._engine.take_diffs())
         self._stale = True
+        step._shown = [shown, shown]
+        after, self._after = self._after, None
+        try:
+            if after is not None:
+                after(scene, step)
+            for i, drawing in drawn.items():
+                self._show(scene, step, i, drawing)
+            if step._then is not None:
+                step._then(self, scene, step)
+        except BaseException:
+            # The engine has it and the model does not: neither will.
+            step._materials = tuple((n, None) for n in
+                                    set(scene.materials) - known)
+            step.undo(scene)
+            raise
         self._synced = _wanted_levels(scene)
-        if self._after is not None:
-            self._after(scene, step)
-            self._after = None
-        for i, drawing in drawn.items():
-            self._show(scene, step, i, drawing)
-        if step._then is not None:
-            step._then(self, scene, step)
         step._shown = [shown, list(self.shown.values())]
         step._materials = tuple((n, m) for n, m in scene.materials.items()
                                 if n not in known)
@@ -827,10 +852,18 @@ class BimLink:
         if shown is None:
             mark = {"id": i}
             self._marks.append(mark)
-            group = Group(mesh, name=node["name"])
+            # The engine calls a wall by the type it was drawn with, which
+            # may change: it is a wall.
+            name = tr("Wall") if node["type"] == "IfcWall" else node["name"]
+            group = Group(mesh, name=name)
             group.ext = {KEY: mark}
-            tag_group(group, node["type"], node["name"])
-            scene.groups.append(group)
+            tag_group(group, node["type"], name)
+            home = scene.groups
+            if step._beside is not None:
+                from core.history import group_owner_list
+                home = group_owner_list(scene, step._beside)
+                group.layer = step._beside.layer
+            home.append(group)
             before = None
         else:
             mark, group = shown.mark, shown.group
@@ -839,10 +872,12 @@ class BimLink:
             old = (group.xform if inside is None else
                    inside if group.xform is None else inside * group.xform)
             carry_paint(group.mesh, mesh, old, shown.given)
-            if inside is not None:
-                from core.group import transformed_mesh
-                mesh = transformed_mesh(mesh, inside.inverted()[0])
-            group.mesh, group.xform = mesh, None
+            group.xform = None
+        inside = _parent_matrix(scene, group)
+        if inside is not None:
+            from core.group import transformed_mesh
+            mesh = transformed_mesh(mesh, inside.inverted()[0])
+        group.mesh = mesh
         self.shown[i] = _Shown(mark, group, _parent_matrix(scene, group),
                                sorted({a["mat"] for a in looks.values()}))
         step._changes.append((group, before, _state(scene, group)))
@@ -858,12 +893,20 @@ class BimLink:
         out.gone = [i for i in self.shown if i not in found]
         for i, groups in found.items():
             shown = self.shown.get(i)
+            if shown is not None and not any(
+                    g is shown.group or _way(shown, g, m)
+                    for g, m, _h in groups) and any(
+                    _from_source(i, *x[:2], self) for x in groups):
+                # Two documents that were one have the same ids: it is the
+                # other's.
+                out.gone.append(i)
+                shown = None
             if shown is None:
-                source = _source(i)
+                but = self if i in self.shown else None
                 for group, matrix, _holder in groups:
-                    way = source and _way(source[1], group, matrix)
-                    if way:
-                        out.pasted.append((group, matrix, i, way))
+                    origin = _from_source(i, group, matrix, but)
+                    if origin:
+                        out.pasted.append((group, matrix, *origin))
                     else:
                         out.loose.append((group, None))
                         out.notice = tr("An object of another project: it "
@@ -899,6 +942,10 @@ class BimLink:
     def catch_up(self, found: _Found, renames) -> None:
         """The engine's part of what :meth:`compare` found; the groups'
         waits for it to be accepted."""
+        for kind in (found.moved, found.copies):
+            kind[:] = [(g, m, self.now(i), way) for g, m, i, way in kind]
+        found.gone = self.now(found.gone)
+        found.loose = [(g, self.now(i)) for g, i in found.loose]
         for old, new in renames:
             for i, n in list(self.nodes.items()):
                 if n["type"] == "IfcMaterial" and n["name"] == old:
@@ -907,8 +954,8 @@ class BimLink:
         # original, which may have moved too.
         made = [(group, matrix, self._transform(i, way, copy=True), i)
                 for group, matrix, i, way in found.copies]
-        made += [(group, matrix, self._paste(i, way), None)
-                 for group, matrix, i, way in found.pasted]
+        made += [(group, matrix, self._paste(source, way), None)
+                 for group, matrix, source, way in found.pasted]
         parts = [(holder, group, matrix, self._transform(i, way, copy=True),
                   i) for holder, group, matrix, i, way in found.shared]
         for _group, _matrix, i, way in found.moved:
@@ -960,10 +1007,10 @@ class BimLink:
                 del self.shown[i]
         self._after = after
 
-    def _paste(self, i: str, way) -> str:
-        """The element ``i`` of another document, or one cut from this one,
-        made here and taken where its group stands."""
-        clip, shown = _source(i)
+    def _paste(self, source, way) -> str:
+        """An element of another document, or one cut from this one
+        (:func:`_from_source`), made here and taken where its group stands."""
+        clip, shown = source
         low = float(shown.points[:, 2].min())
         z = low + way[2][2]
         made = self.run("clip.paste", text=clip(), storeys="active",
@@ -1001,15 +1048,45 @@ class BimLink:
         return i
 
 
-def _source(i: str):
-    """``(its clip as a call, its _Shown)`` of an element known to any
-    document's link; None for one nobody knows."""
+def why(reason: str) -> str:
+    """The engine's refusal in the user's language, those of every day."""
+    import re
+    for pattern, text in (
+            (r"The opening.* overlap", tr("two openings would overlap")),
+            (r"The opening.* does not fit", tr("an opening does not fit in "
+                                               "the length of the wall")),
+            (r"Split .* at least", tr("too close to the end of the wall: "
+                                      "split it at least 5 cm from there"))):
+        if re.search(pattern, reason):
+            return text[0].upper() + text[1:]
+    return tr("BIM engine: {reason}", reason=reason)
+
+
+def _renamed(value, names: dict):
+    if isinstance(value, dict):
+        return {k: _renamed(x, names) for k, x in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_renamed(x, names) for x in value]
+    return names.get(value, value) if isinstance(value, str) else value
+
+
+def _from_source(i: str, group, matrix, but=None):
+    """``((its clip as a call, its _Shown), way)`` of the element ``i`` that
+    ``group`` is a copy of, in any document but the link ``but``; None when
+    nobody knows it, or not in that shape."""
     for link in list(_links):
+        if link is but:
+            continue
+        known = []
+        if i in link.shown:
+            known.append((lambda link=link: link._clip(i), link.shown[i]))
         if i in link._cut:
             text, shown = link._cut[i]
-            return (lambda: text), shown
-        if i in link.shown:
-            return (lambda: link._clip(i)), link.shown[i]
+            known.append((lambda text=text: text, shown))
+        for source in known:
+            way = _way(source[1], group, matrix)
+            if way:
+                return source, way
     return None
 
 
@@ -1095,6 +1172,11 @@ def _marked(groups, base=None, holder=None):
             yield group, matrix, holder
         if group.children:
             yield from _marked(group.children, matrix, group)
+
+
+def matrix_of(scene, group):
+    """The world matrix of an element's group."""
+    return next(m for g, m, _h in _marked(scene.groups) if g is group)
 
 
 def _parent_matrix(scene, group):

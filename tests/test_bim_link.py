@@ -393,13 +393,14 @@ def _block(scene, walls=((0, 6, 8, 6.2), (0, 6.2, 0.15, 9))):
     return block
 
 
-def _convert(scene, *blocks):
-    from core.wall_trace import trace
+def _convert(*groups, but=()):
+    """Every wall of the groups but the ones numbered in ``but``."""
     out = []
-    for block in blocks:
-        found = trace(bim_walls.faces_of(block.mesh, None))
-        out.append((block, None, [(w, None) for w in found.walls],
-                    bim_walls.leftover(block, None, found, found.walls)))
+    for block in bim_walls.blocks_in(groups):
+        found = bim_walls.read(block)
+        walls = [w for k, w in enumerate(found.walls) if k not in but]
+        out.append((block, [(w, None) for w in walls],
+                    bim_walls.leftover(block, found, walls)))
     return bim_walls.convert(out)
 
 
@@ -408,7 +409,7 @@ def test_a_block_gives_way_to_walls_and_comes_back(model):
     scene, history = model
     block = _block(scene)
     size = solid_volume(block)
-    assert history.execute(_convert(scene, block))
+    assert history.execute(_convert(block))
     made = [g for g in scene.groups if _id(g)][1:]
     link = scene.bim
     assert len(made) == 2 and {g.layer for g in made} == {"Walls"}
@@ -435,8 +436,8 @@ def test_the_openings_of_a_block_are_openings_of_the_wall(model):
     wall = Wall(np.array((0.0, 6.0)), np.array((5.0, 6.0)), 0.2, 0.2, 3.05,
                 [(1.4, 0.0, 0.8, 2.1), (3.5, 1.1, 1.2, 1.0)])
     block = _block(scene)
-    assert history.execute(bim_walls.convert([(block, None, [(wall, None)],
-                                               None)]))
+    assert history.execute(bim_walls.convert([
+        (*bim_walls.blocks_in([block]), [(wall, None)], None)]))
     made = [_id(g) for g in scene.groups if _id(g)][1:]
     m = bim_walls.measure(scene.bim, made)
     assert m["openings"] == 2 and m["open"] == pytest.approx(0.8 * 2.1 + 1.2)
@@ -456,7 +457,8 @@ def test_the_layers_of_a_type_change_in_all_its_walls(model):
                "thickness": 0.01, "core": False}]
     side = max(scene.groups[0].mesh.faces, key=lambda f: f.area())
     side.attrs.update(color=(1.0, 0.0, 0.0), mat="Mine")
-    assert history.execute(bim_walls.change_type(kind["id"], "Block", layers))
+    assert history.execute(bim_walls.change_type(scene, kind["id"], "Block",
+                                                 layers))
     now = bim_walls.type_of(link, _id(scene.groups[0]))
     assert now["name"] == "Block" and [
         (lay["material"], lay["thickness"], lay["core"])
@@ -472,10 +474,10 @@ def test_the_layers_of_a_type_change_in_all_its_walls(model):
     history.undo()
     assert bim_walls.type_of(link, _id(scene.groups[0])) == kind
     # Only one of them: a type of its own.
-    history.execute(bim_walls.new_type("Block", layers,
-                                       [_id(scene.groups[0])]))
+    history.execute(bim_walls.new_type(scene, "Block", layers,
+                                       [scene.groups[0]]))
     assert bim_walls.type_of(link, _id(scene.groups[1])) == kind
-    history.execute(bim_walls.set_type([_id(scene.groups[0])], kind["id"]))
+    history.execute(bim_walls.set_type([scene.groups[0]], kind["id"]))
     assert bim_walls.count(link, kind["id"]) == 2
 
 
@@ -485,12 +487,168 @@ def test_a_wall_split_keeps_its_paint_on_both(model):
     for f in wall.mesh.faces:
         if f.normal().y() > 0.9:
             f.attrs.update(color=(1.0, 0.0, 0.0), mat="Mine")
-    assert history.execute(bim_walls.split(scene.bim, _id(wall), (2, 0.4)))
+    assert history.execute(bim_walls.split(scene.bim, wall, (2, 0.4)))
     assert _walls(scene) == [[0, 0, 2, 0], [2, 0, 5, 0]]
     m = bim_walls.measure(scene.bim, [_id(g) for g in scene.groups])
     assert dict(m["painted"])["Mine"] == pytest.approx(5 * 2.85, abs=1e-2)
     history.undo()
     assert _walls(scene) == [[0, 0, 5, 0]] and scene.groups == [wall]
+
+
+def test_the_parts_of_a_split_wall_keep_its_layer_and_its_holder(model):
+    from core.group import Group
+    scene, history = model
+    wall = scene.groups.pop()
+    wall.layer = "Walls"
+    room = Group(name="Room")
+    room.adopt([wall])
+    room.component = False
+    scene.groups.append(room)
+    room.xform.translate(0, 1, 0)
+    history.execute(MoveGroupCommand(room, QVector3D(0, 0, 0)))
+    assert _walls(scene) == [[0, 1, 5, 1]]
+    assert history.execute(bim_walls.split(scene.bim, wall, (2, 1)))
+    assert scene.groups == [room] and len(room.children) == 2
+    assert {c.layer for c in room.children} == {"Walls"}
+    assert _walls(scene) == [[0, 1, 2, 1], [2, 1, 5, 1]]
+    history.execute(_levels(3.05))         # nothing left to catch up
+    assert _walls(scene) == [[0, 1, 2, 1], [2, 1, 5, 1]]
+
+
+def test_after_the_engine_stops_every_wall_command_still_knows_its_wall(
+        model):
+    scene, history = model
+    wall = scene.groups[0]
+    layers = bim_walls.default_layers(0.15)
+    history.execute(bim_walls.new_type(scene, "Thin", layers))
+    kind = scene.bim.wall_type
+    set_, cut = bim_walls.set_type([wall], kind), bim_walls.split(
+        scene.bim, wall, (2, 0))
+    _kill(scene)
+    assert history.execute(set_)
+    assert bim_walls.type_of(scene.bim, _id(wall))["name"] == "Thin"
+    _kill(scene)
+    assert history.execute(cut) and len(_walls(scene)) == 2
+    _kill(scene)
+    assert history.execute(bim_walls.let_go([wall]))
+    assert _walls(scene) == [[2, 0, 5, 0]]
+    assert history.execute(bim_walls.add_wall((0, 4), (5, 4), 0.2))
+    assert len(_walls(scene)) == 2 and len(scene.groups) == 3
+
+
+def test_what_the_model_could_not_take_the_engine_does_not_keep(model):
+    scene, history = model
+    broken = bim_walls.add_wall((0, 4), (5, 4), 0.2)
+    broken._then = lambda *_a: 1 / 0
+    assert not history.execute(broken)
+    assert _walls(scene) == [[0, 0, 5, 0]] and len(scene.groups) == 1
+    assert history.execute(bim_walls.add_wall((0, 6), (5, 6), 0.2))
+    assert _walls(scene) == [[0, 0, 5, 0], [0, 6, 5, 6]]
+
+
+def test_a_block_that_was_an_object_is_counted_once(model):
+    from core.bim import tag_group
+    scene, history = model
+    block = _block(scene)
+    tag_group(block, "IfcWall", "P1")
+    history.execute(_convert(block))
+    assert block.ifc is None
+    history.undo()
+    assert block.ifc["name"] == "P1"
+
+
+def test_a_block_in_a_container_takes_its_layer_and_paint(model):
+    from core.group import Group
+    scene, history = model
+    block = _block(scene)
+    scene.groups.remove(block)
+    for f in block.mesh.faces:
+        f.attrs.pop("color", None)
+    block.layer = None
+    house = Group(name="House")
+    house.adopt([block])
+    house.component, house.layer = False, "Masonry"
+    house.material = {"color": (0.0, 0.0, 1.0)}
+    scene.groups.append(house)
+    assert history.execute(_convert(house))
+    made = [g for g in scene.groups if _id(g)][1:]
+    assert {g.layer for g in made} == {"Masonry"}
+    assert all(any(f.attrs.get("color") == (0.0, 0.0, 1.0)
+                   for f in g.mesh.faces) for g in made)
+
+
+def test_a_wall_left_unchecked_stays_modelled_without_overlap(model):
+    from core.solids import solid_volume
+    scene, history = model
+    block = _block(scene)
+    size = solid_volume(block)
+    assert history.execute(_convert(block, but=(1,)))
+    left = next(g for g in scene.groups if g.name == block.name
+                and g is not block)
+    made = [_id(g) for g in scene.groups if _id(g)][1:]
+    assert len(made) == 1
+    assert solid_volume(left) + bim_walls.measure(scene.bim, made)[
+        "volume"] == pytest.approx(size, abs=1e-3)
+
+
+@pytest.mark.parametrize("walls", (
+    # a tee, a cross, a thickness changing where a wall crosses
+    ((0, 6, 8, 6.2), (3, 6.2, 3.15, 9)),
+    ((0, 6, 8, 6.2), (3, 4, 3.15, 9)),
+    ((0, 6, 4, 6.2), (4, 4, 4.15, 9), (4.15, 6, 8, 6.15))))
+def test_the_walls_make_the_volume_of_the_block(model, walls):
+    from core.solids import solid_volume
+    scene, history = model
+    block = _block(scene, walls)
+    assert history.execute(_convert(block))
+    made = [_id(g) for g in scene.groups if _id(g)][1:]
+    assert bim_walls.measure(scene.bim, made)["volume"] == pytest.approx(
+        solid_volume(block), rel=5e-3)
+
+
+def test_a_type_takes_a_free_name_and_its_materials_a_new_colour(model):
+    scene, history = model
+    link = scene.bim
+    kind = bim_walls.type_of(link, _id(scene.groups[0]))
+    history.execute(bim_walls.new_type(scene, "Other", kind["layers"]))
+    red = [dict(lay, color=(1.0, 0.0, 0.0)) if lay["material"] ==
+           "Paint coat" else lay for lay in kind["layers"]]
+    assert history.execute(bim_walls.change_type(scene, link.wall_type,
+                                                 kind["name"], red))
+    assert len({t["name"] for t in bim_walls.types(link)}) == 2
+    assert scene.materials["Paint coat"].color == (1.0, 0.0, 0.0)
+    paint = next(n for n in link.nodes.values() if n["name"] == "Paint coat")
+    assert paint["props"]["color"] == "#ff0000"
+    history.undo()
+    assert scene.materials["Paint coat"].color != (1.0, 0.0, 0.0)
+
+
+def test_a_refusal_of_every_day_is_said_in_the_users_words(model):
+    scene, history = model
+    assert not history.execute(bim_walls.split(
+        scene.bim, scene.groups[0], (0.01, 0)))
+    assert history.last_rejected.startswith("Too close to the end")
+
+
+def test_two_files_that_were_one_do_not_mix_their_walls(model, tmp_path):
+    scene, history = model
+    igz.save_scene(scene, tmp_path / "a.igz")
+    other = Scene()
+    igz.load_into(other, tmp_path / "a.igz")
+    try:
+        theirs = History(other)
+        said = []
+        theirs.on_notice = said.append
+        kind = bim_walls.type_of(scene.bim, _id(scene.groups[0]))["id"]
+        theirs.execute(bim_walls.change_type(other, kind, "Thick",
+                                             bim_walls.default_layers(0.3)))
+        theirs.execute(DeleteGroupCommand(other.groups[0]))
+        theirs.execute(InsertGroupCommand(copy_group(
+            scene.groups[0], QVector3D(0, 3, 0))))
+        assert _walls(other) == [[0, 3, 5, 3]] and not said
+        assert _box(other.groups[0])[1::3] == (2.9, 3.1)
+    finally:
+        bim_link.close(other)
 
 
 def test_a_wall_let_go_is_a_plain_group(model):

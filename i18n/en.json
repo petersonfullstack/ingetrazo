@@ -469,5 +469,15 @@
  "Stone cladding": "Stone cladding",
  "Insulation": "Insulation",
  "Waterproofing": "Waterproofing",
- "Add layer": "Add layer"
+ "Add layer": "Add layer",
+ "Wall {n}: {reason}": "Wall {n}: {reason}",
+ "two openings would overlap": "two openings would overlap",
+ "an opening does not fit in the length of the wall": "an opening does not fit in the length of the wall",
+ "too close to the end of the wall: split it at least 5 cm from there": "too close to the end of the wall: split it at least 5 cm from there",
+ "{name} has faces missing: close it to turn it into walls": "{name} has faces missing: close it to turn it into walls",
+ "{name} holds walls already: take them out of the group first": "{name} holds walls already: take them out of the group first",
+ "{name} is too irregular to be read as walls": "{name} is too irregular to be read as walls",
+ "The model changed meanwhile: look the walls over again": "The model changed meanwhile: look the walls over again",
+ "The walls make {a} and the block had {b}: look at where they meet": "The walls make {a} and the block had {b}: look at where they meet",
+ "Starting the BIM engine…": "Starting the BIM engine…"
 }

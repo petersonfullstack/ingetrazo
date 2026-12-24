@@ -99,5 +99,57 @@ def test_what_slopes_stays_modelled():
     assert out.left == pytest.approx(6 * 1.5 / 2 * .2)
     from core.group import Group
     from core.solids import solid_volume
-    left = bim_walls.leftover(Group(mesh), None, out, out.walls)
+    left = bim_walls.leftover(bim_walls.Block(Group(mesh), None, None, None),
+                              out, out.walls)
     assert solid_volume(left) == pytest.approx(6 * 1.5 / 2 * .2, abs=1e-3)
+
+
+W15, W20, W30 = box(0, .075, 5, .225), box(0, .05, 5, .25), box(0, 0, 5, .3)
+
+
+@pytest.mark.parametrize("layers, base, top, left", (
+    # A footing, a beam, a coping: they stay; the wall is the wall.
+    (((-.3, 0, W30), (0, 2.2, W15)), 0, 2.2, .3 * 1.5),
+    (((0, 2.4, W15), (2.4, 2.8, W30)), 0, 2.4, .4 * 1.5),
+    (((0, 2, W15), (2, 2.05, W30)), 0, 2, .05 * 1.5)))
+def test_what_is_thicker_over_or_under_a_wall_is_not_the_wall(
+        layers, base, top, left):
+    out, walls = _read(_block(*layers))
+    assert walls == [(((0, 0.15), (5, 0.15)), 0.15, base, top)]
+    assert out.left == pytest.approx(left)
+
+
+def test_behind_its_skirting_the_wall_goes_down_to_the_floor():
+    out, walls = _read(_block((0, .1, box(0, .055, 5, .245)), (.1, 3, W15)))
+    assert walls == [(((0, 0.15), (5, 0.15)), 0.15, 0, 3)]
+    assert out.left == pytest.approx(.1 * 5 * .04)
+
+
+def test_what_stands_in_an_opening_stays_modelled():
+    wall = box(0, 0, 5, .25)
+    niche, glass = box(1, .1, 2, .25), box(3, 0, 4, .12)
+    out, walls = _read(_block(
+        (0, 1, wall), (1, 2, wall.difference(unary_union((
+            niche, glass, box(3, .13, 4, .25))))), (2, 3, wall)))
+    assert len(walls) == 1 and len(out.walls[0].openings) == 2
+    # The back of the niche and the glass, 1 cm thick.
+    assert out.left == pytest.approx(1 * .1 + 1 * .01)
+
+
+def test_an_open_block_is_refused():
+    from core.wall_trace import NotAWall
+    faces = _block((0, 3, unary_union((W15, box(0, 2, 5, 2.2)))))
+    end = next(k for k, (o, _h) in enumerate(faces)
+               if (abs(o[:, 0]) < 1e-6).all() and o[:, 1].min() > 1)
+    with pytest.raises(NotAWall, match="open"):
+        trace(faces[:end] + faces[end + 1:])
+
+
+def test_two_rooms_of_different_height_do_not_overlap():
+    plan = unary_union([box(0, 0, 4, .2), box(3.8, .2, 4, 3)])
+    out, walls = _read(_block((0, 2.5, plan.union(box(4, 0, 8, .2))),
+                              (2.5, 3, plan)))
+    assert out.left == 0
+    line = sorted((x for x in walls if x[0][0][1] == x[0][1][1]))
+    assert [(x[2], x[3]) for x in line] == [(0, 3), (0, 2.5)]
+    assert line[0][0][1][0] <= line[1][0][0][0] + 1e-6

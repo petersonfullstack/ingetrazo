@@ -39,7 +39,7 @@ def _swatch(widget, rgb, side: int = 14) -> QPixmap:
 
 
 def cm(metres: float) -> str:
-    return localized(f"{round(metres * 100, 1):g} cm")
+    return localized(f"{round(metres * 100, 2):g} cm")
 
 
 def square(metres: float) -> str:
@@ -302,8 +302,7 @@ class WallPanel(QWidget):
             return
         kind, walls = self.kind.itemData(index), self._walls()
         if walls:
-            self.run(bim_walls.set_type(
-                [bim_link.element_id(g) for g in walls], kind))
+            self.run(bim_walls.set_type(walls, kind))
         else:
             self._scene().bim.wall_type = kind
             self._window.viewport.active_tool.on_activate(
@@ -314,21 +313,30 @@ class WallPanel(QWidget):
         link = self._scene().bim
         kind = next(t for t in bim_walls.types(link)
                     if t["id"] == self.kind.currentData())
-        walls = [bim_link.element_id(g) for g in self._walls()]
+        walls = self._walls()
         dialog = LayersDialog(self._scene(), kind,
                               bim_walls.count(link, kind["id"]), len(walls),
                               self._window)
         if dialog.exec() != QDialog.Accepted:
             return
         name, layers = dialog.name.text().strip(), dialog.layers()
-        self.run(bim_walls.new_type(name, layers, walls) if dialog.apart
-                 else bim_walls.change_type(kind["id"], name, layers))
+        self.run(bim_walls.new_type(self._scene(), name, layers, walls)
+                 if dialog.apart else
+                 bim_walls.change_type(self._scene(), kind["id"], name,
+                                       layers))
 
     def _let_go(self) -> None:
         self.run(bim_walls.let_go(self._walls()))
 
 
 # ---- The layers of a type ----------------------------------------------------
+
+class _Centimetres(QDoubleSpinBox):
+    """As written by hand: 1,25 and 15, not 15,00."""
+
+    def textFromValue(self, value: float) -> str:  # noqa: N802 — Qt override
+        return self.locale().toString(value, "g", 6)
+
 
 class _LayerRow(QFrame):
     """One layer: grip, colour, material, thickness, core, out."""
@@ -359,9 +367,9 @@ class _LayerRow(QFrame):
         self.material.addItems(sorted(names, key=str.casefold))
         self.material.setCurrentText(layer["material"])
         self.material.currentTextChanged.connect(self._named)
-        self.thick = QDoubleSpinBox()
-        self.thick.setRange(0.1, 100.0)
-        self.thick.setDecimals(1)
+        self.thick = _Centimetres()
+        self.thick.setRange(0.05, 100.0)
+        self.thick.setDecimals(2)
         self.thick.setSuffix(" cm")
         self.thick.setAlignment(Qt.AlignRight)
         self.thick.setFixedWidth(92)
@@ -559,10 +567,11 @@ class ConvertDialog(QDialog):
     def __init__(self, window, blocks) -> None:
         super().__init__(window)
         self._window = window
-        #: ``[(group, matrix, trace)]``
+        #: ``[(bim_walls.Block, its trace)]``
         self._blocks = blocks
-        self._walls = [(k, w) for k, (_g, _m, t) in enumerate(blocks)
+        self._walls = [(k, w) for k, (_b, t) in enumerate(blocks)
                        for w in t.walls]
+        self._as_read = self._state()
         self.setWindowTitle(tr("Turn into Walls"))
         self.setMinimumSize(560, 460)
         theme.style(self, DIALOG)
@@ -604,22 +613,13 @@ class ConvertDialog(QDialog):
         self._types: dict = {}
         grid = QGridLayout()
         grid.setColumnStretch(1, 1)
-        link = window.viewport.scene.bim
-        kinds = bim_walls.types(link) if link is not None else []
-        sizes = sorted({bim_walls.nominal(w.thickness)
-                        for _k, w in self._walls})
-        for row, size in enumerate(sizes):
-            combo = QComboBox()
-            name = bim_walls.type_name(size)
-            if not any(t["name"] == name for t in kinds):
-                combo.addItem(tr("{name} (new, masonry)", name=name), None)
-            for t in sorted(kinds, key=lambda t: abs(
-                    bim_walls.thickness_of(t) - size)):
-                combo.addItem(f"{t['name']}  ·  "
-                              f"{cm(bim_walls.thickness_of(t))}", t["id"])
-            self._types[size] = combo
+        for row, size in enumerate(sorted({bim_walls.nominal(w.thickness)
+                                           for _k, w in self._walls})):
+            self._types[size] = QComboBox()
+            self._types[size].setPlaceholderText(
+                tr("Starting the BIM engine…"))
             grid.addWidget(QLabel(cm(size)), row, 0)
-            grid.addWidget(combo, row, 1)
+            grid.addWidget(self._types[size], row, 1)
         box.addLayout(grid)
         foot = QHBoxLayout()
         cancel = QPushButton(tr("Cancel"))
@@ -632,7 +632,53 @@ class ConvertDialog(QDialog):
         foot.addStretch(1)
         foot.addWidget(self.apply)
         box.addLayout(foot)
+        # The project's types come with its engine.
+        self._poll = QTimer(self)
+        self._poll.setInterval(200)
+        self._poll.timeout.connect(self._fill_types)
+        self._ready = False
+        self._fill_types()
         self._looked_over()
+
+    def _fill_types(self) -> None:
+        link = self._window.viewport.scene.bim
+        if not link.warmed():
+            self._poll.start()
+            return
+        self._poll.stop()
+        reason = link.asleep()
+        if reason:
+            self.summary.setText(reason)
+            return
+        kinds = bim_walls.types(link)
+        for size, combo in self._types.items():
+            ours = bim_walls.masonry(link, size)
+            if ours is None:
+                combo.addItem(tr("{name} (new, masonry)",
+                                 name=bim_walls.type_name(size)), None)
+            for t in sorted(kinds, key=lambda t: (t["id"] != ours, abs(
+                    bim_walls.thickness_of(t) - size))):
+                combo.addItem(f"{t['name']}  ·  "
+                              f"{cm(bim_walls.thickness_of(t))}", t["id"])
+            combo.setCurrentIndex(0)
+        self._ready = True
+        self._looked_over()
+
+    def _state(self) -> list:
+        """The blocks as the walls were read from them."""
+        from core.history import group_owner_list
+        scene = self._window.viewport.scene
+        return [(group_owner_list(scene, b.group) is not None,
+                 id(b.group.mesh), b.group.mesh._mut_serial)
+                for b, _t in self._blocks]
+
+    def current(self) -> bool:
+        """Whether the model still is what was read."""
+        scene = self._window.viewport.scene
+        now = {id(b.group): b for b in bim_walls.blocks_in(scene.groups)}
+        return self._state() == self._as_read and all(
+            (new := now.get(id(b.group))) is not None
+            and new.matrix == b.matrix for b, _t in self._blocks)
 
     def taken(self) -> list:
         """``(block, wall)`` of the rows checked."""
@@ -645,7 +691,7 @@ class ConvertDialog(QDialog):
         self._window._tools["wall_convert"].show(
             self._window.viewport, [w for _k, w in taken],
             [self._walls[r][1] for r in sorted(rows)])
-        left = sum(t.left for _g, _m, t in self._blocks)
+        left = sum(t.left for _b, t in self._blocks)
         skipped = len(self._walls) - len(taken)
         text = tr("{n} walls and {m} openings found, marked on the model.",
                   n=len(self._walls),
@@ -658,17 +704,26 @@ class ConvertDialog(QDialog):
                              n=skipped)
         self.summary.setText(text)
         self.apply.setText(tr("Make {n} walls", n=len(taken)))
-        self.apply.setEnabled(bool(taken))
+        self.apply.setEnabled(bool(taken) and self._ready)
+
+    def volumes(self, link, made) -> tuple:
+        """``(the blocks', that of the walls made and what was left)``."""
+        size = sum(t.volume for _b, t in self._blocks)
+        return size, self._kept + bim_walls.measure(link, made)["volume"]
 
     def command(self):
         """What was accepted, as one step."""
         blocks = []
         taken = self.taken()
-        for k, (group, matrix, trace) in enumerate(self._blocks):
+        # What stays modelled: a block with none checked, a wall unchecked.
+        self._kept = sum(t.left for _b, t in self._blocks) + sum(
+            (z1 - z0) * shape.area for k, w in self._walls
+            if (k, w) not in taken for z0, z1, shape in w.parts())
+        for k, (block, trace) in enumerate(self._blocks):
             walls = [w for b, w in taken if b == k]
             if walls:
-                blocks.append((group, matrix, [
+                blocks.append((block, [
                     (w, self._types[bim_walls.nominal(w.thickness)]
                      .currentData()) for w in walls],
-                    bim_walls.leftover(group, matrix, trace, walls)))
+                    bim_walls.leftover(block, trace, walls)))
         return bim_walls.convert(blocks)

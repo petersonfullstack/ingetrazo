@@ -5706,5 +5706,15 @@
  "Laying mortar": "Mortero de asiento",
  "Ceramic tile": "Revestimiento cerámico",
  "Stone cladding": "Revestimiento de piedra",
- "Waterproofing": "Impermeabilización"
+ "Waterproofing": "Impermeabilización",
+ "Wall {n}: {reason}": "Muro {n}: {reason}",
+ "two openings would overlap": "dos vanos quedarían superpuestos",
+ "an opening does not fit in the length of the wall": "un vano no cabe en el largo del muro",
+ "too close to the end of the wall: split it at least 5 cm from there": "demasiado cerca del extremo del muro: divídelo al menos a 5 cm",
+ "{name} has faces missing: close it to turn it into walls": "A {name} le faltan caras: ciérralo para convertirlo en muros",
+ "{name} holds walls already: take them out of the group first": "{name} ya contiene muros: sácalos antes del grupo",
+ "{name} is too irregular to be read as walls": "{name} es demasiado irregular para leerlo como muros",
+ "The model changed meanwhile: look the walls over again": "El modelo cambió mientras tanto: revisa de nuevo los muros",
+ "The walls make {a} and the block had {b}: look at where they meet": "Los muros suman {a} y el bloque tenía {b}: revisa los encuentros",
+ "Starting the BIM engine…": "Iniciando el motor BIM…"
 }

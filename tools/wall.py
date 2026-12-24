@@ -7,13 +7,13 @@ from __future__ import annotations
 from dataclasses import replace
 
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QVector3D
 from PySide6.QtWidgets import QApplication
 
 from core import bim_link, bim_walls, levels
 from core.i18n import tr
-from core.wall_trace import trace
+from core.wall_trace import NotAWall
 from tools.base import Tool
 from tools.line import LineTool
 
@@ -111,16 +111,18 @@ class SplitWallTool(Tool):
 
     @staticmethod
     def _under(ctx):
-        """``(wall id, axis start, axis end, point)`` under the cursor."""
+        """``(the wall's group, axis start, axis end, point)`` under the
+        cursor."""
         viewport = ctx.viewport
-        group = viewport.pick_group(ctx.screen.x(), ctx.screen.y())
-        wall = bim_link.element_id(group) if group is not None else None
+        wall = viewport.pick_group(ctx.screen.x(), ctx.screen.y())
         link = viewport.scene.bim
-        if wall is None or link is None or wall not in link.shown:
+        if wall is None or bim_link.element_id(wall) is None or (
+                link is None or link.asleep()):
             return None
-        if not link.awake and link.asleep():
+        i = bim_link.element_id(wall)      # as it is with the engine up
+        if i not in link.shown:
             return None
-        a, b = bim_walls.axis_of(link, wall)
+        a, b = bim_walls.axis_of(link, i)
         point = np.array((ctx.world.x(), ctx.world.y()))
         t = np.clip((point - a) @ (b - a) / ((b - a) @ (b - a)), 0.0, 1.0)
         return wall, a, b, a + (b - a) * t
@@ -131,9 +133,10 @@ class SplitWallTool(Tool):
             wall, a, b, at = found
             link = ctx.viewport.scene.bim
             way = (b - a) / np.linalg.norm(b - a)
-            z = link.shown[wall].points[:, 2]
+            i = bim_link.element_id(wall)
+            z = link.shown[i].points[:, 2]
             half = bim_walls.thickness_of(
-                bim_walls.type_of(link, wall)) / 2 + 0.01
+                bim_walls.type_of(link, i)) / 2 + 0.01
             side = np.array((-way[1], way[0])) * half
             ring = [QVector3D(*p, h) for p, h in (
                 (at - side, z.min()), (at + side, z.min()),
@@ -179,14 +182,31 @@ class ConvertWallTool(Tool):
 
     def on_activate(self, viewport) -> None:
         from core.group import Group
+        if self._dialog is not None:         # back from the camera
+            self._dialog.raise_()
+            return
         self._start(viewport, [g for g in viewport.scene.selection
                                if isinstance(g, Group)])
 
     def on_deactivate(self, viewport) -> None:
-        self._lines = []
-        dialog, self._dialog = self._dialog, None
-        if dialog is not None:
-            dialog.reject()
+        # Orbit and Pan put the tool aside, not the walls being looked
+        # over; the camera mode is set right after this.
+        QTimer.singleShot(0, lambda: self._left(viewport))
+
+    def _left(self, viewport) -> None:
+        if viewport.active_tool is not self and viewport.nav_mode is None:
+            self._lines = []
+            dialog, self._dialog = self._dialog, None
+            if dialog is not None:
+                dialog.reject()
+
+    def on_undo(self, viewport) -> bool:
+        """Ctrl+Z over the list closes it: the model under it stays what was
+        read."""
+        if self._dialog is None:
+            return False
+        self._dialog.reject()
+        return True
 
     def on_cancel(self, viewport) -> None:
         if self._dialog is not None:
@@ -200,14 +220,31 @@ class ConvertWallTool(Tool):
     def _start(self, viewport, groups) -> None:
         if not groups:
             return
-        found = []
-        for group, matrix in bim_walls.blocks_in(groups):
-            out = trace(bim_walls.faces_of(group.mesh, matrix))
-            if out.walls:
-                found.append((group, matrix, out))
+        found, refused = [], []
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            for block in bim_walls.blocks_in(groups):
+                try:
+                    out = bim_walls.read(block)
+                except NotAWall as exc:
+                    refused.append((block.group.name, exc.reason))
+                else:
+                    if out.walls:
+                        found.append((block, out))
+        finally:
+            QApplication.restoreOverrideCursor()
+        for name, reason in refused:
+            viewport.flash_status({
+                "open": tr("{name} has faces missing: close it to turn it "
+                           "into walls", name=name),
+                "holds": tr("{name} holds walls already: take them out of "
+                            "the group first", name=name),
+                "complex": tr("{name} is too irregular to be read as walls",
+                              name=name)}[reason], 8000)
         if not found:
-            viewport.flash_status(tr(
-                "No straight walls found in what is selected"))
+            if not refused:
+                viewport.flash_status(tr(
+                    "No straight walls found in what is selected"))
             return
         bim_link.of(viewport.scene).warm()
         viewport.scene.selection.clear()
@@ -218,19 +255,30 @@ class ConvertWallTool(Tool):
         self._dialog.show()
 
     def _done(self, viewport, result) -> None:
+        from views.wall_panel import cubic
         dialog, self._dialog = self._dialog, None
         self._lines = []
         if dialog is None:                 # the tool was left
             return
         window = viewport.window()
-        if result:
+        if result and not dialog.current():
+            viewport.flash_status(tr("The model changed meanwhile: look the "
+                                     "walls over again"), 8000)
+        elif result:
             command = dialog.command()
             if window.tray.walls.run(command):
+                link = viewport.scene.bim
+                made = command.commands[0].result
                 viewport.scene.selection.clear()
                 viewport.scene.selection.update(
-                    viewport.scene.bim.shown[i].group
-                    for i in command.commands[0].result)
+                    link.shown[i].group for i in made)
                 viewport.notify_scene_changed()
+                size, built = dialog.volumes(link, made)
+                if abs(built - size) > 0.01 * size:
+                    viewport.flash_status(tr(
+                        "The walls make {a} and the block had {b}: look at "
+                        "where they meet", a=cubic(built), b=cubic(size)),
+                        8000)
         dialog.deleteLater()
         window._activate_tool("select")
 

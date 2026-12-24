@@ -5713,5 +5713,15 @@
  "Laying mortar": "Argamassa de assentamento",
  "Ceramic tile": "Revestimento cerâmico",
  "Stone cladding": "Revestimento de pedra",
- "Waterproofing": "Impermeabilização"
+ "Waterproofing": "Impermeabilização",
+ "Wall {n}: {reason}": "Parede {n}: {reason}",
+ "two openings would overlap": "dois vãos ficariam sobrepostos",
+ "an opening does not fit in the length of the wall": "um vão não cabe no comprimento da parede",
+ "too close to the end of the wall: split it at least 5 cm from there": "perto demais da ponta da parede: divida a pelo menos 5 cm dela",
+ "{name} has faces missing: close it to turn it into walls": "{name} tem faces faltando: feche-o para transformar em parede",
+ "{name} holds walls already: take them out of the group first": "{name} já contém paredes: tire-as do grupo antes",
+ "{name} is too irregular to be read as walls": "{name} é irregular demais para ser lido como paredes",
+ "The model changed meanwhile: look the walls over again": "O modelo mudou nesse meio-tempo: confira as paredes de novo",
+ "The walls make {a} and the block had {b}: look at where they meet": "As paredes somam {a} e o bloco tinha {b}: confira os encontros",
+ "Starting the BIM engine…": "Ligando o motor BIM…"
 }
