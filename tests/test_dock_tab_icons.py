@@ -26,7 +26,7 @@ _app = QApplication.instance() or QApplication([])
 
 PANEL_KEYS = ("panel_properties", "panel_bim", "panel_terrain",
               "panel_browser", "panel_ai", "panel_render",
-              "panel_solid_inspector", "panel_levels", "layers_panel")
+              "panel_solid_inspector", "panel_levels", "panel_layers")
 
 
 @pytest.fixture
@@ -94,7 +94,7 @@ def test_every_built_in_tray_has_its_icon(win):
             (win.tray, win.bim_tray, win.georef_tray, win.project_browser,
              win.layers_dock)}
     assert keys == {"panel_properties", "panel_bim", "panel_terrain",
-                    "panel_browser", "layers_panel"}
+                    "panel_browser", "panel_layers"}
     for dock in win._sidebar_docks():
         assert dock.testAttribute(Qt.WA_SetWindowIcon), dock.windowTitle()
         assert not dock.windowIcon().isNull()

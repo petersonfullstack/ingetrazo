@@ -399,5 +399,10 @@
  "Area (plan)": "Area (plan)",
  "Cell size": "Cell size",
  "Length": "Length",
- "Freehand": "Freehand"
+ "Freehand": "Freehand",
+ "No components yet. Select the pieces of a chair, a table, a door, then right-click ▸ Make Component; or place one from the library.": "No components yet. Select the pieces of a chair, a table, a door, then right-click ▸ Make Component; or place one from the library.",
+ "Search a material…": "Search a material…",
+ "Shine and relief…": "Shine and relief…",
+ "Paint something with it first": "Paint something with it first",
+ "Reflection, relief, varnish, transparency and own light, each with its picture if it has one; seen in the render": "Reflection, relief, varnish, transparency and own light, each with its picture if it has one; seen in the render"
 }

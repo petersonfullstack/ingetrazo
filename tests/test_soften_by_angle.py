@@ -348,16 +348,16 @@ def test_properties_section_sits_under_entity_info(win):
     assert order.index(win.tray.soften) ==         order.index(win.tray.entity_info) + 1
 
 
-def test_properties_section_is_always_there(win):
-    """The section stays in the palette whatever is selected: it says what
-    it acts on, or asks for edges or faces."""
+def test_properties_section_comes_with_edges_or_faces(win):
+    """The section shows only while there is something to soften: it says
+    what it acts on, or asks for edges or faces."""
     vp = win.viewport
     faces, seams = _cylinder_side(vp.scene.mesh, n=12)
     loose = vp.scene.mesh.add_edge(V(5, 0), V(6, 0))
     vp.scene.version += 1
     win.tray.on_scene_changed()
     status = win.tray.soften.status
-    assert not _soften_section(win).isHidden()       # nothing selected
+    assert _soften_section(win).isHidden()           # nothing selected
     assert status.text() == "Select edges or faces first."
     vp.scene.select([loose])
     win.tray.on_scene_changed()

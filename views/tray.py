@@ -128,8 +128,13 @@ def _ral_name(entry: dict) -> str:
 class _Section(QWidget):
     """A collapsible section: a header button that toggles its content."""
 
-    def __init__(self, title: str, content: QWidget) -> None:
+    def __init__(self, title: str, content: QWidget,
+                 card: bool = False) -> None:
         super().__init__()
+        self._card = card
+        if card:                        # views.panel_look
+            self.setObjectName("card")
+            self.setAttribute(Qt.WA_StyledBackground)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -138,14 +143,18 @@ class _Section(QWidget):
         self._btn.setCheckable(True)
         self._btn.setChecked(True)
         self._btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        set_arrow(self._btn, Qt.DownArrow)
+        self._point(True)
         # Clean, light header (QGIS-style): plain bold title on the panel
         # background with a subtle underline — no dark bar. Uses palette() roles
         # so it adapts to light and dark themes.
-        self._btn.setStyleSheet(
-            "QToolButton { font-weight: bold; padding: 6px 4px; border: none;"
-            " border-bottom: 1px solid palette(mid); text-align: left; }"
-            "QToolButton:hover { background: palette(midlight); }")
+        if card:
+            self._btn.setObjectName("card_head")
+        else:
+            self._btn.setStyleSheet(
+                "QToolButton { font-weight: bold; padding: 6px 4px;"
+                " border: none; border-bottom: 1px solid palette(mid);"
+                " text-align: left; }"
+                "QToolButton:hover { background: palette(midlight); }")
         self._btn.toggled.connect(self._on_toggle)
         self._content = content
         lay.addWidget(self._btn)
@@ -159,6 +168,13 @@ class _Section(QWidget):
         if str(QSettings().value(self._key, "0")) == "1":
             self._btn.setChecked(False)
 
+    def _point(self, opened: bool) -> None:
+        if self._card:
+            from views.panel_look import chevron
+            self._btn.setIcon(chevron(self, opened))
+        else:
+            set_arrow(self._btn, Qt.DownArrow if opened else Qt.RightArrow)
+
     def unfold(self) -> None:
         """Open it because something in it is being shown, not because the
         user opened it: the next start finds it as they left it."""
@@ -170,7 +186,7 @@ class _Section(QWidget):
 
     def _on_toggle(self, on: bool) -> None:
         self._content.setVisible(on)
-        set_arrow(self._btn, Qt.DownArrow if on else Qt.RightArrow)
+        self._point(on)
         key = getattr(self, "_key", None)
         if key is not None:
             from PySide6.QtCore import QSettings
@@ -214,7 +230,7 @@ def _merge_section_order(saved, default) -> list:
 class _SectionStack(QWidget):
     """Vertical section stack whose headers can be dragged to reorder."""
 
-    def __init__(self, sections) -> None:
+    def __init__(self, sections, cards: bool = False) -> None:
         super().__init__()
         from PySide6.QtWidgets import QApplication
         self._app = QApplication.instance()
@@ -223,6 +239,10 @@ class _SectionStack(QWidget):
         self._layout.setContentsMargins(0, 0, 0, 0)
         # The same 2 px between sections as the stack this replaces.
         self._layout.setSpacing(2)
+        if cards:
+            self.setObjectName("cards")
+            self._layout.setContentsMargins(10, 8, 10, 10)
+            self._layout.setSpacing(8)
         self._drag_start = None
         self._sections = list(sections)
         self._order_key = "tray/section_order/" + "|".join(sorted(
@@ -237,7 +257,7 @@ class _SectionStack(QWidget):
             self._sections.sort(key=lambda pair: rank.get(
                 type(pair[1]).__name__, len(rank)))
         for title, content in self._sections:
-            section = _Section(title, content)
+            section = _Section(title, content, cards)
             self._layout.addWidget(section, 0, Qt.AlignTop)
             section._btn.installEventFilter(self)
         self.setAcceptDrops(True)
@@ -736,11 +756,10 @@ class _SwatchButton(QToolButton):
         p = QPainter(self)
         for color, width, inset in ((QColor("white"), 2, 4),
                                     (accent_color(), 3, 1)):
-            pen = QPen(color, width)
-            pen.setJoinStyle(Qt.MiterJoin)
-            p.setPen(pen)
-            p.drawRect(self.rect().adjusted(inset, inset,
-                                            -inset - 1, -inset - 1))
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(QPen(color, width))
+            p.drawRoundedRect(self.rect().adjusted(
+                inset, inset, -inset - 1, -inset - 1), 7, 7)
         p.end()
 
 
@@ -758,9 +777,23 @@ def _adjusted_pixmap(pm: QPixmap) -> QPixmap:
     return out
 
 
+def _rounded(pm: QPixmap, radius: float = 7.0) -> QPixmap:
+    from PySide6.QtGui import QPainterPath
+    out = QPixmap(pm.size())
+    out.fill(Qt.transparent)
+    path = QPainterPath()
+    path.addRoundedRect(0, 0, pm.width(), pm.height(), radius, radius)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setClipPath(path)
+    p.drawPixmap(0, 0, pm)
+    p.end()
+    return out
+
+
 def _swatch_button(pm: QPixmap, tip: str) -> QToolButton:
     b = _SwatchButton()
-    b.setIcon(QIcon(pm))
+    b.setIcon(QIcon(_rounded(pm)))
     b.setIconSize(QSize(_SWATCH, _SWATCH))
     b.setToolTip(tip)
     b.setAutoRaise(True)
@@ -2004,12 +2037,29 @@ class ComponentsPanel(QWidget):
             "list, kept in the file and ready to place or swap in"))
         from_file.clicked.connect(window._on_components_from_file)
         lay.addWidget(from_file)
-        # What is in the model goes first, then what there is to place.
-        first = lay.indexOf(in_model)
-        for at, k in enumerate(range(first, lay.count())):
-            lay.insertItem(at, lay.takeAt(k))
-        lay.insertWidget(lay.indexOf(self.tree), QLabel(
-            f"<b>{tr('Component library')}</b>"))
+        # One list at a time: what is in the model, what there is to
+        # place, and one's own.
+        from views.panel_look import Pages
+        self.pages = Pages("tray/components_page", [
+            ("model", tr("In model")), ("library", tr("Library")),
+            ("mine", tr("My Library"))])
+        in_model.hide()
+        in_model.setParent(self)
+        self._no_components = QLabel(tr(
+            "No components yet. Select the pieces of a chair, a table, a "
+            "door, then right-click ▸ Make Component; or place one from "
+            "the library."))
+        self._no_components.setObjectName("hint")
+        self._no_components.setWordWrap(True)
+        for key, widgets in (
+                ("model", (self._in_model_filter, self._no_components,
+                           self._in_model, from_file)),
+                ("library", (self.tree, more, custom)),
+                ("mine", (self.user_library,))):
+            for widget in widgets:
+                self.pages.box(key).addWidget(widget)
+            self.pages.box(key).addStretch(1)
+        lay.addWidget(self.pages)
         self.refresh_in_model()
 
 
@@ -2186,6 +2236,8 @@ class ComponentsPanel(QWidget):
             self._in_model.addItem(item)
         if self._in_model.count() == 0:
             self._in_model.addItem(QListWidgetItem(tr("No components yet")))
+        self._no_components.setVisible(not rows)
+        self._in_model.setVisible(bool(rows))
         self._mark_selected_row()
         self._in_model_filter.setVisible(
             self._in_model.count() >= self.FILTER_FROM
@@ -2912,6 +2964,8 @@ class MaterialsPanel(QWidget):
 
     def showEvent(self, ev) -> None:
         super().showEvent(ev)
+        if not any(btn.isChecked() for btn, _body in self._categories):
+            self._category.setCurrentIndex(1)       # the colours, at first
         if getattr(self, "_in_model_stale", False):
             self._in_model_stale = False
             self.refresh_in_model()
@@ -2926,11 +2980,8 @@ class MaterialsPanel(QWidget):
         # Active material preview. A flow, so the Default swatch drops to a
         # second line in a narrow tray instead of widening it.
         row = FlowLayout(spacing=6)
-        row.addWidget(QLabel(tr("Active:")))
         self._preview = QLabel()
         self._preview.setFixedSize(_SWATCH, _SWATCH)
-        self._preview.setFrameShape(QFrame.Box)
-        row.addWidget(self._preview)
         # The «Default» swatch: paints the material OFF a side.
         default_btn = _swatch_button(
             _default_pixmap(),
@@ -2938,7 +2989,6 @@ class MaterialsPanel(QWidget):
                "a face's or an object's material"))
         default_btn.clicked.connect(self._apply_default)
         self._default_btn = default_btn
-        root.addLayout(row)
 
         # The active material's NAME and colour, on a line of their own
         # under the swatch: in the «Active:» flow they pushed the Default
@@ -2948,7 +2998,8 @@ class MaterialsPanel(QWidget):
         # a library colour edited here becomes a new material of the model.
         name_row = QHBoxLayout()
         name_row.setContentsMargins(0, 0, 0, 0)
-        name_row.setSpacing(4)
+        name_row.setSpacing(8)
+        name_row.addWidget(self._preview)
         self._name_edit = QLineEdit()
         self._name_edit.setPlaceholderText(tr("Material name"))
         self._name_edit.setToolTip(tr(
@@ -2963,14 +3014,9 @@ class MaterialsPanel(QWidget):
             "Change the active colour — on every face that wears it"))
         self._color_btn.clicked.connect(self._on_pick_active_color)
         name_row.addWidget(self._color_btn)
-        # As long as the «Recent» row is when full, field and button
-        # together: a bar the width of the tray read as out of place.
-        cell = _swatch_button(_color_pixmap((1, 1, 1)),
-                              "").sizeHint().width()
-        recent_w = RECENT_MAX * cell + (RECENT_MAX - 1) * 2
-        self._name_edit.setMaximumWidth(max(recent_w - side - 4, 80))
-        name_row.addStretch(0)   # only what the field cannot take
+        name_row.addWidget(default_btn)
         root.addLayout(name_row)
+        root.addLayout(row)
 
         # The usual "edit material": tile width/height + rotation, tucked
         # behind an Edit toggle so the panel stays clean. Edits the active
@@ -2980,13 +3026,17 @@ class MaterialsPanel(QWidget):
         self._edit_toggle = QToolButton()
         self._edit_toggle.setText(tr("Edit texture"))
         self._edit_toggle.setCheckable(True)
-        set_arrow(self._edit_toggle, Qt.RightArrow)
-        self._edit_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self._edit_toggle.setStyleSheet(
-            "QToolButton { border: none; padding: 2px; }"
-            "QToolButton:hover { background: palette(midlight); }")
+        self._edit_toggle.setObjectName("flat")
         row.addWidget(self._edit_toggle)
-        row.addWidget(default_btn)
+        # How it answers light: shine, relief, varnish, and the picture of
+        # each — it was only on a swatch's right-click menu.
+        self._finish_btn = QToolButton()
+        self._finish_btn.setText(tr("Shine and relief…"))
+        self._finish_btn.setObjectName("flat")
+        self._finish_btn.clicked.connect(
+            lambda: PaintTool.current_material is not None
+            and self._edit_render(PaintTool.current_material.name))
+        row.addWidget(self._finish_btn)
         self._edit_body = QWidget()
         # Two rows, not one: tile size + rotation above, colour below. A
         # single row with W/H/Rot/Colour/mode/Apply runs past the panel's
@@ -3110,8 +3160,6 @@ class MaterialsPanel(QWidget):
 
         def _toggle_edit(on):
             self._edit_body.setVisible(on)
-            set_arrow(self._edit_toggle, Qt.DownArrow if on
-                      else Qt.RightArrow)
             if on:
                 self._load_texture_fields()
 
@@ -3121,21 +3169,45 @@ class MaterialsPanel(QWidget):
 
         # The last materials painted with, so texturing a model does not
         # mean hunting for the same brick in the library every time.
+        from views.panel_look import Pages
+        self.pages = Pages("tray/materials_page", [
+            ("library", tr("Library")), ("model", tr("In model"))])
+        root.addWidget(self.pages)
+        in_model, library = self.pages.box("model"), self.pages.box("library")
         self._recent_heading = self._heading(tr("Recent"))
-        root.addWidget(self._recent_heading)
+        library.addWidget(self._recent_heading)
         self._recent_grid = FlowLayout(spacing=2)
-        root.addLayout(self._recent_grid)
+        library.addLayout(self._recent_grid)
         if not PaintTool.recent:
             PaintTool.recent = load_recent_materials()
         self._refresh_recent()
 
-        root.addWidget(self._heading(tr("In model")))
         self._in_model_grid = FlowLayout(spacing=2)
-        root.addLayout(self._in_model_grid)
+        in_model.addLayout(self._in_model_grid)
 
-        root.addWidget(self._heading(tr("Library")))
-        self._build_my_materials(root)
-        self._fill_library_categories(root)
+        # The library: one category at a time, or what a name finds in all.
+        self._find = QLineEdit()
+        self._find.setPlaceholderText(tr("Search a material…"))
+        self._find.setClearButtonEnabled(True)
+        self._find.textChanged.connect(self._on_find)
+        library.addWidget(self._find)
+        self._category = QComboBox()
+        self._category.setMaxVisibleItems(24)
+        library.addWidget(self._category)
+        self._found = QWidget()
+        self._found_grid = FlowLayout(self._found, spacing=2)
+        self._found_grid.setContentsMargins(0, 0, 0, 0)
+        self._found.hide()
+        library.addWidget(self._found)
+        #: ``(button, body)`` of each category, and ``(name, make)`` of
+        #: each swatch there is, made only when it is found.
+        self._categories: list = []
+        self._catalogue: list = []
+        self._build_my_materials(library)
+        self._fill_library_categories(library)
+        for btn, _body in self._categories:
+            self._category.addItem(btn.text().strip())
+        self._category.currentIndexChanged.connect(self._show_category)
 
         btns = FlowLayout(spacing=4)         # wraps in a narrow tray
         add_color = QPushButton(tr("+ Color…"))
@@ -3152,12 +3224,42 @@ class MaterialsPanel(QWidget):
         btns.addWidget(add_color)
         btns.addWidget(add_tex)
         btns.addWidget(import_btn)
-        btns.addWidget(purge)
-        root.addLayout(btns)
+        library.addLayout(btns)
+        in_model.addWidget(purge, 0, Qt.AlignLeft)
         root.addStretch(1)
 
         self._refresh_preview()
         self.refresh_in_model()
+
+    # ---- One category at a time ----------------------------------------------
+    def _show_category(self, index: int) -> None:
+        """Only the chosen category's swatches, made the first time."""
+        finding = bool(self._find.text().strip())
+        for k, (btn, body) in enumerate(self._categories):
+            if k == index:
+                btn.setChecked(True)
+            body.setVisible(k == index and not finding)
+        self.pages.updateGeometry()
+
+    #: Swatches a search shows at most.
+    FOUND = 60
+
+    def _on_find(self, text: str) -> None:
+        words = text.casefold().split()
+        while self._found_grid.count():
+            w = self._found_grid.takeAt(0).widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        hits = [make for name, make in self._catalogue
+                if all(word in name for word in words)] if words else []
+        for make in hits[:self.FOUND]:
+            b = make()
+            if b is not None:
+                self._found_grid.addWidget(b)
+        self._found.setVisible(bool(words))
+        self._category.setVisible(not words)
+        self._show_category(self._category.currentIndex())
 
     def _heading(self, text: str) -> QLabel:
         lbl = QLabel(text)
@@ -3218,8 +3320,10 @@ class MaterialsPanel(QWidget):
                 set_arrow(b, Qt.DownArrow if on else Qt.RightArrow)
 
             btn.toggled.connect(toggle)
-            root.addWidget(btn)
+            btn.setParent(self)         # chosen in the list, not by it
+            btn.hide()
             root.addWidget(body)
+            self._categories.append((btn, body))
             return grid
 
         # ONE Colours section (the usual Colors category): RAL
@@ -3239,35 +3343,43 @@ class MaterialsPanel(QWidget):
             for fam in data.get("families", []):
                 ral_colors.extend(fam.get("colors", []))
 
+        def color_swatch(c):
+            b = _swatch_button(_color_pixmap(c["rgb"]),
+                               "%s · %s" % (c["code"], _ral_name(c)))
+            b.clicked.connect(
+                lambda _=False, col=c: self._apply_color(
+                    col["rgb"], "%s %s" % (col["code"], _ral_name(col))))
+            return b
+
         def fill_colors(grid):
-            row = 0
             for c in ral_colors:
-                label = "%s · %s" % (c["code"], _ral_name(c))
-                b = _swatch_button(_color_pixmap(c["rgb"]), label)
-                b.clicked.connect(
-                    lambda _=False, col=c: self._apply_color(
-                        col["rgb"], "%s %s" % (col["code"], _ral_name(col))))
-                grid.addWidget(b, row // self.COLS, row % self.COLS)
-                row += 1
+                grid.addWidget(color_swatch(c))
+
+        self._catalogue += [
+            (("%s %s" % (c["code"], _ral_name(c))).casefold(),
+             lambda c=c: color_swatch(c)) for c in ral_colors]
 
         section("%s  (%d)" % (tr("Colors"), len(ral_colors)), fill_colors)
 
+        def item_swatch(item):
+            path = _TEX_DIR / "library" / item["file"]
+            pm = _texture_pixmap(path, opacity=item.get("opacity"))
+            if pm is None:
+                return None
+            b = _swatch_button(pm, tr(item["name"]))
+            b.clicked.connect(
+                lambda _=False, p=str(path), it=item:
+                self._apply_texture(p, sw=it.get("sw"),
+                                    sh=it.get("sh"),
+                                    name=tr(it["name"]),
+                                    opacity=it.get("opacity")))
+            return b
+
         def fill_items(grid, items):
-            row = 0
             for item in items:
-                path = _TEX_DIR / "library" / item["file"]
-                pm = _texture_pixmap(path, opacity=item.get("opacity"))
-                if pm is None:
-                    continue
-                b = _swatch_button(pm, tr(item["name"]))
-                b.clicked.connect(
-                    lambda _=False, p=str(path), it=item:
-                    self._apply_texture(p, sw=it.get("sw"),
-                                        sh=it.get("sh"),
-                                        name=tr(it["name"]),
-                                        opacity=it.get("opacity")))
-                grid.addWidget(b, row // self.COLS, row % self.COLS)
-                row += 1
+                b = item_swatch(item)
+                if b is not None:
+                    grid.addWidget(b)
 
         manifest = _TEX_DIR / "library.json"
         if manifest.exists():
@@ -3279,6 +3391,9 @@ class MaterialsPanel(QWidget):
                 title = tr(self.CATEGORY_NAMES.get(cat["id"], cat["id"]))
                 section("%s  (%d)" % (title, len(items)),
                         lambda g, it=items: fill_items(g, it))
+                self._catalogue += [
+                    (f"{title} {tr(it['name'])}".casefold(),
+                     lambda it=it: item_swatch(it)) for it in items]
 
         def fill_loose(grid, paths):
             for i, path in enumerate(paths):
@@ -3326,8 +3441,10 @@ class MaterialsPanel(QWidget):
             set_arrow(btn, Qt.DownArrow if on else Qt.RightArrow)
 
         btn.toggled.connect(toggle)
-        root.addWidget(btn)
+        btn.setParent(self)
+        btn.hide()
         root.addWidget(body)
+        self._categories.append((btn, body))
         self._my_title()
 
     def _my_title(self, count: int | None = None) -> None:
@@ -3335,6 +3452,8 @@ class MaterialsPanel(QWidget):
         if count is None:
             count = len(user_material_files())
         self._my_toggle.setText("  %s  (%d)" % (tr("My materials"), count))
+        if self._category.count():
+            self._category.setItemText(0, self._my_toggle.text().strip())
 
     def _my_materials(self) -> list:
         """``(file, Material)`` for every material in «My materials»; a
@@ -3781,6 +3900,7 @@ class MaterialsPanel(QWidget):
     def reveal_active(self) -> None:
         """Unfold this section and scroll to the active paint's swatch (or
         to «Active:» when the model does not wear it)."""
+        self.pages.show_page("model")
         vp = self._window.viewport
         cv = vp.scene.content_version
         if (cv != getattr(self, "_in_model_cv", None)
@@ -4708,6 +4828,14 @@ class MaterialsPanel(QWidget):
         self._refresh_name_bar()
         self._sync_image_row()
         self._mark_active()
+        mat = PaintTool.current_material
+        there = (mat is not None and not PaintTool.current_is_default
+                 and mat.name in self._window.viewport.scene.materials)
+        self._finish_btn.setEnabled(there)
+        self._finish_btn.setToolTip(tr(
+            "Reflection, relief, varnish, transparency and own light, each "
+            "with its picture if it has one; seen in the render")
+            if there else tr("Paint something with it first"))
         if PaintTool.current_is_default:
             self._preview.setPixmap(_default_pixmap())
             self._preview.setToolTip(tr("Default material (no material)"))
@@ -7240,6 +7368,10 @@ class EntityInfoPanel(QWidget):
                     self._copies_caption, self._step_caption,
                     self._cloud_file_caption, *self._t3d_captions):
             cap.setFixedWidth(cap_w)
+            cap.setText(cap.text().rstrip(":"))
+            cap.setObjectName("caption")
+        self._mat_btn.setIconSize(QSize(26, 26))
+        self._mat_btn.setObjectName("swatch")
         # A steady height. Selecting something used to resize this panel —
         # one line for nothing, two for an edge, four and a layer row for a
         # face — and everything below it (layers, scenes, the materials
@@ -7793,7 +7925,9 @@ class EntityInfoPanel(QWidget):
     # ---- Cut opening --------------------------------------------------------
     def _refresh_opening(self, sel: list) -> None:
         from core.openings import cutting_targets, wants_opening
-        targets = cutting_targets(self._window.viewport.scene, sel)
+        from core.terrain_mesh import is_terrain
+        targets = [g for g in cutting_targets(self._window.viewport.scene,
+                                              sel) if not is_terrain(g)]
         self._opening_box.setVisible(bool(targets))
         if not targets:
             return
@@ -7826,8 +7960,8 @@ class EntityInfoPanel(QWidget):
             return
         self._first_row.setCurrentIndex(0)
         # A component's copy has a name of its own and its definition's.
-        self._name_caption.setText(tr("Instance:") if component
-                                   else tr("Name:"))
+        self._name_caption.setText((tr("Instance:") if component
+                                   else tr("Name:")).rstrip(":"))
         self._name_edit.setToolTip(
             tr("Name") if section else
             tr("The name of this copy alone — Enter keeps it")
@@ -7913,8 +8047,8 @@ class EntityInfoPanel(QWidget):
         self._first_row.setCurrentIndex(1)
         # «Sides» for a closed shape, as the Circle and Polygon tools
         # count them; «Segments» for an arc, as the Arc tool does.
-        self._seg_caption.setText(tr("Sides:") if shape.closed
-                                  else tr("Segments:"))
+        self._seg_caption.setText((tr("Sides:") if shape.closed
+                                  else tr("Segments:")).rstrip(":"))
         self._seg_box.setEnabled(shape.flat)
         self._seg_box.setToolTip(
             tr("How many straight pieces the curve is made of — "
@@ -8127,6 +8261,7 @@ class EntityInfoPanel(QWidget):
                 if not texture:
                     texture = mat.texture or {}
         self._set_swatch(self._mat_btn, color, texture)
+        self._mat_btn.setIconSize(QSize(26, 26))
         path = texture.get("path")
         self._mat_btn.setToolTip(
             name or (Path(path).stem if path else tr("Color") if color is not None
@@ -8527,14 +8662,28 @@ class EntityInfoPanel(QWidget):
         import re
         from views.theme import tokens
         muted = tokens()["muted"]
-        lines = text.split("<br>")
-        for i, line in enumerate(lines):
-            m = re.match(r"^([^<>:]+:)(\s.*)$", line)
+        out, rows = [], []
+
+        def close():
+            if rows:
+                out.append('<table width="100%" cellspacing="0" '
+                           'cellpadding="3">' + "".join(rows) + "</table>")
+                rows.clear()
+        for line in text.split("<br>"):
+            m = re.match(r"^([^<>:]+):\s(.*)$", line)
             if m:
-                lines[i] = (f'<span style="color:{muted}">'
-                            f'{html.escape(m.group(1), quote=False)}</span>'
-                            f'{m.group(2)}')
-        return "<br>".join(lines)
+                rows.append(
+                    f'<tr><td style="color:{muted}">'
+                    f'{html.escape(m.group(1), quote=False)}</td>'
+                    f'<td align="right">{m.group(2)}</td></tr>')
+                continue
+            close()
+            title = re.match(r"^<b>(.*)</b>$", line)
+            out.append(f'<div style="font-size:15px; font-weight:600;">'
+                       f'{title.group(1)}</div>' if title
+                       else f"<div>{line}</div>")
+        close()
+        return "".join(out)
 
     def _describe_curve(self, sel: list) -> str | None:
         """One whole circle, polygon or arc: named as such, with the
@@ -8955,10 +9104,16 @@ def _let_narrow(widget: QWidget) -> None:
         combo.setMinimumContentsLength(_COMBO_MIN_CHARS)
 
 
-def _scrolled(sections) -> QScrollArea:
-    """A scroll area wrapping a vertical stack of collapsible sections."""
-    inner = _SectionStack(sections)
+def _scrolled(sections, cards: bool = False) -> QScrollArea:
+    """A scroll area wrapping a vertical stack of collapsible sections, in
+    the new look with ``cards`` (views.panel_look)."""
+    inner = _SectionStack(sections, cards)
     scroll = QScrollArea()
+    if cards:
+        from views.panel_look import SHEET
+        theme_style(scroll, SHEET)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     anchor = _ScrollAnchor(scroll)
     for i in range(inner._layout.count()):
         section = inner._layout.itemAt(i).widget()
@@ -11069,7 +11224,8 @@ class Tray(QDockWidget):
             (tr("Entity info"), self.entity_info),
             (tr("Soften Edges"), self.soften),
             (tr("Component options"), self.component_options),
-        ]))
+        ], cards=True))
+        self._fit_to_selection()
 
     #: From this many selected entities on, Entity info refreshes once a
     #: burst of changes is over: its totals walk every face (~0.16 s for
@@ -11126,6 +11282,24 @@ class Tray(QDockWidget):
     def _refresh_info(self) -> None:
         self.entity_info.refresh()
         self.soften.refresh()
+        self._fit_to_selection()
+
+    def _fit_to_selection(self) -> None:
+        """Only what the selection has: the softening of its edges, the
+        options of a component."""
+        from core.terrain_mesh import is_terrain
+        window = self.entity_info._window
+        sel = getattr(getattr(window, "viewport", None), "scene", None)
+        sel = sel.selection if sel is not None else ()
+        for panel, there in (
+                (self.soften, bool(self.soften._held)
+                 or any(isinstance(e, (Edge, Face)) for e in sel)),
+                (self.component_options,
+                 len(sel) == 1 and isinstance(next(iter(sel)), Group)
+                 and not is_terrain(next(iter(sel))))):
+            section = panel.parentWidget()
+            if section is not None:
+                section.setVisible(there)
 
     def _materials_when_still(self) -> None:
         from views.viewport import wait_for_still_view
@@ -11149,7 +11323,7 @@ class SectionsDock(QDockWidget):
         self.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
         self.setFeatures(QDockWidget.DockWidgetMovable
                          | QDockWidget.DockWidgetClosable)
-        self.setWidget(_scrolled(sections))
+        self.setWidget(_scrolled(sections, cards=True))
 
 
 class BimTray(QDockWidget):

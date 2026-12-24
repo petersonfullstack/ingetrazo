@@ -5641,5 +5641,10 @@
  "Topographic Look": "Aspecto topográfico",
  "Dresses the terrain as a topographic map and keeps it so while you shape it: colours by height, contour lines and legend. What you paint on it keeps its paint.": "Viste el terreno como un mapa topográfico y lo mantiene así mientras lo modelas: colores por altura, curvas de nivel y leyenda. Lo que pintes en él conserva su pintura.",
  "Blue under zero, as water": "Azul bajo cero, como agua",
- "Materials library": "Biblioteca de materiales"
+ "Materials library": "Biblioteca de materiales",
+ "No components yet. Select the pieces of a chair, a table, a door, then right-click ▸ Make Component; or place one from the library.": "Aún no hay componentes. Selecciona las piezas de una silla, una mesa o una puerta y usa clic derecho ▸ Crear componente; o inserta uno de la biblioteca.",
+ "Search a material…": "Buscar un material…",
+ "Shine and relief…": "Brillo y relieve…",
+ "Paint something with it first": "Pinta algo con él primero",
+ "Reflection, relief, varnish, transparency and own light, each with its picture if it has one; seen in the render": "Reflejo, relieve, barniz, transparencia y luz propia, cada uno con su imagen si la tiene; se ve en el render"
 }

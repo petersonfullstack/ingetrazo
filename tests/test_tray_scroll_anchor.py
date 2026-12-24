@@ -129,9 +129,11 @@ def test_entity_info_packs_visible_properties_without_gaps():
             last_bottom = last.mapTo(panel, QPoint(0, 0)).y() + last.height()
             assert panel.height() >= last_bottom
             last_global = last.mapToGlobal(QPoint(0, last.height())).y()
-            # The section right under Entity info (Soften Edges since #347).
-            next_top = win.tray.soften.parentWidget().mapToGlobal(QPoint()).y()
-            assert next_top >= last_global
+            # The section right under Entity info (Soften Edges since #347),
+            # when the selection has edges or faces.
+            below = win.tray.soften.parentWidget()
+            assert below.isHidden() \
+                or below.mapToGlobal(QPoint()).y() >= last_global
     finally:
         win._saved_version = sc.version
         win.close()
