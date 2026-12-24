@@ -1667,6 +1667,32 @@ class SnappingMixin:
         self._refresh_snap()
         self.update()
 
+    def arrow_axes(self) -> dict:
+        """The axis each arrow key locks in this view: Right X, Left Y, Up Z
+        — but never one seen end-on, along which nothing would be seen to
+        move: from above, Up sent the drawing kilometres high, out of sight.
+        There the key takes the axis that lies its way on the screen."""
+        from core.snap import _AXIS_VECTORS
+        sight = self._sight_line().normalized()
+        up = self.camera.up_vector()
+        across = QVector3D.crossProduct(sight, up).normalized()
+
+        def along(axis, way):
+            return abs(QVector3D.dotProduct(_AXIS_VECTORS[axis], way))
+        out = {}
+        for key, axis, way in (("right", "x", across), ("left", "y", across),
+                               ("up", "z", up)):
+            if along(axis, sight) > 1.0 - 1e-6:
+                axis = max("xyz", key=lambda a, w=way: along(a, w))
+            out[key] = axis
+        return out
+
+    def _toggle_axis_lock(self, key: str) -> None:
+        """An arrow key: lock its axis, or let it go if it was locked."""
+        axis = self.arrow_axes()[key]
+        self.axis_lock = None if self.axis_lock == axis else axis
+        self._refresh_snap()
+
     def _release_axis_lock_after_operation(self, committed: bool = False) -> None:
         """Drop the arrow-key axis lock when the operation that used it ends.
 

@@ -1823,6 +1823,27 @@ class RenderMixin:
                 and not self._base_map_showing()
                 and not self._terrain_showing() and not self._photo_showing())
 
+    def _flat_px_per_metre(self) -> float | None:
+        """Pixels a metre takes where the view has one scale: the ground
+        seen straight down, or a flat view in parallel projection. None in
+        any other, where it depends on the depth or the direction."""
+        cam = self.camera
+        down = abs(cam.forward().z()) > 1.0 - 1e-7       # Military too
+        if not down and (cam.perspective or not cam.in_flat_view()):
+            return None
+        depth = abs(cam.eye().z()) if cam.perspective else cam.distance
+        return self.height() / max(
+            2.0 * depth * math.tan(math.radians(cam.fov_deg) / 2.0), 1e-9)
+
+    def _grid_step(self, grid) -> tuple[float, bool]:
+        """The side of the grid's squares as drawn now, in metres, and
+        whether they follow the zoom (seen straight down)."""
+        from core.grid import plan_step
+        step = float(grid["spacing"])
+        if abs(self.camera.forward().z()) <= 1.0 - 1e-7:
+            return step, False
+        return plan_step(step, grid["major"], self._flat_px_per_metre()), True
+
     def _draw_grid(self, mvp, style) -> None:
         """The grid on the Z=0 plane, depth-tested against the model (what
         stands in front of it hides it) without writing depth itself: a
@@ -1831,7 +1852,7 @@ class RenderMixin:
         if not self._grid_showing():
             return
         from core.grid import (PLAN_ALPHA, PLAN_MAJOR_ALPHA, SHEET_ALPHA,
-                               grid_of, line_color, plan_step, sheet_extent)
+                               grid_of, line_color, sheet_extent)
         inverse, valid = mvp.inverted()
         if not valid:
             return
@@ -1844,12 +1865,8 @@ class RenderMixin:
         base = (style.ground_color if self._style_ground_visible(style)
                 or (style.ground is None and style.sky)
                 else style.background)
-        cam, step = self.camera, float(grid["spacing"])
-        if abs(cam.forward().z()) > 1.0 - 1e-7:      # Military too
-            depth = abs(cam.eye().z()) if cam.perspective else cam.distance
-            px_per_metre = self.height() / max(
-                2.0 * depth * math.tan(math.radians(cam.fov_deg) / 2.0), 1e-9)
-            step = plan_step(step, grid["major"], px_per_metre)
+        step, plan = self._grid_step(grid)
+        if plan:
             extent, alpha, major_alpha = 0.0, PLAN_ALPHA, PLAN_MAJOR_ALPHA
         else:
             extent = sheet_extent(step, *self.scene.bounds())

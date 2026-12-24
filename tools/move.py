@@ -636,6 +636,11 @@ class MoveTool(Tool):
     #: issue #31 finds them by where the cursor points and projects onto
     #: the world axis, so the move goes along X or Y exactly.
     screen_axis_px = 9.0
+    #: The axes the arrow keys lock are drawn at the grab point.
+    shows_axes = True
+    #: Where the live preview takes everything from (:meth:`_shift`).
+    _rest = None
+    _rest_x = ()
     accepts_array = True  # VCB "3x" / "/3" after a copy (arrays)
 
     def __init__(self) -> None:
@@ -1483,22 +1488,32 @@ class MoveTool(Tool):
 
         return build
 
-    def _shift(self, viewport, step: QVector3D) -> None:
-        """Translate the live geometry by ``step`` — every grabbed group's
-        mesh AND the grabbed loose vertex objects (identity-exact: apply and
-        revert stay symmetric even when the drag crosses another vertex's
-        position)."""
-        for group in self._groups:
-            if getattr(group, "xform", None) is not None:
-                from PySide6.QtGui import QMatrix4x4
-                t = QMatrix4x4()
-                t.translate(step)
-                group.xform = t * group.xform   # instance: O(1)
-            else:
-                for v in list(group.mesh.vertices):
-                    group.mesh.move_vertex(v, step)
-        for v in self._verts:
-            viewport.scene.mesh.move_vertex(v, step)
+    def _shift(self, viewport, step: QVector3D, target: QVector3D) -> None:
+        """Put the live geometry at ``target`` from the grab — every grabbed
+        group's mesh AND the grabbed loose vertex objects. Each is placed
+        from where it was, never step upon step: in single precision the
+        steps do not add back to nothing, and a corner left a hair off its
+        place was not found by the move that follows (it goes by position)
+        — it stayed behind and the shape was torn. What only draws rides by
+        ``step``."""
+        from PySide6.QtGui import QMatrix4x4
+        if self._rest is None:
+            mesh = viewport.scene.mesh
+            self._rest = [(mesh, v, QVector3D(v.position))
+                          for v in self._verts]
+            self._rest_x = []
+            for group in self._groups:
+                if getattr(group, "xform", None) is not None:
+                    self._rest_x.append((group, QMatrix4x4(group.xform)))
+                else:
+                    self._rest += [(group.mesh, v, QVector3D(v.position))
+                                   for v in group.mesh.vertices]
+        t = QMatrix4x4()
+        t.translate(target)
+        for group, x0 in self._rest_x:
+            group.xform = QMatrix4x4(x0) if target.isNull() else t * x0
+        for mesh, v, p0 in self._rest:
+            mesh.place_vertex(v, p0 + target)
         for lab in self._labels:
             lab.offset = lab.offset + step
         for g in self._moved_guides:
@@ -1557,7 +1572,7 @@ class MoveTool(Tool):
             viewport.set_groups_preview_offset(target_delta)
             return
         self._place_clouds(target_delta)
-        self._shift(viewport, step)
+        self._shift(viewport, step, target_delta)
         self._preview_delta = target_delta
 
     def _revert_preview(self, viewport) -> None:
@@ -1583,7 +1598,7 @@ class MoveTool(Tool):
         if self._preview_delta.length() < 1e-12:
             return
         self._place_clouds(None)
-        self._shift(viewport, -self._preview_delta)
+        self._shift(viewport, -self._preview_delta, QVector3D())
         self._preview_delta = QVector3D(0.0, 0.0, 0.0)
 
     def _end_freeze(self, viewport) -> None:
@@ -1674,6 +1689,7 @@ class MoveTool(Tool):
         self.hover_point = None
         self._positions = []
         self._verts = []
+        self._rest, self._rest_x = None, ()
         self._groups = []
         self._labels = []
         self._moved_guides = []

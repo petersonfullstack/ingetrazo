@@ -346,5 +346,8 @@
  "The level gets its floor plan in Architecture": "The level gets its floor plan in Architecture",
  "Only a height, for beams or lintels: it is not listed in Architecture": "Only a height, for beams or lintels: it is not listed in Architecture",
  "Topography": "Topography",
- "Terrain from the Map (3D)": "Terrain from the Map (3D)"
+ "Terrain from the Map (3D)": "Terrain from the Map (3D)",
+ "Square {size}": "Square {size}",
+ "Small square {small} · large {large}": "Small square {small} · large {large}",
+ "the same arrow frees it": "the same arrow frees it"
 }

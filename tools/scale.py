@@ -783,7 +783,7 @@ class ScaleTool(Tool):
                                                self._axes)
         for mesh, v, p0 in self._orig_v:
             target = p0 if m is None else m.map(p0)
-            mesh.move_vertex(v, target - v.position)
+            mesh.place_vertex(v, target)
         for group, x0 in self._orig_x:
             group.xform = QMatrix4x4(x0) if m is None else m * x0
         for im, o0, u0, v0 in self._orig_im:

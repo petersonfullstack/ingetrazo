@@ -1550,16 +1550,13 @@ class InteractionMixin:
 
         # 4. Axis lock (arrow keys). Pressing the same arrow toggles it off.
         if ev.key() == Qt.Key_Right:
-            self.axis_lock = None if self.axis_lock == "x" else "x"
-            self._refresh_snap()
+            self._toggle_axis_lock("right")
             return
         if ev.key() == Qt.Key_Left:
-            self.axis_lock = None if self.axis_lock == "y" else "y"
-            self._refresh_snap()
+            self._toggle_axis_lock("left")
             return
         if ev.key() == Qt.Key_Up:
-            self.axis_lock = None if self.axis_lock == "z" else "z"
-            self._refresh_snap()
+            self._toggle_axis_lock("up")
             return
 
         # 5. Reference edge — Down cycles None → parallel → perpendicular → None.

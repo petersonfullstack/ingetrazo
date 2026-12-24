@@ -5598,5 +5598,8 @@
  "The level gets its floor plan in Architecture": "El nivel recibe su planta de piso en Arquitectura",
  "Only a height, for beams or lintels: it is not listed in Architecture": "Solo una altura, para vigas o dinteles: no aparece en Arquitectura",
  "Topography": "Topografía",
- "Terrain from the Map (3D)": "Terreno a partir del mapa (3D)"
+ "Terrain from the Map (3D)": "Terreno a partir del mapa (3D)",
+ "Square {size}": "Cuadro {size}",
+ "Small square {small} · large {large}": "Cuadro pequeño {small} · grande {large}",
+ "the same arrow frees it": "la misma flecha lo libera"
 }

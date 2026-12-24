@@ -166,6 +166,7 @@ class OverlayMixin:
         # drawn here with a thick, reliable pen.
         self._draw_rubber_band_overlay(painter)
         self._draw_guide_preview(painter)
+        self._draw_move_axes(painter)
 
         # The acquired circle centre (Center inference): a small
         # green dot at the centre of the last circle or arc the cursor
@@ -219,6 +220,7 @@ class OverlayMixin:
         self._draw_section_planes(painter)
         self._draw_section_box(painter)
         self._draw_section_box_chip(painter)
+        self._draw_scale_bar(painter)
         self._draw_cut_arrows(painter)
         # Tool-owned overlay (the Flip planes; the future Axes gizmo): a tool
         # exposing ``draw_overlay(viewport, painter)`` paints after the
@@ -305,6 +307,76 @@ class OverlayMixin:
         for i, j in segments:
             if points[i] is not None and points[j] is not None:
                 painter.drawLine(QPointF(*points[i]), QPointF(*points[j]))
+        painter.restore()
+
+    def _scale_bar(self):
+        """``(metres, pixels, words)`` of the scale bar: a round length and
+        its width on the screen — both None where the view has no one
+        scale — and what a square of the grid measures. None: nothing."""
+        from core import scale_bar as sb
+        from core.grid import grid_of
+        from core.units import model_unit
+        if self._export_size is not None or self.width() < 260 \
+                or getattr(self, "photo_view", None) is not None:
+            return None
+        unit, words = model_unit(), ""
+        # Seen from the side the grid is a line: no squares to measure.
+        if self._grid_showing() and abs(self.camera.forward().z()) > 0.02:
+            grid = grid_of(self.scene)
+            step, plan = self._grid_step(grid)
+            small = sb.short_length(step, unit)
+            words = tr("Square {size}", size=small)
+            if plan and grid["major"] > 1:
+                words = tr("Small square {small} · large {large}", small=small,
+                           large=sb.short_length(step * grid["major"], unit))
+        scale = self._flat_px_per_metre()
+        if scale is None:
+            return (None, None, words) if words else None
+        length = sb.round_length(scale, unit)
+        return length, length * scale, words
+
+    def _draw_scale_bar(self, painter: QPainter) -> None:
+        """Bottom left, as on a map: the bar with its length, and the
+        grid's squares under it."""
+        got = self._scale_bar()
+        if got is None:
+            return
+        from core.scale_bar import short_length
+        from core.units import model_unit
+        length, wide, words = got
+        style = self._effective_style()
+        dark = sum(style.background[:3]) < 1.5
+        ink, halo = ((QColor(235, 238, 242), QColor(20, 24, 30, 170)) if dark
+                     else (QColor(45, 52, 62), QColor(255, 255, 255, 210)))
+        x = 16.0
+        # Above the line that says the inferences are off (Alt).
+        y = self.height() - (34.0 if self.linear_inference_mode in (
+            "off", "parallel_perp") else 14.0)
+        painter.save()
+        font = QFont()
+        font.setPointSize(9)
+        painter.setFont(font)
+
+        def write(at, text):
+            painter.setPen(halo)
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                painter.drawText(QPointF(at.x() + dx, at.y() + dy), text)
+            painter.setPen(ink)
+            painter.drawText(at, text)
+
+        if words:
+            write(QPointF(x, y), words)
+            y -= painter.fontMetrics().height() + 5.0
+        if length is not None:
+            painter.setBrush(Qt.NoBrush)
+            bar = QPolygonF([QPointF(x, y - 6), QPointF(x, y),
+                             QPointF(x + wide, y), QPointF(x + wide, y - 6)])
+            for color, width in ((halo, 4.0), (ink, 1.8)):
+                painter.setPen(QPen(color, width, Qt.SolidLine, Qt.FlatCap,
+                                    Qt.MiterJoin))
+                painter.drawPolyline(bar)
+            write(QPointF(x + wide + 8.0, y + 1.0),
+                  short_length(length, model_unit()))
         painter.restore()
 
     def _draw_linear_mode_label(self, painter: QPainter) -> None:
@@ -1246,6 +1318,73 @@ class OverlayMixin:
             return _fmt_len((hover - start).length())
         return ""
 
+    def _draw_move_axes(self, painter: QPainter) -> None:
+        """The axes at the point a move was grabbed by, each in its colour
+        with the arrow key that locks it; the locked one runs right across
+        the view. One seen end-on is left out."""
+        from core.snap import _AXIS_VECTORS, AXIS_COLORS
+        tool = self.active_tool
+        if not getattr(tool, "shows_axes", False) or tool.start_point is None:
+            return
+        origin = QVector3D(tool.start_point)
+        at = self._world_to_pixel(origin)
+        if at is None:
+            return
+        reach = max((self.camera.eye() - origin).length() * 0.02, 1e-3)
+        keys: dict = {}
+        for key, axis in self.arrow_axes().items():
+            keys[axis] = keys.get(axis, "") + {
+                "right": "→", "left": "←", "up": "↑"}[key]
+        painter.save()
+        font = QFont()
+        font.setPointSize(10)
+        font.setBold(True)
+        painter.setFont(font)
+        for axis, way in _AXIS_VECTORS.items():
+            tip = self._world_to_pixel(origin + way * reach)
+            if tip is None:
+                continue
+            dx, dy = tip[0] - at[0], tip[1] - at[1]
+            size = math.hypot(dx, dy)
+            if size < 1.0:
+                continue
+            dx, dy = dx / size, dy / size
+            locked = self.axis_lock == axis
+            color = QColor.fromRgbF(*AXIS_COLORS[axis][:3])
+            if self.axis_lock is not None and not locked:
+                color.setAlpha(90)
+            if locked:
+                far = float(self.width() + self.height())
+                painter.setPen(QPen(color, 1.4, Qt.DashLine))
+                painter.drawLine(
+                    QPointF(at[0] - dx * far, at[1] - dy * far),
+                    QPointF(at[0] + dx * far, at[1] + dy * far))
+            end = QPointF(at[0] + dx * 58.0, at[1] + dy * 58.0)
+            painter.setPen(QPen(color, 3.0 if locked else 2.0, Qt.SolidLine,
+                                Qt.RoundCap, Qt.RoundJoin))
+            painter.setBrush(color)
+            painter.drawLine(QPointF(*at), end)
+            painter.drawPolygon(QPolygonF([
+                end + QPointF(dx * 7.0, dy * 7.0),
+                end + QPointF(-dy * 4.0, dx * 4.0),
+                end + QPointF(dy * 4.0, -dx * 4.0)]))
+            words = f"{axis.upper()}  {keys.get(axis, '')}".rstrip()
+            fm = painter.fontMetrics()
+            wide = fm.horizontalAdvance(words)
+            spot = QPointF(
+                end.x() + dx * 14.0 - (wide if dx < -0.3 else
+                                       wide / 2 if abs(dx) <= 0.3 else 0.0),
+                end.y() + dy * 14.0 + (fm.ascent() * (1.0 if dy > 0.3 else
+                                                      0.4 if dy > -0.3
+                                                      else 0.0)))
+            # On a white edge: read over a face, its dots or the grid.
+            painter.setPen(QColor(255, 255, 255, 210))
+            for ox, oy in ((-1.5, 0), (1.5, 0), (0, -1.5), (0, 1.5)):
+                painter.drawText(spot + QPointF(ox, oy), words)
+            painter.setPen(color)
+            painter.drawText(spot, words)
+        painter.restore()
+
     def _draw_axis_lock_label(self, painter: QPainter) -> None:
         label = {
             "x": ("X", QColor(220, 56, 69)),
@@ -1260,7 +1399,8 @@ class OverlayMixin:
         # Through tr(): this read "X axis locked" in English even with the
         # Spanish UI, because an f-string never reaches the catalogue.
         painter.drawText(QPointF(14, 24),
-                         tr("{axis} axis locked", axis=label[0]))
+                         tr("{axis} axis locked", axis=label[0]) + " — "
+                         + tr("the same arrow frees it"))
 
     def _draw_plane_lock_label(self, painter: QPainter) -> None:
         """The arrow-key plane lock of a planar tool, in the colour of the
