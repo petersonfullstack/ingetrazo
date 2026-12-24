@@ -2935,6 +2935,8 @@ class RenderMixin:
 
                 def _refresh():
                     self._sil_refresh_booked = False
+                    # A picture kept meanwhile has the outlines of the view before.
+                    self._frame_cache = None
                     self.update()
                 QTimer.singleShot(int((wait - (now - last[1])) * 1000) + 20,
                                   self, _refresh)
