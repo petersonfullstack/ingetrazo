@@ -1173,6 +1173,36 @@ class RenderMixin:
         self._draw_section_cut_edges()   # ON the planes — each by the others
         self._draw_group_cut_edges()     # each group's own cut (#1776)
 
+    def _draw_level_outlines(self) -> None:
+        """The levels in 3D, where the user shows them: a rectangle round
+        the model at each, hidden by what stands in front of it. Seen level
+        they are lines across the view (``_draw_levels``)."""
+        from core import levels as L
+        if (self.plano_style is not None or self.style_override is not None
+                or self._export_size is not None
+                or abs(self.camera.pitch) < 1e-6
+                or L.view_key(self.scene, self.camera)
+                not in L.shown_in(self.scene)):
+            return
+        coords = array("f")
+        for _lv, corners in L.outlines(self.scene):
+            for a, b in zip(corners, corners[1:] + corners[:1]):
+                coords.extend((a.x(), a.y(), a.z(), b.x(), b.y(), b.z()))
+        if not coords:
+            return
+        data = coords.tobytes()
+        self._levels_vbo.bind()
+        self._levels_vbo.allocate(data, len(data))
+        self._levels_vbo.release()
+        from views.theme import accent_color
+        self._levels_vao.bind()
+        self._gl.glDepthMask(GL_FALSE)
+        accent = accent_color()
+        self._set_color(accent.redF(), accent.greenF(), accent.blueF(), 1.0)
+        self._gl.glDrawArrays(GL_LINES, 0, len(coords) // 3)
+        self._gl.glDepthMask(GL_TRUE)
+        self._levels_vao.release()
+
     def _draw_scaffold(self, mvp, w, h) -> None:
         """The axes, the guides and the dashed box of the group being
         edited: drawn without writing depth, over the faces."""
@@ -1209,6 +1239,8 @@ class RenderMixin:
                 self._gl.glDrawArrays(GL_LINES, start, count)
             self._gl.glDepthMask(GL_TRUE)
             self._axes_vao.release()
+
+        self._draw_level_outlines()
 
         # Guides — dashed, DEPTH-TESTED, so geometry in front hides them
         # (issue #23). They used to be painted in the QPainter overlay,

@@ -2038,6 +2038,7 @@ class ViewGrid(QWidget):
             vp.sceneVersionChanged.connect(main.sceneVersionChanged.emit)
             vp.sceneVersionChanged.connect(
                 lambda _v, src=vp: self._repaint_others(src))
+            vp.shownViewChanged.connect(main.shownViewChanged.emit)
             vp.valueBufferChanged.connect(main.valueBufferChanged.emit)
             vp.measurementChanged.connect(main.measurementChanged.emit)
             vp.coordinateChanged.connect(main.coordinateChanged.emit)

@@ -1385,21 +1385,37 @@ class OverlayMixin:
             painter.restore()
 
     def _draw_levels(self, painter: QPainter) -> None:
-        """The project's levels (core.levels), a line across the view with
-        its name and height: only in the Front, Right, Left and Back views.
-        In perspective they are those of the model's near side."""
-        from core.levels import levels_of
+        """The project's levels (core.levels) in the views the user shows
+        them in: seen level, a line across the view with its name and
+        height; in 3D, the name right of its outline, clear of the model. In
+        perspective the lines are those of the model's near side, or of the
+        section."""
+        from core import levels as L
         cam = self.camera
-        if not cam.in_flat_view() or abs(cam.pitch) > 1e-6:
+        if L.view_key(self.scene, cam) not in L.shown_in(self.scene):
             return
-        levels = levels_of(self.scene)
+        levels = L.levels_of(self.scene)
         if not levels:
             return
         from views.project_panel import height_text
         from views.theme import accent_color
+        if abs(cam.pitch) > 1e-6:
+            painter.save()
+            painter.setPen(QColor(accent_color()))
+            for lv, corners in L.outlines(self.scene):
+                seen = [q for q in map(self._world_to_pixel, corners) if q]
+                if seen:
+                    at = max(seen)             # the one furthest right
+                    painter.drawText(QPointF(at[0] + 6, at[1] + 4),
+                                     f"{lv['name']}   {height_text(lv['z'])}")
+            painter.restore()
+            return
         near = QVector3D(cam.target)
+        cut = self.scene.active_section()
         lo, hi = self.scene.bounds()
-        if lo is not None:
+        if cut is not None:
+            near = QVector3D(cut.point)
+        elif lo is not None:
             towards = cam.eye() - cam.target
             for axis in ("X", "Y"):
                 side = getattr(towards, axis.lower())()

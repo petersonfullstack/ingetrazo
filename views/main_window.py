@@ -2342,6 +2342,7 @@ class MainWindow(QMainWindow):
         if self.__dict__.get("_projection_actions"):
             self._sync_projection_buttons(
                 self._active_view().camera.projection_mode())
+        self.project_dock.levels.sync_view()
 
     def _refresh_toolbar_icons(self) -> None:
         """Re-draw the programmatic toolbar icons for the current palette so a
@@ -10926,6 +10927,8 @@ class MainWindow(QMainWindow):
         def live(fn):
             return lambda *a: fn(*a) if vp is self.viewport else None
         vp.projectionChanged.connect(live(self._sync_projection_buttons))
+        vp.shownViewChanged.connect(
+            live(lambda: self.project_dock.levels.sync_view()))
         # A trackpad's smart zoom (PR #788), on every project's view.
         vp.smartZoomRequested.connect(live(lambda: self._on_smart_zoom()))
         for name in ("project_dock", "tray", "bim_tray", "georef_tray",

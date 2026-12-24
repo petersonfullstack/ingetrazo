@@ -40,8 +40,40 @@ def levels_of(scene) -> list[dict]:
     return out
 
 
-def payload(items) -> dict:
-    return {"items": [dict(lv) for lv in items]}
+def shown_in(scene) -> list[str]:
+    """The views the user shows the levels in (:func:`view_key`); none
+    until asked."""
+    data = (getattr(scene, "plugin_data", None) or {}).get(KEY) or {}
+    return [str(k) for k in data.get("shown", ())]
+
+
+def view_key(scene, camera) -> str | None:
+    """The view ``camera`` shows, as the levels remember it: the active
+    section, ``"front"``, ``"right"``…, or ``"3d"``; None straight from
+    above or below, where a level is no line."""
+    if abs(camera.forward().z()) > 1.0 - 1e-7:
+        return None
+    cut = scene.active_section()
+    if cut is not None:
+        return f"section:{cut.uid}"
+    return camera.standard_view() or "3d"
+
+
+def payload(items, shown=()) -> dict:
+    return {"items": [dict(lv) for lv in items], "shown": sorted(shown)}
+
+
+def outlines(scene, margin: float = 1.0) -> list:
+    """Every level in 3D: the four corners of a rectangle round the model at
+    its height."""
+    from PySide6.QtGui import QVector3D
+    lo, hi = scene.bounds()
+    x0, y0, x1, y1 = ((-5.0, -5.0, 5.0, 5.0) if lo is None else
+                      (lo.x() - margin, lo.y() - margin,
+                       hi.x() + margin, hi.y() + margin))
+    return [(lv, [QVector3D(x, y, lv["z"]) for x, y in
+                  ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])
+            for lv in levels_of(scene)]
 
 
 def read_height(text: str):

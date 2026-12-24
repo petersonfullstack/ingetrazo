@@ -308,5 +308,7 @@
  "New level": "New level",
  "Double-click to change; Del deletes": "Double-click to change; Del deletes",
  "Type a height, for example 3 or -1.5": "Type a height, for example 3 or -1.5",
- "There is a level at that height already": "There is a level at that height already"
+ "There is a level at that height already": "There is a level at that height already",
+ "Show levels": "Show levels",
+ "In the view you are in: each view keeps its own choice.": "In the view you are in: each view keeps its own choice."
 }

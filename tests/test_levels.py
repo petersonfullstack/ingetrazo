@@ -72,18 +72,46 @@ def test_the_levels_travel_in_the_file(tmp_path):
     assert L.levels_of(back) == [{"name": "Terreno", "z": -1.5}]
 
 
-@pytest.mark.parametrize("view, shown", [
-    ("front", True), ("right", True), ("left", True), ("back", True),
-    ("top", False), ("bottom", False), ("iso", False)])
-def test_the_lines_show_in_the_elevations_only(win, view, shown):
-    _type(win, "0")
-    vp = win.viewport
-    vp.camera.set_view(view)
+def _drawn(vp):
     img = QImage(vp.size(), QImage.Format_RGB32)
     img.fill(0)
+    blank = QImage(img)
     p = QPainter(img)
     vp._draw_levels(p)
     p.end()
-    blank = QImage(vp.size(), QImage.Format_RGB32)
-    blank.fill(0)
-    assert (img != blank) is shown
+    return img != blank
+
+
+def test_the_levels_show_only_in_the_views_chosen(win):
+    from PySide6.QtGui import QVector3D as V
+    from core.section import SectionPlane
+    _type(win, "0")
+    vp, switch = win.viewport, win.project_dock.levels.show_here
+    views = ("front", "right", "left", "back", "iso")
+
+    def seen():
+        out = []
+        for view in views:
+            vp.camera.set_view(view)
+            vp._sync_projection()
+            assert switch.isEnabled() and switch.isChecked() is _drawn(vp)
+            out += [view] * switch.isChecked()
+        return out
+
+    assert seen() == []                        # nowhere until asked
+    for view in ("right", "iso"):
+        vp.camera.set_view(view)
+        vp._sync_projection()
+        switch.click()
+    assert seen() == ["right", "iso"]
+    vp.camera.set_view("top")
+    vp._sync_projection()
+    assert not switch.isEnabled() and not _drawn(vp)
+    vp.scene.section_planes.append(SectionPlane(V(0, 0, 0), V(1, 0, 0)))
+    vp.scene.set_active_section(vp.scene.section_planes[0])
+    assert seen() == []                        # a section has its own
+    switch.click()
+    assert seen() == list(views)
+    vp.camera.set_view("right")
+    vp.scene.set_active_section(None)
+    assert seen() == ["right", "iso"]

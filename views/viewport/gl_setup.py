@@ -186,6 +186,7 @@ class GLSetupMixin:
         # Axes rebuilt per frame (dash spacing scales with zoom), so dynamic.
         self._axes_vao, self._axes_vbo = self._create_dynamic()
         self._guides_vao, self._guides_vbo = self._create_dynamic()
+        self._levels_vao, self._levels_vbo = self._create_dynamic()
         self._guides_cache = None
         self._axes_spans: dict = {}
         self._axes_key = None        # a new buffer holds no axes yet
@@ -412,6 +413,11 @@ class GLSetupMixin:
         if mode != getattr(self, "_shown_projection", None):
             self._shown_projection = mode
             self.projectionChanged.emit(mode)
+        from core.levels import view_key
+        view = view_key(self.scene, self.camera)
+        if view != getattr(self, "_shown_view", ""):
+            self._shown_view = view
+            self.shownViewChanged.emit()
 
     def _sync_depth_reach(self) -> None:
         """Tell the camera what the view holds, for the depth range of a

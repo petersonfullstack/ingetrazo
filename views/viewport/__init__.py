@@ -137,6 +137,8 @@ class Viewport(TouchMixin, InteractionMixin, ValueInputMixin, SnappingMixin,
     # "two_point" / "oblique"), whoever changed it — the View toolbar's quick buttons
     # follow it.
     projectionChanged = Signal(str)
+    # Another view is shown (core.levels.view_key): the Project tab's switch.
+    shownViewChanged = Signal()
     # A trackpad's smart zoom (two-finger double tap on macOS): the window
     # frames the model, and a second one goes back (#248).
     smartZoomRequested = Signal()

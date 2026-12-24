@@ -6,8 +6,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QDockWidget, QFrame,
-                               QHeaderView, QLabel, QLineEdit, QTableWidget,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDockWidget,
+                               QFrame, QHBoxLayout, QHeaderView, QLabel,
+                               QLineEdit, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 from core import levels as L
@@ -30,7 +31,15 @@ class LevelsSection(QWidget):
         self._stale = False
         box = QVBoxLayout(self)
         box.setContentsMargins(8, 6, 8, 6)
-        box.addWidget(QLabel(f"<b>{tr('Levels')}</b>"))
+        row = QHBoxLayout()
+        row.addWidget(QLabel(f"<b>{tr('Levels')}</b>"))
+        row.addStretch(1)
+        self.show_here = QCheckBox(tr("Show levels"))
+        self.show_here.setToolTip(tr("In the view you are in: each view "
+                                     "keeps its own choice."))
+        self.show_here.clicked.connect(self._show_in_view)
+        row.addWidget(self.show_here)
+        box.addLayout(row)
         self.entry = QLineEdit()
         self.entry.setPlaceholderText(tr("Height and Enter: 3"))
         self.entry.setToolTip(tr("Type a height and Enter, in any order. A "
@@ -62,13 +71,30 @@ class LevelsSection(QWidget):
     def _scene(self):
         return self._window.viewport.scene
 
-    def _store(self, items) -> None:
+    def _store(self, items, shown=None) -> None:
         from core.history import SetPluginDataCommand
+        if shown is None:
+            shown = L.shown_in(self._scene())
         self._window.viewport.history.execute(
-            SetPluginDataCommand(L.KEY, L.payload(items)))
+            SetPluginDataCommand(L.KEY, L.payload(items, shown)))
         self.refresh()
         for vp in self._window.shown_viewports():
             vp.update()
+
+    def _view(self):
+        return L.view_key(self._scene(), self._window._active_view().camera)
+
+    def _show_in_view(self, on: bool) -> None:
+        shown = set(L.shown_in(self._scene())) - {self._view()}
+        self._store(L.items_of(self._scene()),
+                    shown | {self._view()} if on else shown)
+
+    def sync_view(self) -> None:
+        """The switch as the view being worked in has it; off and greyed
+        from above and below, where a level is no line."""
+        view = self._view()
+        self.show_here.setEnabled(view is not None)
+        self.show_here.setChecked(view in L.shown_in(self._scene()))
 
     def _say(self, text: str) -> None:
         self._window.statusBar().showMessage(text, 5000)
@@ -145,6 +171,7 @@ class LevelsSection(QWidget):
                 self.table.setItem(row, COL_HEIGHT, cell)
         finally:
             self._updating = False
+        self.sync_view()
 
 
 class ProjectDock(QDockWidget):

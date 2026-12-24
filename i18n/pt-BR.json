@@ -5576,5 +5576,7 @@
  "New level": "Novo nível",
  "Double-click to change; Del deletes": "Dois cliques para mudar; Del exclui",
  "Type a height, for example 3 or -1.5": "Digite uma altura, por exemplo 3 ou -1,5",
- "There is a level at that height already": "Já existe um nível nessa altura"
+ "There is a level at that height already": "Já existe um nível nessa altura",
+ "Show levels": "Exibir níveis",
+ "In the view you are in: each view keeps its own choice.": "Na vista em que você está: cada vista guarda a sua escolha."
 }
