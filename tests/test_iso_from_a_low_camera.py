@@ -97,3 +97,29 @@ def test_iso_keeps_a_zoom_on_a_detail(win):
     win._on_standard_view("iso")
     assert cam.distance == pytest.approx(1.2)
     assert cam.target == V(9.5, 0.2, 2.8)
+
+
+@pytest.mark.parametrize("view", ["left", "back", "bottom", "front", "top"])
+def test_a_flat_view_frames_the_model_wherever_the_camera_was(win, view):
+    vp = win.viewport
+    vp.camera.target, vp.camera.distance = V(300, -200, 40), 6.0
+    win._on_standard_view(view)
+    assert _corners_on_screen(vp) == 8
+
+
+def test_an_elevation_frames_the_house_not_its_whole_site(win):
+    from core.terrain_mesh import grid_terrain, terrain_group
+    from core.history import InsertGroupCommand
+    from core.group import Group
+    from core.mesh import Mesh
+    vp = win.viewport
+    house = Mesh()
+    house.add_face([V(0, 0, 0), V(10, 0, 0), V(10, 0, 3), V(0, 0, 3)])
+    vp.history.execute(InsertGroupCommand(Group(house, name="House")))
+    ground = terrain_group(*grid_terrain(V(-90, -60, 0), V(110, 60, 0), 10))
+    vp.history.execute(InsertGroupCommand(ground))
+    vp.scene.clear_selection()
+    win._on_standard_view("front")
+    near = vp.camera.distance
+    win._on_standard_view("top")
+    assert vp.camera.distance > 4 * near

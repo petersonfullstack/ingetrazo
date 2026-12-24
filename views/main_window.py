@@ -10375,6 +10375,8 @@ class MainWindow(QMainWindow):
             grid = self._doc.view_grid
             cell = next(c for c in grid.cells if c.viewport is vp)
             cell.pick_view(key)
+            if key not in ("iso", "perspective"):
+                self._frame_model(vp.camera)
             self._sync_projection_buttons(vp.camera.projection_mode())
             return
         if key == "iso":
@@ -10388,7 +10390,45 @@ class MainWindow(QMainWindow):
                 self.viewport.camera.fit_box(bounds[0], bounds[1])
         else:
             self.viewport.camera.set_view(key)
+            self._frame_model(self.viewport.camera)
         self.viewport.update()
+
+    def _frame_model(self, camera) -> None:
+        """What is selected, or all there is, filling a flat view: seen from
+        another side at the zoom of the last one, and about its point, the
+        model was half off the picture."""
+        lo, hi = self.viewport.scene.selection_bounds()
+        if lo is None and camera.standard_view() not in ("top", "bottom"):
+            lo, hi = self._building_bounds()
+        if lo is None:
+            lo, hi = self._extents_bounds() or (None, None)
+        if lo is not None:
+            camera.fit_box(lo, hi)
+
+    #: What runs this much of the terrain's length is part of the site.
+    SITE_SHARE = 0.3
+
+    def _building_bounds(self):
+        """The box of what stands on a terrain, without the ground and what
+        runs along it (a street): in an elevation of the whole site a house
+        was a dot. ``(None, None)`` with no terrain, or nothing on it."""
+        from PySide6.QtGui import QVector3D
+        from core.terrain_mesh import is_terrain
+        scene = self.viewport.scene
+        boxes = [(is_terrain(g), scene._entity_points(g))
+                 for g in scene.groups if scene.entity_visible(g)]
+        boxes = [(ground, [min(p[k] for p in pts) for k in range(3)],
+                  [max(p[k] for p in pts) for k in range(3)])
+                 for ground, pts in boxes if len(pts)]
+        site = max((max(hi[0] - lo[0], hi[1] - lo[1])
+                    for ground, lo, hi in boxes if ground), default=0.0)
+        there = [(lo, hi) for ground, lo, hi in boxes if site and not ground
+                 and max(hi[0] - lo[0], hi[1] - lo[1])
+                 < site * self.SITE_SHARE]
+        if not there:
+            return None, None
+        return (QVector3D(*(min(b[0][k] for b in there) for k in range(3))),
+                QVector3D(*(max(b[1][k] for b in there) for k in range(3))))
 
     def _box_in_view(self, lo, hi) -> bool:
         """Whether the main view still shows the model's box ``lo``–``hi``
