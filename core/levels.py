@@ -16,10 +16,13 @@ SAME = 1e-4
 
 
 def items_of(scene) -> list[dict]:
-    """The levels as stored, the highest first: ``{"name", "z"}``, the name
-    empty while the user gave none."""
+    """The levels as stored, the highest first: ``{"name", "z", "plan"}``,
+    the name empty while the user gave none; ``plan`` False for a level that
+    is only a reference (the top of a beam, a lintel) and has no floor
+    plan."""
     data = (getattr(scene, "plugin_data", None) or {}).get(KEY) or {}
-    return sorted(({"name": str(lv["name"]), "z": float(lv["z"])}
+    return sorted(({"name": str(lv["name"]), "z": float(lv["z"]),
+                    "plan": bool(lv.get("plan", True))}
                    for lv in data.get("items", ())), key=lambda lv: -lv["z"])
 
 

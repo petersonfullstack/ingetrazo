@@ -4,23 +4,24 @@ any order, the list keeps them by height — and below them the views of each
 discipline, where every level has its floor plan."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDockWidget,
-                               QFrame, QHBoxLayout, QHeaderView, QLabel,
-                               QLineEdit, QPushButton, QTableWidget,
-                               QTableWidgetItem, QToolButton, QTreeWidget,
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDockWidget,
+                               QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+                               QPushButton, QTableWidgetItem,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from core import levels as L
 from core import project_views as V
 from core import units
 from core.i18n import tr
+from views import project_look as look
+from views import theme
 
 #: The list grows to this many levels, then scrolls: the views follow it.
 ROWS_SHOWN = 8
 
-COL_NAME, COL_HEIGHT, COL_DELETE = range(3)
+COL_NAME, COL_HEIGHT, COL_PLAN, COL_DELETE = range(4)
 
 
 def height_text(z: float) -> str:
@@ -35,54 +36,96 @@ class LevelsSection(QWidget):
         self._updating = False
         self._stale = False
         box = QVBoxLayout(self)
-        box.setContentsMargins(8, 6, 8, 6)
+        box.setContentsMargins(12, 12, 12, 6)
+        box.setSpacing(8)
         row = QHBoxLayout()
-        row.addWidget(QLabel(f"<b>{tr('Levels')}</b>"))
+        title = QLabel(tr("Levels"))
+        title.setFont(look.heading_font(title))
+        row.addWidget(title)
         row.addStretch(1)
-        self.show_here = QCheckBox(tr("Show levels"))
+        self.show_here = look.Switch(tr("Show levels"))
         self.show_here.setToolTip(tr("In the view you are in: each view "
                                      "keeps its own choice."))
         self.show_here.clicked.connect(self._show_in_view)
         row.addWidget(self.show_here)
         box.addLayout(row)
-        row = QHBoxLayout()
+        # What the next level is: it stays as chosen from one to the next.
+        kinds = QFrame()
+        kinds.setObjectName("kinds")
+        kinds.setFixedHeight(32)
+        row = QHBoxLayout(kinds)
+        row.setContentsMargins(3, 3, 3, 3)
+        row.setSpacing(3)
+        self.with_plan = QPushButton(tr("With floor plan"))
+        self.with_plan.setToolTip(tr("The level gets its floor plan in "
+                                     "Architecture"))
+        self.reference = QPushButton(tr("Reference"))
+        self.reference.setToolTip(tr("Only a height, for beams or lintels: "
+                                     "it is not listed in Architecture"))
+        choice = QButtonGroup(self)
+        for button in (self.with_plan, self.reference):
+            button.setCheckable(True)
+            button.setFixedHeight(26)
+            button.setCursor(Qt.PointingHandCursor)
+            choice.addButton(button)
+            row.addWidget(button, 1)
+        self.with_plan.setChecked(True)
+        box.addWidget(kinds)
+        self._fields = QFrame()
+        self._fields.setObjectName("new_level")
+        self._fields.setFixedHeight(40)
+        row = QHBoxLayout(self._fields)
+        row.setContentsMargins(6, 5, 5, 5)
+        row.setSpacing(5)
         self.name = QLineEdit()
         self.name.setPlaceholderText(tr("Level name"))
         self.name.setAccessibleName(tr("Level name"))
         self.height = QLineEdit()
         self.height.setPlaceholderText(tr("Height"))
         self.height.setAccessibleName(tr("Height"))
-        self.height.setMaximumWidth(80)
+        self.height.setMaximumWidth(72)
+        line = QFrame()
+        line.setFixedSize(1, 18)
         self.add_button = QPushButton(tr("Add"))
+        self.add_button.setObjectName("add_level")
+        self.add_button.setFixedHeight(28)
+        self.add_button.setCursor(Qt.PointingHandCursor)
         # Enter goes along the row: the name, its height, one more level.
         self.name.returnPressed.connect(self.height.setFocus)
         self.height.returnPressed.connect(self.add)
         self.add_button.clicked.connect(self.add)
+        for field in (self.name, self.height):
+            field.installEventFilter(self)
         row.addWidget(self.name, 1)
+        row.addWidget(line)
         row.addWidget(self.height)
         row.addWidget(self.add_button)
-        box.addLayout(row)
-        self.table = QTableWidget(0, 3)
-        self.table.setFrameShape(QFrame.NoFrame)
-        self.table.setShowGrid(False)
-        self.table.horizontalHeader().hide()
-        self.table.verticalHeader().hide()
-        self.table.verticalHeader().setDefaultSectionSize(26)
+        box.addWidget(self._fields)
+        self.table = look.LevelTable(tr("No levels yet"))
         head = self.table.horizontalHeader()
+        head.setMinimumSectionSize(20)
         head.setSectionResizeMode(COL_NAME, QHeaderView.Stretch)
-        head.setSectionResizeMode(COL_HEIGHT, QHeaderView.ResizeToContents)
-        head.setSectionResizeMode(COL_DELETE, QHeaderView.Fixed)
-        self.table.setColumnWidth(COL_DELETE, 26)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        for column, width in ((COL_HEIGHT, 76), (COL_PLAN, 28),
+                              (COL_DELETE, 28)):
+            head.setSectionResizeMode(column, QHeaderView.Fixed)
+            self.table.setColumnWidth(column, width)
         self.table.setEditTriggers(QAbstractItemView.DoubleClicked
                                    | QAbstractItemView.EditKeyPressed)
-        self.table.setToolTip(tr("Double-click to change; Del deletes"))
         self.table.itemChanged.connect(self._edited)
+        self.table.cellClicked.connect(self._clicked)
         delete = QShortcut(QKeySequence.Delete, self.table)
         delete.setContext(Qt.WidgetShortcut)
         delete.activated.connect(self.remove_selected)
         box.addWidget(self.table)
         self.refresh()
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt override
+        """The two fields are one: its edge lights up with either."""
+        if event.type() in (QEvent.FocusIn, QEvent.FocusOut):
+            self._fields.setProperty("typing", event.type() == QEvent.FocusIn)
+            self._fields.style().unpolish(self._fields)
+            self._fields.style().polish(self._fields)
+        return super().eventFilter(obj, event)
 
     # ---- the document ---------------------------------------------------------
     def _scene(self):
@@ -127,10 +170,27 @@ class LevelsSection(QWidget):
             self.height.setFocus()
             self.height.selectAll()
             return
-        self._store(items + [{"name": self.name.text().strip(), "z": z}])
+        self._store(items + [{"name": self.name.text().strip(), "z": z,
+                              "plan": self.with_plan.isChecked()}])
         self.name.clear()
         self.height.clear()
         self.name.setFocus()
+
+    def _clicked(self, row: int, column: int) -> None:
+        z = L.items_of(self._scene())[row]["z"]
+        # Once the click is over: the list is made again with it.
+        if column == COL_DELETE:
+            QTimer.singleShot(0, self, lambda: self._delete(z))
+        elif column == COL_PLAN:
+            QTimer.singleShot(0, self, lambda: self.switch_plan(z))
+
+    def switch_plan(self, z: float) -> None:
+        """The level gets its floor plan, or stays as a reference alone."""
+        items = L.items_of(self._scene())
+        for lv in items:
+            if abs(lv["z"] - z) < L.SAME:
+                lv["plan"] = not lv["plan"]
+        self._store(items)
 
     def _delete(self, z: float) -> None:
         self._store([lv for lv in L.items_of(self._scene())
@@ -188,19 +248,24 @@ class LevelsSection(QWidget):
         try:
             self.table.setRowCount(len(levels))
             for row, lv in enumerate(levels):
-                self.table.setItem(row, COL_NAME, QTableWidgetItem(lv["name"]))
-                cell = QTableWidgetItem(height_text(lv["z"]))
-                cell.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-                self.table.setItem(row, COL_HEIGHT, cell)
-                button = QToolButton()
-                button.setText("✕")
-                button.setAutoRaise(True)
-                button.setToolTip(tr("Delete the level"))
-                # Once the click is over: the list is made again with it.
-                button.clicked.connect(lambda _c=False, z=lv["z"]:
-                                       QTimer.singleShot(
-                                           0, self, lambda: self._delete(z)))
-                self.table.setCellWidget(row, COL_DELETE, button)
+                for column, text, tip in (
+                        (COL_NAME, lv["name"],
+                         tr("Double-click to change; Del deletes")),
+                        (COL_HEIGHT, height_text(lv["z"]),
+                         tr("Double-click to change; Del deletes")),
+                        (COL_PLAN, "",
+                         tr("Has a floor plan: click to keep the level only "
+                            "as a reference") if lv["plan"] else
+                         tr("Only a reference: click to give the level its "
+                            "floor plan")),
+                        (COL_DELETE, "", tr("Delete the level"))):
+                    cell = QTableWidgetItem(text)
+                    cell.setToolTip(tip)
+                    if column in (COL_PLAN, COL_DELETE):
+                        cell.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+                    if column == COL_PLAN:
+                        cell.setData(Qt.UserRole, lv["plan"])
+                    self.table.setItem(row, column, cell)
         finally:
             self._updating = False
         rows = min(max(len(levels), 1), ROWS_SHOWN)
@@ -211,21 +276,25 @@ class LevelsSection(QWidget):
 
 class ViewsSection(QWidget):
     """The views by discipline (core.project_views). A double click, or
-    Enter, opens one in the view being worked in; the open one is bold."""
+    Enter, opens one in the view being worked in; the open one is lit. A
+    floor plan's cross, or Del, takes it off and leaves its level."""
 
     def __init__(self, window) -> None:
         super().__init__()
         self._window = window
         self._shown = None
         box = QVBoxLayout(self)
-        box.setContentsMargins(8, 6, 8, 6)
-        box.addWidget(QLabel(f"<b>{tr('Views')}</b>"))
-        self.tree = QTreeWidget()
-        self.tree.setFrameShape(QFrame.NoFrame)
-        self.tree.setHeaderHidden(True)
-        self.tree.setIndentation(16)
-        self.tree.setExpandsOnDoubleClick(False)
-        self.tree.setToolTip(tr("Double-click a view to open it"))
+        box.setContentsMargins(12, 10, 12, 6)
+        box.setSpacing(6)
+        title = QLabel(tr("Views"))
+        title.setFont(look.heading_font(title))
+        box.addWidget(title)
+        self.tree = look.ViewTree()
+        self.tree.removeAsked.connect(self.remove_plan)
+        delete = QShortcut(QKeySequence.Delete, self.tree)
+        delete.setContext(Qt.WidgetShortcut)
+        delete.activated.connect(
+            lambda: self.remove_plan(self.tree.currentItem()))
         self.tree.itemDoubleClicked.connect(self._activated)
         for key in (Qt.Key_Return, Qt.Key_Enter):
             enter = QShortcut(QKeySequence(key), self.tree)
@@ -236,6 +305,7 @@ class ViewsSection(QWidget):
         self._kinds = []
         for discipline, kinds in V.DISCIPLINES:
             top = QTreeWidgetItem(self.tree, [tr(discipline)])
+            top.setData(0, self.tree.ICON, discipline)
             for kind, source in kinds:
                 item = QTreeWidgetItem(top, [tr(kind)])
                 if source:
@@ -251,8 +321,12 @@ class ViewsSection(QWidget):
         key = item.data(0, Qt.UserRole) if item is not None else None
         if key is not None:
             self._window.open_project_view(key)
-        elif item is not None:
-            item.setExpanded(not item.isExpanded())
+
+    def remove_plan(self, item) -> None:
+        key = item.data(0, Qt.UserRole) if item is not None else None
+        if key is not None and key[0] == "plan":
+            QTimer.singleShot(0, self, lambda: self._window.project_dock
+                              .levels.switch_plan(key[1]))
 
     def refresh(self) -> None:
         """The views as the levels and the section planes are now."""
@@ -265,6 +339,10 @@ class ViewsSection(QWidget):
                 for key, name in views:
                     item = QTreeWidgetItem(kind, [name])
                     item.setData(0, Qt.UserRole, key)
+                    item.setData(0, self.tree.ICON, "view_" + key[1]
+                                 if key[0] == "elevation" else key[0])
+                    item.setData(0, self.tree.REMOVABLE, key[0] == "plan")
+                    item.setToolTip(0, tr("Double-click a view to open it"))
         self.sync_view()
 
     def sync_view(self) -> None:
@@ -272,9 +350,8 @@ class ViewsSection(QWidget):
         for kind, _source in self._kinds:
             for i in range(kind.childCount()):
                 item = kind.child(i)
-                font = item.font(0)
-                font.setBold(tuple(item.data(0, Qt.UserRole)) == now)
-                item.setFont(0, font)
+                item.setData(0, self.tree.SHOWN,
+                             tuple(item.data(0, Qt.UserRole)) == now)
 
 
 class ProjectDock(QDockWidget):
@@ -289,6 +366,8 @@ class ProjectDock(QDockWidget):
         self.levels = LevelsSection(window)
         self.views = ViewsSection(window)
         page = QWidget()
+        page.setObjectName("project_page")
+        theme.style(page, look.SHEET)
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(0)
@@ -302,8 +381,8 @@ class ProjectDock(QDockWidget):
         plan = self.levels._scene().plan_cut
         if plan is not None and all(
                 abs(lv["z"] - plan.level) >= L.SAME
-                for lv in L.items_of(self.levels._scene())):
-            self.levels._scene().plan_cut = None    # its level is gone
+                for lv in L.items_of(self.levels._scene()) if lv["plan"]):
+            self.levels._scene().plan_cut = None    # its plan is gone
         self.views.refresh()
 
     def sync_view(self) -> None:

@@ -5597,5 +5597,11 @@
  "Mechanical plans": "Plantas de mecânica",
  "Plumbing plans": "Plantas de hidráulica",
  "Structural plans": "Plantas de estrutura",
- "Double-click a view to open it": "Dois cliques em uma vista para abrir"
+ "Double-click a view to open it": "Dois cliques em uma vista para abrir",
+ "No levels yet": "Nenhum nível ainda",
+ "Has a floor plan: click to keep the level only as a reference": "Tem planta de piso: clique para deixar o nível só como referência",
+ "Only a reference: click to give the level its floor plan": "Só referência: clique para criar a planta de piso do nível",
+ "With floor plan": "Com planta de piso",
+ "The level gets its floor plan in Architecture": "O nível ganha a planta de piso em Arquitetura",
+ "Only a height, for beams or lintels: it is not listed in Architecture": "Só uma altura, para vigas ou vergas: não aparece em Arquitetura"
 }

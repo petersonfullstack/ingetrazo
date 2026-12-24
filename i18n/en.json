@@ -337,5 +337,12 @@
  "Right": "Right",
  "Back": "Back",
  "Left": "Left",
- "Double-click a view to open it": "Double-click a view to open it"
+ "Double-click a view to open it": "Double-click a view to open it",
+ "No levels yet": "No levels yet",
+ "Has a floor plan: click to keep the level only as a reference": "Has a floor plan: click to keep the level only as a reference",
+ "Only a reference: click to give the level its floor plan": "Only a reference: click to give the level its floor plan",
+ "With floor plan": "With floor plan",
+ "Reference": "Reference",
+ "The level gets its floor plan in Architecture": "The level gets its floor plan in Architecture",
+ "Only a height, for beams or lintels: it is not listed in Architecture": "Only a height, for beams or lintels: it is not listed in Architecture"
 }
