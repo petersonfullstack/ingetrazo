@@ -26,11 +26,14 @@ def win():
     w.close()
 
 
-def _type(win, *texts):
+def _type(win, *levels):
+    """Each level as typed: a height, or (name, height)."""
     sec = win.project_dock.levels
-    for text in texts:
-        sec.entry.setText(text)
-        sec.entry.returnPressed.emit()
+    for lv in levels:
+        name, height = lv if isinstance(lv, tuple) else ("", lv)
+        sec.name.setText(name)
+        sec.height.setText(height)
+        sec.add_button.click()
 
 
 def _levels(win):
@@ -39,7 +42,7 @@ def _levels(win):
 
 def test_heights_typed_in_any_order_stay_by_height(win):
     from core.i18n import tr
-    _type(win, "0", "6", "-1", "3", "6", "nada")
+    _type(win, "0", "6", "-1", "3", "6", "")
     ground, floor = tr("Ground floor"), lambda n: tr("Floor {n}", n=n)
     assert _levels(win) == [(floor(2), 6.0), (floor(1), 3.0), (ground, 0.0),
                             (tr("Basement {n}", n=1), -1.0)]
@@ -47,9 +50,23 @@ def test_heights_typed_in_any_order_stay_by_height(win):
     assert [z for _n, z in _levels(win)] == [6.0, 0.0, -1.0]
 
 
-def test_a_name_may_go_before_the_height_and_is_kept(win):
-    _type(win, "Terreno -1,5", "-3", "0")
+def test_a_level_has_its_name_and_a_height_is_needed(win):
+    _type(win, ("Terreno", "-1,5"), "-3", "0")
     assert _levels(win)[1] == ("Terreno", -1.5)
+    _type(win, ("Sub Solo", ""))
+    assert len(_levels(win)) == 3
+    assert win.project_dock.levels.name.text() == "Sub Solo"   # still there
+
+
+def test_a_level_is_renamed_and_deleted_in_the_list(win):
+    _type(win, ("Casa", "0"), "3")
+    table = win.project_dock.levels.table
+    table.item(1, 0).setText("Garagem")
+    QApplication.processEvents()
+    assert _levels(win)[1] == ("Garagem", 0.0)
+    table.cellWidget(0, 2).click()
+    QApplication.processEvents()
+    assert _levels(win) == [("Garagem", 0.0)]
 
 
 @pytest.mark.parametrize("typed, z", [("4,5", 4.5), ("-1.5", -1.5),

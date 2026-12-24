@@ -5564,12 +5564,13 @@
  "Ground floor": "Planta baja",
  "Basement {n}": "Sótano {n}",
  "Floor {n}": "Piso {n}",
- "Height and Enter: 3": "Altura y Enter: 3",
- "Type a height and Enter, in any order. A name may go before it: Terrain -1.5": "Escribe una altura y Enter, en cualquier orden. Puede llevar un nombre delante: Terreno -1,5",
  "New level": "Nuevo nivel",
  "Double-click to change; Del deletes": "Doble clic para cambiar; Supr elimina",
  "Type a height, for example 3 or -1.5": "Escribe una altura, por ejemplo 3 o -1,5",
  "There is a level at that height already": "Ya hay un nivel a esa altura",
  "Show levels": "Mostrar niveles",
- "In the view you are in: each view keeps its own choice.": "En la vista en la que estás: cada vista guarda su elección."
+ "In the view you are in: each view keeps its own choice.": "En la vista en la que estás: cada vista guarda su elección.",
+ "Level name": "Nombre del nivel",
+ "Delete the level": "Eliminar el nivel",
+ "Add": "Añadir"
 }

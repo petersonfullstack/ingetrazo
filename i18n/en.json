@@ -303,12 +303,13 @@
  "Ground floor": "Ground floor",
  "Basement {n}": "Basement {n}",
  "Floor {n}": "Floor {n}",
- "Height and Enter: 3": "Height and Enter: 3",
- "Type a height and Enter, in any order. A name may go before it: Terrain -1.5": "Type a height and Enter, in any order. A name may go before it: Terrain -1.5",
  "New level": "New level",
  "Double-click to change; Del deletes": "Double-click to change; Del deletes",
  "Type a height, for example 3 or -1.5": "Type a height, for example 3 or -1.5",
  "There is a level at that height already": "There is a level at that height already",
  "Show levels": "Show levels",
- "In the view you are in: each view keeps its own choice.": "In the view you are in: each view keeps its own choice."
+ "In the view you are in: each view keeps its own choice.": "In the view you are in: each view keeps its own choice.",
+ "Level name": "Level name",
+ "Delete the level": "Delete the level",
+ "Add": "Add"
 }

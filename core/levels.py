@@ -81,14 +81,3 @@ def read_height(text: str):
     read = units.parse(text.strip().lstrip("+±").replace("−", "-"), "length",
                        units.model_unit())
     return read.value if read.ok else None
-
-
-def read_entry(text: str):
-    """What the field takes: a height, or a name and then a height
-    («Terreno -1,5»), as ``(name, z)``; None when there is no height."""
-    z = read_height(text)
-    if z is not None:
-        return "", z
-    name, _space, last = text.strip().rpartition(" ")
-    z = read_height(last) if name else None
-    return None if z is None else (name.strip(), z)
