@@ -124,7 +124,7 @@ def test_a_layout_saved_before_the_new_tabs_takes_them_in_the_row(
     assert _tab_order(win)[:2] == ["Project panel", "Properties"]
     _close(win)
     QSettings(str(settings_file), QSettings.IniFormat).remove(
-        "ui/role_tabs_seated")
+        "ui/role_tabs_in_row")
     for _ in range(2):                      # and there they stay
         win = _shown(MainWindow())
         assert _tab_order(win)[:6] == FIRST

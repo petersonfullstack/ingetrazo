@@ -233,6 +233,19 @@ def _tab_end_room(bar) -> int:
     return 0 if bar is None else int(bar.property("ingetrazo_end_room") or 0)
 
 
+def _tab_pad(bar) -> int:
+    """The room a tray tab keeps on each side of its icon: less when the
+    tabs would not all fit, so that none hides behind the arrows."""
+    most = _IconTabStyle.PAD
+    if bar is None or not _tab_end_room(bar) or not bar.count():
+        return most
+    vertical = bar.shape() in _VERTICAL_TABS
+    long = bar.height() if vertical else bar.width()
+    icon = bar.iconSize().height() if vertical else bar.iconSize().width()
+    each = (long - _tab_end_room(bar)) // bar.count()
+    return min(max((each - icon) // 2, 3), most)
+
+
 def _cut_to_own_size(rect, own: int, shape, rtl: bool) -> QRect:
     """``rect``, a tab's, in its own size: without the room the last tab
     keeps at its end. Any tab, for Qt carries a tab along a drag with the
@@ -281,7 +294,7 @@ class _IconTabStyle(QProxyStyle):
             return option
         vertical = option.shape in _VERTICAL_TABS
         own = (option.iconSize.height() if vertical
-               else option.iconSize.width()) + 2 * self.PAD
+               else option.iconSize.width()) + 2 * _tab_pad(widget)
         option = QStyleOptionTab(option)
         option.rect = _cut_to_own_size(option.rect, own, option.shape,
                                        option.direction == Qt.RightToLeft)
@@ -345,9 +358,11 @@ class _IconTabStyle(QProxyStyle):
                 room = _tab_end_room(widget)
             if option.shape in _VERTICAL_TABS:
                 size = QSize(size.width(),
-                             option.iconSize.height() + 2 * self.PAD + room)
+                             option.iconSize.height()
+                             + 2 * _tab_pad(widget) + room)
             else:
-                size = QSize(option.iconSize.width() + 2 * self.PAD + room,
+                size = QSize(option.iconSize.width()
+                             + 2 * _tab_pad(widget) + room,
                              size.height())
         return size
 
@@ -3437,8 +3452,7 @@ class MainWindow(QMainWindow):
         # each time it takes the tabs it does not know out of the row.
         if not hasattr(self, "_seats_role_tabs"):
             self._seats_role_tabs = str(
-                st.value("ui/role_tabs_seated", "")) != "1"
-            st.setValue("ui/role_tabs_seated", "1")
+                st.value("ui/role_tabs_in_row", "")) != "1"
         if not self._seats_role_tabs:
             return
         area = self.dockWidgetArea(self.tray)
@@ -4379,7 +4393,7 @@ class MainWindow(QMainWindow):
             return rect
         vertical = bar.shape() in _VERTICAL_TABS
         own = (bar.iconSize().height() if vertical
-               else bar.iconSize().width()) + 2 * _IconTabStyle.PAD
+               else bar.iconSize().width()) + 2 * _tab_pad(bar)
         return _cut_to_own_size(rect, own, bar.shape(), bar.isRightToLeft())
 
     def _measure_tabs_again(self, bar) -> None:
@@ -16057,6 +16071,8 @@ class MainWindow(QMainWindow):
         act = getattr(self, "_act_clean_screen", None)
         clean_state = getattr(self, "_clean_screen_state", None)
         st = QSettings()
+        # With the new tabs in their row (_seat_role_tabs).
+        st.setValue("ui/role_tabs_in_row", "1")
         st.setValue("ui/window_state",
                     clean_state if (act is not None and act.isChecked()
                                     and clean_state is not None)
