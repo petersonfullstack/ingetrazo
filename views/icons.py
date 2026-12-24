@@ -1835,6 +1835,22 @@ def _terrain_height(p, ink):
     _dot(p, 24, 14, 2.9)
 
 
+def _wall(p, ink):
+    """Draw ▸ Wall: a wall in perspective, its core in the accent colour
+    between two finishes."""
+    p.setBrush(Qt.NoBrush)
+    p.drawPolygon(QPolygonF([QPointF(6, 20), QPointF(30, 28),
+                             QPointF(30, 43), QPointF(6, 35)]))
+    p.drawPolyline(QPolygonF([QPointF(6, 20), QPointF(18, 12),
+                              QPointF(42, 20), QPointF(42, 35),
+                              QPointF(30, 43)]))
+    p.drawLine(QPointF(30, 28), QPointF(42, 20))
+    p.setPen(Qt.NoPen)
+    p.setBrush(_accent())
+    p.drawPolygon(QPolygonF([QPointF(10.5, 17), QPointF(14.5, 14.4),
+                             QPointF(38.5, 22.4), QPointF(34.5, 25)]))
+
+
 def _north(p, ink):
     """Tools ▸ North: a compass circle, its arrow in the accent colour
     pointing up, and the N above it."""
@@ -3823,7 +3839,7 @@ _DRAW = {
     "undo": _undo, "redo": _redo,
     "text": _text, "text3d": _text3d,
     "eraser": _eraser, "tape": _tape, "protractor": _protractor,
-    "north": _north,
+    "north": _north, "wall": _wall,
     "guide_point": _guide_point,
     "section": _section, "section_box": _section_box,
     "section_box_cut": _section_box_cut,
@@ -4105,6 +4121,7 @@ _CURSOR_HOTSPOTS = {
     "tape": (10, 28),               # the tape's end hook (now at the left)
     "protractor": (24, 24),         # the protractor's vertex
     "north": (24, 28),              # the compass centre
+    "wall": (6, 35),                # the wall's near corner
     "guide_point": (24, 24),        # the cross: where the point goes
     "terrain_grid": (8, 33),        # the first corner
     "terrain_deform": (24, 14),      # the top of the mound

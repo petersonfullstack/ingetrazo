@@ -404,5 +404,16 @@
  "Search a material…": "Search a material…",
  "Shine and relief…": "Shine and relief…",
  "Paint something with it first": "Paint something with it first",
- "Reflection, relief, varnish, transparency and own light, each with its picture if it has one; seen in the render": "Reflection, relief, varnish, transparency and own light, each with its picture if it has one; seen in the render"
+ "Reflection, relief, varnish, transparency and own light, each with its picture if it has one; seen in the render": "Reflection, relief, varnish, transparency and own light, each with its picture if it has one; seen in the render",
+ "Wall": "Wall",
+ "Draw walls point by point on a level, in layers and up to the next level.": "Draw walls point by point on a level, in layers and up to the next level.",
+ "The BIM engine is not installed": "The BIM engine is not installed",
+ "The project could not be opened again": "The project could not be opened again",
+ "BIM engine: {reason}": "BIM engine: {reason}",
+ "Edited as a plain group: it is out of the BIM tables now": "Edited as a plain group: it is out of the BIM tables now",
+ "Wall 20 cm": "Wall 20 cm",
+ "Ceramic brick": "Ceramic brick",
+ "Paint coat": "Paint coat",
+ "Cement plaster": "Cement plaster",
+ "Cement roughcast": "Cement roughcast"
 }

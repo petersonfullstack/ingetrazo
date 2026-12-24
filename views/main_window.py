@@ -83,6 +83,7 @@ from tools.terrain import (TerrainDetailTool,
 from tools.tape import TapeMeasureTool
 from tools.text import TextTool
 from tools.move import MoveTool
+from tools.wall import WallTool
 from tools.rotate import RotateTool
 from tools.scale import ScaleTool
 from tools.fillet import FilletTool
@@ -718,7 +719,8 @@ TERRAIN_TOOLS = ("terrain_grid", "terrain_contours", "terrain_points",
                  "terrain_flip")
 #: The window's own toolbars that start hidden — a new window, and Restore
 #: default toolbars, leave them off; turned on, the saved layout keeps them.
-TOOLBARS_HIDDEN_BY_DEFAULT = ("terrain", "live", "components")
+TOOLBARS_HIDDEN_BY_DEFAULT = ("terrain", "live", "components",
+                              "architecture")
 
 
 #: The right-click menu's kinds of entry (Marco, 17-12: «el menú se hace
@@ -831,6 +833,7 @@ class MainWindow(QMainWindow):
             "north": NorthTool(),
             # Topography: ground out of triangles, and pushing it
             # up and down (tools/terrain.py, core/terrain_mesh.py).
+            "wall": WallTool(),
             "terrain_grid": TerrainGridTool(),
             "terrain_contours": TerrainFromContoursTool(),
             "terrain_points": TerrainFromPointsTool(),
@@ -1958,6 +1961,8 @@ class MainWindow(QMainWindow):
              ["position_camera", "walk", "look_around", "first_person"]),
             # Topography's tools (TOOLBARS_HIDDEN_BY_DEFAULT).
             ("terrain", tr("Terrain"), list(TERRAIN_TOOLS)),
+            # The BIM engine's elements (core/bim_link.py).
+            ("architecture", tr("Architecture"), ["wall"]),
         ]
         for oname, title, keys in layout:
             tb = self._new_toolbar(title, oname)
@@ -3098,6 +3103,8 @@ class MainWindow(QMainWindow):
         shapes_menu.menuAction().setProperty("source_text", "Shapes")
         for key in ("rectangle", "rotated_rect", "circle", "polygon"):
             shapes_menu.addAction(self._tool_actions[key])
+        draw_menu.addSeparator()
+        draw_menu.addAction(self._tool_actions["wall"])
         self._build_topography_menu(menubar)
 
         # Tools menu (select/modify/measure — drawing lives in Draw)
@@ -12259,6 +12266,8 @@ class MainWindow(QMainWindow):
             pass
         self._documents.remove(doc)
         self._project_tabs.remove(doc)
+        from core import bim_link
+        bim_link.close(doc.viewport.scene)
         doc.front_view = None
         # The view read last for Previous View may be one of its own: kept
         # here it held the whole project past the moment its memory is

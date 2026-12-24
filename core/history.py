@@ -404,6 +404,7 @@ class History:
         self._tag_new_objects(objs_before)
         self._follow_platforms(cmd)
         self._follow_live_pieces(cmd)
+        self._follow_bim(cmd)
         self._keep_paint_cv(cmd, before)
         self.undo_stack.append(cmd)
         cap = int(getattr(self, "max_steps", 0) or 0)
@@ -432,6 +433,27 @@ class History:
             self.on_notice(tr(
                 "The terrain was edited by hand: its platforms stay where "
                 "they are, and are no longer editable"))
+
+    def _follow_bim(self, cmd) -> None:
+        """Walls and the other elements of the BIM engine
+        (core/bim_link.py): what this command did to their groups, or to
+        the levels, done in the engine too - in this same undo step."""
+        from core import bim_link
+        from core.i18n import tr
+        notice = None
+        try:
+            made = bim_link.follow(self.scene, cmd)
+            cmd._followers = list(getattr(cmd, "_followers", None)
+                                  or ()) + made
+            if any(m.result for m in made):
+                notice = tr("Edited as a plain group: it is out of the BIM "
+                            "tables now")
+        except CommandRejected as exc:
+            notice = str(exc)
+        except Exception as exc:  # noqa: BLE001 - the command itself stands
+            self._log_failure(cmd, exc)
+        if notice and callable(self.on_notice):
+            self.on_notice(notice)
 
     def _follow_openings(self, cmd, openings_before) -> None:
         from core import openings

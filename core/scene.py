@@ -259,6 +259,9 @@ class Scene:
     #: .igz; the core never reads it. Changed through
     #: ``core.history.SetPluginDataCommand`` so each edit is undoable.
     plugin_data: dict = field(default_factory=dict)
+    #: The BIM side (core.bim_link.BimLink): the engine's project and the
+    #: groups that show its elements. None until something needs it.
+    bim: object = None
     #: The model's variables, ``{name: text}`` as typed (``3.20m``, ``4``,
     #: ``=ancho-2*muro``): what a calculation after «=» reads by name
     #: (``core.units.model_variables``). Travels in the .igz; changed
@@ -1177,6 +1180,8 @@ class Scene:
             self.show_hidden_geometry = False
             self.north_deg = 0.0
             self.version += 1
+        from core import bim_link
+        bim_link.close(self)
         # Outside the guard: an empty document has a camera to forget too.
         self.plan_cut = None
         self.camera_home = None

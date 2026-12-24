@@ -103,7 +103,7 @@ PLAIN_JSON_LAYOUT = "plain-json"
 _ASSETS_SUFFIX = ".assets"
 #: The sub-folders of an assets folder the writer owns (and may prune): the
 #: container's member prefixes for textures and the photogrammetric survey.
-_ASSET_DIRS = ("textures", "survey", "pointclouds")
+_ASSET_DIRS = ("textures", "survey", "pointclouds", "bim")
 _ZIP_MAGIC = b"PK\x03\x04"
 _DOC_ENTRY = "document.json"
 _TEX_PREFIX = "textures/"
@@ -1361,6 +1361,14 @@ def _save_document(scene, path, *, large, stream=None, thumbnail=None,
         if meta:
             payload["point_clouds"] = meta
             blobs.update(cloud_blobs)
+    # The BIM engine's project: its walls are groups here, and themselves
+    # in there (core.bim_link).
+    link = getattr(scene, "bim", None)
+    project = link.package() if link is not None else None
+    if project is not None:
+        from core.bim_link import MEMBER
+        payload["bim"] = MEMBER
+        blobs[MEMBER] = project
     if plain:
         stats = _write_plain_json(path, payload, blobs, missing)
         if failed:
@@ -1917,6 +1925,15 @@ def _read_members(archive, names: list) -> dict:
         return dict(zip(names, ex.map(archive.read, names)))
 
 
+def _bim_project(payload: dict, archive) -> bytes | None:
+    """The BIM engine's project (core.bim_link). None when the document has
+    none, or its assets folder lost it: the walls are plain groups then."""
+    try:
+        return archive.read(payload["bim"])
+    except KeyError:
+        return None
+
+
 def _unpack_photo_mesh(payload: dict, archive):
     """Rebuild the stored survey, or ``None`` when the document has none."""
     meta = payload.get("photo_mesh")
@@ -2091,7 +2108,7 @@ def _load_into_inner(scene, path: Path, progress=None,
     data, archive = _read_document(
         path, pump=(lambda: tick(0.1, "Reading the document…"))
         if progress is not None else None)
-    survey = None
+    survey = bim_project = None
     clouds: list = []
     geom: dict = {}
     try:
@@ -2107,6 +2124,7 @@ def _load_into_inner(scene, path: Path, progress=None,
             survey = _unpack_photo_mesh(data.get("scene", {}), archive)
             clouds = _unpack_point_clouds(data.get("scene", {}), archive,
                                           link_dir)
+            bim_project = _bim_project(data.get("scene", {}), archive)
         elif isinstance(data.get("assets"), str):
             # The plain-JSON layout: the same members, from the folder
             # beside the document instead of from inside it. Only the
@@ -2117,6 +2135,7 @@ def _load_into_inner(scene, path: Path, progress=None,
             survey = _unpack_photo_mesh(data.get("scene", {}), folder)
             clouds = _unpack_point_clouds(data.get("scene", {}), folder,
                                           link_dir)
+            bim_project = _bim_project(data.get("scene", {}), folder)
         else:
             # A bare JSON document: its linked clouds, if any (an embedded
             # cloud always made the writer choose the container).
@@ -2568,6 +2587,9 @@ def _load_into_inner(scene, path: Path, progress=None,
     scene.image_planes.clear()
     for raw in payload.get("image_planes", []):
         scene.image_planes.append(ImagePlane.from_dict(raw))
+
+    from core import bim_link
+    bim_link.attach(scene, bim_project)
 
     if progress is not None:
         _release_in_steps(data, lambda: tick(0.98, "Finishing…"))

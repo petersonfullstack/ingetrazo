@@ -5653,5 +5653,15 @@
  "Search a material…": "Buscar um material…",
  "Shine and relief…": "Brilho e relevo…",
  "Paint something with it first": "Pinte algo com ele primeiro",
- "Reflection, relief, varnish, transparency and own light, each with its picture if it has one; seen in the render": "Reflexo, relevo, verniz, transparência e luz própria, cada um com sua imagem, se tiver; aparece no render"
+ "Reflection, relief, varnish, transparency and own light, each with its picture if it has one; seen in the render": "Reflexo, relevo, verniz, transparência e luz própria, cada um com sua imagem, se tiver; aparece no render",
+ "Draw walls point by point on a level, in layers and up to the next level.": "Desenha paredes ponto a ponto em um nível, em camadas e até o nível de cima.",
+ "The BIM engine is not installed": "O motor BIM não está instalado",
+ "The project could not be opened again": "Não foi possível reabrir o projeto",
+ "BIM engine: {reason}": "Motor BIM: {reason}",
+ "Edited as a plain group: it is out of the BIM tables now": "Editado como grupo comum: saiu das tabelas BIM",
+ "Wall 20 cm": "Parede 20 cm",
+ "Ceramic brick": "Tijolo cerâmico",
+ "Paint coat": "Pintura",
+ "Cement plaster": "Reboco",
+ "Cement roughcast": "Chapisco"
 }
