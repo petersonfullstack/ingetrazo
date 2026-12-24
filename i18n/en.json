@@ -297,5 +297,6 @@
  "Mouse wheel zooms the sheet (Ctrl + wheel scrolls)": "Mouse wheel zooms the sheet (Ctrl + wheel scrolls)",
  "In the Sheet Composer, as in the model. Untick it to scroll the sheet with the wheel and zoom with Ctrl + wheel, as before.": "In the Sheet Composer, as in the model. Untick it to scroll the sheet with the wheel and zoom with Ctrl + wheel, as before.",
  "a view did not render": "a view did not render",
- "Waiting for {name}…\nIts drive or cloud folder has not delivered it yet.": "Waiting for {name}…\nIts drive or cloud folder has not delivered it yet."
+ "Waiting for {name}…\nIts drive or cloud folder has not delivered it yet.": "Waiting for {name}…\nIts drive or cloud folder has not delivered it yet.",
+ "Project panel": "Project"
 }

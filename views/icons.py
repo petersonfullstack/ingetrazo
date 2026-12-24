@@ -1269,6 +1269,43 @@ def _four_views(p, ink):
     p.restore()
 
 
+def _panel_project(p, ink):
+    # The levels of a building: three lines, each with its accent mark.
+    for y in (10, 24, 38):
+        p.drawLine(QPointF(5, y), QPointF(28, y))
+    p.save()
+    p.setPen(Qt.NoPen)
+    p.setBrush(_accent())
+    for y in (10, 24, 38):
+        p.drawPolygon(QPolygonF([QPointF(33, y - 5), QPointF(43, y),
+                                 QPointF(33, y + 5)]))
+    p.restore()
+
+
+def _panel_layers(p, ink):
+    # Three sheets one over another, the top one in the accent.
+    p.save()
+    p.setBrush(_accent())
+    p.drawPolygon(QPolygonF([QPointF(24, 6), QPointF(43, 16),
+                             QPointF(24, 26), QPointF(5, 16)]))
+    p.setBrush(Qt.NoBrush)
+    for y in (24, 32):
+        p.drawPolyline(QPolygonF([QPointF(5, y), QPointF(24, y + 10),
+                                  QPointF(43, y)]))
+    p.restore()
+
+
+def _panel_scenes(p, ink):
+    # Two pictures with their names, the first in the accent.
+    p.save()
+    for y, fill in ((6, _accent()), (28, Qt.NoBrush)):
+        p.setBrush(fill)
+        p.drawRoundedRect(QRectF(5, y, 17, 14), 3, 3)
+        p.drawLine(QPointF(29, y + 4), QPointF(43, y + 4))
+        p.drawLine(QPointF(29, y + 10), QPointF(39, y + 10))
+    p.restore()
+
+
 def _grid(p, ink):
     """The status bar's grid switch (#780): three lines each way on the
     ground, seen from above, with no frame around them (the four views are
@@ -3101,12 +3138,10 @@ def _panel_variables(p, ink):
 
 
 def _panel_properties(p, ink):
-    # A sheet of settings: three sliders, their knobs in the accent.
-    p.setBrush(Qt.NoBrush)
-    p.drawRoundedRect(QRectF(9, 8, 30, 32), 4, 4)
-    for y, knob in ((17, 28), (24, 19), (31, 31)):
-        p.drawLine(QPointF(15, y), QPointF(33, y))
-        _dot(p, knob, y, 3.4)
+    # Settings: three sliders, their knobs in the accent.
+    for x, knob in ((10, 30), (24, 16), (38, 33)):
+        p.drawLine(QPointF(x, 5), QPointF(x, 43))
+        _dot(p, x, knob, 5.0)
 
 
 def _panel_bim(p, ink):
@@ -3805,7 +3840,8 @@ _DRAW = {
     "photo_match": _photo_match, "photo_new": _photo_new,
     "photo_lines": _photo_lines, "photo_reset": _photo_reset,
     "look_around": _look_around, "first_person": _first_person,
-    "four_views": _four_views, "close": _close,
+    "panel_project": _panel_project, "panel_layers": _panel_layers,
+    "panel_scenes": _panel_scenes, "four_views": _four_views, "close": _close,
     "grid": _grid, "inferences": _inferences,
     "zoom_extents": _zoom_extents, "zoom_selection": _zoom_selection,
     "view_iso": _view_iso,
@@ -3892,6 +3928,17 @@ def _target_side(w: float, h: float, factor: float = 1.0) -> float:
     return min(room, _OPTICAL * factor * (side / other) ** 0.5)
 
 
+#: The icons of the side panels' tabs stand in one row: each fills the same
+#: square, with lines of one width, however light or heavy its drawing.
+_TAB_SIDE = 38.0
+
+
+def _side_for(key: str, width: float, height: float, factor: float) -> float:
+    if key.startswith("panel_") and key != "panel_options" or key == "styles":
+        return _TAB_SIDE
+    return _target_side(width, height, factor)
+
+
 def _fit_for(key: str, draw, weight: float):
     """The scale and shift that give ``draw`` its optical size
     (:func:`_target_side`), centred on the canvas. Measured on the drawing
@@ -3908,7 +3955,7 @@ def _fit_for(key: str, draw, weight: float):
         fit = (1.0, 0.0, 0.0)
         for _ in range(6):
             side = max(box.width(), box.height())
-            want = _target_side(box.width(), box.height(), factor)
+            want = _side_for(key, box.width(), box.height(), factor)
             scale = fit[0] * want / side
             # The ink box of the current fit, back in the drawing's units.
             cx = (box.center().x() - fit[1]) / fit[0]
@@ -3918,7 +3965,7 @@ def _fit_for(key: str, draw, weight: float):
             if box is None:
                 break
             side = max(box.width(), box.height())
-            if (abs(side - _target_side(box.width(), box.height(), factor)) <= 1
+            if (abs(side - _side_for(key, box.width(), box.height(), factor)) <= 1
                     and box.left() >= _M - 0.5 and box.top() >= _M - 0.5
                     and box.right() <= _PX - _M + 0.5
                     and box.bottom() <= _PX - _M + 0.5):

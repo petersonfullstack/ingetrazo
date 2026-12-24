@@ -10048,6 +10048,20 @@ class ScenesPanel(QWidget):
         self._window.viewport.update()
 
 
+class ProjectDock(QDockWidget):
+    """Sidebar tab **Project**, before Properties: empty for now."""
+
+    def __init__(self, window) -> None:
+        super().__init__(tr("Project panel"), window)
+        self.setObjectName("tray_project")
+        self.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
+        self.setFeatures(QDockWidget.DockWidgetMovable
+                         | QDockWidget.DockWidgetClosable)
+        self.panel = QWidget()
+        self.setWidget(self.panel)
+        self.setMinimumWidth(240)
+
+
 class ScenesDock(QDockWidget):
     """Sidebar tab **Scenes**, beside Layers (#1158) — it was a section of
     Properties."""

@@ -289,6 +289,9 @@ class _IconTabStyle(QProxyStyle):
         if (element in (QStyle.CE_TabBarTabShape, QStyle.CE_TabBarTabLabel)
                 and isinstance(option, QStyleOptionTab)):
             option = self._without_end_room(option, widget)
+            if element == QStyle.CE_TabBarTabShape:
+                self._draw_shape(option, painter)
+                return
         if (element == QStyle.CE_TabBarTabLabel
                 and isinstance(option, QStyleOptionTab)):
             # The icon alone, centred and upright, whichever way the bar
@@ -296,15 +299,34 @@ class _IconTabStyle(QProxyStyle):
             # with a vertical bar.
             rect = QRect(QPoint(0, 0), option.iconSize)
             rect.moveCenter(option.rect.center())
-            if option.shape not in _VERTICAL_TABS \
-                    and not option.state & QStyle.State_Selected:
-                rect.translate(0, self.pixelMetric(
-                    QStyle.PM_TabBarTabShiftVertical, option, widget))
             mode = (QIcon.Normal if option.state & QStyle.State_Enabled
                     else QIcon.Disabled)
             option.icon.paint(painter, rect, Qt.AlignCenter, mode)
             return
         super().drawControl(element, option, painter, widget)
+
+    @staticmethod
+    def _draw_shape(option, painter) -> None:
+        """Every tab the same size, with no frame: the one in front has an
+        accent line at its foot, as the project tabs do, and the one under
+        the pointer a tint."""
+        from PySide6.QtGui import QColor
+        from views.theme import accent_color
+        rect, accent = option.rect, QColor(accent_color())
+        if option.state & QStyle.State_Selected:
+            line = 2
+            if option.shape in (QTabBar.RoundedEast, QTabBar.TriangularEast):
+                foot = QRect(rect.left(), rect.top(), line, rect.height())
+            elif option.shape in _VERTICAL_TABS:
+                foot = QRect(rect.right() - line + 1, rect.top(), line,
+                             rect.height())
+            else:
+                foot = QRect(rect.left(), rect.bottom() - line + 1,
+                             rect.width(), line)
+            painter.fillRect(foot, accent)
+        elif option.state & QStyle.State_MouseOver:
+            accent.setAlpha(36)
+            painter.fillRect(rect, accent)
 
     #: The room a tab keeps on each side of its icon.
     PAD = 8
@@ -1705,7 +1727,8 @@ class MainWindow(QMainWindow):
             self.project_browser.outliner.on_layer_order_changed)
         # Scenes: a tab of its own beside Layers (#1158), no longer a
         # section of Properties.
-        from views.tray import ScenesDock
+        from views.tray import ProjectDock, ScenesDock
+        self.project_dock = ProjectDock(self)
         self.scenes_dock = ScenesDock(self)
         self.tray.scenes = self.scenes_dock.panel
         # Variables: the model's named measurements, read by «=ancho/2».
@@ -1727,12 +1750,13 @@ class MainWindow(QMainWindow):
         # name heads the panel instead, in place of the dock's own title
         # bar — _style_dock_tabs puts the header there. Scenes (#1158) has
         # no panel icon of its own yet: its thumbnails view's.
-        for dock, key in ((self.tray, "panel_properties"),
+        for dock, key in ((self.project_dock, "panel_project"),
+                          (self.tray, "panel_properties"),
                           (self.bim_tray, "panel_bim"),
                           (self.georef_tray, "panel_terrain"),
                           (self.project_browser, "panel_browser"),
-                          (self.layers_dock, "layers_panel"),
-                          (self.scenes_dock, "scenes_thumbs"),
+                          (self.layers_dock, "panel_layers"),
+                          (self.scenes_dock, "panel_scenes"),
                           (self.variables_dock, "panel_variables"),
                           (self.styles_dock, "styles")):
             self.set_dock_icon(dock, key)
@@ -3400,6 +3424,28 @@ class MainWindow(QMainWindow):
                          == self.dockWidgetArea(dock) for d in after)
             if self._seat_new_tray(dock, after, follow):
                 moved.add(dock)
+        self._seat_project_tab()
+
+    def _seat_project_tab(self) -> None:
+        """The Project tab goes first in Properties' row on its first
+        start; from then on it stays where the user leaves it."""
+        dock = self.project_dock
+        st = QSettings()
+        known = st.value("ui/known_trays", []) or []
+        if dock.objectName() in ([known] if isinstance(known, str) else known):
+            return
+        self._mark_trays_known(st, [dock.objectName()])
+        area = self.dockWidgetArea(self.tray)
+        if area == Qt.NoDockWidgetArea:
+            area = Qt.RightDockWidgetArea
+        row = [self.tray, *(d for d in self.tabifiedDockWidgets(self.tray)
+                            if d is not dock)]
+        self.addDockWidget(area, dock)
+        self.tabifyDockWidget(self.tray, dock)
+        last = dock                    # it went last: the others after it
+        for d in row:
+            self.tabifyDockWidget(last, d)
+            last = d
 
     def _seat_new_tray(self, dock, after, follow: bool = False) -> bool:
         """Seat one tab; ``follow``: a tab it follows was just seated.
@@ -3504,9 +3550,9 @@ class MainWindow(QMainWindow):
                     sorted({str(k) for k in known} | set(names)))
 
     #: The factory order of the side tray's tabs, all on the right:
-    #: Properties first, the model's tree next, then the workspaces.
+    #: Project first, Properties, the model's tree next, then the workspaces.
     def _default_tray_order(self) -> list:
-        return [self.tray, self.project_browser, self.layers_dock,
+        return [self.project_dock, self.tray, self.project_browser, self.layers_dock,
                 self.scenes_dock, self.variables_dock, self.bim_tray,
                 self.georef_tray, self.styles_dock]
 
@@ -3770,7 +3816,8 @@ class MainWindow(QMainWindow):
         super().contextMenuEvent(event)
 
     def _sidebar_docks(self) -> list:
-        return [d for d in (getattr(self, "tray", None),
+        return [d for d in (getattr(self, "project_dock", None),
+                            getattr(self, "tray", None),
                             getattr(self, "bim_tray", None),
                             getattr(self, "georef_tray", None),
                             getattr(self, "project_browser", None),
