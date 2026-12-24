@@ -298,5 +298,15 @@
  "In the Sheet Composer, as in the model. Untick it to scroll the sheet with the wheel and zoom with Ctrl + wheel, as before.": "In the Sheet Composer, as in the model. Untick it to scroll the sheet with the wheel and zoom with Ctrl + wheel, as before.",
  "a view did not render": "a view did not render",
  "Waiting for {name}…\nIts drive or cloud folder has not delivered it yet.": "Waiting for {name}…\nIts drive or cloud folder has not delivered it yet.",
- "Project panel": "Project"
+ "Project panel": "Project",
+ "Levels": "Levels",
+ "Ground floor": "Ground floor",
+ "Basement {n}": "Basement {n}",
+ "Floor {n}": "Floor {n}",
+ "Height and Enter: 3": "Height and Enter: 3",
+ "Type a height and Enter, in any order. A name may go before it: Terrain -1.5": "Type a height and Enter, in any order. A name may go before it: Terrain -1.5",
+ "New level": "New level",
+ "Double-click to change; Del deletes": "Double-click to change; Del deletes",
+ "Type a height, for example 3 or -1.5": "Type a height, for example 3 or -1.5",
+ "There is a level at that height already": "There is a level at that height already"
 }

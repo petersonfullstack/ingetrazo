@@ -1727,7 +1727,8 @@ class MainWindow(QMainWindow):
             self.project_browser.outliner.on_layer_order_changed)
         # Scenes: a tab of its own beside Layers (#1158), no longer a
         # section of Properties.
-        from views.tray import ProjectDock, ScenesDock
+        from views.project_panel import ProjectDock
+        from views.tray import ScenesDock
         self.project_dock = ProjectDock(self)
         self.scenes_dock = ScenesDock(self)
         self.tray.scenes = self.scenes_dock.panel
@@ -10927,7 +10928,8 @@ class MainWindow(QMainWindow):
         vp.projectionChanged.connect(live(self._sync_projection_buttons))
         # A trackpad's smart zoom (PR #788), on every project's view.
         vp.smartZoomRequested.connect(live(lambda: self._on_smart_zoom()))
-        for name in ("tray", "bim_tray", "georef_tray", "project_browser",
+        for name in ("project_dock", "tray", "bim_tray", "georef_tray",
+                     "project_browser",
                      "layers_dock", "scenes_dock", "variables_dock",
                      "layers_toolbar", "components_toolbar",
                      "profile_dock"):

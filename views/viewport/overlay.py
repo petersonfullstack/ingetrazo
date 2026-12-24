@@ -160,6 +160,7 @@ class OverlayMixin:
         # shaded, and everything below still draws over it.
         self._draw_camera_frame(painter)
         self._draw_composition_guide(painter)
+        self._draw_levels(painter)
 
         # Rubber band for the "always on top" tools (Line/Rectangle/Move),
         # drawn here with a thick, reliable pen.
@@ -1382,6 +1383,48 @@ class OverlayMixin:
                     QPointF(b[0] - head * (ux * 0.87 + uy * 0.5),
                             b[1] - head * (uy * 0.87 - ux * 0.5))]))
             painter.restore()
+
+    def _draw_levels(self, painter: QPainter) -> None:
+        """The project's levels (core.levels), a line across the view with
+        its name and height: only in the Front, Right, Left and Back views.
+        In perspective they are those of the model's near side."""
+        from core.levels import levels_of
+        cam = self.camera
+        if not cam.in_flat_view() or abs(cam.pitch) > 1e-6:
+            return
+        levels = levels_of(self.scene)
+        if not levels:
+            return
+        from views.project_panel import height_text
+        from views.theme import accent_color
+        near = QVector3D(cam.target)
+        lo, hi = self.scene.bounds()
+        if lo is not None:
+            towards = cam.eye() - cam.target
+            for axis in ("X", "Y"):
+                side = getattr(towards, axis.lower())()
+                if abs(side) > abs(towards.length()) / 2:
+                    end = hi if side > 0 else lo
+                    getattr(near, "set" + axis)(getattr(end, axis.lower())())
+        painter.save()
+        color = QColor(accent_color())
+        line = QPen(color, 1.2, Qt.DashDotLine)
+        metrics = painter.fontMetrics()
+        for lv in levels:
+            at = self._world_to_pixel(QVector3D(near.x(), near.y(), lv["z"]))
+            if at is None or not 0 <= at[1] <= self.height():
+                continue
+            # On the middle of a pixel: between two, the line went grey.
+            y, right = math.floor(at[1]) + 0.5, self.width() - 14.0
+            painter.setRenderHint(QPainter.Antialiasing, False)
+            painter.setPen(line)
+            painter.drawLine(QPointF(14.0, y), QPointF(right, y))
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            text = f"{lv['name']}   {height_text(lv['z'])}"
+            painter.setPen(color)
+            painter.drawText(
+                QPointF(right - metrics.horizontalAdvance(text), y - 5), text)
+        painter.restore()
 
     def _draw_extension_overlays(self, painter: QPainter) -> None:
         """Extensions' overlays (``ExtensionApp.add_overlay``): whatever the

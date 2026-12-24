@@ -5566,5 +5566,15 @@
  "DXF polyface and mesh entities imported as faces, merged part by part. The request that started the game engine for extensions.": "Entidades polyface e de malha do DXF importadas como faces, mescladas peça por peça. O pedido que deu origem ao motor de jogos para extensões.",
  "Fixes for reopened dimensions, New's materials, the extension manager, face areas, textures on rotated groups, unnamed groups and .skp scale, and a faster viewer. Cut Opening's layers, and Camera from Photo no longer mirrored.": "Correções em cotas reabertas, nos materiais do Novo, no gerenciador de extensões, nas áreas de faces, nas texturas de grupos rotacionados, nos grupos sem nome e na escala .skp, e um visualizador mais rápido. As camadas de Cortar abertura, e Câmera a partir de foto sem espelhamento.",
  "Ukrainian translation of the interface. The request for hinges.": "Tradução da interface para o ucraniano. O pedido das dobradiças.",
- "Project panel": "Projeto"
+ "Project panel": "Projeto",
+ "Levels": "Níveis",
+ "Ground floor": "Térreo",
+ "Basement {n}": "Subsolo {n}",
+ "Floor {n}": "{n}º pavimento",
+ "Height and Enter: 3": "Altura e Enter: 3",
+ "Type a height and Enter, in any order. A name may go before it: Terrain -1.5": "Digite uma altura e Enter, em qualquer ordem. Pode pôr um nome antes: Terreno -1,5",
+ "New level": "Novo nível",
+ "Double-click to change; Del deletes": "Dois cliques para mudar; Del exclui",
+ "Type a height, for example 3 or -1.5": "Digite uma altura, por exemplo 3 ou -1,5",
+ "There is a level at that height already": "Já existe um nível nessa altura"
 }
