@@ -109,6 +109,28 @@ def _tab_order(win):
     return []
 
 
+def test_a_layout_saved_before_the_new_tabs_takes_them_in_the_row(
+        settings_file):
+    """The layout of a version without them left Levels, Components and
+    Materials in blocks of their own under Project."""
+    from views.main_window import MainWindow
+    win = _shown(MainWindow())
+    for dock in (win.levels_dock, win.components_dock, win.materials_dock):
+        win.removeDockWidget(dock)
+        win.addDockWidget(Qt.RightDockWidgetArea, dock)
+        dock.show()
+    for _ in range(5):
+        _app.processEvents()
+    assert _tab_order(win)[:2] == ["Project panel", "Properties"]
+    _close(win)
+    QSettings(str(settings_file), QSettings.IniFormat).remove(
+        "ui/role_tabs_seated")
+    for _ in range(2):                      # and there they stay
+        win = _shown(MainWindow())
+        assert _tab_order(win)[:6] == FIRST
+        _close(win)
+
+
 def test_restore_default_panels_puts_everything_back(settings_file):
     from views.main_window import MainWindow
     win = _shown(MainWindow())

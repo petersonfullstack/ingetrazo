@@ -3433,11 +3433,14 @@ class MainWindow(QMainWindow):
         new = [self.levels_dock, self.project_dock, self.components_dock,
                self.materials_dock]
         st = QSettings()
-        known = st.value("ui/known_trays", []) or []
-        known = {known} if isinstance(known, str) else set(known)
-        if all(d.objectName() in known for d in new):
+        # The saved layout is restored twice while the window starts, and
+        # each time it takes the tabs it does not know out of the row.
+        if not hasattr(self, "_seats_role_tabs"):
+            self._seats_role_tabs = str(
+                st.value("ui/role_tabs_seated", "")) != "1"
+            st.setValue("ui/role_tabs_seated", "1")
+        if not self._seats_role_tabs:
             return
-        self._mark_trays_known(st, [d.objectName() for d in new])
         area = self.dockWidgetArea(self.tray)
         if area == Qt.NoDockWidgetArea:
             area = Qt.RightDockWidgetArea

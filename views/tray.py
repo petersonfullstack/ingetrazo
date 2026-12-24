@@ -168,6 +168,12 @@ class _Section(QWidget):
         if str(QSettings().value(self._key, "0")) == "1":
             self._btn.setChecked(False)
 
+    def headless(self) -> None:
+        """Without its header, always open: the tab already says its name."""
+        self._btn.setChecked(True)
+        self._btn.hide()
+        self.layout().setContentsMargins(0, 6, 0, 0)
+
     def _point(self, opened: bool) -> None:
         if self._card:
             from views.panel_look import chevron
@@ -11324,6 +11330,7 @@ class SectionsDock(QDockWidget):
         self.setFeatures(QDockWidget.DockWidgetMovable
                          | QDockWidget.DockWidgetClosable)
         self.setWidget(_scrolled(sections, cards=True))
+        sections[0][1].parentWidget().headless()
 
 
 class BimTray(QDockWidget):
