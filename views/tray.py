@@ -1965,7 +1965,8 @@ class ComponentsPanel(QWidget):
         # tray usually lists it. The grid above is a library to insert
         # from; it says nothing about what you already have, which is what
         # you actually look for when you want to find or re-place a piece.
-        lay.addWidget(QLabel(f"<b>{tr('In model')}</b>"))
+        in_model = QLabel(f"<b>{tr('In model')}</b>")
+        lay.addWidget(in_model)
         # A long list is searched by name rather than scrolled (the list
         # «can get quite big», PR #4 review). Only shown once it is long.
         self._in_model_filter = QLineEdit()
@@ -2003,6 +2004,12 @@ class ComponentsPanel(QWidget):
             "list, kept in the file and ready to place or swap in"))
         from_file.clicked.connect(window._on_components_from_file)
         lay.addWidget(from_file)
+        # What is in the model goes first, then what there is to place.
+        first = lay.indexOf(in_model)
+        for at, k in enumerate(range(first, lay.count())):
+            lay.insertItem(at, lay.takeAt(k))
+        lay.insertWidget(lay.indexOf(self.tree), QLabel(
+            f"<b>{tr('Component library')}</b>"))
         self.refresh_in_model()
 
 
@@ -8456,11 +8463,11 @@ class EntityInfoPanel(QWidget):
                               if g.mesh is e.mesh)
                     title = (tr("Solid Component") if vol is not None
                              else tr("Component"))
-                    return (f"<b>{title}</b><br>"
+                    return (f"<b>{title}</b>{self._group_size(e)}<br>"
                             f"{tr('Faces')}: {face_count(e.mesh)}<br>"
                             f"{tr('In model')}: {kin}{solid}")
                 title = tr("Solid Group") if vol is not None else tr("Group")
-                return (f"<b>{title}</b><br>"
+                return (f"<b>{title}</b>{self._group_size(e)}<br>"
                         f"{tr('Faces')}: {face_count(e.mesh)}{solid}")
             if isinstance(e, SectionPlane):
                 return self._describe_section(e)
@@ -8685,9 +8692,63 @@ class EntityInfoPanel(QWidget):
         # Front/back paint is the editable swatch row below, not read-only text.
         return "<br>".join([
             f"<b>{tr('Face')}</b>",
-            f"{tr('Area')}: {fmt_area(face_net_area(e))}",
+            f"{tr('Area')}: {fmt_area(face_net_area(e))}"
+            + self._size_lines(e.vertices),
             f"{tr('Vertices')}: {len(e.vertices)}",
         ])
+
+    @staticmethod
+    def _extent_lines(extent) -> str:
+        """How far it reaches along X, Y and Z, a line each; a flat thing
+        has no line for the way it has no size in."""
+        return "".join(
+            f"<br>{tr(name)}: {fmt_len(float(size))}"
+            for name, size in zip(("Width (X)", "Depth (Y)", "Height (Z)"),
+                                  extent) if size > 1e-5)
+
+    @classmethod
+    def _size_lines(cls, vertices) -> str:
+        """The size of loose geometry: what its vertices span."""
+        points = [getattr(v, "position", v).toTuple() for v in vertices]
+        return cls._extent_lines(
+            [max(c) - min(c) for c in zip(*points)]) if points else ""
+
+    def _group_size(self, group) -> str:
+        """The size of a group or component along its own axes — a door
+        turned with its wall is as wide as before — and of a terrain, its
+        area on the plan and the cells it is really made of. Kept while the
+        scene stays as it is: the panel refreshes often, a terrain is big."""
+        version = self._window.viewport.scene.version
+        kept = getattr(self, "_size_kept", None)
+        if kept is not None and kept[0] is group and kept[1] == version:
+            return kept[2]
+        from PySide6.QtGui import QVector3D
+        from core.group import oriented_bounds, placement_points
+        frame, xform = None, getattr(group, "xform", None)
+        if xform is not None:
+            own = [xform.mapVector(QVector3D(*a)).normalized()
+                   for a in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+            if all(a.length() > 0.5 for a in own):
+                frame = tuple(own)
+        _f, lo, hi = oriented_bounds(None, frame,
+                                     points=placement_points(group))
+        extent = [b - a for a, b in zip(lo, hi)]
+        text = self._extent_lines(extent)
+        from core.terrain_mesh import grid_cells, is_terrain
+        if is_terrain(group):
+            area = sum(abs(f.normal().z()) * face_net_area(f)
+                       for f in group.mesh.faces) \
+                if len(group.mesh.faces) <= self.TOTALS_UP_TO else None
+            if area is not None:
+                text += f"<br>{tr('Area (plan)')}: {fmt_area(area)}"
+            cell = ((getattr(group, "ext", None) or {}).get("terrain")
+                    or {}).get("cell")
+            if cell and min(extent[:2]) > 1e-5:
+                nx, ny = grid_cells(extent[0], extent[1], float(cell))
+                text += (f"<br>{tr('Cell size')}: {fmt_len(extent[0] / nx)}"
+                         f" × {fmt_len(extent[1] / ny)}")
+        self._size_kept = (group, version, text)
+        return text
 
     def _describe_text3d(self, e) -> str:
         """The heading of a 3D text; its letters, font and sizes are the
@@ -8806,7 +8867,11 @@ class EntityInfoPanel(QWidget):
         contour = self._window.viewport.scene.mesh.curve_edges(sel[0])
         if len(sel) != len(contour) or len(contour) < 2:
             return None
-        return f"<b>{tr('Freehand')}</b><br>{tr('Edges')}: {len(contour)}"
+        length = sum((e.b - e.a).length() for e in contour)
+        return (f"<b>{tr('Freehand')}</b>"
+                + self._size_lines([v for e in contour for v in (e.v0, e.v1)])
+                + f"<br>{tr('Length')}: {fmt_len(length)}"
+                  f"<br>{tr('Edges')}: {len(contour)}")
 
 
 class _ScrollAnchor(QObject):
@@ -10966,8 +11031,9 @@ class BimPanel(QWidget):
 
 
 class Tray(QDockWidget):
-    """Right-side **Properties** dock: what you're working with — the selection's
-    info, materials, and annotation styles (context, not geo workspace)."""
+    """Right-side **Properties** dock: what is selected, and nothing else.
+    The components and the materials have tabs of their own
+    (:class:`SectionsDock`); the window finds their panels here."""
 
     def __init__(self, window) -> None:
         super().__init__(tr("Properties"), window)
@@ -11002,12 +11068,7 @@ class Tray(QDockWidget):
         self.setWidget(_scrolled([
             (tr("Entity info"), self.entity_info),
             (tr("Soften Edges"), self.soften),
-            (tr("Materials"), self.materials),
-            (tr("Components"), self.components),
-            # Beside the components, where they are looked for — above
-            # Materials it went unseen (Marco, 28-11).
             (tr("Component options"), self.component_options),
-            (tr("Parts"), self.parts),
         ]))
 
     #: From this many selected entities on, Entity info refreshes once a
@@ -11075,6 +11136,20 @@ class Tray(QDockWidget):
     def _after_materials(self) -> None:
         self.components.on_scene_changed()
         self.parts.refresh_when_seen()
+
+
+class SectionsDock(QDockWidget):
+    """A sidebar tab of panels that are one of Properties' no more:
+    **Components**, what is placed in the model and what there is to place,
+    and **Materials**."""
+
+    def __init__(self, title, name, window, sections) -> None:
+        super().__init__(title, window)
+        self.setObjectName(name)
+        self.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
+        self.setFeatures(QDockWidget.DockWidgetMovable
+                         | QDockWidget.DockWidgetClosable)
+        self.setWidget(_scrolled(sections))
 
 
 class BimTray(QDockWidget):

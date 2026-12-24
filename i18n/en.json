@@ -388,5 +388,16 @@
  "Heights of the terrain": "Heights of the terrain",
  "Main contour every {size}": "Main contour every {size}",
  "Contour every {size}": "Contour every {size}",
- "While a sculpting tool is active, the terrain goes from green in its lowest parts to brown in its highest, blue under zero, with a legend. With any other tool it has its own colours.": "While a sculpting tool is active, the terrain goes from green in its lowest parts to brown in its highest, blue under zero, with a legend. With any other tool it has its own colours."
+ "While a sculpting tool is active, the terrain goes from green in its lowest parts to brown in its highest, blue under zero, with a legend. With any other tool it has its own colours.": "While a sculpting tool is active, the terrain goes from green in its lowest parts to brown in its highest, blue under zero, with a legend. With any other tool it has its own colours.",
+ "Topographic Look": "Topographic Look",
+ "Dresses the terrain as a topographic map and keeps it so while you shape it: colours by height, contour lines and legend. What you paint on it keeps its paint.": "Dresses the terrain as a topographic map and keeps it so while you shape it: colours by height, contour lines and legend. What you paint on it keeps its paint.",
+ "Blue under zero, as water": "Blue under zero, as water",
+ "Materials library": "Materials library",
+ "Width (X)": "Width (X)",
+ "Depth (Y)": "Depth (Y)",
+ "Height (Z)": "Height (Z)",
+ "Area (plan)": "Area (plan)",
+ "Cell size": "Cell size",
+ "Length": "Length",
+ "Freehand": "Freehand"
 }

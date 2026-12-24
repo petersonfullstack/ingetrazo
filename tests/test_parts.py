@@ -244,12 +244,12 @@ def test_a_part_selected_in_the_canvas_scrolls_into_view():
     panel.refresh()
     tree = panel.tree
     # On screen: the list is measured only while it is seen.
-    win.tray.widget().ensureWidgetVisible(panel)
+    win.show_tray_section(panel)
     _app.processEvents()
     scene.begin_group_edit(cab)
     scene.selection.add(cab.children[19])
     scene.version += 1
-    win.tray.widget().ensureWidgetVisible(panel)
+    win.components_dock.widget().ensureWidgetVisible(panel)
     _app.processEvents()
     win.tray.on_scene_changed()
     _app.processEvents()
@@ -396,7 +396,6 @@ def test_the_list_is_measured_only_while_it_is_seen():
     real = panel.refresh
     panel.refresh = lambda: (calls.append(1), real())
     try:
-        win.tray.widget().verticalScrollBar().setValue(0)
         panel.setVisible(False)
         _app.processEvents()
         scene.selection.add(cab)
@@ -405,7 +404,8 @@ def test_the_list_is_measured_only_while_it_is_seen():
         _app.processEvents()
         assert calls == [] and panel._stale
         panel.setVisible(True)
-        win.tray.widget().ensureWidgetVisible(panel)
+        win.show_tray_section(panel)
+        win.components_dock.widget().ensureWidgetVisible(panel)
         for _ in range(20):
             _app.processEvents()
             if calls:

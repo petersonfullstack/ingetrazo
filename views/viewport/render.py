@@ -2772,7 +2772,8 @@ class RenderMixin:
     @staticmethod
     def _contour_run(ground, wanted):
         """``(minor, major, tags)`` of a ground: the ends of its lines,
-        float32 bytes, and the heights to write."""
+        float32 bytes, and the heights to write; ``wanted`` how far apart
+        they are."""
         import numpy as np
         from core import terrain_contours as tc
         from core.terrain_sculpt import rim_of
@@ -2800,15 +2801,40 @@ class RenderMixin:
                 continue
             place = getattr(g, "xform", None)
             key = (id(g.mesh), g.mesh._mut_serial, len(g.mesh.vertices),
-                   wanted, None if place is None else tuple(place.data()))
+                   wanted, tc.watered(g),
+                   # Painted, its legend says so: its chunk is another.
+                   tc.dressed(g) and self._group_chunk(g).get("uid"),
+                   None if place is None else tuple(place.data()))
             run = kept.get(key)
             if run is None:
                 ground = Ground(g.mesh, place)
                 run = (self._contour_run(ground, wanted)
                        if ground.ok else (b"", b"", []))
+                if ground.ok and tc.dressed(g):
+                    step = tc.interval(ground.points[:, 2], wanted)
+                    run = (*run, (tc.bands(ground.points[:, 2], step,
+                                           tc.watered(g)),
+                                  self._paint_tones(ground.faces), step))
             cache[key] = run
             out.append(run)
         self._contour_cache = cache
+        return out
+
+    @staticmethod
+    def _paint_tones(faces) -> list:
+        """``[(colour, name), ...]`` of what is painted on the terrain."""
+        from core.terrain_contours import paints
+        out = []
+        for name, attrs in paints(faces)[:8]:
+            tone = attrs.get("color")
+            path = (attrs.get("texture") or {}).get("path")
+            image = QImage(str(path)) if path else QImage()
+            if not image.isNull():
+                dot = image.scaled(1, 1, Qt.IgnoreAspectRatio,
+                                   Qt.SmoothTransformation).pixelColor(0, 0)
+                tone = (dot.redF(), dot.greenF(), dot.blueF())
+            if tone is not None:
+                out.append((tuple(tone[:3]), name))
         return out
 
     def _draw_contours(self, mvp, style) -> None:
@@ -2829,8 +2855,10 @@ class RenderMixin:
             self._contour_vbo.bind()
             self._contour_vbo.allocate(minor + major, len(minor) + len(major))
             self._contour_vbo.release()
-        self._draw_contour_lines(self._contour_vao, minor, major, mvp,
-                                 style.edge_color)
+        self._draw_contour_lines(
+            self._contour_vao, minor, major, mvp,
+            self.CONTOUR_INK if any(len(r) > 3 for r in runs)
+            else style.edge_color)
 
     def _draw_contour_lines(self, vao, minor, major, mvp, ec) -> None:
         # A hair nearer than the ground they lie on.

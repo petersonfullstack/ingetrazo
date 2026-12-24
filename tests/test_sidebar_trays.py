@@ -87,10 +87,15 @@ def test_a_first_run_opens_the_everyday_trays_and_keeps_the_rest_ready(
     assert not win.tray.isHidden()                    # Properties
     assert not win.project_browser.isHidden()          # the model's tree
     assert win.project_browser in win.tabifiedDockWidgets(win.tray)
-    assert _tab_order(win)[:2] == ["Properties", "Browser"]
+    assert _tab_order(win)[:6] == FIRST
     assert win.bim_tray.isHidden() and win.georef_tray.isHidden()
     assert win.bim_tray.toggleViewAction().isEnabled()  # one click away
     _close(win)
+
+
+#: The first tabs of a first run, left to right.
+FIRST = ["Levels", "Project panel", "Properties", "Components",
+         "Materials library", "Browser"]
 
 
 def _tab_order(win):
@@ -118,7 +123,7 @@ def test_restore_default_panels_puts_everything_back(settings_file):
                for d in win._sidebar_docks())
     assert win.georef_tray.isHidden() and win.bim_tray.isHidden()
     assert not win.tray.isHidden() and not win.project_browser.isHidden()
-    assert _tab_order(win)[:2] == ["Properties", "Browser"]
+    assert _tab_order(win)[:6] == FIRST
     # The test's own INI: the QSettings name imported above is not the
     # patched one, and the shared store keeps what earlier tests wrote.
     assert not QSettings(str(settings_file), QSettings.IniFormat).contains(

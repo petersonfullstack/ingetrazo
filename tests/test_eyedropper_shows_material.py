@@ -43,7 +43,7 @@ def win():
     w.resize(1200, 700)
     w.show()
     # The tests share one settings file: start from Properties on screen.
-    w.set_tray_shown(w.tray, True)
+    w.set_tray_shown(w.materials_dock, True)
     _section(w)._btn.setChecked(True)
     _settle()
     yield w
@@ -179,34 +179,34 @@ def test_properties_comes_to_the_front(win, monkeypatch):
     face = _greys(win, 2)[1]
     win._show_tray(win.layers_dock)
     _settle()
-    assert not win._tray_in_front(win.tray)
+    assert not win._tray_in_front(win.materials_dock)
     _sample(win, face, monkeypatch)
-    assert win._tray_in_front(win.tray)
-    assert not win.tray_is_temporary(win.tray)
+    assert win._tray_in_front(win.materials_dock)
+    assert not win.tray_is_temporary(win.materials_dock)
 
 
 def test_a_closed_properties_opens_for_a_while(win, monkeypatch):
     face = _greys(win, 2)[1]
-    win.set_tray_shown(win.tray, False)
+    win.set_tray_shown(win.materials_dock, False)
     _settle()
     _sample(win, face, monkeypatch)
-    assert win._tray_in_front(win.tray)
-    assert win.tray_is_temporary(win.tray)
+    assert win._tray_in_front(win.materials_dock)
+    assert win.tray_is_temporary(win.materials_dock)
     assert _marked(win) == ["Grey 01"]
     win._show_tray(win.layers_dock)
     _settle()
-    assert win.tray.isHidden()
+    assert win.materials_dock.isHidden()
 
 
 def test_a_folded_sidebar_unfolds_and_keeps_its_tabs(win, monkeypatch):
     face = _greys(win, 2)[1]
     win._act_sidebar.setChecked(False)
     _settle()
-    assert win.tray.isHidden()
+    assert win.materials_dock.isHidden()
     _sample(win, face, monkeypatch)
     assert win._act_sidebar.isChecked()
-    assert win._tray_in_front(win.tray)
-    assert not win.tray_is_temporary(win.tray)
+    assert win._tray_in_front(win.materials_dock)
+    assert not win.tray_is_temporary(win.materials_dock)
 
 
 def test_a_clean_screen_stays_clean(win, monkeypatch):
@@ -215,7 +215,7 @@ def test_a_clean_screen_stays_clean(win, monkeypatch):
     _settle()
     _sample(win, face, monkeypatch)
     assert PaintTool.current_material.name == "Grey 01"
-    assert win.tray.isHidden()
+    assert win.materials_dock.isHidden()
     win._act_clean_screen.setChecked(False)
     _settle()
 
@@ -240,7 +240,7 @@ def test_the_list_scrolls_to_the_swatch(win, monkeypatch):
     last = _swatches(win)[-1]
     assert last.active
     assert last.visibleRegion().boundingRect() == last.rect()
-    bar = win.tray.widget().verticalScrollBar()
+    bar = win.materials_dock.widget().verticalScrollBar()
     at = bar.value()
     assert at > 0
     # In sight already: the list does not move.
@@ -264,5 +264,5 @@ def test_an_edge_sample_shows_its_material_too(win, monkeypatch):
     monkeypatch.setattr(PaintTool, "_edge_under",
                         staticmethod(lambda _ctx: edge))
     _sample(win, face, monkeypatch)
-    assert win._tray_in_front(win.tray)
+    assert win._tray_in_front(win.materials_dock)
     assert _marked(win) == ["Steel"]

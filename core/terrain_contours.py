@@ -4,7 +4,11 @@
 The lines are worked out from the triangles whenever they are drawn, never
 drawn into the model. How far apart they are is the terrain's own setting
 (``ext["terrain"]["contours"]``): metres, ``"auto"`` for a round distance that
-suits its relief, or nothing — then they show only while it is sculpted."""
+suits its relief, or nothing — then they show only while it is sculpted.
+
+With the **topographic look** (``ext["terrain"]["look"]``) a terrain wears all
+of it at any time: the lines, the colours, the sand of its beaches and the
+rock of its cliffs (:func:`dressed`)."""
 from __future__ import annotations
 
 import copy
@@ -22,19 +26,35 @@ AIM, MOST = 30, 400
 #: How far over its height a line is really taken, in steps.
 HAIR = 0.02
 
-#: The colours of a relief map, low to high: meadow, sand, earth, rock; and
-#: of what is under zero, shallow to deep.
-LAND = ((0x9f, 0xd3, 0x9c), (0xcb, 0xe0, 0x9a), (0xf3, 0xe0, 0x9f),
-        (0xe2, 0xb4, 0x74), (0xbc, 0x82, 0x52), (0x86, 0x56, 0x42))
-WATER = ((0xb9, 0xe6, 0xee), (0x74, 0xc3, 0xe0), (0x3a, 0x92, 0xc8),
-         (0x1d, 0x5f, 0x9f))
+#: The colours of a relief map, low to high: meadow, olive, ochre, earth.
+LAND = ((200, 223, 176), (217, 221, 157), (232, 209, 146), (213, 174, 115),
+        (180, 136, 96), (134, 108, 91))
+#: Of what is under zero: how many lines deep, and the colour there.
+WATER = ((0.0, (205, 236, 238)), (0.5, (176, 223, 233)),
+         (1.0, (146, 208, 227)), (2.0, (118, 190, 218)),
+         (4.0, (92, 168, 205)), (6.0, (74, 148, 192)),
+         (10.0, (50, 115, 165)))
+
+
+def _entry(group) -> dict:
+    ext = getattr(group, "ext", None)
+    entry = ext.get("terrain") if isinstance(ext, dict) else None
+    return entry if isinstance(entry, dict) else {}
+
+
+def dressed(group) -> bool:
+    """Whether the terrain wears the topographic look at all times."""
+    return bool(_entry(group).get("look"))
 
 
 def setting(group):
     """``None``, ``"auto"`` or the metres between lines."""
-    ext = getattr(group, "ext", None)
-    entry = ext.get("terrain") if isinstance(ext, dict) else None
-    return entry.get("contours") if isinstance(entry, dict) else None
+    return _entry(group).get("contours") or (AUTO if dressed(group) else None)
+
+
+def watered(group) -> bool:
+    """Whether what is under zero is coloured as water."""
+    return _entry(group).get("water") is not False
 
 
 def interval(heights, wanted=AUTO) -> float:
@@ -157,33 +177,40 @@ def tops(points, edges, rim, step: float) -> list:
     return out
 
 
-def _ramp(colours, t):
-    at = np.linspace(0.0, 1.0, len(colours))
+def _ramp(colours, t, at=None):
+    at = np.linspace(0.0, 1.0, len(colours)) if at is None else at
     return np.column_stack([np.interp(t, at, [c[k] / 255.0 for c in colours])
                             for k in range(3)])
 
 
-def bands(heights, step: float) -> list:
+def _water(heights, step: float):
+    return _ramp([c for _d, c in WATER], -np.asarray(heights) / step,
+                 [d for d, _c in WATER])
+
+
+def bands(heights, step: float, water: bool = True) -> list:
     """``[(low, high, colour), ...]`` from the lowest: the legend of a relief
     map, a band from one strong contour line to the next, green to brown
-    above zero and light to deep blue under it."""
+    above zero and light to deep blue under it — or green to brown all the
+    way without ``water``."""
     if step <= 0.0 or not len(heights):
         return []
     wide = step * MAJOR
     first = math.floor(float(heights.min()) / wide + 1e-6)
     last = max(math.ceil(float(heights.max()) / wide - 1e-6), first + 1)
-    ground = max(first, 0)
+    ground = max(first, 0) if water else first
     out = []
     for k in range(first, last):
-        if k < 0:
-            colour = _ramp(WATER, [(-k - 0.5) / -first])[0]
+        if k < ground:
+            colour = _water([(k + 0.5) * wide], step)[0]
         else:
             colour = _ramp(LAND, [(k - ground) / max(last - ground - 1, 1)])[0]
         out.append((k * wide, (k + 1) * wide, tuple(colour.tolist())))
     return out
 
 
-def tinted(base, heights, size: float, legend) -> np.ndarray:
+def tinted(base, heights, size: float, legend,
+           water: bool = True) -> np.ndarray:
     """The colour of each point by ``legend`` (:func:`bands`), one band
     running into the next but for the shore; ``base`` (r, g, b) on a ground
     as good as level. ``size`` is how wide the ground is."""
@@ -192,26 +219,65 @@ def tinted(base, heights, size: float, legend) -> np.ndarray:
     if not legend or relief < 1e-6:
         return plain.astype(np.float32)
     out = plain.copy()
-    for under in (True, False):
-        rows = [b for b in legend if (b[1] <= 0) == under]
-        of = (heights < 0) == under
-        if rows and of.any():
-            middle = [(b[0] + b[1]) / 2 for b in rows]
-            for k in range(3):
-                out[of, k] = np.interp(heights[of], middle,
-                                       [b[2][k] for b in rows])
+    sea = (heights < 0) & water
+    if sea.any():
+        out[sea] = _water(heights[sea], (legend[0][1] - legend[0][0]) / MAJOR)
+    rows = [b for b in legend if b[1] > 0 or not water]
+    if rows and not sea.all():
+        middle = [(b[0] + b[1]) / 2 for b in rows]
+        for k in range(3):
+            out[~sea, k] = np.interp(heights[~sea], middle,
+                                     [b[2][k] for b in rows])
     much = min(relief / max(size * 0.002, 1e-9), 1.0)
     return (plain * (1.0 - much) + out * much).astype(np.float32)
 
 
+def painted(face) -> bool:
+    """Whether a face of the ground has a paint of its own."""
+    attrs = face.attrs
+    return bool(attrs) and (attrs.get("color") is not None
+                            or attrs.get("texture") is not None)
+
+
+def look(ground, step: float, own=None, water: bool = True):
+    """The topographic look of a terrain (a core.terrain_sculpt.Ground): the
+    colours, light and all, of the three corners of every triangle — by
+    height, or its own paint: ``own``, ``(which, colours)`` of the painted
+    triangles."""
+    from core.terrain_sculpt import relief
+    points = ground.points
+    out = tinted((0.93, 0.92, 0.89), points[:, 2],
+                 float(np.ptp(points[:, :2], axis=0).max()),
+                 bands(points[:, 2], step, water), water)[ground.tris]
+    if own is not None and len(own[0]):
+        out[own[0]] = np.asarray(own[1])[:, None, :]
+    return np.clip(out * relief(ground.shade_of)[ground.tris][:, :, None],
+                   0.0, 1.0)
+
+
+def paints(faces) -> list:
+    """``[(name, attrs), ...]`` of the named materials painted on the
+    ground, the most used first: the legend says them too."""
+    count: dict = {}
+    for f in faces:
+        name = f.attrs.get("mat") if f.attrs else None
+        if name and painted(f):
+            entry = count.setdefault(name, [0, f.attrs])
+            entry[0] += 1
+    return [(name, attrs) for name, (_n, attrs) in sorted(
+        count.items(), key=lambda kv: -kv[1][0])]
+
+
 class SetContoursCommand(Command):
-    """How far apart the contour lines of some terrains are, or none."""
+    """How far apart the contour lines of some terrains are, or none —
+    or another of a terrain's settings, by its ``key``."""
 
     keeps_paint = True
 
-    def __init__(self, groups, value) -> None:
+    def __init__(self, groups, value, key: str = "contours") -> None:
         self.groups = list(groups)
         self.value = value
+        self.key = key
         self._before = None
 
     def do(self, scene) -> None:
@@ -219,9 +285,9 @@ class SetContoursCommand(Command):
         for g in self.groups:
             ext = dict(g.ext or {})
             entry = {k: v for k, v in (ext.get("terrain") or {}).items()
-                     if k != "contours"}
+                     if k != self.key}
             if self.value is not None:
-                entry["contours"] = self.value
+                entry[self.key] = self.value
             ext["terrain"] = entry
             g.ext = ext
         scene.version += 1

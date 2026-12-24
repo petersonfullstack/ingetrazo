@@ -557,7 +557,11 @@ class _Ground:
         points — in the same turn), carrying its paint; the edges the new
         faces add are soft. Returns the new faces."""
         mesh = self.mesh
-        before = {id(e) for e in mesh.edges}
+        # The edges there are where the new faces go: all of the mesh's, on
+        # a large ground, made each cut wait for a walk over it.
+        corners = [c if hasattr(c, "position") else mesh.vertex_at(c)
+                   for loop in loops for c in loop]
+        before = {id(e) for v in corners if v is not None for e in v.edges}
         attrs = dict(old.attrs)
         indexed = old in self.faces
         if indexed:

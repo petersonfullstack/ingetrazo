@@ -168,7 +168,9 @@ class TerrainGridTool(Tool):
         self._last = None
 
     def vcb_caption(self) -> str:
-        return "Dimensions" if self.start_point is not None else "Cell size"
+        # A comma is a decimal one: the two sides go with a semicolon.
+        return ("Width X ; depth Y" if self.start_point is not None
+                else "Cell size")
 
     def on_activate(self, viewport) -> None:
         self.start_point = None
@@ -293,6 +295,11 @@ class TerrainGridTool(Tool):
                             (a.x(), b.y())], self.cell)
         viewport.history.execute(InsertGroupCommand(group))
         self.start_point = None
+        w, d = abs(b.x() - a.x()), abs(b.y() - a.y())
+        nx, ny = grid_cells(w, d, self.cell)
+        viewport.flash_status(tr(
+            "Terrain of {w} × {d}, in {nx} × {ny} cells of {cell}",
+            w=_fmt(w), d=_fmt(d), nx=nx, ny=ny, cell=_fmt(w / nx)), 8000)
         viewport.update()
 
     def status_clause(self) -> str:

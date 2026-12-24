@@ -1731,9 +1731,17 @@ class MainWindow(QMainWindow):
             self.project_browser.outliner.on_layer_order_changed)
         # Scenes: a tab of its own beside Layers (#1158), no longer a
         # section of Properties.
-        from views.project_panel import ProjectDock
-        from views.tray import ScenesDock
+        from views.project_panel import LevelsDock, ProjectDock
+        from views.tray import ScenesDock, SectionsDock
+        self.levels_dock = LevelsDock(self)
         self.project_dock = ProjectDock(self)
+        self.components_dock = SectionsDock(
+            tr("Components"), "tray_components", self,
+            [(tr("Components"), self.tray.components),
+             (tr("Parts"), self.tray.parts)])
+        self.materials_dock = SectionsDock(
+            tr("Materials library"), "tray_materials", self,
+            [(tr("Materials"), self.tray.materials)])
         self.scenes_dock = ScenesDock(self)
         self.tray.scenes = self.scenes_dock.panel
         # Variables: the model's named measurements, read by «=ancho/2».
@@ -1755,8 +1763,11 @@ class MainWindow(QMainWindow):
         # name heads the panel instead, in place of the dock's own title
         # bar — _style_dock_tabs puts the header there. Scenes (#1158) has
         # no panel icon of its own yet: its thumbnails view's.
-        for dock, key in ((self.project_dock, "panel_project"),
+        for dock, key in ((self.levels_dock, "panel_levels"),
+                          (self.project_dock, "panel_project"),
                           (self.tray, "panel_properties"),
+                          (self.components_dock, "panel_components"),
+                          (self.materials_dock, "paint"),
                           (self.bim_tray, "panel_bim"),
                           (self.georef_tray, "panel_terrain"),
                           (self.project_browser, "panel_browser"),
@@ -2346,7 +2357,7 @@ class MainWindow(QMainWindow):
         if self.__dict__.get("_projection_actions"):
             self._sync_projection_buttons(
                 self._active_view().camera.projection_mode())
-        self.project_dock.sync_view()
+        self._sync_project_tabs()
 
     def _refresh_toolbar_icons(self) -> None:
         """Re-draw the programmatic toolbar icons for the current palette so a
@@ -3413,28 +3424,29 @@ class MainWindow(QMainWindow):
                          == self.dockWidgetArea(dock) for d in after)
             if self._seat_new_tray(dock, after, follow):
                 moved.add(dock)
-        self._seat_project_tab()
+        self._seat_role_tabs()
 
-    def _seat_project_tab(self) -> None:
-        """The Project tab goes first in Properties' row on its first
-        start; from then on it stays where the user leaves it."""
-        dock = self.project_dock
+    def _seat_role_tabs(self) -> None:
+        """Levels, Project, Components and Materials take their place of the
+        factory order in Properties' row the first time they are seen, and
+        the row that order; from then on it stays as the user leaves it."""
+        new = [self.levels_dock, self.project_dock, self.components_dock,
+               self.materials_dock]
         st = QSettings()
         known = st.value("ui/known_trays", []) or []
-        if dock.objectName() in ([known] if isinstance(known, str) else known):
+        known = {known} if isinstance(known, str) else set(known)
+        if all(d.objectName() in known for d in new):
             return
-        self._mark_trays_known(st, [dock.objectName()])
+        self._mark_trays_known(st, [d.objectName() for d in new])
         area = self.dockWidgetArea(self.tray)
         if area == Qt.NoDockWidgetArea:
             area = Qt.RightDockWidgetArea
-        row = [self.tray, *(d for d in self.tabifiedDockWidgets(self.tray)
-                            if d is not dock)]
-        self.addDockWidget(area, dock)
-        self.tabifyDockWidget(self.tray, dock)
-        last = dock                    # it went last: the others after it
-        for d in row:
-            self.tabifyDockWidget(last, d)
-            last = d
+        row = [self.tray, *new, *self.tabifiedDockWidgets(self.tray)]
+        order = [d for d in self._default_tray_order() if d in row]
+        order += [d for d in row if d not in order]
+        self.addDockWidget(area, order[0])
+        for first, after in zip(order, order[1:]):
+            self.tabifyDockWidget(first, after)
 
     def _seat_new_tray(self, dock, after, follow: bool = False) -> bool:
         """Seat one tab; ``follow``: a tab it follows was just seated.
@@ -3539,10 +3551,12 @@ class MainWindow(QMainWindow):
                     sorted({str(k) for k in known} | set(names)))
 
     #: The factory order of the side tray's tabs, all on the right:
-    #: Project first, Properties, the model's tree next, then the workspaces.
+    #: Levels and Project first, Properties, the components and materials,
+    #: the model's tree next, then the workspaces.
     def _default_tray_order(self) -> list:
-        return [self.project_dock, self.tray, self.project_browser, self.layers_dock,
-                self.scenes_dock, self.variables_dock, self.bim_tray,
+        return [self.levels_dock, self.project_dock, self.tray,
+                self.components_dock, self.materials_dock,
+                self.project_browser, self.layers_dock, self.scenes_dock, self.variables_dock, self.bim_tray,
                 self.georef_tray, self.styles_dock]
 
     def _lay_out_trays(self) -> None:
@@ -3646,14 +3660,20 @@ class MainWindow(QMainWindow):
             "all on the right in the factory order."))
         reset.triggered.connect(self.restore_default_trays)
 
+    def _sync_project_tabs(self) -> None:
+        self.levels_dock.sync_view()
+        self.project_dock.sync_view()
+
     def show_tray_section(self, panel) -> None:
-        """Bring the main tray forward with ``panel``'s section open and in
+        """Bring the tab of ``panel`` forward with its section open and in
         view (the Components buttons of the toolbar)."""
-        self._show_tray(self.tray)
+        dock = next((d for d in (self.components_dock, self.materials_dock)
+                     if d.isAncestorOf(panel)), self.tray)
+        self._show_tray(dock)
         section = panel.parentWidget()
         if section is not None and hasattr(section, "unfold"):
             section.unfold()
-        area = self.tray.widget()
+        area = dock.widget()
         if area is not None and hasattr(area, "ensureWidgetVisible") \
                 and section is not None:
             QTimer.singleShot(0, lambda: area.ensureWidgetVisible(section))
@@ -3805,8 +3825,11 @@ class MainWindow(QMainWindow):
         super().contextMenuEvent(event)
 
     def _sidebar_docks(self) -> list:
-        return [d for d in (getattr(self, "project_dock", None),
+        return [d for d in (getattr(self, "levels_dock", None),
+                            getattr(self, "project_dock", None),
                             getattr(self, "tray", None),
+                            getattr(self, "components_dock", None),
+                            getattr(self, "materials_dock", None),
                             getattr(self, "bim_tray", None),
                             getattr(self, "georef_tray", None),
                             getattr(self, "project_browser", None),
@@ -6072,6 +6095,16 @@ class MainWindow(QMainWindow):
                     "how far apart they are. The sculpting tools always "
                     "show them."))
                 contours.triggered.connect(self._on_contour_lines)
+                look = menu.addAction(tr("Topographic Look"))
+                look.setStatusTip(tr(
+                    "Dresses the terrain as a topographic map and keeps it "
+                    "so while you shape it: colours by height, contour "
+                    "lines and legend. What you paint on it keeps its "
+                    "paint."))
+                look.setCheckable(True)
+                look.triggered.connect(self._on_topographic_look)
+                menu.aboutToShow.connect(
+                    lambda: look.setChecked(self._topographic_look_on()))
                 tint = menu.addAction(tr("Colours by Height"))
                 tint.setStatusTip(tr(
                     "While a sculpting tool is active, the terrain goes from "
@@ -6160,8 +6193,15 @@ class MainWindow(QMainWindow):
         buttons.accepted.connect(ask.accept)
         buttons.rejected.connect(ask.reject)
         form.addRow(buttons)
+        water = QCheckBox(tr("Blue under zero, as water"))
+        water.setChecked(tc.watered(terrain))
+        form.insertRow(2, water)
         apart.valueChanged.connect(lambda _v: shown.setChecked(True))
         if ask.exec() == QDialog.Accepted:
+            if water.isChecked() != tc.watered(terrain):
+                self.viewport.history.execute(tc.SetContoursCommand(
+                    [terrain], None if water.isChecked() else False,
+                    "water"))
             self.set_contour_lines(
                 terrain, (apart.value() or tc.AUTO)
                 if shown.isChecked() else None)
@@ -6172,6 +6212,22 @@ class MainWindow(QMainWindow):
         if value != tc.setting(terrain):
             self.viewport.history.execute(
                 tc.SetContoursCommand([terrain], value))
+            self.viewport.update()
+
+    def _topographic_look_on(self) -> bool:
+        from core.terrain_contours import dressed
+        scene = self.viewport.scene
+        worn = [g for g in scene.groups if dressed(g)]
+        chosen = [g for g in scene.groups if g in scene.selection]
+        return bool(worn) and (not chosen or any(g in chosen for g in worn))
+
+    def _on_topographic_look(self, on: bool) -> None:
+        """The topographic look on, or off, of the terrain."""
+        from core.terrain_contours import SetContoursCommand
+        terrain = self._the_terrain()
+        if terrain is not None:
+            self.viewport.history.execute(
+                SetContoursCommand([terrain], on or None, "look"))
             self.viewport.update()
 
     def _on_colours_by_height(self, on: bool) -> None:
@@ -8013,7 +8069,7 @@ class MainWindow(QMainWindow):
             vp.camera.fit_box(*bounds)
         for shown in self.shown_viewports():
             shown.update()
-        self.project_dock.sync_view()
+        self._sync_project_tabs()
 
     # ---- Display styles ----------------------------------------------------
     def _active_view(self):
@@ -8266,13 +8322,13 @@ class MainWindow(QMainWindow):
         self.viewport._apply_tool_cursor()
 
     def reveal_active_material(self) -> None:
-        """The eyedropper took a material: Properties comes to the front
-        with Materials unfolded at its swatch. A closed Properties opens for
+        """The eyedropper took a material: its library comes to the front
+        at its swatch. A closed one opens for
         a while (show_tray_temporarily); on a clean screen nothing opens."""
         act = getattr(self, "_act_clean_screen", None)
         if act is not None and act.isChecked():
             return
-        dock = self.tray
+        dock = self.materials_dock
         if dock.isHidden():
             # Folded away with its side, it is not closed: unfold it first.
             side = (getattr(self, "_act_left_sidebar", None)
@@ -8286,7 +8342,7 @@ class MainWindow(QMainWindow):
             if self._floats(dock):
                 self._float_window().show()
             dock.raise_()
-        dock.materials.reveal_active()
+        self.tray.materials.reveal_active()
 
     #: More extension entries than this at the top of the right-click menu
     #: and they all go under «Extensions ▸» (Preferences ▸ General ▸
@@ -10294,7 +10350,7 @@ class MainWindow(QMainWindow):
         in; one of several extra views takes it as its cell's view."""
         self.viewport.scene.plan_cut = None      # Top is no floor plan
         self._show_standard_view(key)
-        self.project_dock.sync_view()
+        self._sync_project_tabs()
 
     def _show_standard_view(self, key: str) -> None:
         vp = self._active_view()
@@ -11114,11 +11170,11 @@ class MainWindow(QMainWindow):
             return lambda *a: fn(*a) if vp is self.viewport else None
         vp.projectionChanged.connect(live(self._sync_projection_buttons))
         vp.shownViewChanged.connect(
-            live(lambda: self.project_dock.sync_view()))
+            live(lambda: self._sync_project_tabs()))
         # A trackpad's smart zoom (PR #788), on every project's view.
         vp.smartZoomRequested.connect(live(lambda: self._on_smart_zoom()))
-        for name in ("project_dock", "tray", "bim_tray", "georef_tray",
-                     "project_browser",
+        for name in ("levels_dock", "project_dock", "tray", "bim_tray",
+                     "georef_tray", "project_browser",
                      "layers_dock", "scenes_dock", "variables_dock",
                      "layers_toolbar", "components_toolbar",
                      "profile_dock"):

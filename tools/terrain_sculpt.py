@@ -9,7 +9,8 @@
   take it elsewhere; the slope comes along.
 
 While any of them is active the terrain shows its contour lines and is
-coloured by height (core.terrain_contours); put down, it looks as it did.
+coloured by height (core.terrain_contours); put down, it looks as it did —
+the same, when it wears the topographic look.
 
 The wheel sets the radius with Shift at any moment — before the ground is
 touched — and by itself while the button is down, as in the modelling
@@ -112,9 +113,19 @@ class Live:
         other = next(iter(self._paint.values()))
         self._base = np.array([self._paint.get(self._kind(f), other)
                                for f in g.faces], dtype=np.float32)
+        own = np.array([C.painted(f) for f in g.faces], dtype=bool)
         if g.come is not None:
-            self._base = self._base[g.come]
-        self._rim = S.rim_of(g.tris)
+            self._base, own = self._base[g.come], own[g.come]
+        self._own = np.flatnonzero(own)
+        self._names = self.vp._paint_tones(g.faces)
+        # Its outline, and what is drawn on it: streets, lots.
+        self._rim = self._lines = S.rim_of(g.tris)
+        drawn = [e for e in self.mesh.edges
+                 if not e.soft and not e.hidden and len(e.faces) > 1]
+        if drawn and g.come is None:
+            at = {id(v): k for k, v in enumerate(g.verts)}
+            self._lines = np.vstack([self._rim, [
+                (at[id(e.v0)], at[id(e.v1)]) for e in drawn]])
         self.show()
 
     def show(self) -> None:
@@ -125,7 +136,9 @@ class Live:
             self.vp.update()
             return
         g = self.ground
-        if by_height():
+        whole = self.group is not None and C.dressed(self.group)
+        tint = whole or by_height()
+        if tint:
             cam = self.vp.camera
             right, look = cam.right_vector(), cam.forward()
             shade = S.relief(g.shade_of, (right.x(), right.y()),
@@ -136,23 +149,27 @@ class Live:
         out[:, :, :3] = g.points[g.tris]
         height = g.points[:, 2]
         self.step = C.interval(height, C.setting(self.group))
-        legend = C.bands(height, self.step) if by_height() else []
-        if by_height():
+        self.ends, self.level = C.lines(g.points, g.tris, self.step)
+        water = C.watered(self.group)
+        legend = C.bands(height, self.step, water) if tint else []
+        if tint and not whole:
             colour = C.tinted(
                 self._base.mean(0), height,
-                float(np.ptp(g.points[:, :2], axis=0).max()), legend)
+                float(np.ptp(g.points[:, :2], axis=0).max()), legend, water)
             colour = colour[g.tris]
         else:
             colour = self._base[:, None, :]
         out[:, :, 3:] = np.minimum(colour * shade[g.tris][:, :, None], 1.0)
-        self.ends, self.level = C.lines(g.points, g.tris, self.step)
+        if whole:
+            out[:, :, 3:] = C.look(g, self.step,
+                                   (self._own, self._base[self._own]), water)
         strong = self.level % C.MAJOR == 0
         self.vp.set_ground_preview(
-            out.tobytes(), g.points[self._rim].astype(np.float32).tobytes(),
+            out.tobytes(), g.points[self._lines].astype(np.float32).tobytes(),
             (self.ends[~strong].astype(np.float32).tobytes(),
              self.ends[strong].astype(np.float32).tobytes(),
              C.tags(self.ends, self.level, self.step) + self._heights(),
-             (legend, self.step)))
+             (legend, self._names if whole else [], self.step)))
         self.vp.update()
 
     def _heights(self) -> list:

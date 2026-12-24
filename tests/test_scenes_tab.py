@@ -104,8 +104,8 @@ def _folder(panel, name, parent=None):
 
 def test_scenes_is_a_tab_of_its_own_right_after_layers(win):
     order = [d.objectName() for d in win._default_tray_order()]
-    assert order[:4] == ["tray_properties", "tray_project_browser",
-                         "tray_layers", "tray_scenes"]
+    assert order[5:8] == ["tray_project_browser", "tray_layers",
+                          "tray_scenes"]
     dock = win.scenes_dock
     assert dock in win._sidebar_docks()          # Window ▸ Panels lists it
     assert not dock.isHidden()

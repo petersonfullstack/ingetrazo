@@ -5644,5 +5644,9 @@
  "Heights of the terrain": "Alturas do terreno",
  "Main contour every {size}": "Curva mestra a cada {size}",
  "Contour every {size}": "Curva a cada {size}",
- "While a sculpting tool is active, the terrain goes from green in its lowest parts to brown in its highest, blue under zero, with a legend. With any other tool it has its own colours.": "Enquanto uma ferramenta de esculpir está ativa, o terreno vai do verde, na parte mais baixa, ao marrom, na mais alta, e azul abaixo de zero, com legenda. Com qualquer outra, ele fica com a cor normal."
+ "While a sculpting tool is active, the terrain goes from green in its lowest parts to brown in its highest, blue under zero, with a legend. With any other tool it has its own colours.": "Enquanto uma ferramenta de esculpir está ativa, o terreno vai do verde, na parte mais baixa, ao marrom, na mais alta, e azul abaixo de zero, com legenda. Com qualquer outra, ele fica com a cor normal.",
+ "Topographic Look": "Padrão topográfico",
+ "Dresses the terrain as a topographic map and keeps it so while you shape it: colours by height, contour lines and legend. What you paint on it keeps its paint.": "Veste o terreno como um mapa topográfico e o mantém assim enquanto você o modela: cores por altura, curvas de nível e legenda. O que você pintar nele continua como pintou.",
+ "Blue under zero, as water": "Azul abaixo de zero, como água",
+ "Materials library": "Biblioteca de materiais"
 }

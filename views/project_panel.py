@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The side tray's **Project** tab: the levels — a name, a height and Add, in
-any order, the list keeps them by height — and below them the views of each
+"""Two tabs of the side tray. **Levels**: a name, a height and Add, in any
+order, the list keeps them by height. **Project**: the views of each
 discipline, where every level has its floor plan."""
 from __future__ import annotations
 
@@ -325,7 +325,7 @@ class ViewsSection(QWidget):
     def remove_plan(self, item) -> None:
         key = item.data(0, Qt.UserRole) if item is not None else None
         if key is not None and key[0] == "plan":
-            QTimer.singleShot(0, self, lambda: self._window.project_dock
+            QTimer.singleShot(0, self, lambda: self._window.levels_dock
                               .levels.switch_plan(key[1]))
 
     def refresh(self) -> None:
@@ -354,38 +354,58 @@ class ViewsSection(QWidget):
                              tuple(item.data(0, Qt.UserRole)) == now)
 
 
-class ProjectDock(QDockWidget):
-    """Sidebar tab **Project**, before Properties."""
+def _page(section) -> QWidget:
+    page = QWidget()
+    page.setObjectName("project_page")
+    theme.style(page, look.SHEET)
+    box = QVBoxLayout(page)
+    box.setContentsMargins(0, 0, 0, 0)
+    box.addWidget(section)
+    return page
 
-    def __init__(self, window) -> None:
-        super().__init__(tr("Project panel"), window)
-        self.setObjectName("tray_project")
+
+class _ProjectTab(QDockWidget):
+    def __init__(self, title, name, window, section) -> None:
+        super().__init__(title, window)
+        self.setObjectName(name)
         self.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
         self.setFeatures(QDockWidget.DockWidgetMovable
                          | QDockWidget.DockWidgetClosable)
-        self.levels = LevelsSection(window)
-        self.views = ViewsSection(window)
-        page = QWidget()
-        page.setObjectName("project_page")
-        theme.style(page, look.SHEET)
-        box = QVBoxLayout(page)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(0)
-        box.addWidget(self.levels)
-        box.addWidget(self.views, 1)
-        self.setWidget(page)
+        self.setWidget(_page(section))
         self.setMinimumWidth(240)
+
+
+class LevelsDock(_ProjectTab):
+    """Sidebar tab **Levels**, the first one."""
+
+    def __init__(self, window) -> None:
+        self.levels = LevelsSection(window)
+        super().__init__(tr("Levels"), "tray_levels", window, self.levels)
+        self.widget().layout().addStretch(1)
 
     def on_scene_changed(self) -> None:
         self.levels.on_scene_changed()
-        plan = self.levels._scene().plan_cut
-        if plan is not None and all(
-                abs(lv["z"] - plan.level) >= L.SAME
-                for lv in L.items_of(self.levels._scene()) if lv["plan"]):
-            self.levels._scene().plan_cut = None    # its plan is gone
+        scene = self.levels._scene()
+        if scene.plan_cut is not None and all(
+                abs(lv["z"] - scene.plan_cut.level) >= L.SAME
+                for lv in L.items_of(scene) if lv["plan"]):
+            scene.plan_cut = None               # its plan is gone
+
+    def sync_view(self) -> None:
+        self.levels.sync_view()
+
+
+class ProjectDock(_ProjectTab):
+    """Sidebar tab **Project**: the views, after Levels."""
+
+    def __init__(self, window) -> None:
+        self.views = ViewsSection(window)
+        super().__init__(tr("Project panel"), "tray_project", window,
+                         self.views)
+
+    def on_scene_changed(self) -> None:
         self.views.refresh()
 
     def sync_view(self) -> None:
         """Another view is shown, or worked in."""
-        self.levels.sync_view()
         self.views.sync_view()

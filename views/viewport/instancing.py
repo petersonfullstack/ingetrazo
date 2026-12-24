@@ -155,6 +155,10 @@ class InstancingMixin:
         cuts = getattr(self, "_group_cuts_for", None)
         if callable(cuts) and cuts(g):
             return False
+        # Nor a terrain in the topographic look: its colours are its own.
+        entry = (getattr(g, "ext", None) or {}).get("terrain")
+        if isinstance(entry, dict) and entry.get("look"):
+            return False
         # Not the mesh open for editing, which takes the consolidated path
         # like an open top-level group. A nested group or a container, opened,
         # keeps a matrix (its parents': see Scene._bake_container_xform), but

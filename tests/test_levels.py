@@ -28,7 +28,7 @@ def win():
 
 def _type(win, *levels):
     """Each level as typed: a height, or (name, height)."""
-    sec = win.project_dock.levels
+    sec = win.levels_dock.levels
     for lv in levels:
         name, height = lv if isinstance(lv, tuple) else ("", lv)
         sec.name.setText(name)
@@ -55,12 +55,12 @@ def test_a_level_has_its_name_and_a_height_is_needed(win):
     assert _levels(win)[1] == ("Terreno", -1.5)
     _type(win, ("Sub Solo", ""))
     assert len(_levels(win)) == 3
-    assert win.project_dock.levels.name.text() == "Sub Solo"   # still there
+    assert win.levels_dock.levels.name.text() == "Sub Solo"   # still there
 
 
 def test_a_level_is_renamed_and_deleted_in_the_list(win):
     _type(win, ("Casa", "0"), "3")
-    table = win.project_dock.levels.table
+    table = win.levels_dock.levels.table
     table.item(1, 0).setText("Garagem")
     QApplication.processEvents()
     assert _levels(win)[1] == ("Garagem", 0.0)
@@ -74,7 +74,7 @@ def test_a_level_is_renamed_and_deleted_in_the_list(win):
                                       ("6", 0.0)])
 def test_a_height_is_typed_over(win, typed, z):
     _type(win, "0", "6")
-    win.project_dock.levels.table.item(1, 1).setText(typed)
+    win.levels_dock.levels.table.item(1, 1).setText(typed)
     QApplication.processEvents()
     assert sorted(x for _n, x in _levels(win)) == sorted([z, 6.0])
 
@@ -106,7 +106,7 @@ def test_the_levels_show_only_in_the_views_chosen(win):
     from PySide6.QtGui import QVector3D as V
     from core.section import SectionPlane
     _type(win, "0")
-    vp, switch = win.viewport, win.project_dock.levels.show_here
+    vp, switch = win.viewport, win.levels_dock.levels.show_here
     views = ("front", "right", "left", "back", "iso")
 
     def seen():
@@ -137,6 +137,11 @@ def test_the_levels_show_only_in_the_views_chosen(win):
     assert seen() == ["right", "iso"]
 
 
+def _changed(win):
+    win.levels_dock.on_scene_changed()
+    win.project_dock.on_scene_changed()
+
+
 def _views(win):
     """``{key: item}`` of the Project tab's tree of views."""
     from PySide6.QtCore import Qt
@@ -154,7 +159,7 @@ def _open(win, key):
 
 def test_every_level_has_its_floor_plan(win):
     def plans():
-        win.project_dock.on_scene_changed()
+        _changed(win)
         return [(k[1], item.text(0)) for k, item in _views(win).items()
                 if k[0] == "plan"]
     assert plans() == []
@@ -168,11 +173,11 @@ def test_a_floor_plan_is_cut_only_while_open(win):
     from PySide6.QtGui import QVector3D as V
     from core.section import SectionPlane
     _type(win, "0", "3")
-    win.project_dock.on_scene_changed()
+    _changed(win)
     vp, scene = win.viewport, win.viewport.scene
     own = SectionPlane(V(0, 0, 0), V(1, 0, 0), active=True)
     scene.section_planes.append(own)
-    win.project_dock.on_scene_changed()
+    _changed(win)
     version = scene.version
     _open(win, ("plan", 3.0))
     assert scene.active_section().point.z() == pytest.approx(4.2)
@@ -191,10 +196,10 @@ def test_a_floor_plan_is_cut_only_while_open(win):
     _open(win, ("3d",))
     assert scene.active_section() is None and vp.camera.perspective
     _open(win, ("plan", 3.0))
-    table = win.project_dock.levels.table
+    table = win.levels_dock.levels.table
     table.cellClicked.emit(0, 3)               # the open plan's level goes
     QApplication.processEvents()
-    win.project_dock.on_scene_changed()
+    _changed(win)
     assert scene.plan_cut is None
 
 
@@ -204,16 +209,16 @@ def test_a_level_kept_as_a_reference_has_no_floor_plan(win):
 
     def plans():
         QApplication.processEvents()
-        dock.on_scene_changed()
+        _changed(win)
         return [k[1] for k in _views(win) if k[0] == "plan"]
     assert plans() == [0.0, 2.8]
     _open(win, ("plan", 2.8))
     dock.views.remove_plan(_views(win)[("plan", 2.8)])
     assert plans() == [0.0] and scene.plan_cut is None
     assert _levels(win) == [("Viga", 2.8), ("Casa", 0.0)]    # still a level
-    dock.levels.table.item(0, 0).setText("Verga")            # and stays one
+    win.levels_dock.levels.table.item(0, 0).setText("Verga")  # and stays one
     assert plans() == [0.0]
-    dock.levels.table.cellClicked.emit(0, 2)                 # back again
+    win.levels_dock.levels.table.cellClicked.emit(0, 2)      # back again
     assert plans() == [0.0, 2.8]
     win.viewport.history.undo()
     assert plans() == [0.0]
@@ -221,10 +226,10 @@ def test_a_level_kept_as_a_reference_has_no_floor_plan(win):
 
 def test_a_level_is_made_with_a_floor_plan_or_as_a_reference(win):
     _type(win, "0")
-    win.project_dock.levels.reference.click()
+    win.levels_dock.levels.reference.click()
     _type(win, ("Viga", "2.8"), ("Verga", "2.1"))
-    win.project_dock.levels.with_plan.click()
+    win.levels_dock.levels.with_plan.click()
     _type(win, "3")
-    win.project_dock.on_scene_changed()
+    _changed(win)
     assert [k[1] for k in _views(win) if k[0] == "plan"] == [0.0, 3.0]
     assert [z for _n, z in _levels(win)] == [3.0, 2.8, 2.1, 0.0]

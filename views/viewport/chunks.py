@@ -46,6 +46,50 @@ def _tex_face_key(face, tex) -> tuple:
             repr(sorted(tex.items())))
 
 
+def _dressed(group) -> bool:
+    entry = group.ext.get("terrain") if isinstance(group.ext, dict) else None
+    return isinstance(entry, dict) and bool(entry.get("look"))
+
+
+def _dressed_chunk(vp, group, raw):
+    """``raw``, a terrain's chunk, in the topographic look
+    (core.terrain_contours): the faces nobody painted in the colours of
+    their heights. Kept while the chunk and the setting stay."""
+    import numpy as np
+    from core import terrain_contours as tc
+    from core.terrain_sculpt import Ground
+    key = (id(raw), raw.get("uid"), raw.get("rev"), tc.setting(group),
+           tc.watered(group))
+    cache = vp.__dict__.setdefault("_dressed_chunks", {})
+    hit = cache.get(id(group))
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    ground = Ground(group.mesh, getattr(group, "xform", None))
+    out = raw
+    if ground.ok:
+        # Images, glass and what is hidden stay as the chunk has them.
+        plain = np.array([
+            not f.attrs or not (f.attrs.get("texture") or f.attrs.get("hidden")
+                                or f.attrs.get("opacity", 1.0) < 0.999)
+            for f in ground.faces], dtype=bool)
+        own = [k for k, f in enumerate(ground.faces)
+               if plain[k] and tc.painted(f)]
+        rows = np.empty((len(ground.tris), 3, 6), dtype=np.float32)
+        rows[:, :, :3] = ground.points[ground.tris]
+        rows[:, :, 3:] = tc.look(
+            ground, tc.interval(ground.points[:, 2], tc.setting(group)),
+            (own, [ground.faces[k].attrs["color"][:3] for k in own]),
+            tc.watered(group))
+        out = dict(raw)
+        out.update(vcol=rows[plain].tobytes(), uid=next(_chunk_uid), raw=raw)
+        if getattr(group, "material", None) is not None:
+            # The paint of the whole terrain gives way to the heights.
+            out.update(by_texture={k: v for k, v in raw["by_texture"].items()
+                                   if not plain.any()}, tcol={}, ttex={})
+    cache[id(group)] = (key, out)
+    return out
+
+
 class ChunkCacheMixin:
     """Mesh-to-GPU chunk caches: edge and face sync, fingerprints, on-disk cache, culling spans."""
 
@@ -1929,6 +1973,8 @@ class ChunkCacheMixin:
         if raw_of is None:
             raw_of = ChunkCacheMixin._group_chunk_raw.__get__(self)
         raw = raw_of(group)
+        if getattr(group, "ext", None) and _dressed(group):
+            raw = _dressed_chunk(self, group, raw)
         cuts_of = getattr(self, "_group_cuts_for", None)
         if cuts_of is None:
             cuts_of = ChunkCacheMixin._group_cuts_for.__get__(self)

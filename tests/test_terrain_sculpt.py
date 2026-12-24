@@ -394,3 +394,34 @@ def test_every_hill_and_hollow_says_its_height():
     ends, level = C.lines(ground.points, ground.tris, 1.0)
     tags = C.tags(ends, level, 1.0)
     assert sorted(h for h, _at in tags) == [0, 0, 5, 5, 10]
+
+
+def test_the_look_colours_by_height_all_but_what_is_painted():
+    from core import terrain_contours as C
+    mesh = _mesh(height=lambda x, y: x - 10.0)
+    for f in mesh.faces[:4]:
+        f.attrs = {"color": (0.2, 0.3, 0.4), "mat": "Street"}
+    ground = S.Ground(mesh)
+    own = [k for k, f in enumerate(ground.faces) if C.painted(f)]
+    out = C.look(ground, 1.0, (own, [ground.faces[k].attrs["color"]
+                                     for k in own]))
+    street = out[own].reshape(-1, 3)
+    assert np.allclose(street / street[:, :1], (1.0, 1.5, 2.0), atol=1e-5)
+    z = ground.points[ground.tris][:, :, 2]
+    rest = np.setdiff1d(np.arange(len(z)), own)
+    deep = rest[z[rest].max(1) < -2]
+    assert (out[deep][:, :, 2] > out[deep][:, :, 0]).all()   # water
+    dry = C.look(ground, 1.0, water=False)
+    assert (dry[deep][:, :, 1] > dry[deep][:, :, 2]).all()   # a cut, green
+    assert [name for name, _a in C.paints(mesh.faces)] == ["Street"]
+
+
+def test_the_look_is_a_setting_undone_like_any_other(win, terrain):
+    from core import terrain_contours as C
+    assert not C.dressed(terrain) and C.setting(terrain) is None
+    win.viewport.scene.selection = {terrain}
+    win._on_topographic_look(True)
+    assert C.dressed(terrain) and C.setting(terrain) == C.AUTO
+    assert win._topographic_look_on()
+    win.viewport.history.undo()
+    assert not C.dressed(terrain)

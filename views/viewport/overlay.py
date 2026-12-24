@@ -382,13 +382,17 @@ class OverlayMixin:
     def _draw_height_legend(self, painter: QPainter) -> None:
         """While a terrain is coloured by height: what each colour stands
         for and how far apart the contour lines are, bottom right."""
-        live = getattr(self, "_live_contours", None)
-        if self._export_size is not None or not live or not live[3][0]:
+        if self._export_size is not None or self.plano_style is not None:
+            return
+        shown = [r[3] for r in (getattr(self, "_live_contours", None) or (),
+                                *getattr(self, "contour_runs", list)())
+                 if len(r) > 3 and r[3][0]]
+        if not shown:
             return
         from core.scale_bar import short_length
         from core.terrain_contours import MAJOR
         from core.units import model_unit
-        rows, step = live[3]
+        rows, there, step = shown[0]
         unit = model_unit()
 
         def said(metres):
@@ -396,6 +400,8 @@ class OverlayMixin:
             return ("−" if metres < 0 else "") + text
         lines = [(QColor.fromRgbF(*colour), f"{said(low)} – {said(high)}")
                  for low, high, colour in reversed(rows)]
+        lines += [(QColor.fromRgbF(*colour), name)
+                  for colour, name in there]
         curves = [(2.2, tr("Main contour every {size}",
                            size=short_length(step * MAJOR, unit))),
                   (1.0, tr("Contour every {size}",
