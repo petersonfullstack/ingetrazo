@@ -15,10 +15,9 @@ import numpy as np
 
 from core.history import SnapshotMutation
 
-RAISE, LOWER, FLATTEN, SMOOTH = "raise", "lower", "flatten", "smooth"
-#: How fast the ground rises under the middle of a held brush, in radii a
-#: second, and how fast flattening and smoothing close what is left.
-RISE, SETTLE = 0.35, 6.0
+FLATTEN, SMOOTH = "flatten", "smooth"
+#: How fast a held brush closes what is left to do, a second.
+SETTLE = 6.0
 #: The brush wants the triangles under it this small, in radii, …
 DETAIL = 0.28
 #: … as long as the terrain has fewer than so many.
@@ -120,24 +119,19 @@ class Ground:
         if not len(near):
             return near
         z = self.points[:, 2]
-        if kind in (RAISE, LOWER):
-            rise = share * radius * RISE * seconds
-            z[near] += rise if kind == RAISE else -rise
+        if kind == FLATTEN:
+            goal = np.full(len(near), float(level))
         else:
-            part = np.minimum(share * SETTLE * seconds, 1.0)
-            if kind == FLATTEN:
-                goal = np.full(len(near), float(level))
-            else:
-                near_mask = np.zeros(len(z), dtype=bool)
-                near_mask[near] = True
-                e = self.edges[near_mask[self.edges].any(1)]
-                n = len(z)
-                total = (np.bincount(e[:, 0], z[e[:, 1]], n)
-                         + np.bincount(e[:, 1], z[e[:, 0]], n))
-                count = (np.bincount(e[:, 0], minlength=n)
-                         + np.bincount(e[:, 1], minlength=n))
-                goal = (total / np.maximum(count, 1))[near]
-            z[near] += (goal - z[near]) * part
+            near_mask = np.zeros(len(z), dtype=bool)
+            near_mask[near] = True
+            e = self.edges[near_mask[self.edges].any(1)]
+            n = len(z)
+            total = (np.bincount(e[:, 0], z[e[:, 1]], n)
+                     + np.bincount(e[:, 1], z[e[:, 0]], n))
+            count = (np.bincount(e[:, 0], minlength=n)
+                     + np.bincount(e[:, 1], minlength=n))
+            goal = (total / np.maximum(count, 1))[near]
+        z[near] += (goal - z[near]) * np.minimum(share * SETTLE * seconds, 1.0)
         self.moved(near)
         return near
 
@@ -148,6 +142,46 @@ class Ground:
         near, share = self.shares(centre, radius)
         self.points[:, 2] = rest
         self.points[near, 2] += share * height
+        self.moved(np.flatnonzero(self.points[:, 2] != was))
+
+    # ---- pulled along ----------------------------------------------------------
+    def tree(self):
+        """The triangles on the plan, to look heights up in."""
+        import shapely
+        corner = self.points[self.tris][:, [0, 1, 2, 0], :2]
+        return shapely.STRtree(shapely.polygons(corner))
+
+    def heights_at(self, tree, xy, rest):
+        """The height of the ground of ``rest`` at ``xy``; NaN off it."""
+        import shapely
+        out = np.full(len(xy), np.nan)
+        at, tri = tree.query(shapely.points(xy), predicate="intersects")
+        a, b, c = (self.points[self.tris[tri, k], :2] for k in range(3))
+        e, f, p = b - a, c - a, xy[at] - a
+        det = e[:, 0] * f[:, 1] - e[:, 1] * f[:, 0]
+        good = np.abs(det) > 1e-14
+        at, tri, e, f, p, det = (k[good] for k in (at, tri, e, f, p, det))
+        u = (p[:, 0] * f[:, 1] - p[:, 1] * f[:, 0]) / det
+        v = (e[:, 0] * p[:, 1] - e[:, 1] * p[:, 0]) / det
+        z = rest[self.tris[tri]]
+        out[at] = z[:, 0] * (1 - u - v) + z[:, 1] * u + z[:, 2] * v
+        return out
+
+    def drag(self, tree, rest, start, end, radius):
+        """The ground of ``rest`` pulled along the plan: what was at
+        ``start`` is at ``end``, and what is round it follows less and less
+        out to ``radius`` — so a contour line goes with the hand. A drag as
+        long as the brush reaches further: no fold, no wall."""
+        way = np.asarray(end, float)[:2] - np.asarray(start, float)[:2]
+        reach = max(radius, 1.8 * float(np.hypot(*way)))
+        near, share = self.shares(end, reach)
+        was = self.points[:, 2].copy()
+        self.points[:, 2] = rest
+        if len(near):
+            z = self.heights_at(
+                tree, self.points[near, :2] - share[:, None] * way, rest)
+            inside = np.isfinite(z)
+            self.points[near[inside], 2] = z[inside]
         self.moved(np.flatnonzero(self.points[:, 2] != was))
 
     # ---- detail -------------------------------------------------------------
@@ -194,6 +228,21 @@ class Ground:
         for k, p in zip(changed.tolist(), local.tolist()):
             self.mesh.place_vertex(self.verts[k], QVector3D(*p))
         self._synced = self.points.copy()
+
+
+def relief(normals, right=(1.0, 0.0), ahead=(0.0, 1.0), above=1.0):
+    """How light each point is as relief maps draw it: a sun low at the left
+    of the picture and slopes taken steeper than they are, so that a bump
+    just felt is a bump seen. A level ground is at 1. ``right`` and
+    ``ahead`` are the picture's ways on the plan; ``above`` is 1 looking
+    straight down, where the sun stands beyond, and 0 looking level, where
+    it stands this side of what is seen."""
+    n = normals * np.where(normals[:, 2:] < 0, -1.0, 1.0) * (1.7, 1.7, 1.0)
+    n /= np.maximum(np.linalg.norm(n, axis=1), 1e-12)[:, None]
+    far = 0.75 * above - 0.35
+    sun = np.array([-0.5 * r + far * a for r, a in zip(right, ahead)] + [0.8])
+    sun /= np.linalg.norm(sun)
+    return np.clip(1.0 + 0.62 * (n @ sun - sun[2]), 0.55, 1.25)
 
 
 def refine(ground: Ground, xform, centre, radius, passes: int = 6) -> Ground:

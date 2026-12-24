@@ -525,18 +525,17 @@ class SiteTerrainPanel(QWidget):
                  words="create terrain 3d map contours points grid")
 
         card.subhead(tr("Sculpt"))
-        model = [self._tool("terrain_raise", tr("Raise ground")),
-                 self._tool("terrain_lower", tr("Lower ground")),
+        model = [self._tool("terrain_deform", tr("Deform")),
                  self._tool("terrain_flatten", tr("Flatten")),
                  self._tool("terrain_smooth", tr("Smooth")),
-                 self._tool("terrain_deform", tr("Deform")),
+                 self._tool("terrain_contour_drag", tr("Contour")),
                  self._tool("terrain_height", tr("Heights")),
                  self._tool("terrain_stamp", tr("Pad")),
                  self._tool("terrain_drape", tr("Project")),
                  self._tool("terrain_detail", tr("Detail")),
                  self._tool("terrain_flip", tr("Flip"))]
         card.add(_grid_of(model, 3),
-                 words="model raise lower flatten smooth sculpt brush "
+                 words="model flatten smooth sculpt brush "
                        "height deform stamp pad platform drape "
                        "project detail flip")
 

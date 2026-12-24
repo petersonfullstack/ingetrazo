@@ -47,8 +47,8 @@ from core.history import Command
 
 #: The most cells a grid takes along one side; a smaller cell is widened to
 #: this. A new terrain starts light — 64 × 64 cells, 8 192 triangles — and
-#: gets finer ones only where it is worked: the sculpting brushes and Deform
-#: split what is under them, Add Detail the rest.
+#: gets finer ones only where it is worked: Deform and the brushes split what
+#: is under them, Add Detail the rest.
 MAX_CELLS_PER_SIDE = 64
 
 #: The shortest side or cell a grid accepts, in model units (metres).

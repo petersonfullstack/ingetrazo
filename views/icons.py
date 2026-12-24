@@ -1690,19 +1690,6 @@ def _terrain_brush(kind):
     after, and which way the brush takes it."""
     def draw(p, ink):
         p.setBrush(Qt.NoBrush)
-        up = kind != "lower"
-        if kind in ("raise", "lower"):
-            _guide(p, ink, (10, 31 if up else 17), (38, 31 if up else 17))
-            y, top = (36, 20) if up else (12, 28)
-            path = QPainterPath(QPointF(5, y))
-            path.cubicTo(QPointF(16, y), QPointF(16, top), QPointF(24, top))
-            path.cubicTo(QPointF(32, top), QPointF(32, y), QPointF(43, y))
-            p.drawPath(path)
-            if up:
-                _solid_arrow(p, _accent(), 24, 16, 24, 5)
-            else:
-                _solid_arrow(p, _accent(), 24, 32, 24, 43)
-            return
         rough = [(5, 33), (12, 18), (18, 29), (25, 13), (32, 27), (37, 17),
                  (43, 31)]
         for a, b in zip(rough, rough[1:]):
@@ -1717,6 +1704,20 @@ def _terrain_brush(kind):
             p.drawPath(path)
         p.restore()
     return draw
+
+
+def _terrain_contour_drag(p, ink):
+    """Topography ▸ Drag Contour, seen from above: two contour lines, the
+    outer one (dashed where it was) pulled out to its accent dot."""
+    p.setBrush(Qt.NoBrush)
+    p.drawEllipse(QRectF(14, 19, 13, 11))
+    _guide(p, ink, (30, 17), (30, 32))
+    path = QPainterPath(QPointF(30, 14))
+    path.cubicTo(QPointF(2, 4), QPointF(2, 45), QPointF(30, 35))
+    path.cubicTo(QPointF(34, 33), QPointF(41, 31), QPointF(41, 24.5))
+    path.cubicTo(QPointF(41, 18), QPointF(34, 16), QPointF(30, 14))
+    p.drawPath(path)
+    _dot(p, 41, 24.5, 3.2)
 
 
 def _terrain_stamp(p, ink):
@@ -3832,8 +3833,9 @@ _DRAW = {
     "terrain_stamp": _terrain_stamp, "terrain_drape": _terrain_drape,
     "terrain_contours": _terrain_contours, "terrain_points": _terrain_points,
     "terrain_height": _terrain_height,
+    "terrain_contour_drag": _terrain_contour_drag,
     **{f"terrain_{kind}": _terrain_brush(kind)
-       for kind in ("raise", "lower", "flatten", "smooth")},
+       for kind in ("flatten", "smooth")},
     "terrain_detail": _terrain_detail, "terrain_flip": _terrain_flip,
     "styles": _styles_icon, "fog": _fog_icon, "shadows": _shadows_icon,
     "panel_variables": _panel_variables,

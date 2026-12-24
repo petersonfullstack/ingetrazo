@@ -221,6 +221,7 @@ class OverlayMixin:
         self._draw_section_box(painter)
         self._draw_section_box_chip(painter)
         self._draw_scale_bar(painter)
+        self._draw_contour_heights(painter)
         self._draw_cut_arrows(painter)
         # Tool-owned overlay (the Flip planes; the future Axes gizmo): a tool
         # exposing ``draw_overlay(viewport, painter)`` paints after the
@@ -334,6 +335,41 @@ class OverlayMixin:
             return (None, None, words) if words else None
         length = sb.round_length(scale, unit)
         return length, length * scale, words
+
+    def _draw_contour_heights(self, painter: QPainter) -> None:
+        """The height of every stronger contour line, written on it."""
+        if self._export_size is not None or self.plano_style is not None:
+            return
+        from core.scale_bar import short_length
+        from core.units import model_unit
+        runs = getattr(self, "contour_runs", list)()
+        live = getattr(self, "_live_contours", None)
+        spots = [t for run in (*runs, *([live] if live else ()))
+                 for t in run[2]]
+        if not spots:
+            return
+        painter.save()
+        font = QFont()
+        font.setPointSize(8)
+        painter.setFont(font)
+        fm, taken = painter.fontMetrics(), []
+        for height, at in spots:
+            pixel = self._world_to_pixel(QVector3D(*at))
+            if pixel is None:
+                continue
+            text = short_length(abs(height), model_unit()) if height else "0"
+            text = ("−" if height < 0 else "") + text
+            box = QRectF(fm.boundingRect(text)).adjusted(-3, -1, 3, 1)
+            box.moveCenter(QPointF(*pixel))
+            if any(box.intersects(other) for other in taken):
+                continue
+            taken.append(box)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(255, 255, 255, 215))
+            painter.drawRoundedRect(box, 3, 3)
+            painter.setPen(QColor(60, 50, 40))
+            painter.drawText(box, Qt.AlignCenter, text)
+        painter.restore()
 
     def _draw_scale_bar(self, painter: QPainter) -> None:
         """Bottom left, as on a map: the bar with its length, and the

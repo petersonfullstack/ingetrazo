@@ -1040,6 +1040,7 @@ class RenderMixin:
             self._draw_moving_objects(mvp)
         self._draw_hidden_ghosts(mvp)
         self._draw_terrain_grids(mvp, style, mode)
+        self._draw_contours(mvp, style)
 
         self._draw_scaffold(mvp, w, h)
 
@@ -1968,6 +1969,7 @@ class RenderMixin:
             self._expand_placements(g, movers, above=open_paint)
         groups = movers
         self._preview_external = external
+        self._live_contours = None
         self._pv_edges_color = (1.0, 0.45, 0.0)  # selection orange: moving
         if not external:
             self._frozen_cache_version = self.scene.version
@@ -2040,11 +2042,13 @@ class RenderMixin:
         proxies = getattr(self, "_placement_proxies", None) or {}
         return self._group_chunk(proxies.get(id(g), g))
 
-    def set_ground_preview(self, faces: bytes, edges: bytes) -> None:
+    def set_ground_preview(self, faces: bytes, edges: bytes,
+                           contours=None) -> None:
         """While one terrain is previewed (:meth:`begin_groups_preview`):
         its picture as a sculpting tool has it now — ``faces`` position and
         colour of every triangle's corners, ``edges`` the ends of its
-        outline, float32 (tools.terrain_sculpt)."""
+        outline, float32 (tools.terrain_sculpt). ``contours`` its contour
+        lines as :meth:`_contour_run` packs them."""
         if self._program is None or not getattr(self, "_pv_vcol_vbo", None):
             return
         ink = self._effective_style().edge_color
@@ -2059,6 +2063,16 @@ class RenderMixin:
             self._pv_vcol_count = len(faces) // 24
             self._pv_edges_count = len(edges) // 12
             self._pv_tex_runs = []
+            self._live_contours = contours
+            if contours is not None:
+                if getattr(self, "_pv_contour_vao", None) is None:
+                    self._pv_contour_vao, self._pv_contour_vbo = \
+                        self._create_dynamic()
+                raw = contours[0] + contours[1]
+                self._pv_contour_vbo.bind()
+                self._pv_contour_vbo.allocate(raw or b"\0" * 24,
+                                              max(len(raw), 24))
+                self._pv_contour_vbo.release()
         finally:
             self.doneCurrent()
 
@@ -2087,6 +2101,7 @@ class RenderMixin:
         self._pv_edges_count = 0
         self._pv_vcol_count = 0
         self._pv_tex_runs = []
+        self._live_contours = None
 
     #: Most faces a vertex drag may bend (a corner moving, another not)
     #: for the drag to preview from frozen arrays; past it the old live
@@ -2466,7 +2481,14 @@ class RenderMixin:
         if n:
             self._program.setUniformValue(self._loc_use_vcolor, 1)
             self._pv_vcol_vao.bind()
+            # A ground being sculpted steps back from the lines on it.
+            lined = getattr(self, "_live_contours", None) is not None
+            if lined:
+                self._gl.glEnable(GL_POLYGON_OFFSET_FILL)
+                self._gl.glPolygonOffset(2.0, 2.0)
             self._gl.glDrawArrays(GL_TRIANGLES, 0, n)
+            if lined:
+                self._gl.glDisable(GL_POLYGON_OFFSET_FILL)
             self._pv_vcol_vao.release()
             self._program.setUniformValue(self._loc_use_vcolor, 0)
         runs = getattr(self, "_pv_tex_runs", None)
@@ -2499,6 +2521,12 @@ class RenderMixin:
             self._pv_edges_vao.bind()
             self._gl.glDrawArrays(GL_LINES, 0, n)
             self._pv_edges_vao.release()
+        run = getattr(self, "_live_contours", None)
+        if run is not None:
+            # With the ground they are on: the model's own are in the kept
+            # picture a pointer move reuses.
+            self._draw_contour_lines(self._pv_contour_vao, run[0], run[1],
+                                     mvp * m, self._effective_style())
         vpv = getattr(self, "_verts_preview", None)
         if vpv is not None and "dots" in vpv:
             self._draw_rider_looks(vpv)
@@ -2734,6 +2762,80 @@ class RenderMixin:
         self._terrain_grid_vao.bind()
         self._gl.glDrawArrays(GL_LINES, 0, n)
         self._terrain_grid_vao.release()
+
+    # ---- contour lines (core.terrain_contours) --------------------------------
+    @staticmethod
+    def _contour_run(points, tris, wanted):
+        """``(minor, major, tags)`` of a ground: the ends of its lines,
+        float32 bytes, and the heights to write."""
+        from core import terrain_contours as tc
+        step = tc.interval(points[:, 2], wanted)
+        ends, level = tc.lines(points, tris, step)
+        strong = level % tc.MAJOR == 0
+        return (ends[~strong].astype("f4").tobytes(),
+                ends[strong].astype("f4").tobytes(),
+                tc.tags(ends, level, step))
+
+    def contour_runs(self) -> list:
+        """The contour lines of the terrains that show theirs, but the one
+        being sculpted. Each kept while its ground stands still."""
+        from core import terrain_contours as tc
+        from core.terrain_sculpt import Ground
+        kept = getattr(self, "_contour_cache", {})
+        live = getattr(self, "_preview_groups", None) or ()
+        cache, out = {}, []
+        for g in self.scene.groups:
+            wanted = tc.setting(g)
+            if wanted is None or id(g) in live \
+                    or not self.scene.entity_visible(g):
+                continue
+            place = getattr(g, "xform", None)
+            key = (id(g.mesh), g.mesh._mut_serial, len(g.mesh.vertices),
+                   wanted, None if place is None else tuple(place.data()))
+            run = kept.get(key)
+            if run is None:
+                ground = Ground(g.mesh, place)
+                run = (self._contour_run(ground.points, ground.tris, wanted)
+                       if ground.ok else (b"", b"", []))
+            cache[key] = run
+            out.append(run)
+        self._contour_cache = cache
+        return out
+
+    def _draw_contours(self, mvp, style) -> None:
+        if self.plano_style is not None:
+            return
+        runs = self.contour_runs()
+        minor = b"".join(r[0] for r in runs)
+        major = b"".join(r[1] for r in runs)
+        if not minor and not major:
+            return
+        if getattr(self, "_contour_vao", None) is None:
+            self._contour_vao, self._contour_vbo = self._create_dynamic()
+            self._program.bind()       # see _sync_terrain_grids
+            self._contours_key = None
+        key = tuple(id(r) for r in runs)
+        if self._contours_key != key:
+            self._contours_key = key
+            self._contour_vbo.bind()
+            self._contour_vbo.allocate(minor + major, len(minor) + len(major))
+            self._contour_vbo.release()
+        self._draw_contour_lines(self._contour_vao, minor, major, mvp, style)
+
+    def _draw_contour_lines(self, vao, minor, major, mvp, style) -> None:
+        # A hair nearer than the ground they lie on.
+        nearer = QMatrix4x4()
+        nearer.translate(0.0, 0.0, -1e-5)
+        self._program.setUniformValue(self._loc_mvp, nearer * mvp)
+        ec = style.edge_color
+        vao.bind()
+        for start, raw, alpha in ((0, minor, 0.45),
+                                  (len(minor) // 12, major, 0.9)):
+            if raw:
+                self._set_color(ec[0], ec[1], ec[2], alpha)
+                self._gl.glDrawArrays(GL_LINES, start, len(raw) // 12)
+        vao.release()
+        self._program.setUniformValue(self._loc_mvp, mvp)
 
     @staticmethod
     def _hover_face_data(face: Face, placement=None) -> array:

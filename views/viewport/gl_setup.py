@@ -813,6 +813,8 @@ class GLSetupMixin:
                 "_pv_plain_e_vao", "_pv_plain_e_vbo",
                 "_ghost_edges_vao", "_ghost_edges_vbo", "_ghost_vcol_vao",
                 "_terrain_grid_vao", "_terrain_grid_vbo",
+                "_contour_vao", "_contour_vbo",
+                "_pv_contour_vao", "_pv_contour_vbo",
                 "_ghost_vcol_vbo", "_ghost_tex_vao", "_ghost_tex_vbo",
                 "_depth_fbo", "_scene_fbo", "_shadow_fbo", "_depth_snap",
                 "_fine_shadow_fbo", "_fig_shadow_fbo",

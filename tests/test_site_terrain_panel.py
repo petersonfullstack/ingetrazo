@@ -23,8 +23,8 @@ from views.site_terrain_panel import SiteTerrainPanel           # noqa: E402
 from views.tray import BaseMapPanel                              # noqa: E402
 
 TERRAIN = ("terrain_grid", "terrain_contours", "terrain_points",
-           "terrain_height", "terrain_raise", "terrain_lower",
-        "terrain_flatten", "terrain_smooth", "terrain_deform", "terrain_stamp",
+           "terrain_height", "terrain_deform", "terrain_flatten",
+        "terrain_smooth", "terrain_contour_drag", "terrain_stamp",
            "terrain_drape", "terrain_detail", "terrain_flip")
 
 

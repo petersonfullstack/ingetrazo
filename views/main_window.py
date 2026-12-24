@@ -73,7 +73,8 @@ from tools.line import LineTool
 from tools.protractor import ProtractorTool
 from tools.north import NorthTool
 from tools.guide_point import GuidePointTool
-from tools.terrain_sculpt import LiveDeformTool, brushes
+from tools.terrain_sculpt import (TINT_KEY, LiveDeformTool, brushes,
+                                  by_height)
 from tools.terrain import (TerrainDetailTool,
                            TerrainDrapeTool, TerrainFlipTool,
                            TerrainFromContoursTool,
@@ -697,9 +698,8 @@ class _FloatingPanels(QMainWindow):
 #: The Topography menu's tools (tools/terrain.py), in the Terrain toolbar's
 #: order.
 TERRAIN_TOOLS = ("terrain_grid", "terrain_contours", "terrain_points",
-                 "terrain_height", "terrain_raise", "terrain_lower",
-                 "terrain_flatten", "terrain_smooth", "terrain_deform",
-                 "terrain_stamp", "terrain_drape", "terrain_detail",
+                 "terrain_height", "terrain_deform", "terrain_flatten",
+                 "terrain_smooth", "terrain_contour_drag", "terrain_stamp", "terrain_drape", "terrain_detail",
                  "terrain_flip")
 #: The window's own toolbars that start hidden — a new window, and Restore
 #: default toolbars, leave them off; turned on, the saved layout keeps them.
@@ -6052,8 +6052,8 @@ class MainWindow(QMainWindow):
             lambda: (relief.setChecked(site.terrain3d.isChecked()),
                      relief.setEnabled(site.terrain3d.isEnabled())))
         for keys in (("terrain_points", "terrain_contours", "terrain_grid"),
-                     ("terrain_raise", "terrain_lower", "terrain_flatten",
-                      "terrain_smooth", "terrain_deform", "terrain_height",
+                     ("terrain_deform", "terrain_flatten", "terrain_smooth",
+                      "terrain_contour_drag", "terrain_height",
                       "terrain_detail", "terrain_flip"),
                      ("terrain_stamp", "terrain_drape"), ("geopath",)):
             for key in keys:
@@ -6065,6 +6065,23 @@ class MainWindow(QMainWindow):
                     "small ones where it is not: the same ground, much "
                     "lighter."))
                 lighter.triggered.connect(self._on_simplify_terrain)
+                menu.addSeparator()
+                contours = menu.addAction(tr("Contour Lines…"))
+                contours.setStatusTip(tr(
+                    "Keeps the terrain's contour lines in sight, and says "
+                    "how far apart they are. The sculpting tools always "
+                    "show them."))
+                contours.triggered.connect(self._on_contour_lines)
+                tint = menu.addAction(tr("Colours by Height"))
+                tint.setStatusTip(tr(
+                    "While a sculpting tool is active, the terrain goes from "
+                    "blue in its lowest parts to red in its highest. With "
+                    "any other tool it has its own colours."))
+                tint.setCheckable(True)
+                tint.toggled.connect(self._on_colours_by_height)
+                menu.aboutToShow.connect(lambda: (
+                    tint.blockSignals(True), tint.setChecked(by_height()),
+                    tint.blockSignals(False)))
             if keys != ("geopath",):
                 menu.addSeparator()
         action_profile = QAction(tr("Terrain profile of selection"), self)
@@ -6088,27 +6105,79 @@ class MainWindow(QMainWindow):
             not self.georef_tray.isHidden()
             and not self.tray_is_temporary(self.georef_tray)))
 
-    def _on_simplify_terrain(self) -> None:
-        """The selected terrain — or the only one — with the triangles its
-        relief needs and no more."""
+    def _the_terrain(self):
+        """The selected terrain, or the only one there is; None, said in
+        the status bar, when that does not tell which."""
         from core.terrain_mesh import is_terrain
-        from core.terrain_sculpt import simplify_command
         scene = self.viewport.scene
-        found = [g for g in scene.selection if g in scene.groups
-                 and is_terrain(g)] or [g for g in scene.groups
-                                        if is_terrain(g)]
-        if len(found) != 1:
-            text = tr("Select the terrain first.")
-        else:
-            before = len(found[0].mesh.faces)
-            cmd, text = simplify_command(found[0])
-            if cmd is not None:
-                self.viewport.history.execute(cmd)
-                text = tr("{before} triangles are now {after}; the ground "
-                          "moved {gap} at most", before=before,
-                          after=len(found[0].mesh.faces), gap=text)
+        all_ = [g for g in scene.groups if is_terrain(g)]
+        found = [g for g in all_ if g in scene.selection] or all_
+        if len(found) == 1:
+            return found[0]
+        self.viewport.flash_status(tr("Select the terrain first."), 8000)
+        return None
+
+    def _on_simplify_terrain(self) -> None:
+        """The terrain with the triangles its relief needs and no more."""
+        from core.terrain_sculpt import simplify_command
+        terrain = self._the_terrain()
+        if terrain is None:
+            return
+        before = len(terrain.mesh.faces)
+        cmd, text = simplify_command(terrain)
+        if cmd is not None:
+            self.viewport.history.execute(cmd)
+            text = tr("{before} triangles are now {after}; the ground "
+                      "moved {gap} at most", before=before,
+                      after=len(terrain.mesh.faces), gap=text)
         self.viewport.flash_status(text, 8000)
         self.viewport.update()
+
+    def _on_contour_lines(self) -> None:
+        """Whether the terrain keeps its contour lines in sight, and how far
+        apart they are."""
+        from PySide6.QtWidgets import (QCheckBox, QDialog,
+                                       QDialogButtonBox, QFormLayout)
+        from core import terrain_contours as tc
+        from views.length_field import LengthSpinBox
+        terrain = self._the_terrain()
+        if terrain is None:
+            return
+        now = tc.setting(terrain)
+        ask = QDialog(self)
+        ask.setWindowTitle(tr("Contour lines"))
+        form = QFormLayout(ask)
+        shown = QCheckBox(tr("Always show them"))
+        shown.setChecked(now is not None)
+        apart = LengthSpinBox(minimum=0.0, maximum=1000.0)
+        apart.setSpecialValueText(tr("Automatic"))
+        apart.setValue(0.0 if now in (None, tc.AUTO) else float(now))
+        form.addRow(shown)
+        form.addRow(tr("Distance between lines:"), apart)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok
+                                   | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(ask.accept)
+        buttons.rejected.connect(ask.reject)
+        form.addRow(buttons)
+        apart.valueChanged.connect(lambda _v: shown.setChecked(True))
+        if ask.exec() == QDialog.Accepted:
+            self.set_contour_lines(
+                terrain, (apart.value() or tc.AUTO)
+                if shown.isChecked() else None)
+
+    def set_contour_lines(self, terrain, value) -> None:
+        """``value``: metres between lines, ``"auto"``, or None for none."""
+        from core import terrain_contours as tc
+        if value != tc.setting(terrain):
+            self.viewport.history.execute(
+                tc.SetContoursCommand([terrain], value))
+            self.viewport.update()
+
+    def _on_colours_by_height(self, on: bool) -> None:
+        QSettings().setValue(TINT_KEY, "1" if on else "0")
+        live = getattr(self.viewport.active_tool, "_live", None)
+        if live is not None:
+            live.show()
 
     def _separator(self) -> QAction:
         sep = QAction(self)
