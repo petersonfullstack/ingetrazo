@@ -1648,7 +1648,7 @@ def _comp_norte(p, ink):
 
 
 def _terrain_grid(p, ink):
-    """Draw ▸ Terrain ▸ Terrain from Scratch: a patch of ground seen at an
+    """Topography ▸ Terrain from Scratch: a patch of ground seen at an
     angle, two cells a side split into triangles, and its two clicks — the
     corners — as accent dots, like the Rectangle."""
     a, b, c, d = (8.0, 33.0), (28.0, 39.0), (40.0, 17.0), (20.0, 11.0)
@@ -1669,7 +1669,7 @@ def _terrain_grid(p, ink):
 
 
 def _terrain_deform(p, ink):
-    """Draw ▸ Terrain ▸ Deform Terrain, in section: the level ground
+    """Topography ▸ Deform Terrain, in section: the level ground
     (dashed) pushed up into a smooth mound, its top — the click — as an
     accent dot."""
     _guide(p, ink, (13, 34), (35, 34))
@@ -1686,7 +1686,7 @@ def _terrain_deform(p, ink):
 
 
 def _terrain_stamp(p, ink):
-    """Draw ▸ Terrain ▸ Stamp Platform, in section: a hillside with a level
+    """Topography ▸ Stamp Platform, in section: a hillside with a level
     platform cut into it — the slope filled below it, cut back above — and
     the house it is for standing on it in the accent colour."""
     path = QPainterPath(QPointF(4, 39))
@@ -1707,7 +1707,7 @@ def _terrain_stamp(p, ink):
 
 
 def _terrain_drape(p, ink):
-    """Draw ▸ Terrain ▸ Drape, in section: an edge drawn above, dashed
+    """Topography ▸ Drape, in section: an edge drawn above, dashed
     guides dropping from its ends, and where they land on the rolling
     ground — the edge now on it — as accent dots."""
     p.drawLine(QPointF(10, 10), QPointF(38, 10))
@@ -1723,7 +1723,7 @@ def _terrain_drape(p, ink):
 
 
 def _terrain_flip(p, ink):
-    """Draw ▸ Terrain ▸ Flip Edge, seen from above: two triangles making a
+    """Topography ▸ Flip Edge, seen from above: two triangles making a
     quad, the diagonal they shared dashed and the one they take instead
     in the accent colour, its ends as accent dots."""
     quad = [(24, 7), (41, 24), (24, 41), (7, 24)]
@@ -1741,7 +1741,7 @@ def _terrain_flip(p, ink):
 
 
 def _terrain_detail(p, ink):
-    """Draw ▸ Terrain ▸ Add Detail, seen from above: a ground triangle
+    """Topography ▸ Add Detail, seen from above: a ground triangle
     split in four — the middle one, joining the midpoints of its sides,
     in the accent colour, the midpoints as accent dots."""
     a, b, c = (6.0, 39.0), (42.0, 39.0), (24.0, 8.0)
@@ -1760,7 +1760,7 @@ def _terrain_detail(p, ink):
 
 
 def _terrain_contours(p, ink):
-    """Draw ▸ Terrain ▸ Terrain from Contours, in section: three contour
+    """Topography ▸ Terrain from Contours, in section: three contour
     levels as dashed guides, the ground running smoothly through them, and
     the points it takes from each level as accent dots."""
     for y in (34.0, 24.0, 14.0):
@@ -1776,7 +1776,7 @@ def _terrain_contours(p, ink):
 
 
 def _terrain_points(p, ink):
-    """Draw ▸ Terrain ▸ Terrain from Points, in section: survey points at
+    """Topography ▸ Terrain from Points, in section: survey points at
     their heights (accent), each on its dashed stake down to the datum, and
     the ground joining them straight from one to the next."""
     pts = ((8.0, 28.0), (19.0, 16.0), (30.0, 24.0), (40.0, 12.0))
@@ -1789,7 +1789,7 @@ def _terrain_points(p, ink):
 
 
 def _terrain_height(p, ink):
-    """Draw ▸ Terrain ▸ Set Height: a flat contour where it was drawn
+    """Topography ▸ Set Height: a flat contour where it was drawn
     (dashed), the same line at its height, the arrow between them, and
     the click on the line as an accent dot."""
     _guide(p, ink, (6, 38), (42, 38))

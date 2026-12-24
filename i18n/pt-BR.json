@@ -5603,5 +5603,7 @@
  "Only a reference: click to give the level its floor plan": "Só referência: clique para criar a planta de piso do nível",
  "With floor plan": "Com planta de piso",
  "The level gets its floor plan in Architecture": "O nível ganha a planta de piso em Arquitetura",
- "Only a height, for beams or lintels: it is not listed in Architecture": "Só uma altura, para vigas ou vergas: não aparece em Arquitetura"
+ "Only a height, for beams or lintels: it is not listed in Architecture": "Só uma altura, para vigas ou vergas: não aparece em Arquitetura",
+ "Topography": "Topografia",
+ "Terrain from the Map (3D)": "Terreno a partir do mapa (3D)"
 }

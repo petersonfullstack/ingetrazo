@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Marco Sumari Tellez and IngeTrazo contributors.
-"""Draw ▸ Terrain: build ground out of triangles and shape it.
+"""Topography: build ground out of triangles and shape it.
 
 - **Terrain from Scratch** (:class:`TerrainGridTool`): two clicks lay a
   rectangular grid of triangles at the first click's level — flat, or
@@ -145,7 +145,7 @@ def _lifted(viewport, start: QVector3D, start_screen, screen, world):
 
 
 class TerrainGridTool(Tool):
-    """Draw ▸ Terrain ▸ Terrain from Scratch."""
+    """Topography ▸ Terrain from Scratch."""
 
     name = "Terrain from Scratch"
     description = ("Lay a grid of triangles to shape into terrain, flat or "
@@ -335,7 +335,7 @@ class TerrainGridTool(Tool):
 
 
 class TerrainDeformTool(Tool):
-    """Draw ▸ Terrain ▸ Deform Terrain."""
+    """Topography ▸ Deform Terrain."""
 
     name = "Deform Terrain"
     description = ("Push the ground up or down at a point, smoothly out to "
@@ -539,7 +539,7 @@ def _face_outline(viewport, screen):
 
 
 class TerrainStampTool(Tool):
-    """Draw ▸ Terrain ▸ Stamp Platform."""
+    """Topography ▸ Stamp Platform."""
 
     name = "Stamp Platform"
     description = ("Cut a level platform the shape of a face into the "
@@ -722,7 +722,7 @@ class TerrainStampTool(Tool):
 
 
 class TerrainDrapeTool(Tool):
-    """Draw ▸ Terrain ▸ Drape."""
+    """Topography ▸ Drape."""
 
     name = "Drape"
     description = ("Cut the selected edges into the ground below them, as "
@@ -806,7 +806,7 @@ def _nearest_side(face, xform, world: QVector3D):
 
 
 class TerrainFlipTool(Tool):
-    """Draw ▸ Terrain ▸ Flip Edge: the edge two triangles share turned to
+    """Topography ▸ Flip Edge: the edge two triangles share turned to
     the other diagonal of their quad — a ridge or a valley the
     triangulation got wrong, put right."""
 
@@ -877,7 +877,7 @@ class TerrainFlipTool(Tool):
 
 
 class TerrainDetailTool(Tool):
-    """Draw ▸ Terrain ▸ Add Detail: the ground triangles round the click
+    """Topography ▸ Add Detail: the ground triangles round the click
     split in four, the ground keeping its shape — more corners where Deform
     or Stamp need them. Typed first, a radius (0: the triangle clicked)."""
 
@@ -1067,7 +1067,7 @@ class _BuildTool(Tool):
 
 
 class TerrainFromContoursTool(_BuildTool):
-    """Draw ▸ Terrain ▸ From Contours."""
+    """Topography ▸ From Contours."""
 
     name = "Terrain from Contours"
     description = ("Build a terrain through the selected contour lines, "
@@ -1101,7 +1101,7 @@ class TerrainFromContoursTool(_BuildTool):
 
 
 class TerrainFromPointsTool(_BuildTool):
-    """Draw ▸ Terrain ▸ From Points."""
+    """Topography ▸ From Points."""
 
     name = "Terrain from Points"
     description = ("Join the selected points — or every guide point — into "
@@ -1148,7 +1148,7 @@ def line_chain(mesh, edge) -> list:
 
 
 class TerrainHeightTool(Tool):
-    """Draw ▸ Terrain ▸ Set Height: lift a flat contour, or a guide point,
+    """Topography ▸ Set Height: lift a flat contour, or a guide point,
     to its height — what a 2D drawing only wrote in a label."""
 
     name = "Set Height"

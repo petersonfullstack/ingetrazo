@@ -4,7 +4,7 @@ survey in one side tab.
 The terrain lived in two places that did not talk to each other: the old
 «Terrain» tab (``views.tray.BaseMapPanel``: location, map, a lone «3D
 terrain» box, the drone survey and the point clouds in one long list) and
-the Terrain toolbar / Draw ▸ Terrain (the terrain tools), with the terrain
+the Terrain toolbar / Topography (the terrain tools), with the terrain
 profile and the terrain surface elsewhere again. This tab puts them
 together by task, in four sections:
 
@@ -355,7 +355,7 @@ class SiteTerrainPanel(QWidget):
 
     def _tool(self, key: str, text: str):
         """A button for a terrain tool: it triggers the window's own action
-        (the Terrain toolbar's and Draw ▸ Terrain's), so the tool, its
+        (the Terrain toolbar's and Topography's), so the tool, its
         status-bar hint and its shortcut are the same, and it is lit while
         that tool is the active one, as on the toolbar."""
         act = self._action(key)

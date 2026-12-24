@@ -693,8 +693,8 @@ class _FloatingPanels(QMainWindow):
             self._still.start()                    # still held: wait on
             return
         self._window._float_drag_end(QCursor.pos())
-#: Draw ▸ Terrain, in menu order (tools/terrain.py) — also the Terrain
-#: toolbar's buttons.
+#: The Topography menu's tools (tools/terrain.py), in the Terrain toolbar's
+#: order.
 TERRAIN_TOOLS = ("terrain_grid", "terrain_contours", "terrain_points",
                  "terrain_height", "terrain_deform", "terrain_stamp",
                  "terrain_drape", "terrain_detail", "terrain_flip")
@@ -811,7 +811,7 @@ class MainWindow(QMainWindow):
             "guide_point": GuidePointTool(),
             # Tools ▸ North: aim true north on screen, the sun turns with it.
             "north": NorthTool(),
-            # Draw ▸ Terrain: ground out of triangles, and pushing it
+            # Topography: ground out of triangles, and pushing it
             # up and down (tools/terrain.py, core/terrain_mesh.py).
             "terrain_grid": TerrainGridTool(),
             "terrain_contours": TerrainFromContoursTool(),
@@ -1926,7 +1926,7 @@ class MainWindow(QMainWindow):
             # The Walkthrough toolbar, in the usual order.
             ("walkthrough", tr("Walkthrough"),
              ["position_camera", "walk", "look_around", "first_person"]),
-            # Draw ▸ Terrain's tools (TOOLBARS_HIDDEN_BY_DEFAULT).
+            # Topography's tools (TOOLBARS_HIDDEN_BY_DEFAULT).
             ("terrain", tr("Terrain"), list(TERRAIN_TOOLS)),
         ]
         for oname, title, keys in layout:
@@ -3068,12 +3068,7 @@ class MainWindow(QMainWindow):
         shapes_menu.menuAction().setProperty("source_text", "Shapes")
         for key in ("rectangle", "rotated_rect", "circle", "polygon"):
             shapes_menu.addAction(self._tool_actions[key])
-        terrain_menu = draw_menu.addMenu(tr("Terrain"))
-        terrain_menu.menuAction().setProperty("source_text", "Terrain")
-        for key in TERRAIN_TOOLS:
-            terrain_menu.addAction(self._tool_actions[key])
-        draw_menu.addSeparator()
-        draw_menu.addAction(self._tool_actions["geopath"])
+        self._build_topography_menu(menubar)
 
         # Tools menu (select/modify/measure — drawing lives in Draw)
         tools_menu = menubar.addMenu(tr("Tools"))
@@ -3131,12 +3126,6 @@ class MainWindow(QMainWindow):
         action_3dtext.triggered.connect(self._on_insert_3d_text)
         notes_menu.addAction(action_3dtext)
         self._icon_actions.append((action_3dtext, "text3d"))
-        action_profile = QAction(tr("Terrain profile of selection"), self)
-        action_profile.setStatusTip(tr(
-            "Draw the terrain profile along the selected path in the "
-            "profile panel."))
-        action_profile.triggered.connect(self._on_terrain_profile)
-        tools_menu.addAction(action_profile)
         # Tools ▸ Inferences: one switch per point inference (#1410).
         tools_menu.addMenu(self._build_inference_menu(tools_menu))
         tools_menu.addSeparator()
@@ -3176,12 +3165,6 @@ class MainWindow(QMainWindow):
         self._act_reset_toolbars.setStatusTip(tr(_RESET_TOOLBARS_TIP))
         self._act_reset_toolbars.triggered.connect(
             self.restore_default_toolbars)
-
-        toggle_profile = self.profile_dock.toggleViewAction()
-        toggle_profile.setText(tr("Terrain profile"))
-        toggle_profile.setStatusTip(tr(
-            "Show or hide the panel with the terrain profile along a path."))
-        window_menu.addAction(toggle_profile)
 
 
         # Ctrl+0 clean screen: the model and the status bar (hint and
@@ -5876,10 +5859,6 @@ class MainWindow(QMainWindow):
             (tr("Image (PNG / JPG)…"),
              tr("Place a picture in the model to trace over."),
              self._on_import_image),
-            (tr("Orthomosaic (GeoTIFF)…"),
-             tr("Lay a GeoTIFF orthomosaic under the model at its true "
-                "place and size, to trace over."),
-             self._on_import_orthophoto),
             (tr("AutoCAD DWG (.dwg)…"),
              tr("Bring in the linework of an AutoCAD drawing, one group per "
                 "layer."),
@@ -5888,22 +5867,6 @@ class MainWindow(QMainWindow):
              tr("Bring in the linework of an AutoCAD drawing, one group per "
                 "layer."),
              self._on_import_dxf),
-            (tr("Georeference (KML / GeoJSON)…"),
-             tr("Bring in a KML, KMZ or GeoJSON alignment as paths in their "
-                "true place, ready to profile or measure."),
-             self._on_import_georef),
-            (tr("Survey points CSV (UTM)…"),
-             tr("Bring in surveyed points from a CSV file with UTM "
-                "coordinates."),
-             self._on_import_survey_points),
-            (tr("Photogrammetric mesh (WebODM)…"),
-             tr("Bring in a WebODM drone survey in its true place, as a "
-                "mesh to trace over."),
-             self._on_import_photomesh),
-            (tr("Point cloud (LAS / PLY / XYZ)…"),
-             tr("Bring in a laser scan or a photogrammetric point cloud to "
-                "model over, snapping to its points."),
-             self._on_import_point_cloud),
         ):
             act = QAction(label, self)
             act.setStatusTip(tip)
@@ -6034,6 +5997,84 @@ class MainWindow(QMainWindow):
         actions.append(quit_action)
 
         return actions
+
+    def _build_topography_menu(self, menubar) -> None:
+        """Topography: all there is for the ground, in the order it is
+        worked — bring the survey in, make the terrain, shape it, put the
+        building's platform on it, read it."""
+        menu = menubar.addMenu(tr("Topography"))
+        menu.menuAction().setProperty("source_text", "Topography")
+        import_menu = menu.addMenu(tr("Import"))
+        import_menu.menuAction().setProperty("source_text", "Import")
+        for label, tip, handler in (
+            (tr("Survey points CSV (UTM)…"),
+             tr("Bring in surveyed points from a CSV file with UTM "
+                "coordinates."),
+             self._on_import_survey_points),
+            (tr("Point cloud (LAS / PLY / XYZ)…"),
+             tr("Bring in a laser scan or a photogrammetric point cloud to "
+                "model over, snapping to its points."),
+             self._on_import_point_cloud),
+            (tr("Georeference (KML / GeoJSON)…"),
+             tr("Bring in a KML, KMZ or GeoJSON alignment as paths in their "
+                "true place, ready to profile or measure."),
+             self._on_import_georef),
+            (tr("Orthomosaic (GeoTIFF)…"),
+             tr("Lay a GeoTIFF orthomosaic under the model at its true "
+                "place and size, to trace over."),
+             self._on_import_orthophoto),
+            (tr("Photogrammetric mesh (WebODM)…"),
+             tr("Bring in a WebODM drone survey in its true place, as a "
+                "mesh to trace over."),
+             self._on_import_photomesh),
+        ):
+            act = QAction(label, self)
+            act.setStatusTip(tip)
+            act.triggered.connect(handler)
+            import_menu.addAction(act)
+        site = self.georef_tray.site
+        place = menu.addAction(tr("Search a place…"))
+        place.setStatusTip(tr("Find the site on the map by name or by "
+                              "pointing at it, and draw the area to capture"))
+        place.triggered.connect(self.georef_tray.base_map._open_locator)
+        menu.addSeparator()
+
+        # The panel's own switch: the menu shows it as it is.
+        relief = menu.addAction(tr("Terrain from the Map (3D)"))
+        relief.setStatusTip(site.terrain3d.toolTip())
+        relief.setCheckable(True)
+        relief.triggered.connect(lambda _on: site.terrain3d.click())
+        menu.aboutToShow.connect(
+            lambda: (relief.setChecked(site.terrain3d.isChecked()),
+                     relief.setEnabled(site.terrain3d.isEnabled())))
+        for keys in (("terrain_points", "terrain_contours", "terrain_grid"),
+                     ("terrain_height", "terrain_deform", "terrain_detail",
+                      "terrain_flip"),
+                     ("terrain_stamp", "terrain_drape"), ("geopath",)):
+            for key in keys:
+                menu.addAction(self._tool_actions[key])
+            if keys != ("geopath",):
+                menu.addSeparator()
+        action_profile = QAction(tr("Terrain profile of selection"), self)
+        action_profile.setStatusTip(tr(
+            "Draw the terrain profile along the selected path in the "
+            "profile panel."))
+        action_profile.triggered.connect(self._on_terrain_profile)
+        menu.addAction(action_profile)
+        toggle_profile = self.profile_dock.toggleViewAction()
+        toggle_profile.setText(tr("Terrain profile"))
+        toggle_profile.setStatusTip(tr(
+            "Show or hide the panel with the terrain profile along a path."))
+        menu.addAction(toggle_profile)
+        menu.addSeparator()
+        panel = menu.addAction(tr("Site and terrain"))
+        panel.setStatusTip(tr("Show or hide this tab of the side tray."))
+        panel.setCheckable(True)
+        panel.triggered.connect(
+            lambda on: self.set_tray_shown(self.georef_tray, on))
+        menu.aboutToShow.connect(lambda: panel.setChecked(
+            not self.georef_tray.isHidden()
+            and not self.tray_is_temporary(self.georef_tray)))
 
     def _separator(self) -> QAction:
         sep = QAction(self)

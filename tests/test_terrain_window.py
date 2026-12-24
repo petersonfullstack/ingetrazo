@@ -7,7 +7,7 @@ turned on, and Restore default toolbars puts it back off."""
 from __future__ import annotations
 
 import pytest
-from PySide6.QtWidgets import QApplication, QMenu
+from PySide6.QtWidgets import QApplication
 
 _app = QApplication.instance() or QApplication([])
 
@@ -29,13 +29,11 @@ def win():
 
 def _terrain_menu(win):
     from core.i18n import tr
-    draw = next(a.menu() for a in win.menuBar().actions()
-                if a.menu() is not None and a.text() == tr("Draw"))
-    return next(m for m in draw.findChildren(QMenu)
-                if m.title() == tr("Terrain"))
+    return next(a.menu() for a in win.menuBar().actions()
+                if a.menu() is not None and a.text() == tr("Topography"))
 
 
-def test_the_terrain_tools_are_in_draw_terrain(win):
+def test_the_terrain_tools_are_in_topography(win):
     from tools.terrain import (TerrainDeformTool, TerrainDetailTool,
                                TerrainDrapeTool, TerrainFlipTool,
                                TerrainGridTool, TerrainStampTool)
@@ -46,7 +44,36 @@ def test_the_terrain_tools_are_in_draw_terrain(win):
     assert isinstance(win._tools["terrain_detail"], TerrainDetailTool)
     assert isinstance(win._tools["terrain_flip"], TerrainFlipTool)
     menu = _terrain_menu(win)
-    assert [win._tool_actions[k] for k in KEYS] == menu.actions()
+    assert {win._tool_actions[k] for k in (*KEYS, "geopath")} <= set(
+        menu.actions())
+    # All of it there, and nowhere else: next to Draw, once each.
+    from core.i18n import tr
+    tops = [a.menu() for a in win.menuBar().actions() if a.menu()]
+    titles = [m.title() for m in tops]
+    assert titles.index(tr("Topography")) == titles.index(tr("Draw")) + 1
+
+    def texts(m):
+        for a in m.actions():
+            yield from texts(a.menu()) if a.menu() else [a.text()]
+    mine = {t for t in texts(menu) if t}
+    assert {tr("Survey points CSV (UTM)…"), tr("Point cloud (LAS / PLY / XYZ)…"),
+            tr("Orthomosaic (GeoTIFF)…"), tr("Terrain profile"),
+            tr("Terrain profile of selection")} <= mine
+    mine.discard(tr("Site and terrain"))     # a panel: Window lists them all
+    assert not mine & {t for m in tops if m is not menu for t in texts(m)}
+
+
+def test_the_menu_shows_the_site_panel_as_it_is(win):
+    from core.i18n import tr
+    menu = _terrain_menu(win)
+    entry = next(a for a in menu.actions()
+                 if a.text() == tr("Site and terrain"))
+    for on in (True, False):
+        win.set_tray_shown(win.georef_tray, on)
+        menu.aboutToShow.emit()
+        assert entry.isChecked() is on
+    entry.trigger()
+    assert not win.georef_tray.isHidden()
 
 
 def test_the_terrain_toolbar_holds_them_and_starts_hidden(win):
