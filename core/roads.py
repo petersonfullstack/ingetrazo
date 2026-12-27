@@ -24,6 +24,7 @@ import shapely
 from core import civil
 from core.history import Command, CommandRejected
 from core.i18n import tr
+from core.terrain_platform import AddWorkCommand
 
 KEY = "road"
 
@@ -33,6 +34,14 @@ NEW = {
     "gutter_fall": 0.05, "curb": 0.15, "curb_width": 0.15, "strip": 0.0,
     "walk": 2.0, "walk_fall": 0.02, "left": True, "right": True,
     "cut": 1.0, "fill": 0.667, "radius": 6.0, "step": 5.0, "thick": 0.0,
+    # A side without a walk may have a shoulder; the courses under the paving.
+    "shoulder": 0.0, "shoulder_fall": 0.05,
+    "surface": 0.0, "binder": 0.0, "base": 0.0, "subbase": 0.0,
+    # The transition into each bend, and the paving tilted through it.
+    "spiral": 0.0, "super": False, "super_most": 0.06,
+    # Another section from a station on; more width along a stretch; lanes to
+    # turn at a crossing.
+    "spans": [], "widths": [], "turns": [],
     # What is painted on it (core.road_marks).
     "line": "dashed", "line_tone": "white", "line_wide": 0.12, "dash": 2.0,
     "dash_room": 4.0, "edges": False, "corner_walks": True,
@@ -45,9 +54,16 @@ PARTS = {
     "curb": ("Concrete", "concrete/concrete_smooth.png", 1.5),
     "walk": ("Paving", "floor/paving_concrete.png", 1.2),
     "strip": ("Grass", "ground/grass_lawn.png", 1.5),
+    "shoulder": ("Gravel", "ground/gravel.png", 1.5),
 }
+#: What a section may have of its own from a station on.
+OWN = ("width", "left", "right", "walk", "strip", "gutter", "curb",
+       "shoulder")
+#: The courses under a paving, from the top.
+COURSES = (("surface", "Surface course"), ("binder", "Binder course"),
+           ("base", "Base"), ("subbase", "Subbase"))
 #: What the slopes and the walls of a work are, among the owners.
-SLOPE, WALL, PAD = "slope", "wall", "pad"
+SLOPE, WALL, PAD, DUG = "slope", "wall", "pad", "dug"
 
 
 # ---- What a road is ----------------------------------------------------------
@@ -81,7 +97,12 @@ def paint_of(part: str) -> dict:
 def _side(d: dict, walked: bool) -> list:
     """The parts of one side from the middle out, as the calculation takes
     them; one without a walk ends at the paving."""
-    parts = [{"type": "lane", "w": d["width"] / 2, "slope": d["fall"]}]
+    parts = [{"type": "lane", "w": d["width"] / 2, "slope": d["fall"],
+              "layers": [{"name": key, "course": key, "t": d[key]}
+                         for key, _name in COURSES if d[key] > 0]}]
+    if not walked and d["shoulder"] > 0:
+        parts.append({"type": "shoulder", "w": d["shoulder"],
+                      "slope": d["shoulder_fall"]})
     if walked:
         if d["gutter"] > 0:
             parts.append({"type": "gutter", "w": d["gutter"],
@@ -104,13 +125,50 @@ def asked(road_id: str, d: dict) -> dict:
     """The road as :mod:`core.civil` takes it."""
     return {
         "id": road_id, "start": d["start"],
-        "pis": [{"x": x, "y": y, "r": r} for x, y, r in d["pis"]],
+        "pis": [{"x": x, "y": y, "r": r, "ls": _spiral(d, k)}
+                for k, (x, y, r) in enumerate(d["pis"])],
+        "spans": [{"from": s["from"], "parts": _both({**d, **s})}
+                  for s in d["spans"]],
+        "widths": d["widths"],
         "pvis": [{"sta": p[0], "z": p[1], "L": p[2]}
                  for p in d.get("laid") or d["pvis"]],
         "corridor": {
-            "parts": {"L": _side(d, d["left"]), "R": _side(d, d["right"])},
+            "parts": _both(d), "turns": d["turns"],
+            "super": {"on": d["super"], "delta": 0.005, "rate": [
+                [r, e and min(e, d["super_most"])] for r, e in TILT]},
             "cut": 1 / d["cut"], "fill": 1 / d["fill"], "step": d["step"],
             "radius": d["radius"]}}
+
+
+#: The tilt a bend is given by its radius (m), the usual table.
+TILT = ((2100, None), (1300, 0.02), (800, 0.03), (550, 0.04), (380, 0.05),
+        (0, 0.06))
+
+
+def _both(d: dict) -> dict:
+    return {"L": _side(d, d["left"]), "R": _side(d, d["right"])}
+
+
+def _spiral(d: dict, k: int) -> float:
+    """The transition at the bend ``k``: what was asked, or what fits in
+    how much the road turns there."""
+    if not 0 < k < len(d["pis"]) - 1 or d["spiral"] <= 0:
+        return 0.0
+    (ax, ay, _q), (bx, by, r), (cx, cy, _s) = d["pis"][k - 1:k + 2]
+    turn = abs(math.remainder(math.atan2(cy - by, cx - bx)
+                              - math.atan2(by - ay, bx - ax), math.tau))
+    return min(d["spiral"], 0.95 * r * turn)
+
+
+def thick_of(d: dict) -> float:
+    """How deep the paving goes: its courses, or what was typed."""
+    return sum(d[key] for key, _name in COURSES) or d["thick"]
+
+
+def at_station(d: dict, sta) -> dict:
+    """``d`` with the section it has at the station ``sta``."""
+    own = [s for s in d["spans"] if s["from"] <= sta + 1e-6]
+    return {**d, **max(own, key=lambda s: s["from"])} if own else d
 
 
 def levels(d: dict) -> list:
@@ -122,8 +180,10 @@ def levels(d: dict) -> list:
 
 def half_width(d: dict) -> float:
     """From the middle to the outside of the walk."""
-    return max(sum(p.get("w", 0.0) for p in _side(d, side)[:-1])
-               for side in (d["left"], d["right"]))
+    extra = max((w["extra"] for w in d["widths"]), default=0.0)
+    return extra + max(sum(p.get("w", 0.0) for p in _side(s, side)[:-1])
+                       for s in (d, *({**d, **own} for own in d["spans"]))
+                       for side in (s["left"], s["right"]))
 
 
 def length_of(d: dict) -> float:
@@ -195,13 +255,36 @@ def placed(group, tris):
     return tris @ m[:3, :3].T + m[:3, 3]
 
 
+def diggers(terrain) -> list:
+    """The studies of the terrain that change its ground (a pit, a basin)."""
+    from core import site_studies as studies
+    return [g for g in studies.studies_of(terrain) if studies.kind_of(g).digs]
+
+
+def dug_in(group, made=False):
+    """The ground a study dug, as a group in its own."""
+    from PySide6.QtGui import QMatrix4x4
+
+    from core.group import Group
+    found = next((c for c in group.children or ()
+                  if isinstance(c.ext, dict) and c.ext.get(DUG)), None)
+    if found is None and made:
+        found = Group(name=tr("Ground dug"))
+        found.ext = {DUG: True}
+        found.xform = QMatrix4x4()
+        found.component = False
+        group.children.append(found)
+    return found
+
+
 def bare(terrain):
     """The triangles of the terrain with no work in it."""
     from core.site_lay import triangles_of
     from core.terrain_platform import base_mesh, has_base, platforms_of
     # (with a base and nothing in it yet, the terrain still is its base)
     mesh = (base_mesh(terrain) if has_base(terrain)
-            and (platforms_of(terrain) or roads_of(terrain))
+            and (platforms_of(terrain) or roads_of(terrain)
+                 or diggers(terrain))
             else terrain.mesh)
     tris, _face = triangles_of(mesh)
     return tris[_up(tris)] if len(tris) else tris
@@ -223,6 +306,12 @@ def built(terrain):
         more = placed(road, more)
         parts.append(more)
         owner += [road.uid] * len(more)
+    for group in diggers(terrain):
+        ground = dug_in(group)
+        if ground is not None and ground.mesh.faces:
+            more, _f = triangles_of(ground.mesh)
+            parts.append(more)
+            owner += [group.uid] * len(more)
     tris = np.concatenate(parts)
     up = _up(tris)
     return tris[up], [o for o, good in zip(owner, up) if good]
@@ -235,8 +324,10 @@ def ground_key(terrain, works: bool = False) -> str:
     """The name under which the calculation knows the ground of the terrain
     (``works``: with them), sent when it changed."""
     if works:
+        from core.terrain_platform import platforms_of
         stamp = [terrain.mesh._mut_serial, id(terrain.mesh)]
-        for c in terrain.children or ():
+        for c in (*roads_of(terrain), *platforms_of(terrain), *filter(
+                None, map(dug_in, diggers(terrain)))):
             stamp += [c.uid, id(c.mesh), c.mesh._mut_serial,
                       None if c.xform is None else tuple(c.xform.data())]
     else:
@@ -269,8 +360,9 @@ def _region(item) -> shapely.Geometry:
 class _Bands:
     """Which part of a road a place is on."""
 
-    def __init__(self, bands) -> None:
+    def __init__(self, bands, gaps: bool = False) -> None:
         shapes, self.part = [], []
+        self.gaps = gaps
         for band in bands:
             inner, outer = band["inner"], band["outer"]
             for k in range(len(inner) - 1):
@@ -287,6 +379,14 @@ class _Bands:
                                      predicate="intersects")
         for i, k in zip(who.tolist(), which.tolist()):
             out[i] = out[i] or self.part[k]
+        # (between two sections of a road there is a hair of nobody)
+        lost = [i for i, part in enumerate(out) if part is None]
+        if lost and self.gaps:
+            who, which = self.tree.query(
+                shapely.points(middles[lost, :2]), predicate="dwithin",
+                distance=0.03)
+            for i, k in zip(who.tolist(), which.tolist()):
+                out[lost[i]] = self.part[k]
         return out
 
 
@@ -328,8 +428,8 @@ class _Areas:
 def _past_ends(line: dict, stations, wide) -> tuple:
     """The ground past the two ends of a road, square to it — a corner near
     one stops where the road does, and does not turn round behind it — and
-    its paving gone on over a stretch of it, ``wide`` to the left and to the
-    right."""
+    its paving gone on over a stretch of it, as ``wide`` to the left and to
+    the right as it is at each."""
     out, on_it = [], []
     for (x, y, way), sign in zip(civil.call(
             "pointAt", road=line, stas=[stations[0], stations[-1]]),
@@ -340,7 +440,7 @@ def _past_ends(line: dict, stations, wide) -> tuple:
             at + side * 30, at + side * 30 + on * 30,
             at - side * 30 + on * 30, at - side * 30]))
         # (looking out of the start, its left is at the right)
-        left, right = wide if sign > 0 else wide[::-1]
+        left, right = wide[1] if sign > 0 else wide[0][::-1]
         on_it.append(shapely.Polygon([
             at + side * left - on * 0.02, at + side * left + on * 3,
             at - side * right + on * 3, at - side * right - on * 0.02]))
@@ -435,7 +535,8 @@ def lay_all(terrain, mesh) -> dict:
     special = [(p, describe(p)) for p in platforms_of(terrain)
                if held.special(p)]
     special = [(p, got) for p, got in special if got]
-    if not roads and not special:
+    digging = diggers(terrain)
+    if not roads and not special and not digging:
         return {}
     tris, face = triangles_of(mesh)
     up = _up(tris)
@@ -516,15 +617,17 @@ def lay_all(terrain, mesh) -> dict:
                 return np.array([named[p] for p in parts])
             return of
         soup = lay(soup, region, item["points"], item["breaklines"],
-                   owner_of(_Bands(item["bands"])))
+                   owner_of(_Bands(item["bands"],
+                                   bool(about[road.uid]["spans"]))))
         bodies[road.uid] = shapely.make_valid(shapely.Polygon(item["body"]))
         backs[road.uid] = _backs(item["bands"])
         past[road.uid], on = _past_ends(
-            asked(road.uid, about[road.uid]), item["stations"], [
-                sum(p["w"] for p in _side(about[road.uid], about[
-                    road.uid][side]) if p["type"] in ("lane", "gutter",
-                                                      "curb"))
-                for side in ("left", "right")])
+            asked(road.uid, about[road.uid]), item["stations"], [[
+                sum(p["w"] for p in _side(there, there[side])
+                    if p["type"] in ("lane", "gutter", "curb"))
+                for side in ("left", "right")] for there in (
+                    at_station(about[road.uid], item["stations"][k])
+                    for k in (0, -1))])
         # (paved on past its ends, for the curb not to turn round there)
         backs[road.uid] = shapely.union_all([backs[road.uid], on])
         for piece in item["more"]:
@@ -543,7 +646,8 @@ def lay_all(terrain, mesh) -> dict:
                 laid[-1].outline = shapely.union_all(
                     laid[-1].shapes, grid_size=1e-5)
             made_of = len(laid) == 2 and _corner(
-                piece, *(about[uid] for uid in pair),
+                piece, *(at_station(about[uid], sta) for uid, sta in zip(
+                    pair, piece["stations"])),
                 shapely.union_all([shapely.clip_by_rect(
                     backs[uid], *(spot - 90), *(spot + 90))
                     for uid in pair]), laid, shapely.union_all(
@@ -551,6 +655,8 @@ def lay_all(terrain, mesh) -> dict:
             if made_of is not None:
                 shape, lines, areas = made_of
                 soup = lay(soup, shape, [], lines, owner_of(areas))
+    for group in digging:
+        soup, out[group] = _dig(terrain, group, soup, number)
     _write(mesh, soup, owners, tris[up], face[up])
     alike = _Alike(soup, owners)
     from core import road_marks as marks
@@ -566,12 +672,55 @@ def lay_all(terrain, mesh) -> dict:
             line, d, length_of(d), places, road.uid), paving)
             if paving is not None and road.uid in bodies
             else (np.empty((0, 3, 3)), []))
+    notes = {item["id"]: item.get("notes") or [] for item in made["items"]}
+    courses = {item["id"]: [[q["name"], q["t"], q["area"], q["volume"]]
+                            for q in item.get("courses") or ()]
+               for item in made["items"] if item["kind"] == "road"}
     for road in roads:
-        road.ext = {**road.ext, KEY: {**road.ext[KEY],
-                                      "laid": about[road.uid]["laid"]}}
+        meets = [[m["id"], m["major"] if m["minor"] == road.uid
+                  else m["minor"], m["staMinor"] if m["minor"] == road.uid
+                  else m["staMajor"]] for m in made["meets"]
+                 if road.uid in (m["minor"], m["major"])]
+        road.ext = {**road.ext, KEY: {
+            **road.ext[KEY], "laid": about[road.uid]["laid"],
+            "meets": meets, "notes": notes.get(road.uid, []),
+            "courses": courses.get(road.uid, [])}}
     return {**out, **{road: (_road_mesh(road, soup, owners, alike),
                              problems[road], painted[road])
                       for road in roads}}
+
+
+def _dig(terrain, group, soup, number) -> tuple:
+    """What a study digs laid in the ground: ``(the soup, (its own ground,
+    what is wrong, None))``."""
+    from core import site_studies as studies
+    from core.mesh import Mesh
+    from core.site_lay import lay
+    key = f"{terrain.uid}:dug"
+    send(soup.tris[_up(soup.tris)], key)
+    kind, mesh = studies.kind_of(group), Mesh()
+    try:
+        cuts = kind.dig(key, studies.data(group)) or ()
+    except civil.CivilError as wrong:
+        return soup, (mesh, [str(wrong)], None)
+    mine: dict = {}
+    for region, points, lines, paint in cuts:
+        who = number((group.uid, DUG))
+        mine[who] = paint
+        soup = lay(soup, region, points, lines,
+                   lambda middles, who=who: np.full(len(middles), who))
+    rows = np.flatnonzero(np.isin(soup.owner, list(mine))
+                          & _thick(soup.tris))
+    if len(rows):
+        mesh.add_faces_bulk(
+            soup.tris[rows].reshape(-1, 3), np.full(len(rows), 3),
+            np.ones(len(rows)),
+            [_own(mine[k]) for k in soup.owner[rows].tolist()])
+        for e in mesh.edges:
+            if len(e.faces) > 1:
+                e.soft = float(np.dot(*(f.normal().toTuple()
+                                        for f in e.faces[:2]))) > 0.98
+    return soup, (mesh, [], None)
 
 
 class _Alike:
@@ -798,11 +947,14 @@ def _road_mesh(road, soup, owners, alike):
 def signature(terrain) -> list:
     return [[KEY, r.uid, json.dumps(_plain(r.ext[KEY]), sort_keys=True),
              None if _still(r) else list(r.xform.data())]
-            for r in roads_of(terrain)]
+            for r in roads_of(terrain)] + [
+        ["study", g.uid, json.dumps(g.ext["study"], sort_keys=True)]
+        for g in diggers(terrain)]
 
 
 def _plain(d: dict) -> dict:
-    return {k: v for k, v in d.items() if k not in ("problems", "laid")}
+    return {k: v for k, v in d.items() if k not in (
+        "problems", "laid", "meets", "courses", "notes")}
 
 
 def _still(road) -> bool:
@@ -831,57 +983,27 @@ def take_moves(terrain) -> None:
 
 # ---- Commands ----------------------------------------------------------------
 
-class AddRoadCommand(Command):
+class AddRoadCommand(AddWorkCommand):
     """A road along ``pis`` (``[(x, y, radius)]`` in the terrain's
     coordinates) nested in ``terrain``; the history's follow-up lays it."""
 
-    keeps_paint = True
-
     def __init__(self, terrain, pis, **values) -> None:
-        self.terrain = terrain
+        super().__init__(terrain)
         self.data = {**NEW, **values,
                      "pis": [[float(x), float(y), float(r)]
                              for x, y, r in pis]}
-        self.group = None
-        self._before = None
 
-    def do(self, scene) -> None:
-        from PySide6.QtGui import QMatrix4x4
+    def check(self) -> None:
+        wrong = problems_of(self.data)
+        if wrong:
+            raise CommandRejected(wrong[0])
 
-        from core import terrain_platform as tp
-        from core.group import Group
-        t = self.terrain
-        if self.group is None:
-            wrong = problems_of(self.data)
-            if wrong:
-                raise CommandRejected(wrong[0])
-        self._before = (tp._ext_state(t), t.xform, t.component)
-        if not tp.has_base(t):
-            tp._set_entry(t, base=tp._pack(t.mesh), sig=[],
-                          fp=tp.mesh_print(t.mesh))
-        if self.group is None:
-            names = {c.name for c in t.children or ()}
-            g = Group(name=next(
-                n for n in (tr("Road {n}", n=k) for k in range(1, 9999))
-                if n not in names))
-            g.ext = {KEY: levelled(self.data, ground_key(t))}
-            g.xform = QMatrix4x4()
-            g.component = False
-            self.group = g
-        if t.xform is None:
-            t.xform = QMatrix4x4()
-            t.component = False
-        t.children.append(self.group)
-        tp._dirty(scene)
-
-    def undo(self, scene) -> None:
-        from core import terrain_platform as tp
-        t = self.terrain
-        if self.group in t.children:
-            t.children.remove(self.group)
-        ext, t.xform, t.component = self._before
-        t.ext = tp._ext_state_copy(ext)
-        tp._dirty(scene)
+    def make(self):
+        names = {c.name for c in self.terrain.children or ()}
+        return self.nested(next(
+            n for n in (tr("Road {n}", n=k) for k in range(1, 9999))
+            if n not in names), {KEY: levelled(
+                self.data, ground_key(self.terrain))})
 
 
 class EditRoadCommand(Command):
@@ -937,7 +1059,7 @@ def volumes(terrain) -> dict:
     owner = _with_slopes(terrain, key, tris, owner)
     out = {}
     from core.site_lay import Soup
-    deep = {r.uid: data(r)["thick"] for r in roads_of(terrain)}
+    deep = {r.uid: thick_of(data(r)) for r in roads_of(terrain)}
     if any(deep.values()):
         name_parts(terrain, needed=True)
     for uid in dict.fromkeys(o for o in owner if o is not None):

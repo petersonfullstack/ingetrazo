@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from PySide6.QtGui import QAction
 
+from core import site_studies as studies
 from core.i18n import tr
 
 #: Its key → its words, what it does and whether it stays on.
@@ -43,6 +44,28 @@ class SiteActions:
             action.setCheckable(stays)
             action.triggered.connect(getattr(self, "_" + key))
             self.actions[key] = action
+        for key, kind in studies.kinds().items():
+            action = QAction(tr(kind.name) + "…", window)
+            action.setStatusTip(tr(kind.about))
+            action.triggered.connect(
+                lambda _on=False, kind=kind: self._study(kind))
+            self.actions["study_" + key] = action
+
+    def _study(self, kind) -> None:
+        """From what is selected, where it serves; else it is drawn."""
+        from tools.study import at_once
+        window = self._window
+        if at_once(window.viewport, kind):
+            return
+        if kind.pick == "none":
+            window.viewport.flash_status(tr(
+                "Select the terrain too: there are several")
+                if any(g.ext and g.ext.get("terrain") for g in
+                       window.viewport.scene.groups)
+                else tr("There is no terrain yet"), 6000)
+            return
+        window._tools["study"].kind = kind
+        window._activate_tool("study")
 
     def _road_line(self, _on=False) -> None:
         from tools.road import from_selection

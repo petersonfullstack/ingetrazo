@@ -48,8 +48,8 @@ def layout(asked, d: dict, length: float, places: dict, uid: str) -> list:
     and distances from the middle (+ to the right). ``square``: the station
     of a crosswalk, whose bars all stand at right angles to the road there,
     in a bend too; None for what follows the road."""
+    from core.roads import at_station
     first, last = d["start"], d["start"] + length
-    half = d["width"] / 2
     walks, open_ = [], []
     for (mine, _other), spots in places.items():
         if mine != uid:
@@ -74,7 +74,7 @@ def layout(asked, d: dict, length: float, places: dict, uid: str) -> list:
     walks = [s for s in walks if first + long < s < last - long]
     marks = []
     for s in walks:
-        count = int((d["width"] - 0.3 + ROOM) / (BAR + ROOM))
+        count = int((at_station(d, s)["width"] - 0.3 + ROOM) / (BAR + ROOM))
         start = -(count * (BAR + ROOM) - ROOM) / 2
         marks += [(s - long, s + long, start + k * (BAR + ROOM),
                    start + k * (BAR + ROOM) + BAR, "white", s)
@@ -104,9 +104,13 @@ def layout(asked, d: dict, length: float, places: dict, uid: str) -> list:
         marks += [(a, b, *side, tone, None) for a, b in free(first, last)
                   for side in sides]
     if d["edges"]:
-        marks += [(a, b, *side, "white", None) for a, b in free(first, last)
-                  for side in ((-half + 0.15, -half + 0.15 + wide),
-                               (half - 0.15 - wide, half - 0.15))]
+        cuts = [first, *sorted(s["from"] for s in d["spans"]
+                               if first < s["from"] < last), last]
+        for p, q in zip(cuts, cuts[1:]):
+            half = at_station(d, p)["width"] / 2 - 0.15
+            marks += [(a, b, *side, "white", None) for a, b in free(p, q)
+                      for side in ((-half, -half + wide),
+                                   (half - wide, half))]
     return marks
 
 

@@ -68,8 +68,8 @@ HINTS: dict = {
     "wall_split": "Click the point where the wall divides.",
     "road": ("Click on the terrain where the road starts.",
              "Click each bend, or type the length; Enter ends the road."),
-    "lots": ("Click inside a block closed by roads, or its first corner. Type "
-             "front;depth first."),
+    "lots": "Click inside a block, or its first corner. Type front;depth first.",
+    "study": "Enter works it out, Backspace goes back.",
     "ramp": ("Click where the ramp starts. Type its width.",
              "Click where it ends: it goes from the one height to the other."),
     "crosswalk": ("Click on a road: a crosswalk is painted there. A click on "

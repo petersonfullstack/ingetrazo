@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel,
                                QLineEdit, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
 
-from core import bim_link, bim_sheet, bim_types, bim_walls, road_sheet
+from core import (bim_link, bim_sheet, bim_types, bim_walls, road_sheet,
+                  roads)
 from core.i18n import tr
 from views import ribbon_icons, theme
 from views.property_table import PropertyTable
@@ -401,6 +402,15 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
     def _asked(self, action: str) -> None:
         if action == "road_profile":
             self._window.show_road(road_sheet.the_work(self._scene()), 0)
+        elif action == "road_widths":
+            self._window.show_road(road_sheet.the_work(self._scene()), 5)
+        elif action == "study_show":
+            self._window.show_road(road_sheet.the_work(self._scene()), 4)
+        elif action.startswith("study_do:"):
+            from core import site_studies as studies
+            work = road_sheet.the_work(self._scene())
+            self.run(getattr(studies.kind_of(work), action.split(":")[1])(
+                self._scene(), roads.terrain_of(self._scene(), work), work))
         elif action == "lots_table":
             self._window.show_road(None, 3)
         elif action == "pad_balance":

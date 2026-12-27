@@ -94,6 +94,7 @@ from tools.wall import ConvertWallTool, SplitWallTool, WallTool
 from tools.road import CrosswalkTool, RoadTool
 from tools.site import RampTool
 from tools.lots import LotsTool
+from tools.study import StudyTool
 from tools.rotate import RotateTool
 from tools.scale import ScaleTool
 from tools.fillet import FilletTool
@@ -883,6 +884,7 @@ class MainWindow(QMainWindow):
             "crosswalk": CrosswalkTool(),
             "ramp": RampTool(),
             "lots": LotsTool(),
+            "study": StudyTool(),
             "terrain_detail": TerrainDetailTool(),
             "terrain_flip": TerrainFlipTool(),
             "text": TextTool(),

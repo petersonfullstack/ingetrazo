@@ -11,98 +11,26 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF, QVector3D
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDockWidget,
                                QDoubleSpinBox, QFileDialog, QHBoxLayout,
-                               QHeaderView, QLabel, QMenu, QPushButton,
-                               QSplitter, QStackedWidget, QTableWidget,
-                               QTableWidgetItem, QToolButton, QVBoxLayout,
+                               QLabel, QMenu, QPushButton, QSplitter,
+                               QStackedWidget, QToolButton, QVBoxLayout,
                                QWidget)
 
 from core import civil, roads
 from core import terrain_platform as tp
 from core.i18n import tr
+from core.site_studies import is_study, studies_of
 from core.road_sheet import balance
 from core.units import localized
 from views import theme
 from views.profile_panel import _nice_ticks
+from views.road_plot import LEFT, RIGHT, TOP, Plot, Table, typed_number
 
 CUT, FILL = QColor(208, 84, 62), QColor(52, 118, 196)
 GROUND, DESIGN = QColor(96, 104, 114), QColor(196, 30, 58)
-LEFT, RIGHT, TOP, BOTTOM = 52, 18, 22, 26
 
 
 def _level(z) -> str:
     return localized(f"{z:.2f}")
-
-
-class _Plot(QWidget):
-    """Distances across, heights up: what the profile and a cross section are
-    drawn on."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setMinimumHeight(160)
-        self.setMouseTracking(True)
-        self._over = (0.0, 1.0, 0.0, 1.0)
-
-    def frame(self) -> QRectF:
-        return QRectF(LEFT, TOP, max(self.width() - LEFT - RIGHT, 10),
-                      max(self.height() - TOP - BOTTOM, 10))
-
-    def fit(self, across, heights) -> None:
-        x0, x1 = min(across), max(across)
-        z0, z1 = min(heights), max(heights)
-        room = max((z1 - z0) * 0.12, 0.25)
-        self._over = (x0, max(x1, x0 + 0.01), z0 - room, z1 + room)
-
-    def spot(self, x, z) -> QPointF:
-        f, (x0, x1, z0, z1) = self.frame(), self._over
-        return QPointF(f.left() + (x - x0) / (x1 - x0) * f.width(),
-                       f.bottom() - (z - z0) / (z1 - z0) * f.height())
-
-    def read(self, at) -> tuple:
-        f, (x0, x1, z0, z1) = self.frame(), self._over
-        return (x0 + (at.x() - f.left()) / f.width() * (x1 - x0),
-                z0 + (f.bottom() - at.y()) / f.height() * (z1 - z0))
-
-    def taller(self) -> float:
-        """How many times the heights are stretched against the distances."""
-        f, (x0, x1, z0, z1) = self.frame(), self._over
-        return (f.height() / (z1 - z0)) / (f.width() / (x1 - x0))
-
-    def grid(self, p: QPainter, name) -> None:
-        look = theme.tokens()
-        f, (x0, x1, z0, z1) = self.frame(), self._over
-        p.fillRect(self.rect(), QColor(look["canvas"]))
-        faint, ink = QColor(look["line"]), QColor(look["muted"])
-        for z in _nice_ticks(z0, z1, 5):
-            y = self.spot(x0, z).y()
-            p.setPen(QPen(faint, 1))
-            p.drawLine(QPointF(f.left(), y), QPointF(f.right(), y))
-            p.setPen(ink)
-            p.drawText(QRectF(0, y - 9, LEFT - 6, 18),
-                       Qt.AlignRight | Qt.AlignVCenter, localized(f"{z:g}"))
-        for x in name["at"]:
-            if not x0 - 1e-6 <= x <= x1 + 1e-6:
-                continue
-            at = self.spot(x, z0)
-            p.setPen(QPen(faint, 1))
-            p.drawLine(QPointF(at.x(), f.top()), QPointF(at.x(), f.bottom()))
-            p.setPen(ink)
-            p.drawText(QRectF(at.x() - 50, f.bottom() + 4, 100, 18),
-                       Qt.AlignCenter, name["say"](x))
-        p.setPen(QPen(QColor(look["line_strong"]), 1))
-        p.setBrush(Qt.NoBrush)
-        p.drawRect(f)
-
-    def line(self, p, points, pen) -> None:
-        p.setPen(pen)
-        run = []
-        for x, z in [*points, (0, None)]:
-            if z is None:
-                if len(run) > 1:
-                    p.drawPolyline(QPolygonF(run))
-                run = []
-            else:
-                run.append(self.spot(x, z))
 
 
 def _at(line, x):
@@ -144,7 +72,7 @@ def _between(plot, p, ground, design) -> None:
     p.setBrush(Qt.NoBrush)
 
 
-class ProfilePlot(_Plot):
+class ProfilePlot(Plot):
     """The ground along a line and, of a road, its levels: a point is dragged
     to another height or place, a double-click on the line adds one, and the
     right button takes it away."""
@@ -375,7 +303,7 @@ class ProfilePlot(_Plot):
             p.drawLine(top, self.spot(self._cursor, self._over[2]))
 
 
-class SectionPlot(_Plot):
+class SectionPlot(Plot):
     """One cross section: the ground, what is built and the earth between."""
 
     def __init__(self) -> None:
@@ -417,48 +345,6 @@ class SectionPlot(_Plot):
             tr("Fill {h}", h=localized(f"{self.row['fill']:.2f} m²")))))
 
 
-class _Table(QTableWidget):
-    def __init__(self, heads, edited=None) -> None:
-        super().__init__(0, len(heads))
-        self.setHorizontalHeaderLabels(heads)
-        self.verticalHeader().hide()
-        self.verticalHeader().setDefaultSectionSize(24)
-        self.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.setAlternatingRowColors(True)
-        self._busy = False
-        if edited is None:
-            self.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        else:
-            self.itemChanged.connect(
-                lambda item: self._busy or edited(item))
-
-    def fill(self, rows, locked=()) -> None:
-        self._busy = True
-        self.setRowCount(len(rows))
-        for r, row in enumerate(rows):
-            for c, text in enumerate(row):
-                item = QTableWidgetItem(text)
-                item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter if c
-                                      else Qt.AlignLeft | Qt.AlignVCenter)
-                if (r, c) in locked:
-                    item.setFlags(item.flags() & ~Qt.ItemIsEditable)
-                self.setItem(r, c, item)
-        self._busy = False
-
-
-def _number(text: str):
-    """A number as typed; a station may be ``5 + 12,50``."""
-    text = text.replace("−", "-").replace("%", "").strip()
-    try:
-        if "+" in text[1:]:
-            stake, over = text.split("+", 1)
-            return float(stake) * 20 + float(over.replace(",", "."))
-        return float(text.replace(",", "."))
-    except ValueError:
-        return None
-
-
 class RoadDock(QDockWidget):
     def __init__(self, window) -> None:
         super().__init__(tr("Profile and Earthwork"), window)
@@ -482,7 +368,8 @@ class RoadDock(QDockWidget):
         bar.addWidget(self.which)
         for k, (key, text) in enumerate((
                 ("profile", tr("Profile")), ("sections", tr("Sections")),
-                ("earth", tr("Cut and Fill")), ("lots", tr("Lots")))):
+                ("earth", tr("Cut and Fill")), ("lots", tr("Lots")),
+                ("studies", tr("Studies")), ("stretches", tr("Widths")))):
             button = QToolButton()
             button.setText(text)
             button.setCheckable(True)
@@ -508,7 +395,7 @@ class RoadDock(QDockWidget):
         self.plot = ProfilePlot()
         self.plot.edited.connect(self._edit)
         self.plot.hovered.connect(self._hover)
-        self.levels = _Table([tr("Station"), tr("Level"), tr("Slope to the next"),
+        self.levels = Table([tr("Station"), tr("Level"), tr("Slope to the next"),
                               tr("Curve")], self._typed)
         one = QSplitter(Qt.Horizontal)
         one.addWidget(self.plot)
@@ -518,7 +405,7 @@ class RoadDock(QDockWidget):
         self.levels.setMinimumWidth(330)
 
         self.cross = SectionPlot()
-        self.stations = _Table([tr("Station"), tr("Cut (m²)"),
+        self.stations = Table([tr("Station"), tr("Cut (m²)"),
                                 tr("Fill (m²)"), tr("Cut (m³)"),
                                 tr("Fill (m³)")])
         self.stations.currentCellChanged.connect(
@@ -530,7 +417,7 @@ class RoadDock(QDockWidget):
         two.setStretchFactor(1, 3)
         self.stations.setMinimumWidth(400)
 
-        self.works = _Table([tr("Work"), tr("Cut (m³)"), tr("Fill (m³)"),
+        self.works = Table([tr("Work"), tr("Cut (m³)"), tr("Fill (m³)"),
                              tr("Balance"), tr("Area moved (m²)")])
         self.loss = self._percent(tr(
             "How much of the earth cut is lost when it is packed as fill"))
@@ -552,7 +439,7 @@ class RoadDock(QDockWidget):
         col.addWidget(self.works, 1)
         col.addLayout(foot)
 
-        self.lots = _Table([tr("Lot"), tr("Area (m²)"), tr("Perimeter (m)"),
+        self.lots = Table([tr("Lot"), tr("Area (m²)"), tr("Perimeter (m)"),
                             tr("Sides (m)")], self._renamed)
         self.lots.setEditTriggers(QAbstractItemView.DoubleClicked
                                   | QAbstractItemView.EditKeyPressed)
@@ -572,8 +459,16 @@ class RoadDock(QDockWidget):
         foot.addWidget(self.sum, 1)
         col.addLayout(foot)
 
+        from views.road_stretches import StretchPage
+        from views.study_page import StudyPage
+        self.study = None
+        self.studies = StudyPage()
+        self.stretches = StretchPage(self)
+        self.report = QPushButton(tr("Report in PDF…"))
+        self.report.clicked.connect(self._report)
+        bar.addWidget(self.report)
         self.pages = QStackedWidget()
-        for page in (one, two, three, four):
+        for page in (one, two, three, four, self.studies, self.stretches):
             self.pages.addWidget(page)
         inner = QWidget()
         box = QVBoxLayout(inner)
@@ -598,7 +493,9 @@ class RoadDock(QDockWidget):
         return self._window.viewport.scene
 
     def show_road(self, road=None, page: int | None = None) -> None:
-        if road is not None:
+        if road is not None and is_study(road):
+            self.study = road
+        elif road is not None:
             self.road, self._line = road, None
         if page is not None:
             self._page(page)
@@ -643,7 +540,8 @@ class RoadDock(QDockWidget):
     def _all(self) -> list:
         from core.lots import blocks_of
         from core.terrain_mesh import is_terrain
-        of = blocks_of if self.pages.currentIndex() == 3 else roads.roads_of
+        of = {3: blocks_of, 4: studies_of}.get(self.pages.currentIndex(),
+                                               roads.roads_of)
         return [(r, g) for g in self._scene().groups if is_terrain(g)
                 for r in of(g)]
 
@@ -652,6 +550,8 @@ class RoadDock(QDockWidget):
         if road is not None:
             if self.pages.currentIndex() == 3:
                 self.block = road
+            elif self.pages.currentIndex() == 4:
+                self.study = road
             else:
                 self.road, self._line = road, None
             self._scene().select([road])
@@ -666,8 +566,12 @@ class RoadDock(QDockWidget):
             return
         there = self._all()
         self._window.viewport._lots_lit = None
+        self.report.setVisible(self.pages.currentIndex() == 4)
         if self.pages.currentIndex() == 3:
             self._show_lots(there)
+            return
+        if self.pages.currentIndex() == 4:
+            self._show_studies(there)
             return
         chosen = [r for r, _g in there if r in self._scene().selection]
         if chosen:
@@ -688,8 +592,32 @@ class RoadDock(QDockWidget):
         self.which.setCurrentIndex(next(
             (k for k, (r, _g) in enumerate(there) if r is self.road), -1))
         self.colours.setChecked(self._window.earth_colours_on())
-        (self._show_profile, self._show_sections,
-         self._show_earth)[self.pages.currentIndex()]()
+        {0: self._show_profile, 1: self._show_sections, 2: self._show_earth,
+         5: self.stretches.refresh}[self.pages.currentIndex()]()
+
+    def _show_studies(self, there) -> None:
+        chosen = [s for s, _g in there if s in self._scene().selection]
+        if chosen:
+            self.study = chosen[0]
+        if self.study not in [s for s, _g in there]:
+            self.study = there[0][0] if there else None
+        self._seen = None
+        self.which.clear()
+        for s, _g in there:
+            self.which.addItem(s.name, s)
+        self.which.setCurrentIndex(next(
+            (k for k, (s, _g) in enumerate(there) if s is self.study), -1))
+        self.studies.show_study(next(
+            (g for s, g in there if s is self.study), None), self.study)
+
+    def _report(self) -> None:
+        if self.study is None:
+            return
+        path, _kind = QFileDialog.getSaveFileName(
+            self, tr("Report in PDF…"), self.study.name + ".pdf",
+            "PDF (*.pdf)")
+        if path:
+            self.studies.report(path)
 
     def _show_profile(self) -> None:
         self.levels.setVisible(self.road is not None)
@@ -865,7 +793,7 @@ class RoadDock(QDockWidget):
             self.refresh(True)
 
     def _typed(self, item) -> None:
-        value = _number(item.text())
+        value = typed_number(item.text())
         pvis = [list(p) for p in roads.levels(roads.data(self.road))]
         r, c = item.row(), item.column()
         if value is not None:
@@ -906,19 +834,24 @@ class RoadDock(QDockWidget):
         vp.update()
 
     def _export(self) -> None:
-        table = (self.levels, self.stations, self.works, self.lots)[
-            self.pages.currentIndex()]
+        page = self.pages.currentIndex()
+        if page == 4:
+            self._write(self.studies.exported())
+            return
+        table = {0: self.levels, 1: self.stations, 2: self.works,
+                 3: self.lots, 5: self.stretches.spans}[page]
+        self._write([[table.horizontalHeaderItem(c).text()
+                      for c in range(table.columnCount())], *(
+            [table.item(r, c).text() for c in range(table.columnCount())]
+            for r in range(table.rowCount()))])
+
+    def _write(self, rows) -> None:
         path, _kind = QFileDialog.getSaveFileName(
             self, tr("Export CSV…"), "", "CSV (*.csv)")
         if not path:
             return
         with open(path, "w", newline="", encoding="utf-8-sig") as out:
-            write = csv.writer(out, delimiter=";")
-            write.writerow([table.horizontalHeaderItem(c).text()
-                            for c in range(table.columnCount())])
-            for r in range(table.rowCount()):
-                write.writerow([table.item(r, c).text()
-                                for c in range(table.columnCount())])
+            csv.writer(out, delimiter=";").writerows(rows)
 
 
 def _along(points, far) -> QVector3D:

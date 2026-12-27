@@ -201,6 +201,13 @@ class PropertyTable(QWidget):
         self._build()
 
     def _line(self, row) -> QWidget:
+        if row.kind == "note":            # words on their own, whole
+            said = QLabel(row.name)
+            said.setWordWrap(True)
+            said.setObjectName("prop_note")
+            said.setContentsMargins(12, 4, 6, 5)
+            said.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
+            return said
         line = QWidget()
         line.setObjectName("prop_row")
         line.setAttribute(Qt.WA_StyledBackground)

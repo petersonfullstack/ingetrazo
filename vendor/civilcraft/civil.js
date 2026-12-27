@@ -2792,546 +2792,6 @@ var civil = (() => {
     });
   }
 
-  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/alignment.js
-  var TAU = Math.PI * 2;
-  var normAng = (a) => {
-    a %= TAU;
-    if (a <= -Math.PI) a += TAU;
-    if (a > Math.PI) a -= TAU;
-    return a;
-  };
-  function clothoid(l, R, Ls) {
-    const th = l * l / (2 * R * Ls), t2 = th * th;
-    let x = 0, y = 0, fx = 1, fy = th;
-    for (let n = 0; n < 24; n++) {
-      x += fx / (4 * n + 1);
-      y += fy / (4 * n + 3);
-      fx *= -t2 / ((2 * n + 1) * (2 * n + 2));
-      fy *= -t2 / ((2 * n + 2) * (2 * n + 3));
-    }
-    return { x: l * x, y: l * y, th };
-  }
-  function spiralConstants(R, Ls, kind = "clothoid") {
-    if (!(Ls > 0) || !(R > 0)) return { th: 0, Xc: 0, Yc: 0, p: 0, k: 0, len: 0 };
-    const len2 = transitionLength(kind, R, Ls), c = transitionAt(kind, len2, R, Ls);
-    return { th: c.th, Xc: c.x, Yc: c.y, p: c.y - R * (1 - Math.cos(c.th)), k: c.x - R * Math.sin(c.th), len: len2 };
-  }
-  var TRANSITIONS = ["clothoid", "cubic", "bloss", "helmert", "sinehalf", "sine"];
-  var trOf = (v2) => TRANSITIONS.includes(v2) ? v2 : "clothoid";
-  var SHAPES = {
-    bloss: { f: (u4) => u4 * u4 * (3 - 2 * u4), F: (u4) => __pow(u4, 3) - __pow(u4, 4) / 2 },
-    helmert: { f: (u4) => u4 <= 0.5 ? 2 * u4 * u4 : 1 - 2 * __pow(1 - u4, 2), F: (u4) => u4 <= 0.5 ? 2 * __pow(u4, 3) / 3 : u4 - 0.5 + 2 / 3 * __pow(1 - u4, 3) },
-    sinehalf: { f: (u4) => (1 - Math.cos(Math.PI * u4)) / 2, F: (u4) => u4 / 2 - Math.sin(Math.PI * u4) / (2 * Math.PI) },
-    sine: { f: (u4) => u4 - Math.sin(2 * Math.PI * u4) / (2 * Math.PI), F: (u4) => u4 * u4 / 2 + (Math.cos(2 * Math.PI * u4) - 1) / (4 * Math.PI * Math.PI) }
-  };
-  var GX = [-0.9602898564975363, -0.7966664774136267, -0.525532409916329, -0.1834346424956498, 0.1834346424956498, 0.525532409916329, 0.7966664774136267, 0.9602898564975363];
-  var GW = [0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.362683783378362, 0.362683783378362, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763];
-  function gauss(f, a, b, panels = 8) {
-    let s = 0;
-    const h = (b - a) / panels;
-    for (let p = 0; p < panels; p++) {
-      const m = a + h * (p + 0.5);
-      for (let k = 0; k < 8; k++) s += GW[k] * f(m + h / 2 * GX[k]);
-    }
-    return s * h / 2;
-  }
-  var cubicArc = (x, R, Ls) => gauss((v2) => Math.hypot(1, v2 * v2 / (2 * R * Ls)), 0, x, 4);
-  function transitionLength(kind, R, Ls) {
-    return kind === "cubic" && R > 0 && Ls > 0 ? cubicArc(Ls, R, Ls) : Ls;
-  }
-  function cubicParamFor(R, len2) {
-    let L = len2;
-    for (let i = 0; i < 30; i++) {
-      const d = cubicArc(L, R, L) - len2;
-      if (Math.abs(d) < 1e-12 * Math.max(1, len2)) break;
-      L -= d / Math.hypot(1, L / (2 * R));
-    }
-    return L;
-  }
-  function transitionAt(kind, l, R, Ls) {
-    if (kind === "cubic") {
-      let x = l;
-      for (let i = 0; i < 30; i++) {
-        const d = cubicArc(x, R, Ls) - l;
-        if (Math.abs(d) < 1e-13 * Math.max(1, l)) break;
-        x -= d / Math.hypot(1, x * x / (2 * R * Ls));
-      }
-      return { x, y: __pow(x, 3) / (6 * R * Ls), th: Math.atan(x * x / (2 * R * Ls)) };
-    }
-    if (!SHAPES[kind]) return clothoid(l, R, Ls);
-    const F = SHAPES[kind].F, th = (s) => Ls * F(Math.min(1, Math.max(0, s / Ls))) / R;
-    if (!(l > 0)) return { x: 0, y: 0, th: 0 };
-    const n = Math.max(4, Math.ceil(16 * (l / Ls)));
-    return { x: gauss((s) => Math.cos(th(s)), 0, l, n), y: gauss((s) => Math.sin(th(s)), 0, l, n), th: th(l) };
-  }
-  var finPos = (v2) => typeof v2 === "number" && Number.isFinite(v2) && v2 > 0 ? v2 : 0;
-  function buildAlignment({ pis, start = 0 }) {
-    var _a, _b, _c, _d;
-    const errors = [], elements = [];
-    const P = (pis || []).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
-    const Q = P.filter((p, i) => i === 0 || Math.hypot(p.x - P[i - 1].x, p.y - P[i - 1].y) > 1e-9);
-    if (Q.length < 2) return new Alignment([], start, [t("al.err.two")]);
-    const n = Q.length;
-    const curves = new Array(n).fill(null);
-    const compNext = new Array(n).fill(false);
-    for (let i = 1; i < n - 2; i++) compNext[i] = finPos(Q[i].lsc) > 0 && Number(Q[i].r) > 0 && Number(Q[i + 1].r) > 0;
-    for (let i = 1; i < n - 1; i++) {
-      const r = Number(Q[i].r) || 0;
-      const a1 = Math.atan2(Q[i].y - Q[i - 1].y, Q[i].x - Q[i - 1].x), a2 = Math.atan2(Q[i + 1].y - Q[i].y, Q[i + 1].x - Q[i].x);
-      const d = normAng(a2 - a1);
-      if (r <= 0 || Math.abs(d) < 1e-9) {
-        curves[i] = { r: 0, d, T: 0, T1: 0, T2: 0, a1, a2 };
-        continue;
-      }
-      if (Math.abs(Math.abs(d) - Math.PI) < 1e-6) {
-        errors.push(t("al.err.back", { pi: i + 1 }));
-        curves[i] = { r: 0, d, T: 0, T1: 0, T2: 0, a1, a2 };
-        continue;
-      }
-      const ls1 = compNext[i - 1] ? 0 : finPos(Q[i].ls1) || finPos(Q[i].ls), ls2 = compNext[i] ? 0 : finPos(Q[i].ls2) || finPos(Q[i].ls);
-      if (!ls1 && !ls2) {
-        const T = r * Math.tan(Math.abs(d) / 2);
-        curves[i] = { r, d, T, T1: T, T2: T, a1, a2, ls1: 0, ls2: 0 };
-        continue;
-      }
-      const tr = trOf(Q[i].tr), S1 = spiralConstants(r, ls1, tr), S2 = spiralConstants(r, ls2, tr);
-      if (S1.th + S2.th > Math.abs(d) + 1e-12) {
-        errors.push(t("al.err.spiral", { pi: i + 1, ls: +(ls1 + ls2).toFixed(2) }));
-        curves[i] = { r: 0, d, T: 0, T1: 0, T2: 0, a1, a2 };
-        continue;
-      }
-      const sg = d > 0 ? 1 : -1, u1 = { x: Math.cos(a1), y: Math.sin(a1) }, u22 = { x: Math.cos(a2), y: Math.sin(a2) };
-      const n1 = { x: -sg * u1.y, y: sg * u1.x }, n2 = { x: -sg * u22.y, y: sg * u22.x };
-      const det = n1.x * n2.y - n1.y * n2.x, b1 = r + S1.p, b2 = r + S2.p;
-      const cx = (b1 * n2.y - n1.y * b2) / det, cy = (n1.x * b2 - b1 * n2.x) / det;
-      const T1 = S1.k - (u1.x * cx + u1.y * cy), T2 = u22.x * cx + u22.y * cy + S2.k;
-      curves[i] = { r, d, T: Math.max(T1, T2), T1, T2, a1, a2, ls1, ls2, S1, S2, cx, cy, tr };
-    }
-    for (let i = 0; i < n - 1; i++) {
-      const L = Math.hypot(Q[i + 1].x - Q[i].x, Q[i + 1].y - Q[i].y);
-      const need2 = (((_a = curves[i]) == null ? void 0 : _a.T2) || 0) + (((_b = curves[i + 1]) == null ? void 0 : _b.T1) || 0);
-      if (compNext[i]) {
-        if (!(((_c = curves[i]) == null ? void 0 : _c.r) > 0 && ((_d = curves[i + 1]) == null ? void 0 : _d.r) > 0)) errors.push(t("al.err.comp.pair", { a: i + 1, b: i + 2 }));
-        continue;
-      }
-      if (need2 > L + 1e-9) errors.push(t("al.err.overlap", { a: i + 1, b: i + 2, need: need2.toFixed(2), dist: L.toFixed(2) }));
-    }
-    if (errors.length) return new Alignment([], start, errors, Q);
-    let sta = start, cur = { x: Q[0].x, y: Q[0].y };
-    const records = [];
-    let afterComp = false;
-    for (let i = 1; i < n; i++) {
-      const c = i < n - 1 ? curves[i] : null;
-      const dir = Math.atan2(Q[i].y - Q[i - 1].y, Q[i].x - Q[i - 1].x);
-      const ux = Math.cos(dir), uy = Math.sin(dir);
-      const T = (c == null ? void 0 : c.T1) || 0;
-      const end = { x: Q[i].x - ux * T, y: Q[i].y - uy * T };
-      if (afterComp && (end.x - cur.x) * ux + (end.y - cur.y) * uy < -1e-6) {
-        errors.push(t("al.err.comp.fit", { a: i, b: i + 1 }));
-        break;
-      }
-      afterComp = false;
-      const len2 = Math.hypot(end.x - cur.x, end.y - cur.y);
-      if (len2 > 1e-9) {
-        elements.push({ type: "line", p0: cur, p1: end, dir, sta, len: len2 });
-        sta += len2;
-      }
-      if (compNext[i]) {
-        const k = compoundBlock({ start: end, a1: dir, c1: c, c2: curves[i + 1], Q1: Q[i], Q2: Q[i + 1], Q3: Q[i + 2], lsc: finPos(Q[i].lsc), tr: trOf(Q[i].tr), tr2: trOf(Q[i + 1].tr), sta, i });
-        if (k.error) {
-          errors.push(k.error);
-          break;
-        }
-        elements.push(...k.elements);
-        records.push(...k.records);
-        sta = k.sta;
-        cur = k.end;
-        i++;
-        afterComp = true;
-        continue;
-      }
-      if (c && c.r > 0 && !(c.ls1 || c.ls2)) {
-        const ccw2 = c.d > 0, r = c.r, delta = Math.abs(c.d);
-        const nx = ccw2 ? -uy : uy, ny = ccw2 ? ux : -ux;
-        const ctr = { x: end.x + nx * r, y: end.y + ny * r };
-        const dir2 = c.a2, pt = { x: Q[i].x + Math.cos(dir2) * T, y: Q[i].y + Math.sin(dir2) * T };
-        const a0 = Math.atan2(end.y - ctr.y, end.x - ctr.x);
-        const L = r * delta;
-        elements.push({
-          type: "arc",
-          p0: end,
-          p1: pt,
-          c: ctr,
-          r,
-          ccw: ccw2,
-          delta,
-          a0,
-          sta,
-          len: L,
-          pi: { x: Q[i].x, y: Q[i].y },
-          piIndex: i,
-          T,
-          E: r * (1 / Math.cos(delta / 2) - 1),
-          M: r * (1 - Math.cos(delta / 2)),
-          chord: 2 * r * Math.sin(delta / 2),
-          dirIn: dir,
-          dirOut: dir2
-        });
-        records.push({ piIndex: i, r, ccw: ccw2, d: c.d, ls1: 0, ls2: 0, theta1: 0, theta2: 0, Lc: L, T1: T, T2: T, Es: r * (1 / Math.cos(delta / 2) - 1), ts: sta, sc: sta, cs: sta + L, st: sta + L });
-        sta += L;
-        cur = pt;
-      } else if (c && c.r > 0) {
-        const ccw2 = c.d > 0, sg = ccw2 ? 1 : -1, r = c.r, ts = sta;
-        const st = { x: Q[i].x + Math.cos(c.a2) * c.T2, y: Q[i].y + Math.sin(c.a2) * c.T2 };
-        const rec = { piIndex: i, r, ccw: ccw2, d: c.d, ls1: c.S1.len, ls2: c.S2.len, lp1: c.ls1, lp2: c.ls2, tr: c.tr, theta1: c.S1.th, theta2: c.S2.th, T1: c.T1, T2: c.T2, Es: Math.hypot(c.cx, c.cy) - r, ts };
-        let p = end, dirNow = dir;
-        if (c.ls1 > 0) {
-          const sp = spiralElement("in", { p0: end, dir0: dir, r, Ls: c.ls1, ccw: ccw2, sta, piIndex: i, tr: c.tr });
-          elements.push(sp);
-          sta += sp.len;
-          p = sp.p1;
-          dirNow = sp.dir1;
-        }
-        const delta = Math.abs(c.d) - c.S1.th - c.S2.th, sc = { sta, x: p.x, y: p.y };
-        rec.sc = sta;
-        let outStart = p;
-        if (delta > 1e-12) {
-          const nx = ccw2 ? -Math.sin(dirNow) : Math.sin(dirNow), ny = ccw2 ? Math.cos(dirNow) : -Math.cos(dirNow);
-          const ctr = { x: p.x + nx * r, y: p.y + ny * r }, a0 = Math.atan2(p.y - ctr.y, p.x - ctr.x), L = r * delta;
-          const a1 = a0 + sg * delta, pe = { x: ctr.x + Math.cos(a1) * r, y: ctr.y + Math.sin(a1) * r };
-          const dirOut2 = dirNow + sg * delta, Tc = r * Math.tan(delta / 2);
-          elements.push({
-            type: "arc",
-            p0: p,
-            p1: pe,
-            c: ctr,
-            r,
-            ccw: ccw2,
-            delta,
-            a0,
-            sta,
-            len: L,
-            pi: { x: p.x + Math.cos(dirNow) * Tc, y: p.y + Math.sin(dirNow) * Tc },
-            piIndex: i,
-            T: Tc,
-            E: r * (1 / Math.cos(delta / 2) - 1),
-            M: r * (1 - Math.cos(delta / 2)),
-            chord: 2 * r * Math.sin(delta / 2),
-            dirIn: dirNow,
-            dirOut: dirOut2,
-            spIn: c.ls1,
-            spOut: c.ls2
-          });
-          sta += L;
-          outStart = pe;
-        }
-        rec.Lc = Math.max(0, delta) * r;
-        rec.cs = sta;
-        if (c.ls2 > 0) {
-          const so = spiralElement("out", { p1: st, dir1: c.a2, r, Ls: c.ls2, ccw: ccw2, sta, piIndex: i, tr: c.tr });
-          elements.push(so);
-          sta += so.len;
-        }
-        rec.st = sta;
-        records.push(rec);
-        cur = st;
-        void outStart;
-        void sc;
-      } else cur = { x: Q[i].x, y: Q[i].y };
-    }
-    if (errors.length) return new Alignment([], start, errors, Q);
-    const al = new Alignment(elements, start, [], Q);
-    al.curves = records;
-    return al;
-  }
-  var GP = (n) => Math.max(8, Math.ceil(n));
-  function linearCurvatureAt(p, h, k1, k2, L, s) {
-    const th = (u4) => h + k1 * u4 + (k2 - k1) * u4 * u4 / (2 * L);
-    const panels = GP(Math.abs(th(s) - h) * 8 + 1);
-    return { x: p.x + gauss((u4) => Math.cos(th(u4)), 0, s, panels), y: p.y + gauss((u4) => Math.sin(th(u4)), 0, s, panels), dir: th(s) };
-  }
-  function outEnd(p, h, r, Ls, sg, tr) {
-    const K = spiralConstants(r, Ls, tr), th = (s) => h + sg * (K.th - transitionAt(tr, Math.max(0, K.len - s), r, Ls).th);
-    const panels = GP(K.th * 8 + 1);
-    return { x: p.x + gauss((u4) => Math.cos(th(u4)), 0, K.len, panels), y: p.y + gauss((u4) => Math.sin(th(u4)), 0, K.len, panels), dir: h + sg * K.th, len: K.len, th: K.th };
-  }
-  function arcEl(p, h, r, sg, m, sta, piIndex) {
-    const ccw2 = sg > 0, nx = ccw2 ? -Math.sin(h) : Math.sin(h), ny = ccw2 ? Math.cos(h) : -Math.cos(h);
-    const ctr = { x: p.x + nx * r, y: p.y + ny * r }, a0 = Math.atan2(p.y - ctr.y, p.x - ctr.x), a1 = a0 + sg * m;
-    const p1 = { x: ctr.x + Math.cos(a1) * r, y: ctr.y + Math.sin(a1) * r }, dirOut2 = h + sg * m, Tc = r * Math.tan(m / 2);
-    return { type: "arc", p0: p, p1, c: ctr, r, ccw: ccw2, delta: m, a0, sta, len: r * m, pi: { x: p.x + Math.cos(h) * Tc, y: p.y + Math.sin(h) * Tc }, piIndex, T: Tc, E: r * (1 / Math.cos(m / 2) - 1), M: r * (1 - Math.cos(m / 2)), chord: 2 * r * Math.sin(m / 2), dirIn: h, dirOut: dirOut2 };
-  }
-  function compoundBlock({ start, a1, c1, c2, Q1, Q2, Q3, lsc, tr, tr2, sta, i }) {
-    var _a, _b;
-    const sg1 = c1.d > 0 ? 1 : -1, sg2 = c2.d > 0 ? 1 : -1, r1 = c1.r, r2 = c2.r, k1 = sg1 / r1, k2 = sg2 / r2;
-    const D3 = c1.d + c2.d, a3 = a1 + D3, thC = (k1 + k2) / 2 * lsc;
-    const S1 = c1.ls1 > 0 ? spiralConstants(r1, c1.ls1, tr) : { th: 0 }, S2 = c2.ls2 > 0 ? spiralConstants(r2, c2.ls2, tr2) : { th: 0 };
-    const u32 = { x: Math.cos(a3), y: Math.sin(a3) };
-    const run = (m1, build) => {
-      const els2 = [];
-      let p = start, h = a1, s = sta;
-      const push = (e, len2, p1, h1) => {
-        if (build) els2.push(e);
-        p = p1;
-        h = h1;
-        s += len2;
-      };
-      if (c1.ls1 > 0) {
-        const sp = spiralElement("in", { p0: p, dir0: h, r: r1, Ls: c1.ls1, ccw: sg1 > 0, sta: s, piIndex: i, tr });
-        push(sp, sp.len, sp.p1, sp.dir1);
-      }
-      const m2 = sg2 * (D3 - sg1 * (S1.th + m1) - thC - sg2 * S2.th);
-      if (!(m1 >= -1e-12) || !(m2 >= -1e-12)) return null;
-      const A = arcEl(p, h, r1, sg1, Math.max(0, m1), s, i);
-      push(A, A.len, A.p1, A.dirOut);
-      const arc1 = A;
-      const cs = { type: "spiral", io: "cs", ccw: sg1 > 0, r: r1, r1, r2, k1, k2, Ls: lsc, Lp: lsc, tr: "clothoid", len: lsc, sta: s, piIndex: i, p0: p, dir0: h, dirIn: h, delta: Math.abs(thC), theta: Math.abs(thC) };
-      const e1 = linearCurvatureAt(p, h, k1, k2, lsc, lsc);
-      cs.p1 = { x: e1.x, y: e1.y };
-      cs.dir1 = e1.dir;
-      push(cs, lsc, cs.p1, cs.dir1);
-      const B2 = arcEl(p, h, r2, sg2, Math.max(0, m2), s, i + 1);
-      push(B2, B2.len, B2.p1, B2.dirOut);
-      let out = null;
-      if (c2.ls2 > 0) {
-        const q2 = outEnd(p, h, r2, c2.ls2, sg2, tr2);
-        out = { start: p, h, len: q2.len };
-        p = { x: q2.x, y: q2.y };
-        h = q2.dir;
-        s += q2.len;
-      }
-      return { els: els2, end: p, h, s, arc1, cs, arc2: B2, out, m1, m2 };
-    };
-    const f = (m1) => {
-      const q2 = run(m1, false);
-      return q2 ? (q2.end.x - Q2.x) * u32.y - (q2.end.y - Q2.y) * u32.x : NaN;
-    };
-    const same = sg1 === sg2, lo = same ? 0 : Math.max(0, S2.th - S1.th - sg2 * (D3 - thC)), hi = same ? sg1 * (D3 - thC) - S1.th - S2.th : lo + Math.PI;
-    const guess = Math.max(0, Math.abs(c1.d) - S1.th);
-    const N = 2e3;
-    let best = null, prev2 = null;
-    for (let k = 0; k <= N; k++) {
-      const m = lo + (hi - lo) * k / N, v2 = f(m);
-      if (Number.isFinite(v2)) {
-        if (prev2 && Math.sign(prev2.v) !== Math.sign(v2)) {
-          const root = { a: prev2.m, b: m, va: prev2.v };
-          if (!best || Math.abs((root.a + root.b) / 2 - guess) < Math.abs((best.a + best.b) / 2 - guess)) best = root;
-        }
-        prev2 = { m, v: v2 };
-      } else prev2 = null;
-    }
-    if (!best) return { error: t("al.err.comp.none", { a: i + 1, b: i + 2 }) };
-    let { a, b, va } = best;
-    for (let k = 0; k < 80; k++) {
-      const m = (a + b) / 2, v2 = f(m);
-      if (Math.sign(v2) === Math.sign(va)) {
-        a = m;
-        va = v2;
-      } else b = m;
-    }
-    const q = run((a + b) / 2, true);
-    const els = q.els, recs = [];
-    const th1 = c1.ls1 > 0 ? S1.th : 0;
-    recs.push({ piIndex: i, r: r1, ccw: sg1 > 0, d: c1.d, ls1: c1.ls1 || 0, ls2: 0, lp1: c1.ls1 || 0, lp2: 0, theta1: th1, theta2: 0, tr, T1: c1.T1, T2: c1.T2, Es: (_a = c1.Es) != null ? _a : 0, Lc: q.arc1.len, ts: sta, sc: q.arc1.sta, cs: q.arc1.sta + q.arc1.len, st: q.arc1.sta + q.arc1.len, lsc });
-    recs.push({ piIndex: i + 1, r: r2, ccw: sg2 > 0, d: c2.d, ls1: 0, ls2: c2.ls2 || 0, lp1: 0, lp2: c2.ls2 || 0, theta1: 0, theta2: c2.ls2 > 0 ? S2.th : 0, tr: tr2, T1: c2.T1, T2: c2.T2, Es: (_b = c2.Es) != null ? _b : 0, Lc: q.arc2.len, ts: q.arc2.sta, sc: q.arc2.sta, cs: q.arc2.sta + q.arc2.len, st: q.s, lsc, compoundWith: i });
-    if (q.out) {
-      const so = spiralElement("out", { p1: q.end, dir1: a3, r: r2, Ls: c2.ls2, ccw: sg2 > 0, sta: q.arc2.sta + q.arc2.len, piIndex: i + 1, tr: tr2 });
-      els.push(so);
-    }
-    return { elements: els, records: recs, end: q.end, sta: q.s, error: null };
-  }
-  function spiralElement(io, { p0, dir0, p1, dir1, r, Ls, ccw: ccw2, sta, piIndex, tr = "clothoid" }) {
-    const sg = ccw2 ? 1 : -1, K = spiralConstants(r, Ls, tr), e = { type: "spiral", io, ccw: ccw2, r, Ls, Lp: Ls, tr, len: K.len, sta, piIndex, theta: K.th, delta: K.th, Xc: K.Xc, Yc: K.Yc, p: K.p, k: K.k };
-    if (io === "in") {
-      e.p0 = p0;
-      e.dir0 = dir0;
-      e.dirIn = dir0;
-      e.dir1 = dir0 + sg * K.th;
-    } else {
-      e.p1 = p1;
-      e.dir1 = dir1;
-      e.dir0 = dir1 - sg * K.th;
-      e.dirIn = e.dir0;
-    }
-    const at = (s) => spiralAt(e, s);
-    if (io === "in") e.p1 = at(e.len);
-    else e.p0 = at(0);
-    const tl = K.Xc - K.Yc / Math.tan(K.th), ts = K.Yc / Math.sin(K.th);
-    e.tanLong = tl;
-    e.tanShort = ts;
-    e.pi = io === "in" ? { x: e.p0.x + Math.cos(e.dir0) * tl, y: e.p0.y + Math.sin(e.dir0) * tl } : { x: e.p1.x - Math.cos(e.dir1) * tl, y: e.p1.y - Math.sin(e.dir1) * tl };
-    return e;
-  }
-  function spiralAt(e, s) {
-    var _a, _b;
-    const sg = e.ccw ? 1 : -1;
-    if (e.io === "cs") return linearCurvatureAt(e.p0, e.dir0, e.k1, e.k2, e.len, s);
-    if (e.io === "in") {
-      const c2 = transitionAt(e.tr, s, e.r, (_a = e.Lp) != null ? _a : e.Ls), co2 = Math.cos(e.dir0), si2 = Math.sin(e.dir0);
-      return { x: e.p0.x + c2.x * co2 - sg * c2.y * si2, y: e.p0.y + c2.x * si2 + sg * c2.y * co2, dir: e.dir0 + sg * c2.th };
-    }
-    const l = Math.max(0, e.len - s), c = transitionAt(e.tr, l, e.r, (_b = e.Lp) != null ? _b : e.Ls), db = e.dir1 + Math.PI, co = Math.cos(db), si = Math.sin(db);
-    return { x: e.p1.x + c.x * co + sg * c.y * si, y: e.p1.y + c.x * si - sg * c.y * co, dir: e.dir1 - sg * c.th };
-  }
-  function spiralNearest(e, x, y) {
-    const N = 32, P = [];
-    let k = 0, best = Infinity;
-    for (let i = 0; i <= N; i++) {
-      const q = spiralAt(e, e.len * i / N), d = __pow(q.x - x, 2) + __pow(q.y - y, 2);
-      P.push(q);
-      if (d < best) {
-        best = d;
-        k = i;
-      }
-    }
-    const g = (s2) => {
-      const q = spiralAt(e, s2);
-      return (q.x - x) * Math.cos(q.dir) + (q.y - y) * Math.sin(q.dir);
-    };
-    let lo = e.len * Math.max(0, k - 1) / N, hi = e.len * Math.min(N, k + 1) / N;
-    const glo = g(lo), ghi = g(hi);
-    let s;
-    if (glo >= 0) s = lo;
-    else if (ghi <= 0) s = hi;
-    else {
-      for (let i = 0; i < 70; i++) {
-        const m = (lo + hi) / 2;
-        if (g(m) < 0) lo = m;
-        else hi = m;
-      }
-      s = (lo + hi) / 2;
-    }
-    return __spreadValues({ s }, spiralAt(e, s));
-  }
-  var Alignment = class {
-    constructor(elements, start, errors, pis = []) {
-      this.elements = elements;
-      this.start = start;
-      this.errors = errors;
-      this.pis = pis;
-      this.curves = [];
-      this.length = elements.reduce((s, e) => s + e.len, 0);
-      this.end = start + this.length;
-    }
-    get ok() {
-      return this.elements.length > 0 && !this.errors.length;
-    }
-    elementAt(sta) {
-      const els = this.elements;
-      if (!els.length) return null;
-      for (const e of els) if (sta <= e.sta + e.len + 1e-9) return e;
-      return els[els.length - 1];
-    }
-    pointAt(sta) {
-      const e = this.elementAt(sta);
-      if (!e) return null;
-      const s = sta - e.sta;
-      if (e.type === "line") return { x: e.p0.x + Math.cos(e.dir) * s, y: e.p0.y + Math.sin(e.dir) * s, dir: e.dir };
-      if (e.type === "spiral") return spiralAt(e, Math.min(e.len, Math.max(0, s)));
-      const sw = (e.ccw ? 1 : -1) * s / e.r, a = e.a0 + sw;
-      return { x: e.c.x + Math.cos(a) * e.r, y: e.c.y + Math.sin(a) * e.r, dir: a + (e.ccw ? Math.PI / 2 : -Math.PI / 2) };
-    }
-    /** Nearest station and offset (right = +). `outside` is true when the point is beyond either end. */
-    stationOffset(x, y) {
-      let best = null;
-      for (const e of this.elements) {
-        let s, px, py, dir;
-        if (e.type === "line") {
-          const ux = Math.cos(e.dir), uy = Math.sin(e.dir);
-          s = Math.max(0, Math.min(e.len, (x - e.p0.x) * ux + (y - e.p0.y) * uy));
-          px = e.p0.x + ux * s;
-          py = e.p0.y + uy * s;
-          dir = e.dir;
-        } else if (e.type === "spiral") {
-          const q = spiralNearest(e, x, y);
-          s = q.s;
-          px = q.x;
-          py = q.y;
-          dir = q.dir;
-        } else {
-          const a = Math.atan2(y - e.c.y, x - e.c.x);
-          let sw = (a - e.a0) * (e.ccw ? 1 : -1) % TAU;
-          if (sw < 0) sw += TAU;
-          if (sw > e.delta) sw = sw - e.delta < TAU - sw ? e.delta : 0;
-          s = sw * e.r;
-          const aa2 = e.a0 + (e.ccw ? sw : -sw);
-          px = e.c.x + Math.cos(aa2) * e.r;
-          py = e.c.y + Math.sin(aa2) * e.r;
-          dir = aa2 + (e.ccw ? Math.PI / 2 : -Math.PI / 2);
-        }
-        const d = Math.hypot(x - px, y - py);
-        if (!best || d < best.d - 1e-12) {
-          const off = (x - px) * Math.sin(dir) - (y - py) * Math.cos(dir);
-          best = { d, sta: e.sta + s, off, x: px, y: py, dir };
-        }
-      }
-      if (!best) return null;
-      const along = (p, dir) => (x - p.x) * Math.cos(dir) + (y - p.y) * Math.sin(dir);
-      const p0 = this.pointAt(this.start), p1 = this.pointAt(this.end);
-      best.outside = best.sta <= this.start + 1e-9 && along(p0, p0.dir) < -1e-9 || best.sta >= this.end - 1e-9 && along(p1, p1.dir) > 1e-9;
-      return { sta: best.sta, off: best.off, x: best.x, y: best.y, outside: best.outside, dist: best.d };
-    }
-    polyline(maxSeg = Infinity, maxTurn = Math.PI / 360) {
-      const out = [];
-      for (const e of this.elements) {
-        if (!out.length) out.push({ x: e.p0.x, y: e.p0.y, sta: e.sta });
-        if (e.type === "line") {
-          out.push({ x: e.p1.x, y: e.p1.y, sta: e.sta + e.len });
-          continue;
-        }
-        const n = Math.max(1, Math.ceil(e.delta / maxTurn), e.type === "spiral" ? 4 : 1, Number.isFinite(maxSeg) ? Math.ceil(e.len / maxSeg) : 1);
-        for (let k = 1; k <= n; k++) {
-          const s = e.sta + e.len * k / n;
-          const p = this.pointAt(s);
-          out.push({ x: p.x, y: p.y, sta: s });
-        }
-      }
-      return out;
-    }
-    ticks(step) {
-      if (!(step > 0) || !this.elements.length) return [];
-      const out = [];
-      const k0 = Math.ceil(this.start / step - 1e-9), k1 = Math.floor(this.end / step + 1e-9);
-      if (k1 - k0 > 2e4) return [];
-      for (let k = k0; k <= k1; k++) {
-        const sta = k * step;
-        const p = this.pointAt(sta);
-        out.push(__spreadValues({ sta }, p));
-      }
-      return out;
-    }
-    /** Key stations: start, TS / SC / CS / ST of a curve with spirals, PC / PT of a plain one, end (for labels and tables). */
-    keyStations() {
-      const out = [{ sta: this.start, kind: "Start" }];
-      for (const c of this.curves || []) {
-        if (c.ls1 || c.ls2) out.push({ sta: c.ts, kind: c.ls1 ? "TS" : "PC" }, ...c.ls1 ? [{ sta: c.sc, kind: "SC" }] : [], ...c.ls2 ? [{ sta: c.cs, kind: "CS" }] : [], { sta: c.st, kind: c.ls2 ? "ST" : "PT" });
-        else out.push({ sta: c.ts, kind: "PC" }, { sta: c.st, kind: "PT" });
-      }
-      out.push({ sta: this.end, kind: "End" });
-      return out;
-    }
-    /** The elements with each spiral cut into straight pieces no more than `maxTurn` of turn apiece (lines and arcs as they are). */
-    pieces(maxTurn = Math.PI / 720) {
-      if (this._pieces && this._pieces.maxTurn === maxTurn) return this._pieces.list;
-      const list2 = [];
-      for (const e of this.elements) {
-        if (e.type !== "spiral") {
-          list2.push(e);
-          continue;
-        }
-        const n = Math.max(4, Math.ceil(e.delta / maxTurn));
-        let q = this.pointAt(e.sta);
-        for (let k = 1; k <= n; k++) {
-          const sta = e.sta + e.len * k / n, p = this.pointAt(sta), len2 = Math.hypot(p.x - q.x, p.y - q.y);
-          list2.push({ type: "line", p0: { x: q.x, y: q.y }, p1: { x: p.x, y: p.y }, dir: Math.atan2(p.y - q.y, p.x - q.x), sta: sta - e.len / n, len: e.len / n, chordLen: len2 });
-          q = p;
-        }
-      }
-      this._pieces = { maxTurn, list: list2 };
-      return list2;
-    }
-  };
-
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/profile.js
   function sampleSurface(surface, alignment, { step } = {}) {
     if (!surface || !(alignment == null ? void 0 : alignment.ok)) return [];
@@ -5615,7 +5075,7 @@ var civil = (() => {
   }
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/intersection.js
-  var TAU2 = Math.PI * 2;
+  var TAU = Math.PI * 2;
   var len = (a) => Math.hypot(a.x, a.y);
   var unit2 = (a) => {
     const l = len(a) || 1;
@@ -5629,8 +5089,8 @@ var civil = (() => {
     const T1 = { x: corner.x + a.x * T, y: corner.y + a.y * T }, T2 = { x: corner.x + b.x * T, y: corner.y + b.y * T }, centre = { x: corner.x + bis.x * cd2, y: corner.y + bis.y * cd2 };
     const a1 = Math.atan2(T1.y - centre.y, T1.x - centre.x), a2 = Math.atan2(T2.y - centre.y, T2.x - centre.x);
     let d = a2 - a1;
-    while (d > Math.PI) d -= TAU2;
-    while (d < -Math.PI) d += TAU2;
+    while (d > Math.PI) d -= TAU;
+    while (d < -Math.PI) d += TAU;
     const n = Math.max(2, Math.ceil(Math.abs(d) / step)), arc = [];
     for (let i = 0; i <= n; i++) {
       const t2 = a1 + d * i / n;
@@ -5640,7 +5100,7 @@ var civil = (() => {
   }
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/junction-corner.js
-  var TAU3 = Math.PI * 2;
+  var TAU2 = Math.PI * 2;
   var ease = (u4) => u4 <= 0 ? 0 : u4 >= 1 ? 1 : u4 * u4 * (3 - 2 * u4);
   var hyp2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   var dot2 = (a, b) => a.x * b.x + a.y * b.y;
@@ -5907,18 +5367,18 @@ var civil = (() => {
     }
     return s / 2;
   };
-  function splitZero(xy2, d) {
+  function splitZero(xy3, d) {
     const n = d.length, res = {};
     for (const sign of [1, -1]) {
       const px = [], pd = [], cross2 = [];
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n, fp = sign * d[i], fq = sign * d[j];
         if (fp >= 0) {
-          px.push(xy2[2 * i], xy2[2 * i + 1]);
+          px.push(xy3[2 * i], xy3[2 * i + 1]);
           pd.push(d[i]);
         }
         if (fp > 0 && fq < 0 || fp < 0 && fq > 0) {
-          const u4 = fp / (fp - fq), x = xy2[2 * i] + (xy2[2 * j] - xy2[2 * i]) * u4, y = xy2[2 * i + 1] + (xy2[2 * j + 1] - xy2[2 * i + 1]) * u4;
+          const u4 = fp / (fp - fq), x = xy3[2 * i] + (xy3[2 * j] - xy3[2 * i]) * u4, y = xy3[2 * i + 1] + (xy3[2 * j + 1] - xy3[2 * i + 1]) * u4;
           px.push(x, y);
           pd.push(0);
           cross2.push(x, y);
@@ -6081,12 +5541,12 @@ var civil = (() => {
         }
         if (keep) {
           if (pieces.length < MAX_PIECES) {
-            const xy2 = new Array(part.xy.length);
-            for (let i = 0; i < xy2.length; i += 2) {
-              xy2[i] = part.xy[i] + cx;
-              xy2[i + 1] = part.xy[i + 1] + cy;
+            const xy3 = new Array(part.xy.length);
+            for (let i = 0; i < xy3.length; i += 2) {
+              xy3[i] = part.xy[i] + cx;
+              xy3[i + 1] = part.xy[i + 1] + cy;
             }
-            pieces.push({ xy: xy2, d: part.d });
+            pieces.push({ xy: xy3, d: part.d });
           } else truncated = true;
         }
       }
@@ -6993,6 +6453,547 @@ var civil = (() => {
     }
     return { sheets, cell: { w: cw, h: ch, cols, rows }, perPage, vex: used, notes };
   }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/alignment.js
+  var TAU3 = Math.PI * 2;
+  var normAng = (a) => {
+    a %= TAU3;
+    if (a <= -Math.PI) a += TAU3;
+    if (a > Math.PI) a -= TAU3;
+    return a;
+  };
+  function clothoid(l, R, Ls) {
+    const th = l * l / (2 * R * Ls), t2 = th * th;
+    let x = 0, y = 0, fx = 1, fy = th;
+    for (let n = 0; n < 24; n++) {
+      x += fx / (4 * n + 1);
+      y += fy / (4 * n + 3);
+      fx *= -t2 / ((2 * n + 1) * (2 * n + 2));
+      fy *= -t2 / ((2 * n + 2) * (2 * n + 3));
+    }
+    return { x: l * x, y: l * y, th };
+  }
+  function spiralConstants(R, Ls, kind = "clothoid") {
+    if (!(Ls > 0) || !(R > 0)) return { th: 0, Xc: 0, Yc: 0, p: 0, k: 0, len: 0 };
+    const len2 = transitionLength(kind, R, Ls), c = transitionAt(kind, len2, R, Ls);
+    return { th: c.th, Xc: c.x, Yc: c.y, p: c.y - R * (1 - Math.cos(c.th)), k: c.x - R * Math.sin(c.th), len: len2 };
+  }
+  var TRANSITIONS = ["clothoid", "cubic", "bloss", "helmert", "sinehalf", "sine"];
+  var trOf = (v2) => TRANSITIONS.includes(v2) ? v2 : "clothoid";
+  var SHAPES = {
+    bloss: { f: (u4) => u4 * u4 * (3 - 2 * u4), F: (u4) => __pow(u4, 3) - __pow(u4, 4) / 2 },
+    helmert: { f: (u4) => u4 <= 0.5 ? 2 * u4 * u4 : 1 - 2 * __pow(1 - u4, 2), F: (u4) => u4 <= 0.5 ? 2 * __pow(u4, 3) / 3 : u4 - 0.5 + 2 / 3 * __pow(1 - u4, 3) },
+    sinehalf: { f: (u4) => (1 - Math.cos(Math.PI * u4)) / 2, F: (u4) => u4 / 2 - Math.sin(Math.PI * u4) / (2 * Math.PI) },
+    sine: { f: (u4) => u4 - Math.sin(2 * Math.PI * u4) / (2 * Math.PI), F: (u4) => u4 * u4 / 2 + (Math.cos(2 * Math.PI * u4) - 1) / (4 * Math.PI * Math.PI) }
+  };
+  var transitionShape = (kind) => SHAPES[kind] || { f: (u4) => u4, F: (u4) => u4 * u4 / 2 };
+  var GX = [-0.9602898564975363, -0.7966664774136267, -0.525532409916329, -0.1834346424956498, 0.1834346424956498, 0.525532409916329, 0.7966664774136267, 0.9602898564975363];
+  var GW = [0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.362683783378362, 0.362683783378362, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763];
+  function gauss(f, a, b, panels = 8) {
+    let s = 0;
+    const h = (b - a) / panels;
+    for (let p = 0; p < panels; p++) {
+      const m = a + h * (p + 0.5);
+      for (let k = 0; k < 8; k++) s += GW[k] * f(m + h / 2 * GX[k]);
+    }
+    return s * h / 2;
+  }
+  var cubicArc = (x, R, Ls) => gauss((v2) => Math.hypot(1, v2 * v2 / (2 * R * Ls)), 0, x, 4);
+  function transitionLength(kind, R, Ls) {
+    return kind === "cubic" && R > 0 && Ls > 0 ? cubicArc(Ls, R, Ls) : Ls;
+  }
+  function cubicParamFor(R, len2) {
+    let L = len2;
+    for (let i = 0; i < 30; i++) {
+      const d = cubicArc(L, R, L) - len2;
+      if (Math.abs(d) < 1e-12 * Math.max(1, len2)) break;
+      L -= d / Math.hypot(1, L / (2 * R));
+    }
+    return L;
+  }
+  function transitionAt(kind, l, R, Ls) {
+    if (kind === "cubic") {
+      let x = l;
+      for (let i = 0; i < 30; i++) {
+        const d = cubicArc(x, R, Ls) - l;
+        if (Math.abs(d) < 1e-13 * Math.max(1, l)) break;
+        x -= d / Math.hypot(1, x * x / (2 * R * Ls));
+      }
+      return { x, y: __pow(x, 3) / (6 * R * Ls), th: Math.atan(x * x / (2 * R * Ls)) };
+    }
+    if (!SHAPES[kind]) return clothoid(l, R, Ls);
+    const F = SHAPES[kind].F, th = (s) => Ls * F(Math.min(1, Math.max(0, s / Ls))) / R;
+    if (!(l > 0)) return { x: 0, y: 0, th: 0 };
+    const n = Math.max(4, Math.ceil(16 * (l / Ls)));
+    return { x: gauss((s) => Math.cos(th(s)), 0, l, n), y: gauss((s) => Math.sin(th(s)), 0, l, n), th: th(l) };
+  }
+  var finPos = (v2) => typeof v2 === "number" && Number.isFinite(v2) && v2 > 0 ? v2 : 0;
+  function buildAlignment({ pis, start = 0 }) {
+    var _a, _b, _c, _d;
+    const errors = [], elements = [];
+    const P = (pis || []).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+    const Q = P.filter((p, i) => i === 0 || Math.hypot(p.x - P[i - 1].x, p.y - P[i - 1].y) > 1e-9);
+    if (Q.length < 2) return new Alignment([], start, [t("al.err.two")]);
+    const n = Q.length;
+    const curves = new Array(n).fill(null);
+    const compNext = new Array(n).fill(false);
+    for (let i = 1; i < n - 2; i++) compNext[i] = finPos(Q[i].lsc) > 0 && Number(Q[i].r) > 0 && Number(Q[i + 1].r) > 0;
+    for (let i = 1; i < n - 1; i++) {
+      const r = Number(Q[i].r) || 0;
+      const a1 = Math.atan2(Q[i].y - Q[i - 1].y, Q[i].x - Q[i - 1].x), a2 = Math.atan2(Q[i + 1].y - Q[i].y, Q[i + 1].x - Q[i].x);
+      const d = normAng(a2 - a1);
+      if (r <= 0 || Math.abs(d) < 1e-9) {
+        curves[i] = { r: 0, d, T: 0, T1: 0, T2: 0, a1, a2 };
+        continue;
+      }
+      if (Math.abs(Math.abs(d) - Math.PI) < 1e-6) {
+        errors.push(t("al.err.back", { pi: i + 1 }));
+        curves[i] = { r: 0, d, T: 0, T1: 0, T2: 0, a1, a2 };
+        continue;
+      }
+      const ls1 = compNext[i - 1] ? 0 : finPos(Q[i].ls1) || finPos(Q[i].ls), ls2 = compNext[i] ? 0 : finPos(Q[i].ls2) || finPos(Q[i].ls);
+      if (!ls1 && !ls2) {
+        const T = r * Math.tan(Math.abs(d) / 2);
+        curves[i] = { r, d, T, T1: T, T2: T, a1, a2, ls1: 0, ls2: 0 };
+        continue;
+      }
+      const tr = trOf(Q[i].tr), S1 = spiralConstants(r, ls1, tr), S2 = spiralConstants(r, ls2, tr);
+      if (S1.th + S2.th > Math.abs(d) + 1e-12) {
+        errors.push(t("al.err.spiral", { pi: i + 1, ls: +(ls1 + ls2).toFixed(2) }));
+        curves[i] = { r: 0, d, T: 0, T1: 0, T2: 0, a1, a2 };
+        continue;
+      }
+      const sg = d > 0 ? 1 : -1, u1 = { x: Math.cos(a1), y: Math.sin(a1) }, u22 = { x: Math.cos(a2), y: Math.sin(a2) };
+      const n1 = { x: -sg * u1.y, y: sg * u1.x }, n2 = { x: -sg * u22.y, y: sg * u22.x };
+      const det = n1.x * n2.y - n1.y * n2.x, b1 = r + S1.p, b2 = r + S2.p;
+      const cx = (b1 * n2.y - n1.y * b2) / det, cy = (n1.x * b2 - b1 * n2.x) / det;
+      const T1 = S1.k - (u1.x * cx + u1.y * cy), T2 = u22.x * cx + u22.y * cy + S2.k;
+      curves[i] = { r, d, T: Math.max(T1, T2), T1, T2, a1, a2, ls1, ls2, S1, S2, cx, cy, tr };
+    }
+    for (let i = 0; i < n - 1; i++) {
+      const L = Math.hypot(Q[i + 1].x - Q[i].x, Q[i + 1].y - Q[i].y);
+      const need2 = (((_a = curves[i]) == null ? void 0 : _a.T2) || 0) + (((_b = curves[i + 1]) == null ? void 0 : _b.T1) || 0);
+      if (compNext[i]) {
+        if (!(((_c = curves[i]) == null ? void 0 : _c.r) > 0 && ((_d = curves[i + 1]) == null ? void 0 : _d.r) > 0)) errors.push(t("al.err.comp.pair", { a: i + 1, b: i + 2 }));
+        continue;
+      }
+      if (need2 > L + 1e-9) errors.push(t("al.err.overlap", { a: i + 1, b: i + 2, need: need2.toFixed(2), dist: L.toFixed(2) }));
+    }
+    if (errors.length) return new Alignment([], start, errors, Q);
+    let sta = start, cur = { x: Q[0].x, y: Q[0].y };
+    const records = [];
+    let afterComp = false;
+    for (let i = 1; i < n; i++) {
+      const c = i < n - 1 ? curves[i] : null;
+      const dir = Math.atan2(Q[i].y - Q[i - 1].y, Q[i].x - Q[i - 1].x);
+      const ux = Math.cos(dir), uy = Math.sin(dir);
+      const T = (c == null ? void 0 : c.T1) || 0;
+      const end = { x: Q[i].x - ux * T, y: Q[i].y - uy * T };
+      if (afterComp && (end.x - cur.x) * ux + (end.y - cur.y) * uy < -1e-6) {
+        errors.push(t("al.err.comp.fit", { a: i, b: i + 1 }));
+        break;
+      }
+      afterComp = false;
+      const len2 = Math.hypot(end.x - cur.x, end.y - cur.y);
+      if (len2 > 1e-9) {
+        elements.push({ type: "line", p0: cur, p1: end, dir, sta, len: len2 });
+        sta += len2;
+      }
+      if (compNext[i]) {
+        const k = compoundBlock({ start: end, a1: dir, c1: c, c2: curves[i + 1], Q1: Q[i], Q2: Q[i + 1], Q3: Q[i + 2], lsc: finPos(Q[i].lsc), tr: trOf(Q[i].tr), tr2: trOf(Q[i + 1].tr), sta, i });
+        if (k.error) {
+          errors.push(k.error);
+          break;
+        }
+        elements.push(...k.elements);
+        records.push(...k.records);
+        sta = k.sta;
+        cur = k.end;
+        i++;
+        afterComp = true;
+        continue;
+      }
+      if (c && c.r > 0 && !(c.ls1 || c.ls2)) {
+        const ccw2 = c.d > 0, r = c.r, delta = Math.abs(c.d);
+        const nx = ccw2 ? -uy : uy, ny = ccw2 ? ux : -ux;
+        const ctr = { x: end.x + nx * r, y: end.y + ny * r };
+        const dir2 = c.a2, pt = { x: Q[i].x + Math.cos(dir2) * T, y: Q[i].y + Math.sin(dir2) * T };
+        const a0 = Math.atan2(end.y - ctr.y, end.x - ctr.x);
+        const L = r * delta;
+        elements.push({
+          type: "arc",
+          p0: end,
+          p1: pt,
+          c: ctr,
+          r,
+          ccw: ccw2,
+          delta,
+          a0,
+          sta,
+          len: L,
+          pi: { x: Q[i].x, y: Q[i].y },
+          piIndex: i,
+          T,
+          E: r * (1 / Math.cos(delta / 2) - 1),
+          M: r * (1 - Math.cos(delta / 2)),
+          chord: 2 * r * Math.sin(delta / 2),
+          dirIn: dir,
+          dirOut: dir2
+        });
+        records.push({ piIndex: i, r, ccw: ccw2, d: c.d, ls1: 0, ls2: 0, theta1: 0, theta2: 0, Lc: L, T1: T, T2: T, Es: r * (1 / Math.cos(delta / 2) - 1), ts: sta, sc: sta, cs: sta + L, st: sta + L });
+        sta += L;
+        cur = pt;
+      } else if (c && c.r > 0) {
+        const ccw2 = c.d > 0, sg = ccw2 ? 1 : -1, r = c.r, ts = sta;
+        const st = { x: Q[i].x + Math.cos(c.a2) * c.T2, y: Q[i].y + Math.sin(c.a2) * c.T2 };
+        const rec = { piIndex: i, r, ccw: ccw2, d: c.d, ls1: c.S1.len, ls2: c.S2.len, lp1: c.ls1, lp2: c.ls2, tr: c.tr, theta1: c.S1.th, theta2: c.S2.th, T1: c.T1, T2: c.T2, Es: Math.hypot(c.cx, c.cy) - r, ts };
+        let p = end, dirNow = dir;
+        if (c.ls1 > 0) {
+          const sp = spiralElement("in", { p0: end, dir0: dir, r, Ls: c.ls1, ccw: ccw2, sta, piIndex: i, tr: c.tr });
+          elements.push(sp);
+          sta += sp.len;
+          p = sp.p1;
+          dirNow = sp.dir1;
+        }
+        const delta = Math.abs(c.d) - c.S1.th - c.S2.th, sc = { sta, x: p.x, y: p.y };
+        rec.sc = sta;
+        let outStart = p;
+        if (delta > 1e-12) {
+          const nx = ccw2 ? -Math.sin(dirNow) : Math.sin(dirNow), ny = ccw2 ? Math.cos(dirNow) : -Math.cos(dirNow);
+          const ctr = { x: p.x + nx * r, y: p.y + ny * r }, a0 = Math.atan2(p.y - ctr.y, p.x - ctr.x), L = r * delta;
+          const a1 = a0 + sg * delta, pe = { x: ctr.x + Math.cos(a1) * r, y: ctr.y + Math.sin(a1) * r };
+          const dirOut2 = dirNow + sg * delta, Tc = r * Math.tan(delta / 2);
+          elements.push({
+            type: "arc",
+            p0: p,
+            p1: pe,
+            c: ctr,
+            r,
+            ccw: ccw2,
+            delta,
+            a0,
+            sta,
+            len: L,
+            pi: { x: p.x + Math.cos(dirNow) * Tc, y: p.y + Math.sin(dirNow) * Tc },
+            piIndex: i,
+            T: Tc,
+            E: r * (1 / Math.cos(delta / 2) - 1),
+            M: r * (1 - Math.cos(delta / 2)),
+            chord: 2 * r * Math.sin(delta / 2),
+            dirIn: dirNow,
+            dirOut: dirOut2,
+            spIn: c.ls1,
+            spOut: c.ls2
+          });
+          sta += L;
+          outStart = pe;
+        }
+        rec.Lc = Math.max(0, delta) * r;
+        rec.cs = sta;
+        if (c.ls2 > 0) {
+          const so = spiralElement("out", { p1: st, dir1: c.a2, r, Ls: c.ls2, ccw: ccw2, sta, piIndex: i, tr: c.tr });
+          elements.push(so);
+          sta += so.len;
+        }
+        rec.st = sta;
+        records.push(rec);
+        cur = st;
+        void outStart;
+        void sc;
+      } else cur = { x: Q[i].x, y: Q[i].y };
+    }
+    if (errors.length) return new Alignment([], start, errors, Q);
+    const al = new Alignment(elements, start, [], Q);
+    al.curves = records;
+    return al;
+  }
+  var GP = (n) => Math.max(8, Math.ceil(n));
+  function linearCurvatureAt(p, h, k1, k2, L, s) {
+    const th = (u4) => h + k1 * u4 + (k2 - k1) * u4 * u4 / (2 * L);
+    const panels = GP(Math.abs(th(s) - h) * 8 + 1);
+    return { x: p.x + gauss((u4) => Math.cos(th(u4)), 0, s, panels), y: p.y + gauss((u4) => Math.sin(th(u4)), 0, s, panels), dir: th(s) };
+  }
+  function outEnd(p, h, r, Ls, sg, tr) {
+    const K = spiralConstants(r, Ls, tr), th = (s) => h + sg * (K.th - transitionAt(tr, Math.max(0, K.len - s), r, Ls).th);
+    const panels = GP(K.th * 8 + 1);
+    return { x: p.x + gauss((u4) => Math.cos(th(u4)), 0, K.len, panels), y: p.y + gauss((u4) => Math.sin(th(u4)), 0, K.len, panels), dir: h + sg * K.th, len: K.len, th: K.th };
+  }
+  function arcEl(p, h, r, sg, m, sta, piIndex) {
+    const ccw2 = sg > 0, nx = ccw2 ? -Math.sin(h) : Math.sin(h), ny = ccw2 ? Math.cos(h) : -Math.cos(h);
+    const ctr = { x: p.x + nx * r, y: p.y + ny * r }, a0 = Math.atan2(p.y - ctr.y, p.x - ctr.x), a1 = a0 + sg * m;
+    const p1 = { x: ctr.x + Math.cos(a1) * r, y: ctr.y + Math.sin(a1) * r }, dirOut2 = h + sg * m, Tc = r * Math.tan(m / 2);
+    return { type: "arc", p0: p, p1, c: ctr, r, ccw: ccw2, delta: m, a0, sta, len: r * m, pi: { x: p.x + Math.cos(h) * Tc, y: p.y + Math.sin(h) * Tc }, piIndex, T: Tc, E: r * (1 / Math.cos(m / 2) - 1), M: r * (1 - Math.cos(m / 2)), chord: 2 * r * Math.sin(m / 2), dirIn: h, dirOut: dirOut2 };
+  }
+  function compoundBlock({ start, a1, c1, c2, Q1, Q2, Q3, lsc, tr, tr2, sta, i }) {
+    var _a, _b;
+    const sg1 = c1.d > 0 ? 1 : -1, sg2 = c2.d > 0 ? 1 : -1, r1 = c1.r, r2 = c2.r, k1 = sg1 / r1, k2 = sg2 / r2;
+    const D3 = c1.d + c2.d, a3 = a1 + D3, thC = (k1 + k2) / 2 * lsc;
+    const S1 = c1.ls1 > 0 ? spiralConstants(r1, c1.ls1, tr) : { th: 0 }, S2 = c2.ls2 > 0 ? spiralConstants(r2, c2.ls2, tr2) : { th: 0 };
+    const u32 = { x: Math.cos(a3), y: Math.sin(a3) };
+    const run = (m1, build) => {
+      const els2 = [];
+      let p = start, h = a1, s = sta;
+      const push = (e, len2, p1, h1) => {
+        if (build) els2.push(e);
+        p = p1;
+        h = h1;
+        s += len2;
+      };
+      if (c1.ls1 > 0) {
+        const sp = spiralElement("in", { p0: p, dir0: h, r: r1, Ls: c1.ls1, ccw: sg1 > 0, sta: s, piIndex: i, tr });
+        push(sp, sp.len, sp.p1, sp.dir1);
+      }
+      const m2 = sg2 * (D3 - sg1 * (S1.th + m1) - thC - sg2 * S2.th);
+      if (!(m1 >= -1e-12) || !(m2 >= -1e-12)) return null;
+      const A = arcEl(p, h, r1, sg1, Math.max(0, m1), s, i);
+      push(A, A.len, A.p1, A.dirOut);
+      const arc1 = A;
+      const cs = { type: "spiral", io: "cs", ccw: sg1 > 0, r: r1, r1, r2, k1, k2, Ls: lsc, Lp: lsc, tr: "clothoid", len: lsc, sta: s, piIndex: i, p0: p, dir0: h, dirIn: h, delta: Math.abs(thC), theta: Math.abs(thC) };
+      const e1 = linearCurvatureAt(p, h, k1, k2, lsc, lsc);
+      cs.p1 = { x: e1.x, y: e1.y };
+      cs.dir1 = e1.dir;
+      push(cs, lsc, cs.p1, cs.dir1);
+      const B2 = arcEl(p, h, r2, sg2, Math.max(0, m2), s, i + 1);
+      push(B2, B2.len, B2.p1, B2.dirOut);
+      let out = null;
+      if (c2.ls2 > 0) {
+        const q2 = outEnd(p, h, r2, c2.ls2, sg2, tr2);
+        out = { start: p, h, len: q2.len };
+        p = { x: q2.x, y: q2.y };
+        h = q2.dir;
+        s += q2.len;
+      }
+      return { els: els2, end: p, h, s, arc1, cs, arc2: B2, out, m1, m2 };
+    };
+    const f = (m1) => {
+      const q2 = run(m1, false);
+      return q2 ? (q2.end.x - Q2.x) * u32.y - (q2.end.y - Q2.y) * u32.x : NaN;
+    };
+    const same = sg1 === sg2, lo = same ? 0 : Math.max(0, S2.th - S1.th - sg2 * (D3 - thC)), hi = same ? sg1 * (D3 - thC) - S1.th - S2.th : lo + Math.PI;
+    const guess = Math.max(0, Math.abs(c1.d) - S1.th);
+    const N = 2e3;
+    let best = null, prev2 = null;
+    for (let k = 0; k <= N; k++) {
+      const m = lo + (hi - lo) * k / N, v2 = f(m);
+      if (Number.isFinite(v2)) {
+        if (prev2 && Math.sign(prev2.v) !== Math.sign(v2)) {
+          const root = { a: prev2.m, b: m, va: prev2.v };
+          if (!best || Math.abs((root.a + root.b) / 2 - guess) < Math.abs((best.a + best.b) / 2 - guess)) best = root;
+        }
+        prev2 = { m, v: v2 };
+      } else prev2 = null;
+    }
+    if (!best) return { error: t("al.err.comp.none", { a: i + 1, b: i + 2 }) };
+    let { a, b, va } = best;
+    for (let k = 0; k < 80; k++) {
+      const m = (a + b) / 2, v2 = f(m);
+      if (Math.sign(v2) === Math.sign(va)) {
+        a = m;
+        va = v2;
+      } else b = m;
+    }
+    const q = run((a + b) / 2, true);
+    const els = q.els, recs = [];
+    const th1 = c1.ls1 > 0 ? S1.th : 0;
+    recs.push({ piIndex: i, r: r1, ccw: sg1 > 0, d: c1.d, ls1: c1.ls1 || 0, ls2: 0, lp1: c1.ls1 || 0, lp2: 0, theta1: th1, theta2: 0, tr, T1: c1.T1, T2: c1.T2, Es: (_a = c1.Es) != null ? _a : 0, Lc: q.arc1.len, ts: sta, sc: q.arc1.sta, cs: q.arc1.sta + q.arc1.len, st: q.arc1.sta + q.arc1.len, lsc });
+    recs.push({ piIndex: i + 1, r: r2, ccw: sg2 > 0, d: c2.d, ls1: 0, ls2: c2.ls2 || 0, lp1: 0, lp2: c2.ls2 || 0, theta1: 0, theta2: c2.ls2 > 0 ? S2.th : 0, tr: tr2, T1: c2.T1, T2: c2.T2, Es: (_b = c2.Es) != null ? _b : 0, Lc: q.arc2.len, ts: q.arc2.sta, sc: q.arc2.sta, cs: q.arc2.sta + q.arc2.len, st: q.s, lsc, compoundWith: i });
+    if (q.out) {
+      const so = spiralElement("out", { p1: q.end, dir1: a3, r: r2, Ls: c2.ls2, ccw: sg2 > 0, sta: q.arc2.sta + q.arc2.len, piIndex: i + 1, tr: tr2 });
+      els.push(so);
+    }
+    return { elements: els, records: recs, end: q.end, sta: q.s, error: null };
+  }
+  function spiralElement(io, { p0, dir0, p1, dir1, r, Ls, ccw: ccw2, sta, piIndex, tr = "clothoid" }) {
+    const sg = ccw2 ? 1 : -1, K = spiralConstants(r, Ls, tr), e = { type: "spiral", io, ccw: ccw2, r, Ls, Lp: Ls, tr, len: K.len, sta, piIndex, theta: K.th, delta: K.th, Xc: K.Xc, Yc: K.Yc, p: K.p, k: K.k };
+    if (io === "in") {
+      e.p0 = p0;
+      e.dir0 = dir0;
+      e.dirIn = dir0;
+      e.dir1 = dir0 + sg * K.th;
+    } else {
+      e.p1 = p1;
+      e.dir1 = dir1;
+      e.dir0 = dir1 - sg * K.th;
+      e.dirIn = e.dir0;
+    }
+    const at = (s) => spiralAt(e, s);
+    if (io === "in") e.p1 = at(e.len);
+    else e.p0 = at(0);
+    const tl = K.Xc - K.Yc / Math.tan(K.th), ts = K.Yc / Math.sin(K.th);
+    e.tanLong = tl;
+    e.tanShort = ts;
+    e.pi = io === "in" ? { x: e.p0.x + Math.cos(e.dir0) * tl, y: e.p0.y + Math.sin(e.dir0) * tl } : { x: e.p1.x - Math.cos(e.dir1) * tl, y: e.p1.y - Math.sin(e.dir1) * tl };
+    return e;
+  }
+  function spiralAt(e, s) {
+    var _a, _b;
+    const sg = e.ccw ? 1 : -1;
+    if (e.io === "cs") return linearCurvatureAt(e.p0, e.dir0, e.k1, e.k2, e.len, s);
+    if (e.io === "in") {
+      const c2 = transitionAt(e.tr, s, e.r, (_a = e.Lp) != null ? _a : e.Ls), co2 = Math.cos(e.dir0), si2 = Math.sin(e.dir0);
+      return { x: e.p0.x + c2.x * co2 - sg * c2.y * si2, y: e.p0.y + c2.x * si2 + sg * c2.y * co2, dir: e.dir0 + sg * c2.th };
+    }
+    const l = Math.max(0, e.len - s), c = transitionAt(e.tr, l, e.r, (_b = e.Lp) != null ? _b : e.Ls), db = e.dir1 + Math.PI, co = Math.cos(db), si = Math.sin(db);
+    return { x: e.p1.x + c.x * co + sg * c.y * si, y: e.p1.y + c.x * si - sg * c.y * co, dir: e.dir1 - sg * c.th };
+  }
+  function spiralNearest(e, x, y) {
+    const N = 32, P = [];
+    let k = 0, best = Infinity;
+    for (let i = 0; i <= N; i++) {
+      const q = spiralAt(e, e.len * i / N), d = __pow(q.x - x, 2) + __pow(q.y - y, 2);
+      P.push(q);
+      if (d < best) {
+        best = d;
+        k = i;
+      }
+    }
+    const g = (s2) => {
+      const q = spiralAt(e, s2);
+      return (q.x - x) * Math.cos(q.dir) + (q.y - y) * Math.sin(q.dir);
+    };
+    let lo = e.len * Math.max(0, k - 1) / N, hi = e.len * Math.min(N, k + 1) / N;
+    const glo = g(lo), ghi = g(hi);
+    let s;
+    if (glo >= 0) s = lo;
+    else if (ghi <= 0) s = hi;
+    else {
+      for (let i = 0; i < 70; i++) {
+        const m = (lo + hi) / 2;
+        if (g(m) < 0) lo = m;
+        else hi = m;
+      }
+      s = (lo + hi) / 2;
+    }
+    return __spreadValues({ s }, spiralAt(e, s));
+  }
+  var Alignment = class {
+    constructor(elements, start, errors, pis = []) {
+      this.elements = elements;
+      this.start = start;
+      this.errors = errors;
+      this.pis = pis;
+      this.curves = [];
+      this.length = elements.reduce((s, e) => s + e.len, 0);
+      this.end = start + this.length;
+    }
+    get ok() {
+      return this.elements.length > 0 && !this.errors.length;
+    }
+    elementAt(sta) {
+      const els = this.elements;
+      if (!els.length) return null;
+      for (const e of els) if (sta <= e.sta + e.len + 1e-9) return e;
+      return els[els.length - 1];
+    }
+    pointAt(sta) {
+      const e = this.elementAt(sta);
+      if (!e) return null;
+      const s = sta - e.sta;
+      if (e.type === "line") return { x: e.p0.x + Math.cos(e.dir) * s, y: e.p0.y + Math.sin(e.dir) * s, dir: e.dir };
+      if (e.type === "spiral") return spiralAt(e, Math.min(e.len, Math.max(0, s)));
+      const sw = (e.ccw ? 1 : -1) * s / e.r, a = e.a0 + sw;
+      return { x: e.c.x + Math.cos(a) * e.r, y: e.c.y + Math.sin(a) * e.r, dir: a + (e.ccw ? Math.PI / 2 : -Math.PI / 2) };
+    }
+    /** Nearest station and offset (right = +). `outside` is true when the point is beyond either end. */
+    stationOffset(x, y) {
+      let best = null;
+      for (const e of this.elements) {
+        let s, px, py, dir;
+        if (e.type === "line") {
+          const ux = Math.cos(e.dir), uy = Math.sin(e.dir);
+          s = Math.max(0, Math.min(e.len, (x - e.p0.x) * ux + (y - e.p0.y) * uy));
+          px = e.p0.x + ux * s;
+          py = e.p0.y + uy * s;
+          dir = e.dir;
+        } else if (e.type === "spiral") {
+          const q = spiralNearest(e, x, y);
+          s = q.s;
+          px = q.x;
+          py = q.y;
+          dir = q.dir;
+        } else {
+          const a = Math.atan2(y - e.c.y, x - e.c.x);
+          let sw = (a - e.a0) * (e.ccw ? 1 : -1) % TAU3;
+          if (sw < 0) sw += TAU3;
+          if (sw > e.delta) sw = sw - e.delta < TAU3 - sw ? e.delta : 0;
+          s = sw * e.r;
+          const aa2 = e.a0 + (e.ccw ? sw : -sw);
+          px = e.c.x + Math.cos(aa2) * e.r;
+          py = e.c.y + Math.sin(aa2) * e.r;
+          dir = aa2 + (e.ccw ? Math.PI / 2 : -Math.PI / 2);
+        }
+        const d = Math.hypot(x - px, y - py);
+        if (!best || d < best.d - 1e-12) {
+          const off = (x - px) * Math.sin(dir) - (y - py) * Math.cos(dir);
+          best = { d, sta: e.sta + s, off, x: px, y: py, dir };
+        }
+      }
+      if (!best) return null;
+      const along = (p, dir) => (x - p.x) * Math.cos(dir) + (y - p.y) * Math.sin(dir);
+      const p0 = this.pointAt(this.start), p1 = this.pointAt(this.end);
+      best.outside = best.sta <= this.start + 1e-9 && along(p0, p0.dir) < -1e-9 || best.sta >= this.end - 1e-9 && along(p1, p1.dir) > 1e-9;
+      return { sta: best.sta, off: best.off, x: best.x, y: best.y, outside: best.outside, dist: best.d };
+    }
+    polyline(maxSeg = Infinity, maxTurn = Math.PI / 360) {
+      const out = [];
+      for (const e of this.elements) {
+        if (!out.length) out.push({ x: e.p0.x, y: e.p0.y, sta: e.sta });
+        if (e.type === "line") {
+          out.push({ x: e.p1.x, y: e.p1.y, sta: e.sta + e.len });
+          continue;
+        }
+        const n = Math.max(1, Math.ceil(e.delta / maxTurn), e.type === "spiral" ? 4 : 1, Number.isFinite(maxSeg) ? Math.ceil(e.len / maxSeg) : 1);
+        for (let k = 1; k <= n; k++) {
+          const s = e.sta + e.len * k / n;
+          const p = this.pointAt(s);
+          out.push({ x: p.x, y: p.y, sta: s });
+        }
+      }
+      return out;
+    }
+    ticks(step) {
+      if (!(step > 0) || !this.elements.length) return [];
+      const out = [];
+      const k0 = Math.ceil(this.start / step - 1e-9), k1 = Math.floor(this.end / step + 1e-9);
+      if (k1 - k0 > 2e4) return [];
+      for (let k = k0; k <= k1; k++) {
+        const sta = k * step;
+        const p = this.pointAt(sta);
+        out.push(__spreadValues({ sta }, p));
+      }
+      return out;
+    }
+    /** Key stations: start, TS / SC / CS / ST of a curve with spirals, PC / PT of a plain one, end (for labels and tables). */
+    keyStations() {
+      const out = [{ sta: this.start, kind: "Start" }];
+      for (const c of this.curves || []) {
+        if (c.ls1 || c.ls2) out.push({ sta: c.ts, kind: c.ls1 ? "TS" : "PC" }, ...c.ls1 ? [{ sta: c.sc, kind: "SC" }] : [], ...c.ls2 ? [{ sta: c.cs, kind: "CS" }] : [], { sta: c.st, kind: c.ls2 ? "ST" : "PT" });
+        else out.push({ sta: c.ts, kind: "PC" }, { sta: c.st, kind: "PT" });
+      }
+      out.push({ sta: this.end, kind: "End" });
+      return out;
+    }
+    /** The elements with each spiral cut into straight pieces no more than `maxTurn` of turn apiece (lines and arcs as they are). */
+    pieces(maxTurn = Math.PI / 720) {
+      if (this._pieces && this._pieces.maxTurn === maxTurn) return this._pieces.list;
+      const list2 = [];
+      for (const e of this.elements) {
+        if (e.type !== "spiral") {
+          list2.push(e);
+          continue;
+        }
+        const n = Math.max(4, Math.ceil(e.delta / maxTurn));
+        let q = this.pointAt(e.sta);
+        for (let k = 1; k <= n; k++) {
+          const sta = e.sta + e.len * k / n, p = this.pointAt(sta), len2 = Math.hypot(p.x - q.x, p.y - q.y);
+          list2.push({ type: "line", p0: { x: q.x, y: q.y }, p1: { x: p.x, y: p.y }, dir: Math.atan2(p.y - q.y, p.x - q.x), sta: sta - e.len / n, len: e.len / n, chordLen: len2 });
+          q = p;
+        }
+      }
+      this._pieces = { maxTurn, list: list2 };
+      return list2;
+    }
+  };
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/alignment-from-line.js
   var MAX_SEGMENTS = 5e3;
@@ -8980,7 +8981,7 @@ var civil = (() => {
       const record = (m, v2) => {
         if (m) deltas.push((v2 - m.value) / m.rounding);
       };
-      const xy2 = (p, q) => {
+      const xy3 = (p, q) => {
         if (p) {
           record(p.x, q == null ? void 0 : q.x);
           record(p.y, q == null ? void 0 : q.y);
@@ -8991,10 +8992,10 @@ var civil = (() => {
       for (const [i, e] of source.entries()) {
         const g = geo2.elements[i];
         if (e.kind !== g.type || g.type !== "line" && e.rot && e.rot !== (g.ccw ? "ccw" : "cw")) return { score: Infinity, offsets };
-        xy2(e.start, g.p0);
-        xy2(e.end, g.p1);
-        xy2(e.center, g.c);
-        xy2(e.pi, g.pi);
+        xy3(e.start, g.p0);
+        xy3(e.end, g.p1);
+        xy3(e.center, g.c);
+        xy3(e.pi, g.pi);
         record(e.station, g.sta);
         record(e.length, g.len);
         for (const radius of e.radii) record(radius, g.r);
@@ -9080,7 +9081,7 @@ var civil = (() => {
       }
       const inverse = system.map((row) => row.slice(size, 2 * size));
       const rows = deltas.map((_, i) => columns.map((col) => col[i]));
-      const directions = rows.map((row) => {
+      const directions2 = rows.map((row) => {
         const vector = inverse.map((col) => dot3(col, row));
         const scale2 = dot3(row, vector);
         return scale2 > 0 ? vector.map((v2) => v2 / scale2) : null;
@@ -9088,7 +9089,7 @@ var civil = (() => {
       const change = offsets.map(() => 0), linear = deltas.slice();
       for (let sweep = 0; sweep < 450; sweep++) {
         const index = linear.reduce((worst, v2, i) => Math.abs(v2) > Math.abs(linear[worst]) ? i : worst, 0);
-        const error = linear[index], direction = directions[index];
+        const error = linear[index], direction = directions2[index];
         if (Math.abs(error) <= 0.997 || !direction) break;
         const amount = 1.6 * (Math.sign(error) * 0.996 - error);
         direction.forEach((v2, i) => {
@@ -9582,7 +9583,7 @@ var civil = (() => {
     r.report.flatPoints = extra.length;
     return { surface: r.surface, report: r.report, extra, thinned };
   }
-  function groundFromContours(lines, { interval = 0, base = 0, simplify = 0, dropCrossing = false, fixFlat = interval > 0, boundary = null, maxEdge = 0, extraPoints = [] } = {}) {
+  function groundFromContours(lines, { interval = 0, base = 0, simplify: simplify3 = 0, dropCrossing = false, fixFlat = interval > 0, boundary = null, maxEdge = 0, extraPoints = [] } = {}) {
     const issues = checkContours(lines, { interval, base });
     const bad = new Set(issues.filter((i) => i.code === "short" || i.code === "noz").map((i) => i.a));
     for (const i of issues) if (i.code === "duplicate") bad.add(i.a);
@@ -9609,7 +9610,7 @@ var civil = (() => {
         dropped.push(i);
         return;
       }
-      const z = levelOf(l), pts = simplifyLine(closedPts(l), simplify).map((p) => ({ x: p.x, y: p.y, z }));
+      const z = levelOf(l), pts = simplifyLine(closedPts(l), simplify3).map((p) => ({ x: p.x, y: p.y, z }));
       breaklines.push({ name: l.name || "contour " + (i + 1), pts });
       used.push(i);
     });
@@ -9617,14 +9618,1302 @@ var civil = (() => {
     return { surface: g.surface, report: g.report, issues, breaklines, used, dropped, extra: g.extra };
   }
 
-  // vendor/civilcraft/host.js
+  // vendor/civilcraft/ground.js
   var U = "m";
-  var EPS = 3e-3;
   var xyz = (p) => [p.x, p.y, p.z];
+  var xy2 = (p) => ({ x: p[0], y: p[1] });
   var P3 = (a) => ({ x: a[0], y: a[1], z: a[2] });
   var faces = (pts, tris) => surfaceFromFaces({ pts: pts.map(P3), faces: tris }).surface;
-  var count = 0;
   var grounds = /* @__PURE__ */ new Map();
+  var alignmentOf = (r) => buildAlignment({ pis: r.pis, start: Number(r.start) || 0 });
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/swept-envelope.js
+  var sorted = (a) => a.sort((p, q) => p[0] - q[0]);
+  function sweptEnvelope(polys, opts = {}) {
+    const P = (polys || []).filter((p) => Array.isArray(p) && p.length >= 3);
+    if (!P.length) return { loops: [], area: 0, cell: 0, cells: 0, error: 0 };
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, narrow = Infinity;
+    for (const p of P) {
+      let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+      for (const q of p) {
+        if (q.x < a) a = q.x;
+        if (q.x > b) b = q.x;
+        if (q.y < c) c = q.y;
+        if (q.y > d) d = q.y;
+      }
+      minX = Math.min(minX, a);
+      maxX = Math.max(maxX, b);
+      minY = Math.min(minY, c);
+      maxY = Math.max(maxY, d);
+      narrow = Math.min(narrow, Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y), Math.hypot(p[2].x - p[1].x, p[2].y - p[1].y));
+    }
+    const maxRuns = opts.maxRuns > 0 ? opts.maxRuns : 6e6;
+    let h = opts.cell > 0 ? opts.cell : (opts.tol > 0 ? opts.tol : Math.min(0.1, Math.max(narrow, 1e-6) * 0.04)) / 2.2;
+    const rowsOf = (hh) => {
+      let n = 0;
+      for (const p of P) {
+        let a = Infinity, b = -Infinity;
+        for (const q of p) {
+          if (q.y < a) a = q.y;
+          if (q.y > b) b = q.y;
+        }
+        n += Math.ceil((b - a) / hh) + 1;
+      }
+      return n;
+    };
+    while (rowsOf(h) > maxRuns) h *= 1.5;
+    const x0 = minX - h, y0 = minY - h;
+    const rows = /* @__PURE__ */ new Map();
+    for (const p of P) {
+      let a = Infinity, b = -Infinity;
+      for (const q of p) {
+        if (q.y < a) a = q.y;
+        if (q.y > b) b = q.y;
+      }
+      const j0 = Math.ceil((a - y0) / h - 0.5), j1 = Math.floor((b - y0) / h - 0.5);
+      for (let j = j0; j <= j1; j++) {
+        const yc = y0 + (j + 0.5) * h, xs = [];
+        for (let k = 0; k < p.length; k++) {
+          const u4 = p[k], w = p[(k + 1) % p.length];
+          if (u4.y <= yc !== w.y <= yc) xs.push(u4.x + (yc - u4.y) * (w.x - u4.x) / (w.y - u4.y));
+        }
+        if (xs.length < 2) continue;
+        xs.sort((m, o) => m - o);
+        for (let k = 0; k + 1 < xs.length; k += 2) {
+          const i0 = Math.ceil((xs[k] - x0) / h - 0.5), i1 = Math.floor((xs[k + 1] - x0) / h - 0.5);
+          if (i1 < i0) continue;
+          let r = rows.get(j);
+          if (!r) rows.set(j, r = []);
+          r.push([i0, i1 + 1]);
+        }
+      }
+    }
+    let cells = 0;
+    for (const [j, r] of rows) {
+      sorted(r);
+      const m = [r[0].slice()];
+      for (let k = 1; k < r.length; k++) {
+        const l = m[m.length - 1];
+        if (r[k][0] <= l[1]) {
+          if (r[k][1] > l[1]) l[1] = r[k][1];
+        } else m.push(r[k].slice());
+      }
+      rows.set(j, m);
+      for (const x of m) cells += x[1] - x[0];
+    }
+    const out = /* @__PURE__ */ new Map();
+    const key = (i, j) => i * 4294967296 + (j + 2147483648);
+    const add = (ai, aj, bi, bj) => {
+      const k = key(ai, aj);
+      const l = out.get(k);
+      if (l) l.push([bi, bj]);
+      else out.set(k, [[bi, bj]]);
+    };
+    const uncovered = (a, b, other) => {
+      const res = [];
+      let c = a;
+      for (const [s, e] of other || []) {
+        if (e <= c) continue;
+        if (s >= b) break;
+        if (s > c) res.push([c, s]);
+        c = Math.max(c, e);
+        if (c >= b) break;
+      }
+      if (c < b) res.push([c, b]);
+      return res;
+    };
+    for (const [j, r] of rows) {
+      for (const [a, b] of r) {
+        add(a, j + 1, a, j);
+        add(b, j, b, j + 1);
+        for (const [s, e] of uncovered(a, b, rows.get(j - 1))) add(s, j, e, j);
+        for (const [s, e] of uncovered(a, b, rows.get(j + 1))) add(e, j + 1, s, j + 1);
+      }
+    }
+    const loops = [];
+    for (const [k0, list2] of out) {
+      while (list2.length) {
+        const si = Math.floor(k0 / 4294967296), sj = k0 - si * 4294967296 - 2147483648;
+        const loop = [[si, sj]];
+        let cur = list2.pop(), prev2 = [si, sj];
+        while (!(cur[0] === si && cur[1] === sj)) {
+          loop.push(cur);
+          const l2 = out.get(key(cur[0], cur[1]));
+          if (!l2 || !l2.length) break;
+          let pick = 0;
+          if (l2.length > 1) {
+            const dx = cur[0] - prev2[0], dy = cur[1] - prev2[1];
+            pick = l2.findIndex((q) => (q[0] - cur[0]) * -dy + (q[1] - cur[1]) * dx > 0);
+            if (pick < 0) pick = 0;
+          }
+          prev2 = cur;
+          cur = l2.splice(pick, 1)[0];
+        }
+        if (loop.length >= 4) loops.push(loop);
+      }
+    }
+    const tolS = h * 1.5;
+    const result = loops.map((L) => simplify(dropCollinear(L).map(([i, j]) => ({ x: x0 + i * h, y: y0 + j * h })), tolS));
+    return { loops: result, area: cells * h * h, cell: h, cells, error: h * Math.SQRT1_2 + tolS };
+  }
+  function dropCollinear(L) {
+    const n = L.length, o = [];
+    for (let i = 0; i < n; i++) {
+      const a = L[(i + n - 1) % n], b = L[i], c = L[(i + 1) % n];
+      if ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) !== 0) o.push(b);
+    }
+    return o.length >= 3 ? o : L;
+  }
+  function simplify(P, tol) {
+    if (P.length < 8) return P;
+    const keep = new Uint8Array(P.length);
+    let b = 0, best = -1;
+    for (let i = 0; i < P.length; i++) {
+      const d = __pow(P[i].x - P[0].x, 2) + __pow(P[i].y - P[0].y, 2);
+      if (d > best) {
+        best = d;
+        b = i;
+      }
+    }
+    keep[0] = keep[b] = 1;
+    const stack = [[0, b], [b, P.length]];
+    while (stack.length) {
+      const [i, j] = stack.pop();
+      const p = P[i], q = P[j % P.length], dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1;
+      let far = -1, fd = tol;
+      for (let k = i + 1; k < j; k++) {
+        const d = Math.abs((P[k].x - p.x) * dy - (P[k].y - p.y) * dx) / L;
+        if (d > fd) {
+          fd = d;
+          far = k;
+        }
+      }
+      if (far >= 0) {
+        keep[far] = 1;
+        stack.push([i, far], [far, j]);
+      }
+    }
+    return P.filter((_, i) => keep[i]);
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/featureline.js
+  var fin11 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var okBulge = (b) => fin11(b) && b !== 0 && Math.abs(b) < 100 ? b : 0;
+  function arcOf2(a, b, bulge) {
+    const bb2 = okBulge(bulge), dx = b.x - a.x, dy = b.y - a.y, c = Math.hypot(dx, dy);
+    if (!bb2 || !(c > 1e-12)) return null;
+    const k = (1 - bb2 * bb2) / (4 * bb2);
+    const cx = (a.x + b.x) / 2 - k * dy, cy = (a.y + b.y) / 2 + k * dx;
+    const r = c * (1 + bb2 * bb2) / (4 * Math.abs(bb2)), sweep = 4 * Math.atan(bb2);
+    return { cx, cy, r, a0: Math.atan2(a.y - cy, a.x - cx), sweep, L: r * Math.abs(sweep) };
+  }
+  function pointOnSeg(a, b, bulge, u4) {
+    const A = arcOf2(a, b, bulge);
+    if (!A) return { x: a.x + (b.x - a.x) * u4, y: a.y + (b.y - a.y) * u4, dir: Math.atan2(b.y - a.y, b.x - a.x) };
+    const th = A.a0 + A.sweep * u4;
+    return { x: A.cx + A.r * Math.cos(th), y: A.cy + A.r * Math.sin(th), dir: th + (A.sweep > 0 ? Math.PI / 2 : -Math.PI / 2) };
+  }
+  var TAU5 = Math.PI * 2;
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/swept.js
+  var fin12 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var D2R = Math.PI / 180;
+  var MAX_TRAILERS = 3;
+  function VEHICLES(units = "ft") {
+    const ft = [
+      { key: "car", name: t("sw.v.car"), width: 7, front: 3, wheelbase: 11, rear: 5, track: 6, maxSteer: 35, trailers: [] },
+      { key: "su", name: t("sw.v.su"), width: 8, front: 4, wheelbase: 20, rear: 6, track: 6.8, maxSteer: 35, trailers: [] },
+      { key: "bus", name: t("sw.v.bus"), width: 8.5, front: 7, wheelbase: 25, rear: 8, track: 7, maxSteer: 40, trailers: [] },
+      {
+        key: "semi",
+        name: t("sw.v.semi"),
+        width: 8.5,
+        front: 4,
+        wheelbase: 19,
+        rear: 2,
+        track: 7,
+        maxSteer: 30,
+        trailers: [{ hitch: 0, wheelbase: 41, front: 3, rear: 8, width: 8.5, track: 7, maxArticulation: 70 }]
+      },
+      {
+        key: "cartrailer",
+        name: t("sw.v.cartrailer"),
+        width: 7,
+        front: 3,
+        wheelbase: 11,
+        rear: 5,
+        track: 6,
+        maxSteer: 35,
+        trailers: [{ hitch: 5, wheelbase: 12, front: 4, rear: 3, width: 7, track: 6, maxArticulation: 80 }]
+      }
+    ];
+    if (units !== "m") return ft;
+    const k = 0.3048, r = (v2) => Math.round(v2 * k * 100) / 100;
+    return ft.map((v2) => __spreadProps(__spreadValues({}, v2), {
+      width: r(v2.width),
+      front: r(v2.front),
+      wheelbase: r(v2.wheelbase),
+      rear: r(v2.rear),
+      track: r(v2.track),
+      trailers: v2.trailers.map((tr) => __spreadProps(__spreadValues({}, tr), { hitch: r(tr.hitch), wheelbase: r(tr.wheelbase), front: r(tr.front), rear: r(tr.rear), width: r(tr.width), track: r(tr.track) }))
+    }));
+  }
+  function cleanVehicle(o, units = "ft") {
+    var _a;
+    if (!o || typeof o !== "object") return null;
+    const big = units === "m" ? 60 : 200;
+    const len2 = (v3, min = 0) => fin12(v3) && v3 >= min && v3 < big ? v3 : null;
+    const v2 = { name: String((_a = o.name) != null ? _a : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80), width: len2(o.width, 1e-6), front: len2(o.front), wheelbase: len2(o.wheelbase, 1e-6), rear: len2(o.rear), track: len2(o.track, 0), maxSteer: fin12(o.maxSteer) && o.maxSteer > 0 && o.maxSteer < 89 ? o.maxSteer : null, trailers: [] };
+    if ([v2.width, v2.front, v2.wheelbase, v2.rear, v2.track, v2.maxSteer].some((x) => x === null)) return null;
+    v2.track = Math.min(v2.track, v2.width);
+    for (const t0 of (Array.isArray(o.trailers) ? o.trailers : []).slice(0, MAX_TRAILERS)) {
+      const tr = {
+        hitch: fin12(t0 == null ? void 0 : t0.hitch) && Math.abs(t0.hitch) < big ? t0.hitch : null,
+        wheelbase: len2(t0 == null ? void 0 : t0.wheelbase, 1e-6),
+        front: len2(t0 == null ? void 0 : t0.front),
+        rear: len2(t0 == null ? void 0 : t0.rear),
+        width: len2(t0 == null ? void 0 : t0.width, 1e-6),
+        track: len2(t0 == null ? void 0 : t0.track, 0),
+        maxArticulation: fin12(t0 == null ? void 0 : t0.maxArticulation) && t0.maxArticulation > 0 && t0.maxArticulation <= 180 ? t0.maxArticulation : null
+      };
+      if (Object.values(tr).some((x) => x === null)) return null;
+      tr.track = Math.min(tr.track, tr.width);
+      v2.trailers.push(tr);
+    }
+    return v2;
+  }
+  var unitDims = (v2) => [
+    { L: v2.wheelbase, front: v2.front, rear: v2.rear, width: v2.width, track: v2.track, steer: true },
+    ...v2.trailers.map((tr) => ({ L: tr.wheelbase, front: tr.front, rear: tr.rear, width: tr.width, track: tr.track, hitch: tr.hitch, maxArt: tr.maxArticulation }))
+  ];
+  function tractrix(F, A, B2, L) {
+    const dx = B2.x - A.x, dy = B2.y - A.y, d = Math.hypot(dx, dy);
+    if (d < 1e-15) return F;
+    const wx = dx / d, wy = dy / d;
+    const bx = F.x - A.x, by = F.y - A.y, bl = Math.hypot(bx, by) || 1;
+    const cosA = -(bx * wx + by * wy) / bl, sinA = (bx * wy - by * wx) / bl;
+    let a = Math.atan2(sinA, cosA);
+    const k = Math.exp(-d / L);
+    if (Math.abs(Math.abs(a) - Math.PI) < 1e-12) a = Math.sign(a || 1) * (Math.PI - 1e-9);
+    const a1 = 2 * Math.atan(Math.tan(a / 2) * k);
+    const c = Math.cos(a1), s = Math.sin(a1);
+    return { x: B2.x + L * (-wx * c + wy * s), y: B2.y + L * (-wy * c - wx * s) };
+  }
+  var angDiff = (a, b) => {
+    let d = a - b;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    return d;
+  };
+  function simulate(vehicle, path, { mode = "forward", step = null } = {}) {
+    const v2 = vehicle, U2 = unitDims(v2), n = U2.length;
+    const P = (path || []).filter((p) => p && fin12(p.x) && fin12(p.y));
+    const segs = [];
+    for (let i = 1; i < P.length; i++) {
+      const a = P[i - 1], b = P[i], A = arcOf2(a, b, a.b), L = A ? A.L : Math.hypot(b.x - a.x, b.y - a.y);
+      if (L > 1e-12) segs.push({ a, b, L });
+    }
+    const total = segs.reduce((m, q) => m + q.L, 0);
+    const problems = [];
+    if (!segs.length) return { frames: [], wheels: [], corners: [], maxSteer: 0, maxArt: [], problems: [{ kind: "short", s: 0, value: 0, limit: 0 }], length: 0, mode };
+    const ds = step > 0 ? step : Math.max(1e-3, Math.min(v2.wheelbase, ...v2.trailers.map((tr) => tr.wheelbase)) / 40);
+    const walk = [__spreadProps(__spreadValues({}, pointOnSeg(segs[0].a, segs[0].b, segs[0].a.b, 0)), { s: 0 })];
+    let s = 0;
+    for (const q of segs) {
+      const k = Math.max(1, Math.ceil(q.L / ds));
+      for (let j = 1; j <= k; j++) walk.push(__spreadProps(__spreadValues({}, pointOnSeg(q.a, q.b, q.a.b, j / k)), { s: s + q.L * j / k }));
+      s += q.L;
+    }
+    const t0 = walk[0].dir, pts = [walk[0]];
+    const units = [];
+    if (mode === "forward") {
+      let lead = { x: pts[0].x, y: pts[0].y }, th = t0;
+      for (let i = 0; i < n; i++) {
+        const r = { x: lead.x - U2[i].L * Math.cos(th), y: lead.y - U2[i].L * Math.sin(th) };
+        units.push(__spreadProps(__spreadValues({}, r), { th }));
+        if (i + 1 < n) lead = { x: r.x - U2[i + 1].hitch * Math.cos(th), y: r.y - U2[i + 1].hitch * Math.sin(th) };
+      }
+    } else {
+      const th = t0 + Math.PI;
+      let r = { x: pts[0].x, y: pts[0].y };
+      for (let i = n - 1; i >= 0; i--) {
+        units[i] = __spreadProps(__spreadValues({}, r), { th });
+        if (i > 0) {
+          const h = { x: r.x + U2[i].L * Math.cos(th), y: r.y + U2[i].L * Math.sin(th) };
+          r = { x: h.x + U2[i].hitch * Math.cos(th), y: h.y + U2[i].hitch * Math.sin(th) };
+        }
+      }
+    }
+    const frames = [];
+    const rec = (sNow, steer) => frames.push({ s: sNow, units: units.map((u4) => __spreadValues({}, u4)), steer: steer / D2R, art: units.slice(1).map((u4, i) => angDiff(units[i].th, u4.th) / D2R) });
+    rec(0, 0);
+    let maxSteer = 0;
+    const maxArt = new Array(n - 1).fill(0);
+    const said = { steer: false, art: new Array(n - 1).fill(false), hitch: false };
+    for (let k = 1; k < walk.length; k++) {
+      const A = walk[k - 1], B2 = walk[k];
+      let steer = 0;
+      const prev0 = __spreadValues({}, units[0]);
+      if (mode === "forward") {
+        const r0 = tractrix(units[0], A, B2, U2[0].L);
+        const th0 = Math.atan2(B2.y - r0.y, B2.x - r0.x);
+        let hOld = null, hNew = null;
+        const before = units.map((u4) => __spreadValues({}, u4));
+        units[0] = __spreadProps(__spreadValues({}, r0), { th: th0 });
+        for (let i = 1; i < n; i++) {
+          const c = U2[i].hitch, p = before[i - 1], q = units[i - 1];
+          hOld = { x: p.x - c * Math.cos(p.th), y: p.y - c * Math.sin(p.th) };
+          hNew = { x: q.x - c * Math.cos(q.th), y: q.y - c * Math.sin(q.th) };
+          const r = tractrix(before[i], hOld, hNew, U2[i].L);
+          units[i] = __spreadProps(__spreadValues({}, r), { th: Math.atan2(hNew.y - r.y, hNew.x - r.x) });
+        }
+      } else {
+        const before = units.map((u4) => __spreadValues({}, u4));
+        units[n - 1] = { x: B2.x, y: B2.y, th: B2.dir + Math.PI };
+        for (let i = n - 1; i > 0; i--) {
+          const L = U2[i].L, c = U2[i].hitch, p = before[i], q = units[i];
+          const hOld = { x: p.x + L * Math.cos(p.th), y: p.y + L * Math.sin(p.th) }, hNew = { x: q.x + L * Math.cos(q.th), y: q.y + L * Math.sin(q.th) };
+          let r, th;
+          if (c < -1e-6 && !said.hitch) {
+            problems.push({ kind: "hitch", unit: i, s: B2.s, value: c, limit: 0 });
+            said.hitch = true;
+          }
+          if (c < 1e-6) {
+            r = hNew;
+            th = Math.hypot(hNew.x - hOld.x, hNew.y - hOld.y) > 1e-12 ? Math.atan2(hOld.y - hNew.y, hOld.x - hNew.x) : before[i - 1].th;
+          } else {
+            r = tractrix(before[i - 1], hOld, hNew, c);
+            th = Math.atan2(r.y - hNew.y, r.x - hNew.x);
+          }
+          units[i - 1] = __spreadProps(__spreadValues({}, r), { th });
+        }
+      }
+      {
+        const q = units[0], dl = Math.hypot(q.x - prev0.x, q.y - prev0.y), along = (q.x - prev0.x) * Math.cos(q.th) + (q.y - prev0.y) * Math.sin(q.th);
+        if (dl > 1e-12) steer = Math.atan(U2[0].L * angDiff(q.th, prev0.th) / (along < 0 ? -dl : dl));
+      }
+      const sd = Math.abs(steer) / D2R;
+      if (sd > maxSteer) maxSteer = sd;
+      if (sd > v2.maxSteer + 1e-9 && !said.steer) {
+        problems.push({ kind: "steer", s: B2.s, value: sd, limit: v2.maxSteer });
+        said.steer = true;
+      }
+      rec(B2.s, steer);
+      const fr = frames[frames.length - 1];
+      fr.art.forEach((a, i) => {
+        const x = Math.abs(a);
+        if (x > maxArt[i]) maxArt[i] = x;
+        if (x > U2[i + 1].maxArt + 1e-9 && !said.art[i]) {
+          problems.push({ kind: "articulation", unit: i + 1, s: B2.s, value: x, limit: U2[i + 1].maxArt });
+          said.art[i] = true;
+        }
+      });
+    }
+    const wheels = [], corners = [];
+    for (let i = 0; i < n; i++) {
+      const u4 = U2[i], axles = i === 0 ? [0, u4.L] : [0];
+      for (const ax of axles) for (const side of [-1, 1]) wheels.push(frames.map((f) => {
+        const q = f.units[i], c = Math.cos(q.th), sn = Math.sin(q.th);
+        return { x: q.x + ax * c - side * (u4.track / 2) * sn, y: q.y + ax * sn + side * (u4.track / 2) * c };
+      }));
+      for (let k = 0; k < 4; k++) corners.push(frames.map((f) => bodyOutline(v2, f, i)[k]));
+    }
+    return { frames, wheels, corners, maxSteer, maxArt, problems, length: total, mode };
+  }
+  function bodyOutline(v2, frame, i) {
+    const u4 = unitDims(v2)[i], q = frame.units[i], c = Math.cos(q.th), s = Math.sin(q.th);
+    const back = -u4.rear, fwd = i === 0 ? u4.L + u4.front : u4.L + u4.front;
+    return [[back, -u4.width / 2], [fwd, -u4.width / 2], [fwd, u4.width / 2], [back, u4.width / 2]].map(([a, b]) => ({ x: q.x + a * c - b * s, y: q.y + a * s + b * c }));
+  }
+  function envelope(sim, v2, opts = {}) {
+    if (!opts.grid) {
+      if (!sim.frames.length) return { loops: [], area: 0, cell: 0, cells: 0 };
+      const n = 1 + v2.trailers.length, polys = [];
+      for (const f of sim.frames) for (let i = 0; i < n; i++) polys.push(bodyOutline(v2, f, i));
+      return sweptEnvelope(polys, { cell: opts.cell || null, tol: opts.tol || null });
+    }
+    return envelopeGrid(sim, v2, opts);
+  }
+  function envelopeGrid(sim, v2, { cell = null, maxCells = 4e6 } = {}) {
+    if (!sim.frames.length) return { loops: [], area: 0, cell: 0, cells: 0 };
+    const n = 1 + v2.trailers.length;
+    const polys = [];
+    for (const f of sim.frames) for (let i = 0; i < n; i++) polys.push(bodyOutline(v2, f, i));
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const P of polys) for (const p of P) {
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x);
+      maxY = Math.max(maxY, p.y);
+    }
+    let h = cell > 0 ? cell : Math.min(v2.width, ...v2.trailers.map((tr) => tr.width)) / 40;
+    while (((maxX - minX) / h + 3) * ((maxY - minY) / h + 3) > maxCells) h *= 1.5;
+    const W = Math.ceil((maxX - minX) / h) + 3, H = Math.ceil((maxY - minY) / h) + 3, x0 = minX - h, y0 = minY - h;
+    const g = new Uint8Array(W * H);
+    for (const P of polys) {
+      let a = Infinity, b = -Infinity;
+      for (const p of P) {
+        a = Math.min(a, p.y);
+        b = Math.max(b, p.y);
+      }
+      const j0 = Math.max(0, Math.ceil((a - y0) / h - 0.5)), j1 = Math.min(H - 1, Math.floor((b - y0) / h - 0.5));
+      for (let j = j0; j <= j1; j++) {
+        const yc = y0 + (j + 0.5) * h, xs = [];
+        for (let k = 0; k < 4; k++) {
+          const p = P[k], q = P[(k + 1) % 4];
+          if (p.y <= yc !== q.y <= yc) xs.push(p.x + (yc - p.y) * (q.x - p.x) / (q.y - p.y));
+        }
+        if (xs.length < 2) continue;
+        xs.sort((m, o) => m - o);
+        const i0 = Math.max(0, Math.ceil((xs[0] - x0) / h - 0.5)), i1 = Math.min(W - 1, Math.floor((xs[xs.length - 1] - x0) / h - 0.5));
+        for (let i = i0; i <= i1; i++) g[j * W + i] = 1;
+      }
+    }
+    let cells = 0;
+    for (let i = 0; i < g.length; i++) cells += g[i];
+    const loops = traceLoops(g, W, H).map((L) => simplify2(L.map(([i, j]) => ({ x: x0 + i * h, y: y0 + j * h })), h * 0.5));
+    return { loops, area: cells * h * h, cell: h, cells };
+  }
+  function traceLoops(g, W, H) {
+    const at = (i, j) => i >= 0 && j >= 0 && i < W && j < H ? g[j * W + i] : 0;
+    const out = /* @__PURE__ */ new Map();
+    const add = (a, b) => {
+      const k = a[0] * (H + 1) + a[1];
+      if (!out.has(k)) out.set(k, []);
+      out.get(k).push(b);
+    };
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      if (!at(i, j)) continue;
+      if (!at(i, j - 1)) add([i, j], [i + 1, j]);
+      if (!at(i + 1, j)) add([i + 1, j], [i + 1, j + 1]);
+      if (!at(i, j + 1)) add([i + 1, j + 1], [i, j + 1]);
+      if (!at(i - 1, j)) add([i, j + 1], [i, j]);
+    }
+    const loops = [];
+    for (const [k0, list2] of out) {
+      while (list2.length) {
+        const start = [Math.floor(k0 / (H + 1)), k0 % (H + 1)], loop = [start];
+        let cur = list2.pop(), prev2 = start;
+        while (!(cur[0] === start[0] && cur[1] === start[1])) {
+          loop.push(cur);
+          const l2 = out.get(cur[0] * (H + 1) + cur[1]);
+          if (!l2 || !l2.length) break;
+          let pick = 0;
+          if (l2.length > 1) {
+            const dx = cur[0] - prev2[0], dy = cur[1] - prev2[1];
+            pick = l2.findIndex((q) => (q[0] - cur[0]) * -dy + (q[1] - cur[1]) * dx > 0);
+            if (pick < 0) pick = 0;
+          }
+          prev2 = cur;
+          cur = l2.splice(pick, 1)[0];
+        }
+        if (loop.length >= 4) loops.push(loop);
+      }
+    }
+    return loops;
+  }
+  function simplify2(P, tol) {
+    if (P.length < 8) return P;
+    const keep = new Uint8Array(P.length);
+    let a = 0, b = 0, best = -1;
+    for (let i = 0; i < P.length; i++) {
+      const d = __pow(P[i].x - P[0].x, 2) + __pow(P[i].y - P[0].y, 2);
+      if (d > best) {
+        best = d;
+        b = i;
+      }
+    }
+    keep[a] = keep[b] = 1;
+    const stack = [[a, b], [b, P.length]];
+    while (stack.length) {
+      const [i, j] = stack.pop();
+      const p = P[i], q = P[j % P.length], dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1;
+      let far = -1, fd = tol;
+      for (let k = i + 1; k < j; k++) {
+        const d = Math.abs((P[k].x - p.x) * dy - (P[k].y - p.y) * dx) / L;
+        if (d > fd) {
+          fd = d;
+          far = k;
+        }
+      }
+      if (far >= 0) {
+        keep[far] = 1;
+        stack.push([i, far], [far, j]);
+      }
+    }
+    return P.filter((_, i) => keep[i]);
+  }
+  function alignmentPath(al) {
+    var _a;
+    if (!((_a = al == null ? void 0 : al.elements) == null ? void 0 : _a.length)) return [];
+    const out = [];
+    for (const e2 of al.pieces()) {
+      out.push(e2.type === "arc" ? { x: e2.p0.x, y: e2.p0.y, b: (e2.ccw ? 1 : -1) * Math.tan(e2.delta / 4) } : { x: e2.p0.x, y: e2.p0.y });
+    }
+    const e = al.pieces()[al.pieces().length - 1];
+    out.push({ x: e.p1.x, y: e.p1.y });
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/offset-alignment.js
+  var fin13 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var GX2 = [-0.9602898564975363, -0.7966664774136267, -0.525532409916329, -0.1834346424956498, 0.1834346424956498, 0.525532409916329, 0.7966664774136267, 0.9602898564975363];
+  var GW2 = [0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.362683783378362, 0.362683783378362, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763];
+  function gauss2(f, a, b, panels = 8) {
+    let s = 0;
+    const h = (b - a) / panels;
+    for (let p = 0; p < panels; p++) {
+      const m = a + h * (p + 0.5);
+      for (let k = 0; k < 8; k++) s += GW2[k] * f(m + h / 2 * GX2[k]);
+    }
+    return s * h / 2;
+  }
+  function kappaEl(al, e, psta) {
+    var _a;
+    if (!e || e.type === "line") return 0;
+    if (e.type === "arc") return (e.ccw ? 1 : -1) / e.r;
+    const sg = e.ccw ? 1 : -1, s = Math.min(e.len, Math.max(0, psta - e.sta));
+    if (e.io === "cs") return e.k1 + (e.k2 - e.k1) * s / e.len;
+    if (e.tr === "cubic") {
+      const h = e.len * 1e-4, c = Math.min(e.len - h, Math.max(h, s));
+      return (al.pointAt(e.sta + c + h).dir - al.pointAt(e.sta + c - h).dir) / (2 * h);
+    }
+    const Ls = (_a = e.Lp) != null ? _a : e.Ls, u4 = e.io === "in" ? s / Ls : (e.len - s) / Ls;
+    return sg * transitionShape(e.tr).f(Math.min(1, Math.max(0, u4))) / e.r;
+  }
+  function expand(hz, errors) {
+    const E = [];
+    hz.forEach((q, i) => {
+      if (i > 0 && q.widen > 0) {
+        E.push({ s: q.sta, o: hz[i - 1].off, tr: "taper" });
+        E.push({ s: q.sta + q.widen, o: q.off, tr: q.tr || "taper" });
+      } else E.push({ s: q.sta, o: q.off, tr: i === 0 ? "taper" : q.tr || "taper" });
+    });
+    const out = [];
+    for (const e of E) {
+      const last = out[out.length - 1];
+      if (last && e.s < last.s - 1e-9) {
+        errors.push(t("oa.err.order", { sta: last.s }));
+        continue;
+      }
+      if (last && e.s - last.s < 1e-9) {
+        if (Math.abs(e.o - last.o) > 1e-12) errors.push(t("oa.err.same", { sta: last.s }));
+        continue;
+      }
+      out.push(e);
+    }
+    return out;
+  }
+  var OffsetAlignment = class {
+    constructor(rec, al, prof) {
+      this.rec = rec;
+      this.id = rec.id;
+      this.name = rec.name;
+      this.parent = rec.parent;
+      this.errors = [];
+      this.al = al;
+      this.pp = prof && prof.ok ? prof : null;
+      this.pieces = [];
+      this.length = 0;
+      this.S0 = 0;
+      this.S1 = 0;
+      this.start = 0;
+      this.end = 0;
+      this.E = [];
+      this.slopes = [];
+      this.zs = [];
+      this.own = null;
+      this._al = null;
+      if (!al || !al.ok) {
+        this.errors.push(t("oa.err.parent"));
+        return;
+      }
+      const E = this.E = expand(rec.hz, this.errors);
+      if (!E.length) {
+        this.errors.push(t("oa.err.none"));
+        return;
+      }
+      this.S0 = Math.max(al.start, fin13(rec.from) ? rec.from : al.start);
+      this.S1 = Math.min(al.end, fin13(rec.to) ? rec.to : al.end);
+      if (!(this.S1 - this.S0 > 1e-9)) {
+        this.errors.push(t("oa.err.range"));
+        return;
+      }
+      this.slopes = (rec.vt || []).filter((q) => fin13(q.slope));
+      this.zs = (rec.vt || []).filter((q) => fin13(q.z));
+      if (this.zs.length === 1) this.errors.push(t("oa.err.onez"));
+      for (let i = 1; i < this.zs.length; i++) if (this.zs[i].sta - this.zs[i - 1].sta < 1e-6) this.errors.push(t("oa.err.zsame", { sta: this.zs[i].sta }));
+      for (let i = 1; i < this.slopes.length; i++) if (this.slopes[i].sta - this.slopes[i - 1].sta < 1e-9) this.errors.push(t("oa.err.slopesame", { sta: this.slopes[i].sta }));
+      if (this.zs.length >= 2 && !this.errors.length) {
+        this.own = buildProfile(this.zs.map((q) => ({ sta: q.sta, z: q.z, L: q.L || 0 })));
+        if (!this.own.ok) {
+          this.errors.push(...this.own.errors);
+          this.own = null;
+        }
+      }
+      if (this.errors.length) return;
+      this._build();
+    }
+    get ok() {
+      return !this.errors.length && this.pieces.length > 0;
+    }
+    // the offset and its slope at a parent station (the entries' own rule)
+    _seg(s) {
+      const E = this.E;
+      if (s <= E[0].s || E.length === 1) return { o0: E[0].o, o1: E[0].o, s0: E[0].s, s1: E[0].s, tr: "taper", flat: true };
+      if (s >= E[E.length - 1].s) return { o0: E[E.length - 1].o, o1: E[E.length - 1].o, s0: E[E.length - 1].s, s1: E[E.length - 1].s, tr: "taper", flat: true };
+      let lo = 0, hi = E.length - 1;
+      while (hi - lo > 1) {
+        const m = lo + hi >> 1;
+        if (E[m].s <= s) lo = m;
+        else hi = m;
+      }
+      return { o0: E[lo].o, o1: E[hi].o, s0: E[lo].s, s1: E[hi].s, tr: E[hi].tr, flat: false };
+    }
+    /** [offset, d offset / d station] */
+    _off(s, g = this._seg(s)) {
+      if (g.flat || g.o0 === g.o1) return [g.o0, 0];
+      const L = g.s1 - g.s0, u4 = Math.min(1, Math.max(0, (s - g.s0) / L)), d = g.o1 - g.o0;
+      if (g.tr === "curve") return [g.o0 + d * u4 * u4 * (3 - 2 * u4), d * 6 * u4 * (1 - u4) / L];
+      return [g.o0 + d * u4, d / L];
+    }
+    /** The signed offset from the parent at parent station `psta` (right +). A 'straight' run is the chord, so this is the chord's distance from the parent there. */
+    offsetAt(psta) {
+      const g = this._seg(psta);
+      if (g.tr === "straight" && !g.flat) {
+        const q = this._chordAt(g, psta);
+        return this._asOffset(q.x, q.y, psta);
+      }
+      return this._off(psta, g)[0];
+    }
+    _asOffset(x, y, psta) {
+      const p = this.al.pointAt(psta);
+      return (x - p.x) * Math.sin(p.dir) - (y - p.y) * Math.cos(p.dir);
+    }
+    _chordAt(g, psta) {
+      const k = g._k || (g._k = (() => {
+        const a = this.al.pointAt(g.s0), b = this.al.pointAt(g.s1);
+        const q0 = { x: a.x + g.o0 * Math.sin(a.dir), y: a.y - g.o0 * Math.cos(a.dir) }, q1 = { x: b.x + g.o1 * Math.sin(b.dir), y: b.y - g.o1 * Math.cos(b.dir) };
+        return { q0, q1, len: Math.hypot(q1.x - q0.x, q1.y - q0.y), dir: Math.atan2(q1.y - q0.y, q1.x - q0.x) };
+      })());
+      const u4 = (psta - g.s0) / (g.s1 - g.s0);
+      return { x: k.q0.x + (k.q1.x - k.q0.x) * u4, y: k.q0.y + (k.q1.y - k.q0.y) * u4, dir: k.dir, speed: k.len / (g.s1 - g.s0) };
+    }
+    _build() {
+      const al = this.al, E = this.E, S0 = this.S0, S1 = this.S1;
+      const cuts = [];
+      for (const e of al.elements) {
+        const b = e.sta + e.len;
+        if (b > S0 + 1e-9 && b < S1 - 1e-9) cuts.push(b);
+      }
+      const segs = [];
+      segs.push({ a: -Infinity, b: E[0].s, g: { o0: E[0].o, o1: E[0].o, s0: E[0].s, s1: E[0].s, tr: "taper", flat: true } });
+      for (let i = 0; i + 1 < E.length; i++) segs.push({ a: E[i].s, b: E[i + 1].s, g: { o0: E[i].o, o1: E[i + 1].o, s0: E[i].s, s1: E[i + 1].s, tr: E[i + 1].tr, flat: false } });
+      const L = E[E.length - 1];
+      segs.push({ a: L.s, b: Infinity, g: { o0: L.o, o1: L.o, s0: L.s, s1: L.s, tr: "taper", flat: true } });
+      const pieces = [];
+      for (const sg of segs) {
+        const a = Math.max(sg.a, S0), b = Math.min(sg.b, S1);
+        if (!(b - a > 1e-9)) continue;
+        if (sg.g.tr === "straight" && !sg.g.flat) {
+          pieces.push({ a, b, kind: "chord", g: sg.g });
+          continue;
+        }
+        const br = [a, ...cuts.filter((c) => c > a + 1e-9 && c < b - 1e-9), b];
+        for (let i = 0; i + 1 < br.length; i++) pieces.push({ a: br[i], b: br[i + 1], kind: "off", g: sg.g, el: al.elementAt((br[i] + br[i + 1]) / 2) });
+      }
+      let cum = 0, minF = Infinity, minAt = 0;
+      for (const p of pieces) {
+        p.cum0 = cum;
+        if (p.kind === "chord") {
+          p.speed = this._chordAt(p.g, (p.a + p.b) / 2).speed;
+          p.len = p.speed * (p.b - p.a);
+        } else {
+          const k0 = kappaEl(al, p.el, (p.a + p.b) / 2), oa0 = this._off((p.a + p.b) / 2, p.g)[1];
+          p.constSpeed = p.el.type === "line" || p.el.type === "arc" ? p.g.flat || p.g.o0 === p.g.o1 || k0 === 0 && p.g.tr !== "curve" : false;
+          if (p.constSpeed) p.speed = Math.hypot(1 + k0 * this._off((p.a + p.b) / 2, p.g)[0], oa0);
+          p.len = p.constSpeed ? p.speed * (p.b - p.a) : gauss2((x) => this._speed(p, x), p.a, p.b, 8);
+          for (let k = 0; k <= 16; k++) {
+            const x = p.a + (p.b - p.a) * k / 16, f = 1 + kappaEl(al, p.el, x) * this._off(x, p.g)[0];
+            if (f < minF) {
+              minF = f;
+              minAt = x;
+            }
+          }
+        }
+        cum += p.len;
+      }
+      if (minF <= 1e-9) {
+        this.errors.push(t("oa.err.inside", { sta: Number(minAt.toFixed(3)) }));
+        return;
+      }
+      this.pieces = pieces;
+      this.length = cum;
+      this.start = fin13(this.rec.start) ? this.rec.start : S0;
+      this.end = this.start + cum;
+    }
+    _speed(p, x) {
+      const [o, d] = this._off(x, p.g);
+      return Math.hypot(1 + kappaEl(this.al, p.el, x) * o, d);
+    }
+    _pieceAt(psta) {
+      const P = this.pieces;
+      if (psta <= P[0].a) return P[0];
+      for (let i = 0; i < P.length; i++) if (psta <= P[i].b + 1e-12) return P[i];
+      return P[P.length - 1];
+    }
+    /** Own station of parent station `psta` (clamped to the range). */
+    stationOfParent(psta) {
+      if (!this.ok) return null;
+      const x = Math.min(this.S1, Math.max(this.S0, psta)), p = this._pieceAt(x);
+      return this.start + p.cum0 + (p.speed !== void 0 && (p.constSpeed || p.kind === "chord") ? p.speed * (x - p.a) : gauss2((q) => this._speed(p, q), p.a, x, 8));
+    }
+    /** The parent station that is at own station `sta` (solved to 1e-13 of the length). */
+    parentStationOf(sta) {
+      if (!this.ok) return null;
+      const d = Math.min(this.length, Math.max(0, sta - this.start));
+      let p = this.pieces[this.pieces.length - 1];
+      for (const q of this.pieces) if (d <= q.cum0 + q.len + 1e-12) {
+        p = q;
+        break;
+      }
+      const want = d - p.cum0;
+      if (p.constSpeed || p.kind === "chord") return p.a + want / p.speed;
+      let x = p.a + want / p.len * (p.b - p.a), lo = p.a, hi = p.b;
+      for (let i = 0; i < 60; i++) {
+        const f = gauss2((q) => this._speed(p, q), p.a, x, 8) - want;
+        if (Math.abs(f) < 1e-13 * Math.max(1, p.len)) break;
+        if (f > 0) hi = x;
+        else lo = x;
+        const nx = x - f / this._speed(p, x);
+        x = nx > lo && nx < hi ? nx : (lo + hi) / 2;
+      }
+      return x;
+    }
+    _geom(p, psta) {
+      if (p.kind === "chord") {
+        const q = this._chordAt(p.g, psta);
+        return { x: q.x, y: q.y, dir: q.dir, off: this._asOffset(q.x, q.y, psta) };
+      }
+      const [o, d] = this._off(psta, p.g), P = this.al.pointAt(psta), k = kappaEl(this.al, p.el, psta);
+      return { x: P.x + o * Math.sin(P.dir), y: P.y - o * Math.cos(P.dir), dir: P.dir - Math.atan2(d, 1 + k * o), off: o };
+    }
+    /** At parent station `psta` (the stations of the tables): the point, direction, own station, offset from the parent, elevation and cross slope. */
+    atParentStation(psta) {
+      if (!this.ok) return null;
+      const x = Math.min(this.S1, Math.max(this.S0, psta)), g = this._geom(this._pieceAt(x), x);
+      return { x: g.x, y: g.y, dir: g.dir, sta: this.stationOfParent(x), psta: x, off: g.off, z: this.elevationAtParent(x), slope: this.slopeAtParent(x), outside: psta < this.S0 - 1e-9 || psta > this.S1 + 1e-9 };
+    }
+    /** At own station `sta`: { x, y, dir, psta, off (from the parent), z }. */
+    pointAt(sta) {
+      if (!this.ok) return null;
+      const ps = this.parentStationOf(sta), g = this._geom(this._pieceAt(ps), ps);
+      return { x: g.x, y: g.y, dir: g.dir, psta: ps, off: g.off, z: this.elevationAtParent(ps) };
+    }
+    // ---- profile
+    slopeAtParent(psta) {
+      if (this.zs.length >= 2 && this.own && psta >= this.zs[0].sta - 1e-9 && psta <= this.zs[this.zs.length - 1].sta + 1e-9) {
+        const z = this.own.elevationAt(psta), pz = this.pp ? this.pp.elevationAt(psta) : null, o = this.offsetAt(psta);
+        return z === null || pz === null || Math.abs(o) < 1e-12 ? null : (z - pz) / o;
+      }
+      const S = this.slopes;
+      if (!S.length) return 0;
+      if (psta <= S[0].sta) return S[0].slope;
+      if (psta >= S[S.length - 1].sta) return S[S.length - 1].slope;
+      let i = 0;
+      while (S[i + 1].sta < psta) i++;
+      const a = S[i], b = S[i + 1];
+      return a.slope + (b.slope - a.slope) * (psta - a.sta) / (b.sta - a.sta);
+    }
+    /** Elevation at a parent station: its own profile where the elevation entries cover it, else the parent's profile + slope × offset. */
+    elevationAtParent(psta) {
+      if (!this.ok) return null;
+      if (this.zs.length >= 2 && this.own && psta >= this.zs[0].sta - 1e-9 && psta <= this.zs[this.zs.length - 1].sta + 1e-9) return this.own.elevationAt(psta);
+      const pz = this.pp ? this.pp.elevationAt(psta) : null;
+      if (pz === null || pz === void 0) return null;
+      const s = this.slopeAtParent(psta);
+      return s === null ? null : pz + s * this.offsetAt(psta);
+    }
+    elevationAt(sta) {
+      const ps = this.ok ? this.parentStationOf(sta) : null;
+      return ps === null ? null : this.elevationAtParent(ps);
+    }
+    // ---- plan
+    /** [{ x, y, sta }] with arcs as chords no longer than maxSeg and no more turn than maxTurn (radians) apiece. */
+    polyline(maxSeg = Infinity, maxTurn = Math.PI / 360) {
+      if (!this.ok) return [];
+      const out = [];
+      for (const p of this.pieces) {
+        const a = this._geom(p, p.a), b = this._geom(p, p.b);
+        if (!out.length) out.push({ x: a.x, y: a.y, sta: this.start + p.cum0 });
+        let n = 1;
+        if (p.kind !== "chord") {
+          const m = this._geom(p, (p.a + p.b) / 2), turn = Math.abs(angDiff2(m.dir, a.dir)) + Math.abs(angDiff2(b.dir, m.dir));
+          n = Math.max(1, Math.ceil(turn / maxTurn), Number.isFinite(maxSeg) ? Math.ceil(p.len / maxSeg) : 1);
+        } else if (Number.isFinite(maxSeg)) n = Math.max(1, Math.ceil(p.len / maxSeg));
+        for (let k = 1; k <= n; k++) {
+          const x = p.a + (p.b - p.a) * k / n, g = k === n ? b : this._geom(p, x);
+          out.push({ x: g.x, y: g.y, sta: this.start + p.cum0 + (k === n ? p.len : p.constSpeed || p.kind === "chord" ? p.speed * (x - p.a) : gauss2((q) => this._speed(p, q), p.a, x, 8)) });
+        }
+      }
+      return out;
+    }
+    /**
+     * An Alignment (alignment.js) of the same line for everything that draws or samples an alignment: a constant offset round a line or
+     * arc parent is the exact line or concentric arc; everything else is chords of no more than 1/2880 radian of turn (a chord's sag
+     * is under 2e-5 of the radius), each as long as the exact length of its piece so the stations stay the exact ones.
+     */
+    toAlignment() {
+      var _a;
+      if (this._al) return this._al;
+      if (!this.ok) return this._al = new Alignment([], this.start, this.errors.length ? this.errors : [t("oa.err.parent")]);
+      const els = [];
+      for (const p of this.pieces) {
+        const sta = this.start + p.cum0;
+        if (p.kind === "off" && p.g.o0 === p.g.o1 && (p.el.type === "line" || p.el.type === "arc")) {
+          const a2 = this._geom(p, p.a), b2 = this._geom(p, p.b);
+          if (p.el.type === "line") {
+            els.push({ type: "line", p0: { x: a2.x, y: a2.y }, p1: { x: b2.x, y: b2.y }, dir: a2.dir, sta, len: p.len });
+            continue;
+          }
+          const e = p.el, o = p.g.o0, r = e.ccw ? e.r + o : e.r - o, c = e.c, a0 = Math.atan2(a2.y - c.y, a2.x - c.x), delta = p.len / r;
+          els.push({ type: "arc", p0: { x: a2.x, y: a2.y }, p1: { x: b2.x, y: b2.y }, c, r, ccw: e.ccw, delta, a0, sta, len: p.len, pi: { x: a2.x, y: a2.y }, piIndex: e.piIndex, T: r * Math.tan(delta / 2), E: r * (1 / Math.cos(delta / 2) - 1), M: r * (1 - Math.cos(delta / 2)), chord: 2 * r * Math.sin(delta / 2), dirIn: a2.dir, dirOut: b2.dir });
+          continue;
+        }
+        const a = this._geom(p, p.a), b = this._geom(p, p.b);
+        if (p.kind === "chord" || ((_a = p.el) == null ? void 0 : _a.type) === "line" && p.g.tr !== "curve") {
+          els.push({ type: "line", p0: { x: a.x, y: a.y }, p1: { x: b.x, y: b.y }, dir: Math.atan2(b.y - a.y, b.x - a.x), sta, len: p.len });
+          continue;
+        }
+        const m = this._geom(p, (p.a + p.b) / 2), turn = Math.abs(angDiff2(m.dir, a.dir)) + Math.abs(angDiff2(b.dir, m.dir)), n = Math.max(1, Math.ceil(turn / (Math.PI / 2880)));
+        let q = a, cs = sta;
+        for (let k = 1; k <= n; k++) {
+          const x = p.a + (p.b - p.a) * k / n, g = k === n ? b : this._geom(p, x), end = k === n ? sta + p.len : sta + (p.constSpeed ? p.speed * (x - p.a) : gauss2((z) => this._speed(p, z), p.a, x, 8));
+          els.push({ type: "line", p0: { x: q.x, y: q.y }, p1: { x: g.x, y: g.y }, dir: Math.atan2(g.y - q.y, g.x - q.x), sta: cs, len: end - cs });
+          q = g;
+          cs = end;
+        }
+      }
+      const al = new Alignment(els, this.start, [], []);
+      al.curves = [];
+      al.offset = true;
+      return this._al = al;
+    }
+    /** The nearest place on the offset line to (x, y). */
+    stationOffsetAt(x, y) {
+      if (!this.ok) return null;
+      const r = this.toAlignment().stationOffset(x, y);
+      if (!r) return null;
+      const h = Math.max(this.length * 1e-3, 1e-6), f = (s2) => {
+        const g2 = this.pointAt(s2);
+        return (g2.x - x) * Math.cos(g2.dir) + (g2.y - y) * Math.sin(g2.dir);
+      };
+      let lo = Math.max(this.start, r.sta - h), hi = Math.min(this.end, r.sta + h), s = r.sta;
+      if (f(lo) < 0 && f(hi) > 0) {
+        for (let i = 0; i < 80; i++) {
+          s = (lo + hi) / 2;
+          if (f(s) < 0) lo = s;
+          else hi = s;
+        }
+        s = (lo + hi) / 2;
+      }
+      const g = this.pointAt(s), parentOff = this._asOffset(x, y, g.psta);
+      const off = (x - g.x) * Math.sin(g.dir) - (y - g.y) * Math.cos(g.dir);
+      const along = (x - g.x) * Math.cos(g.dir) + (y - g.y) * Math.sin(g.dir);
+      return { sta: s, psta: g.psta, off, parentOff, x: g.x, y: g.y, dir: g.dir, z: g.z, dist: Math.hypot(x - g.x, y - g.y), outside: s <= this.start + 1e-9 && along < -1e-9 || s >= this.end - 1e-9 && along > 1e-9 };
+    }
+    /** The stations the tables name (parent stations), with the parent's own range ends. */
+    keyStations() {
+      if (!this.ok) return [];
+      const s = /* @__PURE__ */ new Set([this.S0, this.S1]);
+      for (const q of this.E) if (q.s > this.S0 && q.s < this.S1) s.add(q.s);
+      for (const q of this.rec.vt || []) if (q.sta > this.S0 && q.sta < this.S1) s.add(q.sta);
+      return [...s].sort((a, b) => a - b).map((psta) => ({ psta, sta: this.stationOfParent(psta) }));
+    }
+    /** Stations to draw a profile at: every key station, every `step` of parent station, and along each own vertical curve. */
+    profileSamples(step = 0) {
+      if (!this.ok) return [];
+      const st = step > 0 ? step : Math.max((this.S1 - this.S0) / 200, 1e-3), s = new Set(this.keyStations().map((q) => q.psta));
+      for (let x = this.S0; x < this.S1; x += st) s.add(Number(x.toFixed(9)));
+      if (this.own) for (const c of this.own.curves) for (let k = 0; k <= 16; k++) {
+        const x = c.bvc + c.L * k / 16;
+        if (x > this.S0 && x < this.S1) s.add(x);
+      }
+      return [...s].sort((a, b) => a - b).map((psta) => ({ psta, sta: this.stationOfParent(psta), z: this.elevationAtParent(psta) }));
+    }
+    /** A Profile (profile.js) of the samples with a z, as grade breaks: for the profile view and for sampling. Null when the parent has no profile. */
+    toProfile() {
+      if (this._prof !== void 0) return this._prof;
+      const pts = this.profileSamples().filter((q) => q.z !== null).map((q) => ({ sta: q.sta, z: q.z, L: 0 }));
+      return this._prof = pts.length >= 2 ? buildProfile(pts) : null;
+    }
+    facts() {
+      if (!this.ok) return null;
+      const offs = this.keyStations().map((q) => this.offsetAt(q.psta));
+      return { length: this.length, start: this.start, end: this.end, S0: this.S0, S1: this.S1, minOff: Math.min(...offs), maxOff: Math.max(...offs), parentLength: this.S1 - this.S0, hasProfile: this.elevationAtParent((this.S0 + this.S1) / 2) !== null };
+    }
+  };
+  var angDiff2 = (a, b) => {
+    let d = a - b;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    return d;
+  };
+  function buildOffsetAlignment(rec, parentAl, parentProf) {
+    return new OffsetAlignment(rec, parentAl, parentProf);
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/staking.js
+  var EPS = 1e-9;
+  var fin14 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  function stakeStations(al, { from = al.start, to = al.end, step = 50, keys = true } = {}) {
+    const a = Math.max(al.start, Math.min(from, to)), b = Math.min(al.end, Math.max(from, to));
+    const set = /* @__PURE__ */ new Set([a, b]);
+    if (step > 0) for (let k = Math.ceil((a - EPS) / step); k * step <= b + EPS; k++) set.add(Math.min(b, Math.max(a, k * step)));
+    if (keys) {
+      for (const e of al.elements || []) for (const s of [e.sta, e.sta + e.len]) if (s > a + EPS && s < b - EPS) set.add(s);
+    }
+    return [...set].sort((x, y) => x - y).filter((s, i, arr) => i === 0 || s - arr[i - 1] > 1e-6);
+  }
+  function place(al, sta, off) {
+    const p = al.pointAt(sta);
+    return { x: p.x + off * Math.sin(p.dir), y: p.y - off * Math.cos(p.dir) };
+  }
+  function stakeRows(al, { stations, offsets = [0], design = () => null, ground = () => null, first = 1, prefix = "" }) {
+    const rows = [];
+    let n = first;
+    for (const sta of stations) for (const off of offsets) {
+      const { x, y } = place(al, sta, off);
+      const d = design(sta, off, x, y), g = ground(x, y);
+      rows.push({ id: prefix + n++, sta, off, x, y, design: fin14(d) ? d : null, ground: fin14(g) ? g : null, cf: fin14(d) && fin14(g) ? g - d : null });
+    }
+    return rows;
+  }
+  function pointRows(al, points, { design = () => null, ground = null } = {}) {
+    const rows = [];
+    let outside = 0;
+    for (const p of points) {
+      const so = al.stationOffset(p.x, p.y);
+      if (!so || so.outside) {
+        outside++;
+        continue;
+      }
+      const d = design(so.sta, so.off, p.x, p.y), g = fin14(p.z) ? p.z : ground ? ground(p.x, p.y) : null;
+      rows.push({ id: p.n, sta: so.sta, off: so.off, x: p.x, y: p.y, design: fin14(d) ? d : null, ground: fin14(g) ? g : null, cf: fin14(d) && fin14(g) ? g - d : null });
+    }
+    rows.sort((a, b) => a.sta - b.sta || a.off - b.off);
+    return { rows, outside };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/route.js
+  var Heap = class {
+    constructor() {
+      this.k = [];
+      this.v = [];
+    }
+    get size() {
+      return this.k.length;
+    }
+    push(key, val) {
+      const K = this.k, V = this.v;
+      let i = K.length;
+      K.push(key);
+      V.push(val);
+      while (i > 0) {
+        const p = i - 1 >> 1;
+        if (K[p] <= key) break;
+        K[i] = K[p];
+        V[i] = V[p];
+        i = p;
+      }
+      K[i] = key;
+      V[i] = val;
+    }
+    pop() {
+      const K = this.k, V = this.v, rv = V[0], lk = K.pop(), lv = V.pop(), n = K.length;
+      if (n) {
+        let i = 0;
+        for (; ; ) {
+          let c = 2 * i + 1;
+          if (c >= n) break;
+          if (c + 1 < n && K[c + 1] < K[c]) c++;
+          if (K[c] >= lk) break;
+          K[i] = K[c];
+          V[i] = V[c];
+          i = c;
+        }
+        K[i] = lk;
+        V[i] = lv;
+      }
+      return rv;
+    }
+  };
+  var gcd = (a, b) => b ? gcd(b, a % b) : Math.abs(a);
+  var inPoly = (poly, x, y) => pointInPolygon(x, y, poly);
+  function directions(K) {
+    const out = [];
+    for (let dy = -K; dy <= K; dy++) for (let dx = -K; dx <= K; dx++) if ((dx || dy) && gcd(dx, dy) === 1) out.push({ dx, dy, a: Math.atan2(dy, dx), n: Math.hypot(dx, dy) });
+    out.sort((p, q) => p.a - q.a);
+    return out;
+  }
+  function findRoute(ground, from, to, opts = {}) {
+    var _a, _b, _c, _d, _e, _f, _g, _h;
+    const o = {
+      maxGrade: (_a = opts.maxGrade) != null ? _a : 0.08,
+      minRadius: (_b = opts.minRadius) != null ? _b : 0,
+      width: (_c = opts.width) != null ? _c : 0,
+      sideSlope: (_d = opts.sideSlope) != null ? _d : 3,
+      unitCost: (_e = opts.unitCost) != null ? _e : 1,
+      earthCost: (_f = opts.earthCost) != null ? _f : 0,
+      gradeWeight: (_g = opts.gradeWeight) != null ? _g : 1,
+      maxStates: (_h = opts.maxStates) != null ? _h : 8e6
+    };
+    const dist3 = Math.hypot(to.x - from.x, to.y - from.y);
+    if (!(dist3 > 0)) return { found: false, reason: "same" };
+    let c = opts.cell > 0 ? opts.cell : dist3 / 120;
+    let K = o.minRadius > 0 ? Math.min(6, Math.max(1, Math.ceil(Math.sqrt(o.minRadius / c)))) : 2;
+    const dirs = directions(K), H = dirs.length;
+    const pad = Math.max(c * (K + 1), dist3 * 0.5);
+    const b = opts.bounds || { minX: Math.min(from.x, to.x) - pad, minY: Math.min(from.y, to.y) - pad, maxX: Math.max(from.x, to.x) + pad, maxY: Math.max(from.y, to.y) + pad };
+    let nx = Math.ceil((b.maxX - b.minX) / c), ny = Math.ceil((b.maxY - b.minY) / c);
+    while (nx * ny * H > o.maxStates) {
+      c *= 1.25;
+      nx = Math.ceil((b.maxX - b.minX) / c);
+      ny = Math.ceil((b.maxY - b.minY) / c);
+    }
+    const N = nx * ny, z = new Float32Array(N), fac = new Float32Array(N).fill(1);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const x = b.minX + (i + 0.5) * c, y = b.minY + (j + 0.5) * c, v2 = ground.elevationAt(x, y);
+      z[j * nx + i] = v2 === null || v2 === void 0 || !Number.isFinite(v2) ? NaN : v2;
+    }
+    const mark = (list2, fn) => {
+      for (const it of list2 || []) {
+        const poly = it.poly || it;
+        if (!poly || poly.length < 3) continue;
+        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (inPoly(poly, b.minX + (i + 0.5) * c, b.minY + (j + 0.5) * c)) fn(j * nx + i, it);
+      }
+    };
+    mark(opts.avoid, (k, it) => {
+      fac[k] *= it.factor || 2;
+    });
+    mark(opts.prefer, (k, it) => {
+      fac[k] *= it.factor || 0.5;
+    });
+    mark(opts.forbid, (k) => {
+      fac[k] = Infinity;
+    });
+    const ex = new Uint8Array(N);
+    mark(opts.existing, (k) => {
+      ex[k] = 1;
+    });
+    const cellOf = (p) => {
+      const i = Math.floor((p.x - b.minX) / c), j = Math.floor((p.y - b.minY) / c);
+      return i >= 0 && j >= 0 && i < nx && j < ny ? j * nx + i : -1;
+    };
+    const s0 = cellOf(from), t0 = cellOf(to);
+    if (s0 < 0 || t0 < 0 || Number.isNaN(z[s0]) || Number.isNaN(z[t0])) return { found: false, reason: "off-ground" };
+    if (!Number.isFinite(fac[s0]) || !Number.isFinite(fac[t0])) return { found: false, reason: "forbidden-end" };
+    const maxTurn = (l1, l2) => o.minRadius > 0 ? (l1 + l2) / (2 * o.minRadius) + 1e-9 : Math.PI / 2 + 1e-9;
+    const turns = dirs.map((d1) => {
+      const list2 = [];
+      dirs.forEach((d2, k) => {
+        let da2 = Math.abs(d2.a - d1.a);
+        if (da2 > Math.PI) da2 = 2 * Math.PI - da2;
+        if (da2 <= maxTurn(d1.n * c, d2.n * c)) list2.push(k);
+      });
+      return list2;
+    });
+    const minFac = Math.min(1, ...[...opts.prefer || []].map((p) => p.factor || 0.5));
+    const tx = b.minX + (t0 % nx + 0.5) * c, ty = b.minY + (Math.floor(t0 / nx) + 0.5) * c;
+    const hOf = (k) => o.unitCost * minFac * Math.hypot(b.minX + (k % nx + 0.5) * c - tx, b.minY + (Math.floor(k / nx) + 0.5) * c - ty);
+    const g = new Float32Array(N * H).fill(Infinity), prev2 = new Int32Array(N * H).fill(-1), heap = new Heap();
+    for (let h = 0; h < H; h++) {
+      g[s0 * H + h] = 0;
+      heap.push(hOf(s0), s0 * H + h);
+    }
+    const zAt2 = (x, y) => {
+      const v2 = ground.elevationAt(x, y);
+      return v2 === null || v2 === void 0 ? NaN : v2;
+    };
+    const endTol = K * c * 1.0001;
+    let goal = -1, expanded = 0;
+    while (heap.size) {
+      const s = heap.pop(), cell = s / H | 0, h = s - cell * H, gs = g[s];
+      const cx = b.minX + (cell % nx + 0.5) * c, cy = b.minY + (Math.floor(cell / nx) + 0.5) * c;
+      if (Math.hypot(cx - to.x, cy - to.y) <= Math.max(endTol * 0.5, c * 0.75) && Number.isFinite(gs)) {
+        goal = s;
+        break;
+      }
+      expanded++;
+      const ci = cell % nx, cj = (cell - ci) / nx;
+      for (const k2 of turns[h]) {
+        const d = dirs[k2], ni = ci + d.dx, nj = cj + d.dy;
+        if (ni < 0 || nj < 0 || ni >= nx || nj >= ny) continue;
+        const nc = nj * nx + ni;
+        if (Number.isNaN(z[nc]) || !Number.isFinite(fac[nc])) continue;
+        const len2 = d.n * c, grade = Math.abs(z[nc] - z[cell]) / len2;
+        if (grade > o.maxGrade) continue;
+        const f = (fac[cell] + fac[nc]) / 2;
+        let cost = len2 * o.unitCost * f * (1 + o.gradeWeight * __pow(grade / o.maxGrade, 2));
+        if (o.width > 0 && o.earthCost > 0 && !(ex[cell] && ex[nc])) {
+          const mx = (cx + b.minX + (ni + 0.5) * c) / 2, my = (cy + b.minY + (nj + 0.5) * c) / 2, ux = -d.dy / d.n, uy = d.dx / d.n, w = o.width / 2;
+          const zl = zAt2(mx + ux * w, my + uy * w), zr = zAt2(mx - ux * w, my - uy * w);
+          if (Number.isFinite(zl) && Number.isFinite(zr)) {
+            const s2 = Math.abs(zl - zr) / o.width, den = 1 - o.sideSlope * s2;
+            const area2 = den > 0.05 ? o.width * o.width * s2 / 4 / den : o.width * o.width * 0.05 / 4 / 0.05;
+            cost += area2 * len2 * o.earthCost;
+          }
+        }
+        const ns = nc * H + k2, ng = gs + cost;
+        if (ng < g[ns]) {
+          g[ns] = ng;
+          prev2[ns] = s;
+          heap.push(ng + hOf(nc), ns);
+        }
+      }
+    }
+    if (goal < 0) return { found: false, reason: expanded >= N * H * 0.98 ? "unreachable" : o.minRadius > 0 ? "unreachable-curve" : "unreachable", expanded, cell: c, K };
+    const cells = [];
+    for (let s = goal; s >= 0; s = prev2[s]) cells.push(s / H | 0);
+    cells.reverse();
+    const pts = [{ x: from.x, y: from.y }];
+    for (let k = 1; k < cells.length - 1; k++) pts.push({ x: b.minX + (cells[k] % nx + 0.5) * c, y: b.minY + (Math.floor(cells[k] / nx) + 0.5) * c });
+    const last = pts[pts.length - 1], snapped = Math.hypot(to.x - last.x, to.y - last.y);
+    pts.push({ x: to.x, y: to.y });
+    const path = [];
+    for (const p of pts) {
+      const zz = zAt2(p.x, p.y), q = { x: p.x, y: p.y, z: Number.isFinite(zz) ? zz : z[cellOf(p)] };
+      if (path.length >= 2) {
+        const a = path[path.length - 2], m = path[path.length - 1];
+        if (Math.abs((m.x - a.x) * (q.y - a.y) - (m.y - a.y) * (q.x - a.x)) < 1e-9 * c * c) {
+          path[path.length - 1] = q;
+          continue;
+        }
+      }
+      path.push(q);
+    }
+    const st = routeStats(path, ground, __spreadProps(__spreadValues({}, o), { existing: opts.existing }));
+    return __spreadValues({ found: true, path, cost: g[goal], snapped, cell: c, K, expanded }, st);
+  }
+  function routeStats(path, ground, o = {}) {
+    var _a, _b;
+    let length = 0, maxGrade = 0, cut = 0, fill2 = 0;
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i], l = Math.hypot(b.x - a.x, b.y - a.y);
+      length += l;
+      if (l > 0) maxGrade = Math.max(maxGrade, Math.abs(b.z - a.z) / l);
+      if (o.width > 0 && l > 0) {
+        const n = Math.max(1, Math.ceil(l / Math.max(o.width, l / 50))), ux = -(b.y - a.y) / l, uy = (b.x - a.x) / l, w = o.width / 2;
+        for (let s = 0; s < n; s++) {
+          const t2 = (s + 0.5) / n, x = a.x + (b.x - a.x) * t2, y = a.y + (b.y - a.y) * t2;
+          if ((_a = o.existing) == null ? void 0 : _a.some((poly) => poly.length >= 3 && inPoly(poly, x, y))) continue;
+          const zl = ground.elevationAt(x + ux * w, y + uy * w), zr = ground.elevationAt(x - ux * w, y - uy * w), zc = ground.elevationAt(x, y);
+          if (![zl, zr, zc].every((v2) => v2 !== null && v2 !== void 0 && Number.isFinite(v2))) continue;
+          const s2 = Math.abs(zl - zr) / o.width, den = Math.max(0.05, 1 - ((_b = o.sideSlope) != null ? _b : 3) * s2), area2 = o.width * o.width * s2 / 4 / den;
+          if (zc >= a.z + (b.z - a.z) * t2) cut += area2 * l / n;
+          else fill2 += area2 * l / n;
+        }
+      }
+    }
+    return { length, maxGrade, minRadius: minRadiusOf(path), earthwork: cut + fill2, cut, fill: fill2 };
+  }
+  function routeCurves(path) {
+    const out = [];
+    let d = 0;
+    for (let i = 1; i < path.length - 1; i++) {
+      const a = path[i - 1], b = path[i], c = path[i + 1], l1 = Math.hypot(b.x - a.x, b.y - a.y), l2 = Math.hypot(c.x - b.x, c.y - b.y);
+      d += l1;
+      const t1 = Math.atan2(b.y - a.y, b.x - a.x), t2 = Math.atan2(c.y - b.y, c.x - b.x);
+      let turn = t2 - t1;
+      while (turn > Math.PI) turn -= 2 * Math.PI;
+      while (turn < -Math.PI) turn += 2 * Math.PI;
+      if (Math.abs(turn) < 1e-9) continue;
+      out.push({ at: d, x: b.x, y: b.y, turn, radius: (l1 + l2) / (2 * Math.abs(turn)) });
+    }
+    return out;
+  }
+  var minRadiusOf = (path) => {
+    const cs = routeCurves(path);
+    return cs.length ? Math.min(...cs.map((c) => c.radius)) : Infinity;
+  };
+  function routeProfile(path) {
+    const out = [];
+    let d = 0;
+    for (let i = 0; i < path.length; i++) {
+      if (i) d += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+      out.push({ d, z: path[i].z });
+    }
+    return out;
+  }
+
+  // vendor/civilcraft/host-road.js
+  var host_road_default = {
+    vehicles() {
+      return VEHICLES(U);
+    },
+    /** The way of a vehicle along a road or a line. */
+    swept({ vehicle, road = null, line = [], mode = "forward", bodies = 12 }) {
+      const v2 = cleanVehicle(vehicle, U), path = road ? alignmentPath(alignmentOf(road)) : line.map(xy2);
+      if (!v2) return { ok: false };
+      const step = Math.min(v2.wheelbase, ...v2.trailers.map((t2) => t2.wheelbase)) / 16;
+      const sim = simulate(v2, path, { mode, step }), env = envelope(sim, v2, { tol: 0.1 }), n = 1 + v2.trailers.length, every = Math.max(1, Math.floor(sim.frames.length / Math.max(1, bodies)));
+      return {
+        ok: sim.frames.length > 0,
+        length: sim.length,
+        area: env.area,
+        loops: env.loops.map((l) => l.map((p) => [p.x, p.y])),
+        wheels: sim.wheels.map((w) => w.map((p) => [p.x, p.y])),
+        maxSteer: sim.maxSteer,
+        maxArt: sim.maxArt,
+        problems: sim.problems.map((p) => ({ kind: p.kind, s: p.s, value: p.value, limit: p.limit })),
+        bodies: sim.frames.filter((f, i) => i % every === 0).map((f) => Array.from({ length: n }, (_, i) => bodyOutline(v2, f, i).map((p) => [p.x, p.y])))
+      };
+    },
+    /** A line beside a road, by a table of stations and distances (right +), with its own fall from the road's level. */
+    offset({ road, hz, vt = [], from = null, to = null, step = 2 }) {
+      const al = alignmentOf(road), pr = buildProfile(road.pvis || []);
+      const oa = buildOffsetAlignment(__spreadValues(__spreadValues(__spreadValues({ id: "oa1", name: "", parent: "a1", hz }, vt.length ? { vt } : {}), from !== null ? { from } : {}), to !== null ? { to } : {}), al, pr);
+      if (!oa.ok) return { ok: false, problems: oa.errors };
+      const n = Math.max(1, Math.ceil((oa.S1 - oa.S0) / step)), pts = [];
+      for (let i = 0; i <= n; i++) {
+        const q = oa.atParentStation(oa.S0 + (oa.S1 - oa.S0) * i / n);
+        if (q) pts.push([q.x, q.y, Number.isFinite(q.z) ? q.z : null, q.psta, q.off]);
+      }
+      return { ok: true, length: oa.length, pts };
+    },
+    /** The stakes of a road: every so many metres and at its curves, at the distances given. */
+    stakes({ key, built, road, step = 20, offsets = [0], first = 1, prefix = "" }) {
+      const al = alignmentOf(road), eg = grounds.get(key), fg = grounds.get(built);
+      if (!al.ok) return { ok: false, problems: al.errors };
+      return { ok: true, rows: stakeRows(al, { stations: stakeStations(al, { step }), offsets, first, prefix, design: (s, o, x, y) => fg.elevationAt(x, y, 1e-6), ground: (x, y) => eg.elevationAt(x, y, 1e-6) }) };
+    },
+    /** Where points measured are along a road. */
+    pointsAlong({ built, road, points }) {
+      const fg = grounds.get(built);
+      return pointRows(alignmentOf(road), points.map((p) => ({ n: p[0], x: p[1], y: p[2], z: p[3] })), { design: (s, o, x, y) => fg.elevationAt(x, y, 1e-6) });
+    },
+    /** The cheapest way over the ground between two places, no steeper than asked. */
+    route({ key, from, to, opts }) {
+      const r = findRoute(grounds.get(key), xy2(from), xy2(to), __spreadProps(__spreadValues({}, opts), { forbid: (opts.forbid || []).map((p) => p.map(xy2)), avoid: (opts.avoid || []).map((a) => ({ poly: a.pts.map(xy2), factor: a.factor })) }));
+      return r.found ? __spreadProps(__spreadValues({}, r), { path: r.path.map((p) => [p.x, p.y, p.z]), profile: routeProfile(r.path).map((q) => [q.d, q.z]) }) : { found: false, reason: r.reason };
+    },
+    /** How the lanes of a road turn through its curves. */
+    superelevation({ road, step = 5 }) {
+      const al = alignmentOf(road), c = road.corridor, lane = c.parts.L[0], plan = superPlan(al, { super: __spreadProps(__spreadValues({}, c.super), { on: true }), nc: lane.slope, lane: lane.w }), rows = [];
+      const at = /* @__PURE__ */ new Set([al.start, al.end]);
+      for (let s = al.start; s < al.end; s += step) at.add(s);
+      for (const q of plan.curves) for (const s of Object.values(q.stations)) if (s > al.start && s < al.end) at.add(s);
+      for (const s of [...at].sort((a, b) => a - b)) {
+        const q = slopesAt(plan, s, lane.slope);
+        rows.push([s, q.L, q.R]);
+      }
+      return { rows, curves: plan.curves, problems: plan.problems };
+    }
+  };
+
+  // vendor/civilcraft/host.js
+  var EPS2 = 3e-3;
+  var count = 0;
   var Laid = class {
     constructor(base) {
       this.base = base;
@@ -9659,7 +10948,6 @@ var civil = (() => {
       return { name, region, surface: r.surface, x0, y0, x1, y1 };
     }
   };
-  var alignmentOf = (r) => buildAlignment({ pis: r.pis, start: Number(r.start) || 0 });
   function bandsOf(info) {
     const kind = (code) => {
       const c = code.replace(/\d+$/, "");
@@ -9675,6 +10963,29 @@ var civil = (() => {
       }
     }
     return out;
+  }
+  function patchOf(surf, al, pr, r, opts) {
+    const base = __spreadValues(__spreadValues(__spreadValues({}, defaultAssembly(U)), r.corridor), opts.extra), spans = r.spans || [];
+    if (!spans.length) return corridorPatch(surf, al, pr, base, opts);
+    const first = Math.max(al.start, pr.start), end = Math.min(al.end, pr.end), cuts = spans.filter((s) => s.from > first + 1 && s.from < end - 1).sort((a, b) => a.from - b.from);
+    const whole = [];
+    for (let i = 0; i <= cuts.length; i++) {
+      const asm = __spreadProps(__spreadValues(__spreadValues({}, base), i ? { parts: cuts[i - 1].parts } : {}), { from: i ? cuts[i - 1].from : first, to: i < cuts.length ? cuts[i].from - 0.02 : end });
+      whole.push(corridorPatch(surf, al, pr, asm, __spreadProps(__spreadValues({}, opts), { ties: opts.ties.filter((q) => q.end === "start" ? !i : q.end === "end" ? i === cuts.length : true) })));
+    }
+    const good = whole.filter((t2) => t2.info.sections.length && t2.region);
+    if (good.length < whole.length) return whole.find((t2) => !t2.region) || whole[0];
+    const half = (t2, k) => {
+      const n = t2.region.length / 2;
+      return k ? t2.region.slice(n) : t2.region.slice(0, n);
+    };
+    return {
+      problems: [...new Set(whole.flatMap((t2) => t2.problems))],
+      region: [...whole.flatMap((t2) => half(t2, 0)), ...whole.slice().reverse().flatMap((t2) => half(t2, 1))],
+      points: whole.flatMap((t2) => t2.points),
+      breaklines: whole.flatMap((t2) => t2.breaklines),
+      info: __spreadProps(__spreadValues({}, whole[0].info), { sections: whole.flatMap((t2) => t2.info.sections), ties: whole.flatMap((t2) => t2.info.ties || []), courses: whole.flatMap((t2) => t2.info.courses || []), pieces: whole.map((t2) => t2.info) })
+    };
   }
   function network(roads) {
     const recs = [], byKey = /* @__PURE__ */ new Map();
@@ -9693,6 +11004,20 @@ var civil = (() => {
     };
     for (const r of roads) visit(r.id);
     return { recs, byKey, jn, order };
+  }
+  function levelOf2(info, al) {
+    const exact = roadZAt(info, al), secs = info.sections;
+    const across = (s, off) => {
+      const a = s.det[off >= 0 ? "R" : "L"].slice(0, -1), o = Math.abs(off), far = a.map((q) => Math.hypot(q.x - a[0].x, q.y - a[0].y));
+      for (let k = 1; k < a.length; k++) if (o <= far[k]) return a[k - 1].z + (a[k].z - a[k - 1].z) * (o - far[k - 1]) / Math.max(far[k] - far[k - 1], 1e-9);
+      return a[a.length - 1].z;
+    };
+    return (x, y) => {
+      const z = exact(x, y), q = z === null ? al.stationOffset(x, y) : null;
+      if (!q || q.outside) return z;
+      const hi = Math.max(1, secs.findIndex((s) => s.sta >= q.sta)), a = secs[hi - 1], b = secs[hi];
+      return across(a, q.off) + (across(b, q.off) - across(a, q.off)) * Math.min(1, Math.max(0, (q.sta - a.sta) / Math.max(b.sta - a.sta, 1e-9)));
+    };
   }
   var roadsDone = /* @__PURE__ */ new Map();
   function remembered(k, make) {
@@ -9737,7 +11062,10 @@ var civil = (() => {
         end: al.end,
         line: poly.map((p) => [p.x, p.y, p.sta]),
         ticks: al.ticks(step).map((q) => ({ sta: q.sta, x: q.x, y: q.y, dir: q.dir })),
-        curves: (al.curves || []).filter(Boolean).map((c) => ({ pi: c.pi, r: c.r, T: c.T, L: c.L, pc: c.pc, pt: c.pt, delta: c.delta })),
+        curves: (al.curves || []).filter(Boolean).map((c) => {
+          var _a, _b;
+          return { pi: c.pi, r: c.r, T: c.T, L: c.L, pc: (_a = c.pc) != null ? _a : c.ts, pt: (_b = c.pt) != null ? _b : c.st, delta: c.delta };
+        }),
         keys: al.keyStations().map((k) => ({ sta: k.sta, kind: k.kind || k.type || k.label || "" }))
       };
     },
@@ -9815,7 +11143,7 @@ var civil = (() => {
     },
     /** Every road and pad worked out on the ground, in the order they are laid: what each covers, its points and its lines. */
     site({ key, stamp = "", roads = [], pads = [] }) {
-      var _a, _b, _c;
+      var _a, _b, _c, _d;
       const surf = new Laid(grounds.get(key)), out = [];
       const { recs, byKey, jn, order } = network(roads), done = /* @__PURE__ */ new Map();
       const padHits = recs.flatMap((q) => padEnds(q, pads.filter((p) => p.pts.length >= 3), { units: U }).map((h) => __spreadValues({ road: q.key }, h)));
@@ -9842,7 +11170,7 @@ var civil = (() => {
         for (const j of jn) {
           if (j.minor !== id) continue;
           const info = done.get(j.major), body2 = info && bodyOf(info);
-          if (body2) ties.push({ kind: "road", id: j.major, name: "", end: j.end, inside: (x, y) => pointInPoly(x, y, body2.poly), zAt: roadZAt(info, byKey.get(j.major).al), lines: body2.lines });
+          if (body2) ties.push({ kind: "road", id: j.major, name: "", end: j.end, inside: (x, y) => pointInPoly(x, y, body2.poly), zAt: levelOf2(info, byKey.get(j.major).al), lines: body2.lines });
         }
         for (const h of padHits) {
           if (h.road !== id) continue;
@@ -9856,20 +11184,26 @@ var civil = (() => {
         const openings = jn.filter((j) => j.major === id).flatMap((j) => j.openings), xs = r.pis.map((p) => p.x), ys = r.pis.map((p) => p.y);
         const under = surf.over.filter((o) => o.x1 > Math.min(...xs) - 60 && o.x0 < Math.max(...xs) + 60 && o.y1 > Math.min(...ys) - 60 && o.y0 < Math.max(...ys) + 60).map((o) => o.name);
         const name = remembered("name" + JSON.stringify([stamp, r, openings, ties.map((q) => [q.kind, q.id, q.end]), under]), () => "r" + (count += 1));
-        const t2 = remembered(name, () => corridorPatch(surf, al, pr, __spreadProps(__spreadValues(__spreadValues({}, defaultAssembly(U)), c), { extraStations }), {
+        const wide = (r.widths || []).map((w) => ({ side: w.side, knots: [[w.from - Math.max(w.taper, 1e-3), 0], [w.from, w.extra], [w.to, w.extra], [w.to + Math.max(w.taper, 1e-3), 0]] }));
+        const t2 = remembered(name, () => patchOf(surf, al, pr, r, {
           units: U,
           ties,
           openings,
-          widen: mine.map((w) => ({ side: w.side, knots: w.knots, jid: w.jid, approach: w.approach, turn: w.turn }))
+          extra: { extraStations },
+          widen: [...mine.map((w) => ({ side: w.side, knots: w.knots, jid: w.jid, approach: w.approach, turn: w.turn })), ...wide]
         }));
-        const item = { id, kind: "road", problems: t2.problems, region: null };
+        const soft = new Set((t2.info.pieces || [t2.info]).flatMap((q) => {
+          var _a2;
+          return ((_a2 = q.super) == null ? void 0 : _a2.problems) || [];
+        }));
+        const wrong = t2.problems.filter((q) => !soft.has(q)), item = { id, kind: "road", problems: wrong, notes: ((_c = (t2.info.pieces || [t2.info])[0].super) == null ? void 0 : _c.problems) || [], region: null };
         out.push(item);
         if (!t2.info.sections.length) continue;
         done.set(id, t2.info);
         const S = t2.info.sections, last = S.length - 1, more = [], junctions = [];
         for (const j of jn) {
-          if (j.minor !== id || !done.has(j.major) || t2.problems.length) continue;
-          const set = ((_c = c.returns) == null ? void 0 : _c[j.id]) || {}, radius = Number.isFinite(set.r) ? set.r : Number.isFinite(c.radius) ? c.radius : 9;
+          if (j.minor !== id || !done.has(j.major) || wrong.length) continue;
+          const set = ((_d = c.returns) == null ? void 0 : _d[j.id]) || {}, radius = Number.isFinite(set.r) ? set.r : Number.isFinite(c.radius) ? c.radius : 9;
           const cr = junctionCorners(j, recs.find((q) => q.key === j.major), recs.find((q) => q.key === id), {
             radius,
             radii: set.c || null,
@@ -9889,6 +11223,7 @@ var civil = (() => {
               centre: [k.centre.x, k.centre.y],
               radius: k.radius,
               major: j.major,
+              stations: [j.staMinor, j.staMajor],
               sides: [k.sideMinor, k.sideMajor],
               corner: [k.C.x, k.C.y]
             });
@@ -9897,7 +11232,7 @@ var civil = (() => {
         }
         const body = bodyOf(t2.info), dir = (i) => {
           const p = al.pointAt(S[i].sta), k = i ? 1 : -1;
-          return [Math.cos(p.dir) * EPS * k, Math.sin(p.dir) * EPS * k];
+          return [Math.cos(p.dir) * EPS2 * k, Math.sin(p.dir) * EPS2 * k];
         };
         Object.assign(item, {
           region: t2.region && t2.region.map(xyz),
@@ -9905,7 +11240,7 @@ var civil = (() => {
           points: t2.points.map(xyz),
           breaklines: t2.breaklines.filter((b) => !/^DL_/.test(b.name)).map((b) => b.pts.map(xyz)),
           body: body.poly.map((p) => [p.x, p.y]),
-          bands: bandsOf(t2.info),
+          bands: (t2.info.pieces || [t2.info]).flatMap(bandsOf),
           more,
           junctions,
           stations: S.map((s) => s.sta),
@@ -9914,12 +11249,12 @@ var civil = (() => {
           ties: (t2.info.ties || []).map((q) => ({ kind: q.kind, id: q.id, from: q.from, to: q.to, dz: q.dz, len: q.len })),
           courses: courseQuantities(t2.info).map((q) => ({ side: q.side, part: q.part, name: q.name, t: q.t, area: q.area, volume: q.volume }))
         });
-        if (!t2.problems.length && order.indexOf(id) < order.length - 1) {
+        if (!wrong.length && order.indexOf(id) < order.length - 1) {
           const o = remembered("laid" + name, () => surf.made(t2.region, t2.points, t2.breaklines, name));
           if (o) surf.over.push(o);
         }
       }
-      return { items: out };
+      return { items: out, meets: jn.map((j) => ({ id: j.id, minor: j.minor, major: j.major, staMinor: j.staMinor, staMajor: j.staMajor, end: j.end })) };
     },
     /** The triangles over points and lines that may not be crossed. */
     mesh({ points = [], lines = [] }) {
@@ -9989,7 +11324,7 @@ var civil = (() => {
       } catch (e) {
         haul = null;
       }
-      return { ok: true, rows, haul: haul && { points: haul.points.map((q) => [q.sta, q.m]), balance: haul.balance, totals: haul.totals } };
+      return { ok: true, rows, haul: haul && { points: haul.points.map((q) => [q.sta, q.m]), balance: haul.balance, totals: haul.totals, spans: haul.spans } };
     },
     /** The sheets of a road: its plan over its profile, and its cross sections, as strokes, fills and texts in millimetres of paper. */
     sheets({ key, built, road, items, paper, scale: scale2, vex = 10, title, name, step = 20, half = 10, sections = true }) {
@@ -10037,6 +11372,7 @@ var civil = (() => {
       return { pts: f ? f.pts.map(xyz) : [], tris: f ? f.faces : [], issues: r.issues };
     }
   };
+  Object.assign(API, host_road_default);
   function call(name, args) {
     return JSON.stringify(API[name](JSON.parse(args)));
   }

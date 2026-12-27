@@ -226,6 +226,7 @@ class OverlayMixin:
         self._draw_scale_bar(painter)
         self._draw_contour_heights(painter)
         self._draw_lots(painter)
+        self._draw_study_names(painter)
         self._draw_height_legend(painter)
         self._draw_cut_arrows(painter)
         # Tool-owned overlay (the Flip planes; the future Axes gizmo): a tool
@@ -520,6 +521,41 @@ class OverlayMixin:
                     painter.drawText(
                         QRectF(spot[0] - 60, spot[1], 120, 14),
                         Qt.AlignCenter, localized(f"{m['area']:.0f} m²"))
+        painter.restore()
+
+    def _draw_study_names(self, painter: QPainter) -> None:
+        """What each point of the studies of a terrain is called
+        (core.site_studies), where two do not fall on each other."""
+        from core import site_studies as studies
+        found = [(g, c) for g in self.scene.groups
+                 if g.children and self.scene.entity_visible(g)
+                 for c in g.children if c.ext and c.ext.get(studies.KEY)
+                 and not c.hidden and studies.is_study(c)]
+        if not found:
+            return
+        painter.save()
+        font = QFont()
+        font.setPointSize(8)
+        font.setWeight(QFont.DemiBold)
+        painter.setFont(font)
+        taken: list = []
+        for terrain, group in found:
+            for text, spot in studies.made(terrain, group).labels:
+                p = QVector3D(*map(float, spot))
+                at = self._world_to_pixel(
+                    terrain.xform.map(p) if terrain.xform is not None else p)
+                if at is None:
+                    continue
+                wide = painter.fontMetrics().horizontalAdvance(text) + 6
+                box = QRectF(at[0] - wide / 2, at[1] - 20, wide, 14)
+                if any(box.intersects(other) for other in taken):
+                    continue
+                taken.append(box)
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor(255, 255, 255, 200))
+                painter.drawRoundedRect(box, 3, 3)
+                painter.setPen(QColor(28, 36, 48))
+                painter.drawText(box, Qt.AlignCenter, text)
         painter.restore()
 
     def _draw_scale_bar(self, painter: QPainter) -> None:

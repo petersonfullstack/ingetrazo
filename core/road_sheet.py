@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 
 from core import lots, pads, roads
+from core import site_studies as studies
 from core import terrain_platform as tp
 from core.bim_sheet import Row, Section, cubic, square
 from core.i18n import tr
@@ -17,7 +18,8 @@ def the_work(scene):
     chosen = list(scene.selection)
     if len(chosen) == 1 and (roads.is_road(chosen[0])
                              or tp.is_platform(chosen[0])
-                             or lots.is_block(chosen[0])):
+                             or lots.is_block(chosen[0])
+                             or studies.is_study(chosen[0])):
         return chosen[0]
     return None
 
@@ -26,6 +28,9 @@ def look(work) -> tuple:
     """``(icon, what it is)``."""
     if lots.is_block(work):
         return "property-line", tr("Block of lots")
+    if studies.is_study(work):
+        kind = studies.kind_of(work)
+        return kind.icon, tr(kind.name)
     return (("ramp", tr("Road")) if roads.is_road(work)
             else ("pad", tr("Platform")))
 
@@ -35,7 +40,38 @@ def sections(scene, work) -> list:
     if terrain is None:
         return []
     return (_road if roads.is_road(work) else _block if lots.is_block(work)
+            else _study if studies.is_study(work)
             else _platform)(terrain, work)
+
+
+def _study(terrain, group) -> list:
+    from core.site_studies.commands import EditStudyCommand
+    kind, d = studies.kind_of(group), studies.data(group)
+    made = studies.made(terrain, group)
+
+    def row(f) -> Row:
+        def change(value):
+            if f.kind not in ("check", "choice", "text") and (
+                    (f.least is not None and value < f.least)
+                    or (f.most is not None and value > f.most)):
+                return None
+            return EditStudyCommand(terrain, group, **{f.key: value})
+        return Row(tr(f.name), d[f.key], f.kind, change, tuple(
+            (key, tr(words)) for key, words in f.choices))
+    out = [Section("study", tr(kind.name), [
+        row(f) for f in studies.shown_fields(kind, d)])]
+    facts = [Row(name, value, how) for name, value, how in made.facts]
+    if made.tables or made.plots:
+        facts.append(Row(tr("Tables and graphs"), "", button=(
+            tr("Show…"), "study_show")))
+    facts += [Row("", "", button=(tr(words), "study_do:" + method))
+              for words, method in kind.buttons]
+    out.append(Section("results", tr("Results"), facts))
+    if made.notes:
+        out.insert(0, Section("wrong", tr("To put right"),
+                              [Row(text, "", "note")
+                               for text in made.notes]))
+    return out
 
 
 def _earth(terrain, work) -> Section:
@@ -88,18 +124,69 @@ def _road(terrain, road) -> list:
             row("gutter", tr("Width of the gutter")),
             row("curb", tr("Height of the curb")),
             row("curb_width", tr("Width of the curb"), least=0.02),
-            row("thick", tr("Thickness of the paving")),
-            row("radius", tr("Radius of the corners"))]),
+            *([] if d["left"] and d["right"] else [
+                row("shoulder", tr("Shoulder")),
+                row("shoulder_fall", tr("Fall of the shoulder"),
+                    "percent")]),
+            row("radius", tr("Radius of the corners")),
+            Row(tr("Another section along it"), str(len(
+                d["spans"]) + len(d["widths"]) or ""),
+                button=(tr("Widths…"), "road_widths"))]),
+        _paving(d, row),
+        Section("bends", tr("Bends"), [
+            row("spiral", tr("Transition into each bend")),
+            row("super", tr("Tilt the bends"), "check"),
+            *([row("super_most", tr("Most it may tilt"), "percent", 0.02)]
+              if d["super"] else [])]),
+        *_crossings(terrain, road, d),
         _marks(terrain, road, d, row),
         Section("slopes", tr("Slopes"), [
             row("cut", tr("Slope of the cut"), "percent", 0.01),
             row("fill", tr("Slope of the fill"), "percent", 0.01)]),
         _earth(terrain, road)]
-    wrong = road.ext[roads.KEY].get("problems") or ()
+    wrong = [*(road.ext[roads.KEY].get("problems") or ()),
+             *(road.ext[roads.KEY].get("notes") or ())]
     if wrong:
         out.insert(0, Section("wrong", tr("To put right"),
-                              [Row(text, "") for text in wrong]))
+                              [Row(text, "", "note") for text in wrong]))
     return out
+
+
+def _paving(d, row) -> Section:
+    """The courses under the paving, and how much of each it takes."""
+    volume: dict = {}
+    for name, _t, _area, much in d.get("courses") or ():
+        volume[name] = volume.get(name, 0.0) + much
+    deep = any(d[key] for key, _name in roads.COURSES)
+    return Section("paving", tr("Courses of the paving"), [
+        *(row(key, tr(name)) for key, name in roads.COURSES),
+        *([] if deep else [row("thick", tr("Thickness of the paving"))]),
+        *(Row(tr("Volume: {what}", what=tr(name)), cubic(volume[key]))
+          for key, name in roads.COURSES if volume.get(key))])
+
+
+def _crossings(terrain, road, d) -> list:
+    """A lane to turn, before and after each crossing of the road."""
+    names = {r.uid: r.name for r in roads.roads_of(terrain)}
+    rows = []
+    for jid, other, _sta in d.get("meets") or ():
+        for approach, words in (("before", tr("Turning lane before {road}")),
+                                ("after", tr("Turning lane after {road}"))):
+            now = next((t for t in d["turns"] if t["j"] == jid
+                        and t["approach"] == approach), None)
+
+            def change(value, jid=jid, approach=approach):
+                rest = [t for t in d["turns"] if t["j"] != jid
+                        or t["approach"] != approach]
+                return roads.EditRoadCommand(terrain, road, turns=[
+                    *rest, *([] if value == "none" else [{
+                        "j": jid, "approach": approach, "turn": value,
+                        "w": 3.0, "taper": 15.0, "storage": 15.0}])])
+            rows.append(Row(words.format(road=names.get(other, "")),
+                            now["turn"] if now else "none", "choice", change,
+                            (("none", tr("None")), ("left", tr("To the left")),
+                             ("right", tr("To the right")))))
+    return [Section("crossings", tr("Crossings"), rows)] if rows else []
 
 
 def _block(terrain, block) -> list:

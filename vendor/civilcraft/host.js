@@ -3,7 +3,6 @@
 // as horizontal to vertical, grades as rise over run.
 import * as i18n from 'app/i18n.js';
 import * as tin from 'app/tin.js';
-import { buildAlignment } from 'app/alignment.js';
 import { buildProfile, sampleSurface } from 'app/profile.js';
 import { corridorPatch, defaultAssembly, courseQuantities } from 'app/corridor.js';
 import { nominalWidths, findJunctions, padEnds, bodyOf, roadZAt, padZAt } from 'app/junction.js';
@@ -20,13 +19,11 @@ import { alignmentFromPath, segmentsFromPoints } from 'app/alignment-from-line.j
 import { courses, parcelArea, perimeter, rightOfWay } from 'app/parcels.js';
 import { readLandXml, scaleImport, writeLandXml } from 'app/landxml.js';
 import { groundFromContours } from 'app/ground-surface.js';
+import { U, xyz, P3, faces, grounds, alignmentOf } from './ground.js';
+import road from './host-road.js';
 
-const U = 'm', EPS = 0.003;
-const xyz = (p) => [p.x, p.y, p.z];
-const P3 = (a) => ({ x: a[0], y: a[1], z: a[2] });
-const faces = (pts, tris) => tin.surfaceFromFaces({ pts: pts.map(P3), faces: tris }).surface;
+const EPS = 0.003;
 let count = 0;
-const grounds = new Map();   // name → surface: what was sent once is asked about many times
 
 /** Several surfaces read as one: the last that has the place answers. */
 class Laid {
@@ -51,8 +48,6 @@ class Laid {
   }
 }
 
-const alignmentOf = (r) => buildAlignment({ pis: r.pis, start: Number(r.start) || 0 });
-
 /** The bands of a corridor between each two of its lines, with the kind of part each is. */
 function bandsOf(info) {
   const kind = (code) => { const c = code.replace(/\d+$/, ''); return { LANE: 'lane', EOP: 'lane', SH: 'shoulder', FL: 'gutter', TOC: 'curb', BOC: 'curb', BC: 'curb', STRIP: 'strip', WALK: 'walk' }[c] || null; };
@@ -66,6 +61,24 @@ function bandsOf(info) {
     }
   }
   return out;
+}
+
+/** A corridor whose section is another from some stations on: each stretch by itself, one after the other. */
+function patchOf(surf, al, pr, r, opts) {
+  const base = { ...defaultAssembly(U), ...r.corridor, ...opts.extra }, spans = r.spans || [];
+  if (!spans.length) return corridorPatch(surf, al, pr, base, opts);
+  const first = Math.max(al.start, pr.start), end = Math.min(al.end, pr.end), cuts = spans.filter((s) => s.from > first + 1 && s.from < end - 1).sort((a, b) => a.from - b.from);
+  const whole = [];
+  for (let i = 0; i <= cuts.length; i++) {
+    const asm = { ...base, ...(i ? { parts: cuts[i - 1].parts } : {}), from: i ? cuts[i - 1].from : first, to: i < cuts.length ? cuts[i].from - 0.02 : end };
+    whole.push(corridorPatch(surf, al, pr, asm, { ...opts, ties: opts.ties.filter((q) => (q.end === 'start' ? !i : q.end === 'end' ? i === cuts.length : true)) }));
+  }
+  const good = whole.filter((t) => t.info.sections.length && t.region);
+  if (good.length < whole.length) return whole.find((t) => !t.region) || whole[0];
+  const half = (t, k) => { const n = t.region.length / 2; return k ? t.region.slice(n) : t.region.slice(0, n); };
+  return { problems: [...new Set(whole.flatMap((t) => t.problems))], region: [...whole.flatMap((t) => half(t, 0)), ...whole.slice().reverse().flatMap((t) => half(t, 1))],
+    points: whole.flatMap((t) => t.points), breaklines: whole.flatMap((t) => t.breaklines),
+    info: { ...whole[0].info, sections: whole.flatMap((t) => t.info.sections), ties: whole.flatMap((t) => t.info.ties || []), courses: whole.flatMap((t) => t.info.courses || []), pieces: whole.map((t) => t.info) } };
 }
 
 /** The roads, where they meet, and the order they are laid in: each after those it joins. */
@@ -85,6 +98,22 @@ function network(roads) {
   };
   for (const r of roads) visit(r.id);
   return { recs, byKey, jn, order };
+}
+
+/** The level of a road at a place on it. Where its edge runs askew between two sections the place may be past the end of one of them: there, that of its edge. */
+function levelOf(info, al) {
+  const exact = roadZAt(info, al), secs = info.sections;
+  const across = (s, off) => {
+    const a = s.det[off >= 0 ? 'R' : 'L'].slice(0, -1), o = Math.abs(off), far = a.map((q) => Math.hypot(q.x - a[0].x, q.y - a[0].y));
+    for (let k = 1; k < a.length; k++) if (o <= far[k]) return a[k - 1].z + ((a[k].z - a[k - 1].z) * (o - far[k - 1])) / Math.max(far[k] - far[k - 1], 1e-9);
+    return a[a.length - 1].z;
+  };
+  return (x, y) => {
+    const z = exact(x, y), q = z === null ? al.stationOffset(x, y) : null;
+    if (!q || q.outside) return z;
+    const hi = Math.max(1, secs.findIndex((s) => s.sta >= q.sta)), a = secs[hi - 1], b = secs[hi];
+    return across(a, q.off) + ((across(b, q.off) - across(a, q.off)) * Math.min(1, Math.max(0, (q.sta - a.sta) / Math.max(b.sta - a.sta, 1e-9))));
+  };
 }
 
 /** Roads worked out before: a change to one leaves the others as they are. */
@@ -117,7 +146,7 @@ const API = {
     const poly = al.polyline(seg);
     return { ok: true, length: al.length, start: al.start, end: al.end, line: poly.map((p) => [p.x, p.y, p.sta]),
       ticks: al.ticks(step).map((q) => ({ sta: q.sta, x: q.x, y: q.y, dir: q.dir })),
-      curves: (al.curves || []).filter(Boolean).map((c) => ({ pi: c.pi, r: c.r, T: c.T, L: c.L, pc: c.pc, pt: c.pt, delta: c.delta })),
+      curves: (al.curves || []).filter(Boolean).map((c) => ({ pi: c.pi, r: c.r, T: c.T, L: c.L, pc: c.pc ?? c.ts, pt: c.pt ?? c.st, delta: c.delta })),
       keys: al.keyStations().map((k) => ({ sta: k.sta, kind: k.kind || k.type || k.label || '' })) };
   },
   stationOf({ road, at }) { const al = alignmentOf(road); return al.ok ? at.map((p) => { const q = al.stationOffset(p[0], p[1]); return q ? { sta: q.sta, off: q.off, outside: !!q.outside } : null; }) : null; },
@@ -188,7 +217,7 @@ const API = {
       for (const j of jn) {
         if (j.minor !== id) continue;
         const info = done.get(j.major), body = info && bodyOf(info);
-        if (body) ties.push({ kind: 'road', id: j.major, name: '', end: j.end, inside: (x, y) => tin.pointInPoly(x, y, body.poly), zAt: roadZAt(info, byKey.get(j.major).al), lines: body.lines });
+        if (body) ties.push({ kind: 'road', id: j.major, name: '', end: j.end, inside: (x, y) => tin.pointInPoly(x, y, body.poly), zAt: levelOf(info, byKey.get(j.major).al), lines: body.lines });
       }
       for (const h of padHits) {
         if (h.road !== id) continue;
@@ -200,15 +229,17 @@ const API = {
       const openings = jn.filter((j) => j.major === id).flatMap((j) => j.openings), xs = r.pis.map((p) => p.x), ys = r.pis.map((p) => p.y);
       const under = surf.over.filter((o) => o.x1 > Math.min(...xs) - 60 && o.x0 < Math.max(...xs) + 60 && o.y1 > Math.min(...ys) - 60 && o.y0 < Math.max(...ys) + 60).map((o) => o.name);
       const name = remembered('name' + JSON.stringify([stamp, r, openings, ties.map((q) => [q.kind, q.id, q.end]), under]), () => 'r' + (count += 1));
-      const t = remembered(name, () => corridorPatch(surf, al, pr, { ...defaultAssembly(U), ...c, extraStations }, { units: U, ties, openings,
-        widen: mine.map((w) => ({ side: w.side, knots: w.knots, jid: w.jid, approach: w.approach, turn: w.turn })) }));
-      const item = { id, kind: 'road', problems: t.problems, region: null };
+      const wide = (r.widths || []).map((w) => ({ side: w.side, knots: [[w.from - Math.max(w.taper, 1e-3), 0], [w.from, w.extra], [w.to, w.extra], [w.to + Math.max(w.taper, 1e-3), 0]] }));
+      const t = remembered(name, () => patchOf(surf, al, pr, r, { units: U, ties, openings, extra: { extraStations },
+        widen: [...mine.map((w) => ({ side: w.side, knots: w.knots, jid: w.jid, approach: w.approach, turn: w.turn })), ...wide] }));
+      const soft = new Set((t.info.pieces || [t.info]).flatMap((q) => q.super?.problems || []));   // a bend tilted too fast is worth saying, and is laid
+      const wrong = t.problems.filter((q) => !soft.has(q)), item = { id, kind: 'road', problems: wrong, notes: (t.info.pieces || [t.info])[0].super?.problems || [], region: null };
       out.push(item);
       if (!t.info.sections.length) continue;
       done.set(id, t.info);
       const S = t.info.sections, last = S.length - 1, more = [], junctions = [];
       for (const j of jn) {
-        if (j.minor !== id || !done.has(j.major) || t.problems.length) continue;
+        if (j.minor !== id || !done.has(j.major) || wrong.length) continue;
         const set = c.returns?.[j.id] || {}, radius = Number.isFinite(set.r) ? set.r : Number.isFinite(c.radius) ? c.radius : 9;
         const cr = junctionCorners(j, recs.find((q) => q.key === j.major), recs.find((q) => q.key === id), { radius, radii: set.c || null,
           extra: (k, side, leg) => widenOf(k).find((w) => w.jid === j.id && w.approach === (leg === 'b' ? 'before' : 'after') && w.side === side)?.w || 0 });
@@ -216,19 +247,19 @@ const API = {
         for (const k of cr.corners) {
           const piece = k.radius > 0 ? cornerPiece(k, zMinor, zMajor, { inset: 0.03 }) : null;
           if (piece) more.push({ region: piece.region.map(xyz), points: piece.points.map(xyz), breaklines: piece.breaklines.map((b) => b.pts.map(xyz)), arc: piece.breaklines[0].pts.map(xyz), centre: [k.centre.x, k.centre.y], radius: k.radius,
-            major: j.major, sides: [k.sideMinor, k.sideMajor], corner: [k.C.x, k.C.y] });
+            major: j.major, stations: [j.staMinor, j.staMajor], sides: [k.sideMinor, k.sideMajor], corner: [k.C.x, k.C.y] });
         }
         junctions.push({ id: j.id, major: j.major, at: [j.at.x, j.at.y], angle: j.angle, radius, problems: cr.problems.map((q) => q.code || String(q)) });
       }
       const body = bodyOf(t.info), dir = (i) => { const p = al.pointAt(S[i].sta), k = i ? 1 : -1; return [Math.cos(p.dir) * EPS * k, Math.sin(p.dir) * EPS * k]; };
       Object.assign(item, { region: t.region && t.region.map(xyz), ends: [dir(0), dir(last)], points: t.points.map(xyz),
-        breaklines: t.breaklines.filter((b) => !/^DL_/.test(b.name)).map((b) => b.pts.map(xyz)), body: body.poly.map((p) => [p.x, p.y]), bands: bandsOf(t.info),
+        breaklines: t.breaklines.filter((b) => !/^DL_/.test(b.name)).map((b) => b.pts.map(xyz)), body: body.poly.map((p) => [p.x, p.y]), bands: (t.info.pieces || [t.info]).flatMap(bandsOf),
         more, junctions, stations: S.map((s) => s.sta), majors: jn.filter((j) => j.minor === id && done.has(j.major)).map((j) => j.major),
         pads: padHits.filter((h) => h.road === id).map((h) => h.pad), ties: (t.info.ties || []).map((q) => ({ kind: q.kind, id: q.id, from: q.from, to: q.to, dz: q.dz, len: q.len })),
         courses: courseQuantities(t.info).map((q) => ({ side: q.side, part: q.part, name: q.name, t: q.t, area: q.area, volume: q.volume })) });
-      if (!t.problems.length && order.indexOf(id) < order.length - 1) { const o = remembered('laid' + name, () => surf.made(t.region, t.points, t.breaklines, name)); if (o) surf.over.push(o); }
+      if (!wrong.length && order.indexOf(id) < order.length - 1) { const o = remembered('laid' + name, () => surf.made(t.region, t.points, t.breaklines, name)); if (o) surf.over.push(o); }
     }
-    return { items: out };
+    return { items: out, meets: jn.map((j) => ({ id: j.id, minor: j.minor, major: j.major, staMinor: j.staMinor, staMajor: j.staMajor, end: j.end })) };
   },
 
   /** The triangles over points and lines that may not be crossed. */
@@ -287,7 +318,7 @@ const API = {
       cut: s.cut, fill: s.fill, cutVol: set.rows[i].cutVol, fillVol: set.rows[i].fillVol }));
     let haul = null;
     try { haul = massHaul(set.rows, { factor }); } catch (e) { haul = null; }
-    return { ok: true, rows, haul: haul && { points: haul.points.map((q) => [q.sta, q.m]), balance: haul.balance, totals: haul.totals } };
+    return { ok: true, rows, haul: haul && { points: haul.points.map((q) => [q.sta, q.m]), balance: haul.balance, totals: haul.totals, spans: haul.spans } };
   },
   /** The sheets of a road: its plan over its profile, and its cross sections, as strokes, fills and texts in millimetres of paper. */
   sheets({ key, built, road, items, paper, scale, vex = 10, title, name, step = 20, half = 10, sections = true }) {
@@ -319,5 +350,7 @@ const API = {
   },
   contours({ lines, opts }) { const r = groundFromContours(lines.map((l) => ({ pts: l.map(P3) })), opts || {}); const f = r.surface && r.surface.toFaces(); return { pts: f ? f.pts.map(xyz) : [], tris: f ? f.faces : [], issues: r.issues }; },
 };
+
+Object.assign(API, road);
 
 export function call(name, args) { return JSON.stringify(API[name](JSON.parse(args))); }

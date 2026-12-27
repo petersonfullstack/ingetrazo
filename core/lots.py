@@ -14,6 +14,7 @@ import shapely
 from core import civil
 from core.history import Command, CommandRejected
 from core.i18n import tr
+from core.terrain_platform import AddWorkCommand
 
 KEY = "lots"
 #: How far over the ground the lines are, so that they are seen.
@@ -182,55 +183,27 @@ def redraw(terrain) -> None:
 
 # ---- Commands --------------------------------------------------------------------
 
-class AddBlockCommand(Command):
+class AddBlockCommand(AddWorkCommand):
     """A block with that ``outline`` divided into lots, in the terrain."""
 
-    keeps_paint = True
-
     def __init__(self, terrain, outline, **values) -> None:
-        self.terrain, self.group = terrain, None
+        super().__init__(terrain)
         self.data = {**NEW, **values, "outline": [
             [float(x), float(y)] for x, y in outline]}
-        self._before = None
 
-    def do(self, scene) -> None:
-        from PySide6.QtGui import QMatrix4x4
+    def check(self) -> None:
+        self.data = numbered(self.data)
+        if not self.data["lots"]:
+            raise CommandRejected(tr("There is no room for a lot there"))
 
-        from core import terrain_platform as tp
-        from core.group import Group
+    def make(self):
         t = self.terrain
-        if self.group is None:
-            d = numbered(self.data)
-            if not d["lots"]:
-                raise CommandRejected(tr("There is no room for a lot there"))
-        self._before = (tp._ext_state(t), t.xform, t.component)
-        if not tp.has_base(t):
-            tp._set_entry(t, base=tp._pack(t.mesh), sig=[],
-                          fp=tp.mesh_print(t.mesh))
-        if self.group is None:
-            names = {c.name for c in t.children or ()}
-            g = Group(name=next(n for n in (
-                tr("Block {n}", n=k) for k in range(1, 9999))
-                if n not in names))
-            g.ext = {KEY: d}
-            g.xform = QMatrix4x4()
-            g.component = False
-            g.mesh.restore_state(lines_mesh(t, d).capture_state())
-            self.group = g
-        if t.xform is None:
-            t.xform = QMatrix4x4()
-            t.component = False
-        t.children.append(self.group)
-        tp._dirty(scene)
-
-    def undo(self, scene) -> None:
-        from core import terrain_platform as tp
-        t = self.terrain
-        if self.group in t.children:
-            t.children.remove(self.group)
-        ext, t.xform, t.component = self._before
-        t.ext = tp._ext_state_copy(ext)
-        tp._dirty(scene)
+        names = {c.name for c in t.children or ()}
+        g = self.nested(next(n for n in (
+            tr("Block {n}", n=k) for k in range(1, 9999))
+            if n not in names), {KEY: self.data})
+        g.mesh.restore_state(lines_mesh(t, self.data).capture_state())
+        return g
 
 
 class EditBlockCommand(Command):

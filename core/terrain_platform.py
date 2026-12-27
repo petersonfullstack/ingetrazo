@@ -455,8 +455,10 @@ def _lay_roads(terrain, mesh) -> list:
     """The roads of the terrain laid in ``mesh``; what is wrong with them, in
     words."""
     from core import pads, road_marks, roads
+    from core import site_studies as studies
     held = [p for p in platforms_of(terrain)]
-    if not roads.roads_of(terrain) and not any(map(pads.special, held)):
+    if (not roads.roads_of(terrain) and not roads.diggers(terrain)
+            and not any(map(pads.special, held))):
         for p in held:
             walls = pads.group_in(p, made=False)
             if walls is not None:
@@ -467,6 +469,11 @@ def _lay_roads(terrain, mesh) -> list:
     wrong = []
     for road, (body, problems, paint) in roads.lay_all(
             terrain, mesh).items():
+        if studies.is_study(road):
+            roads.dug_in(road, made=True).mesh.restore_state(
+                body.capture_state())
+            wrong += [f"{road.name}: {text}" for text in problems]
+            continue
         if not roads.is_road(road):       # a platform: its walls
             walls = pads.group_in(road, made=bool(body.faces))
             if walls is not None:
@@ -528,10 +535,12 @@ def _take_edit(terrain) -> bool:
 
 def _roads_state(terrain) -> list:
     from core import lots, roads
+    from core import site_studies as studies
     return [(r, r.mesh.capture_state(), r.ext, r.xform,
              [(c, c.mesh.capture_state()) for c in r.children or ()])
             for r in [*roads.roads_of(terrain), *platforms_of(terrain),
-                      *lots.blocks_of(terrain)]]
+                      *lots.blocks_of(terrain),
+                      *studies.studies_of(terrain)]]
 
 
 def _roads_back(state) -> None:
@@ -573,6 +582,61 @@ def _dirty(scene) -> None:
     _dirty_group_chunks(scene)
 
 
+class AddWorkCommand(Command):
+    """Something laid in a terrain, as a group nested in its own: what it is
+    comes from :meth:`check` and :meth:`make`."""
+
+    keeps_paint = True
+
+    def __init__(self, terrain) -> None:
+        self.terrain, self.group = terrain, None
+        self._before = None
+
+    def check(self) -> None:
+        """Refuse what cannot be, before the terrain is touched."""
+
+    def make(self):
+        """The group; the terrain has its base by now."""
+        raise NotImplementedError
+
+    @staticmethod
+    def nested(name: str, ext: dict):
+        from PySide6.QtGui import QMatrix4x4
+
+        from core.group import Group
+        g = Group(name=name)
+        g.ext, g.xform, g.component = ext, QMatrix4x4(), False
+        return g
+
+    def do(self, scene) -> None:
+        from PySide6.QtGui import QMatrix4x4
+        t = self.terrain
+        if self.group is None:
+            self.check()
+        self._before = (_ext_state(t), t.xform, t.component)
+        if not has_base(t):
+            _set_entry(t, base=_pack(t.mesh), sig=[], fp=mesh_print(t.mesh))
+        if self.group is None:
+            try:
+                self.group = self.make()
+            except Exception:
+                t.ext = self._before[0]
+                raise
+        if t.xform is None:
+            t.xform = QMatrix4x4()
+            t.component = False
+        t.children.append(self.group)
+        _dirty(scene)
+
+    def undo(self, scene) -> None:
+        t = self.terrain
+        if self.group in t.children:
+            t.children.remove(self.group)
+        ext, t.xform, t.component = self._before
+        t.ext = _ext_state_copy(ext)
+        _dirty(scene)
+
+
 class RebuildTerrainCommand(Command):
     """The terrain made again after its platforms changed (or its
     platforms settled), already applied when built — the history folds it
@@ -596,6 +660,7 @@ class RebuildTerrainCommand(Command):
 
     def apply(self, scene, settle: bool = False) -> None:
         from core import lots
+        from core import site_studies as studies
         t = self.terrain
         if settle:
             self.settled = True
@@ -608,6 +673,7 @@ class RebuildTerrainCommand(Command):
             _set_entry(t, sig=signature(t), fp=mesh_print(t.mesh))
             _remember(t, _entry(t)["fp"])
             lots.redraw(t)
+            studies.redraw(t)
         self._mesh_after = t.mesh.capture_state()
         self._ext_after = _ext_state(t)
         self._roads_after = _roads_state(t)

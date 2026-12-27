@@ -143,7 +143,11 @@ TABS = (
             ("do:road_profile", "edit-profile", "Profile of the Road", BIG),
             ("tool:crosswalk", None, "Crosswalk", SMALL),
             ("do:road_sections", "section", "Cross Sections", SMALL),
-            ("do:road_sheets", "sheet", "Sheets of the Road…", SMALL))),
+            ("do:road_sheets", "sheet", "Sheets of the Road…", SMALL),
+            (LIST, "sweep", "Studies of the Road", (
+                "do:study_route", "do:study_swept", "do:study_beside",
+                "do:study_stakes", "do:study_haul", "do:study_tilt",
+                "do:study_section")))),
         ("Lots", (
             ("tool:lots", "property-line", "Lots", BIG),
             ("do:lots_table", "property-line-table", "Table of Lots",

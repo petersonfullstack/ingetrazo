@@ -372,6 +372,7 @@ def work_under(viewport, screen_x: float, screen_y: float, group):
     """The road or the platform of the terrain ``group`` under the cursor:
     each is picked by itself, without opening the terrain."""
     from core.terrain_mesh import is_terrain
+    from core.site_studies import is_study
     from core.terrain_platform import is_platform
     if not is_terrain(group) or not group.children:
         return None
@@ -382,16 +383,17 @@ def work_under(viewport, screen_x: float, screen_y: float, group):
     if face is None or placed is None:
         return None
     return next((c for c in group.children
-                 if (roads.is_road(c) or is_platform(c))
+                 if (roads.is_road(c) or is_platform(c) or is_study(c))
                  and (c.mesh is placed.mesh or any(
                      k.mesh is placed.mesh for k in c.children or ()))),
                 None)
 
 
 def _block_line_under(viewport, sx: float, sy: float, terrain):
-    """The block one of whose lines passes under the cursor."""
+    """The block or the study one of whose lines passes under the cursor."""
     from core.lots import blocks_of
-    for block in blocks_of(terrain):
+    from core.site_studies import studies_of
+    for block in (*blocks_of(terrain), *studies_of(terrain)):
         for e in block.mesh.edges:
             p, q = (viewport._world_to_pixel(world(terrain, *v.toTuple()))
                     for v in (e.a, e.b))
@@ -428,18 +430,68 @@ def _on_bend(pis, k):
     return way, reach
 
 
-def handles(viewport, terrain, pis) -> list:
+def selected_shape(viewport):
+    """``(work, terrain)`` of the one road, or study with what was drawn for
+    it, that is selected."""
+    from core import site_studies as studies
+    sel = list(viewport.scene.selection)
+    if (len(sel) == 1 and studies.is_study(sel[0])
+            and sel[0].ext[studies.KEY].get("pts")):
+        terrain = roads.terrain_of(viewport.scene, sel[0])
+        return (sel[0], terrain) if terrain is not None else None
+    return selected_road(viewport)
+
+
+def pis_of(work) -> list:
+    """The points its handles are at."""
+    return (roads.data(work)["pis"] if roads.is_road(work) else
+            [[*p[:2], 0.0] for p in work.ext["study"]["pts"]])
+
+
+def reshaped(terrain, work, pis):
+    """The command that gives a work other points."""
+    if roads.is_road(work):
+        return roads.EditRoadCommand(terrain, work, pis=pis)
+    from core.site_studies.commands import EditStudyCommand
+    return EditStudyCommand(terrain, work, pts=[p[:2] for p in pis])
+
+
+def without(terrain, work, k: int):
+    """The command that takes the point ``k`` out of a work."""
+    pis = pis_of(work)
+    pis = pis[:k] + pis[k + 1:]
+    if roads.is_road(work):
+        pis = _bent(pis)
+        pis[0][2] = pis[-1][2] = 0.0
+        return reshaped(terrain, work, pis)
+    from core.site_studies import data
+    from core.site_studies.commands import EditStudyCommand
+    links = data(work).get("links")
+    return EditStudyCommand(terrain, work, pts=[p[:2] for p in pis], **(
+        {} if links is None else {"links": [
+            [i - (i > k), j - (j > k)] for i, j in links
+            if k not in (i, j)]}))
+
+
+def _way(work) -> str:
+    """How the points of a work are joined: as a road, or as its kind of
+    study is drawn."""
+    from core import site_studies as studies
+    return "road" if roads.is_road(work) else studies.kind_of(work).pick
+
+
+def handles(viewport, terrain, pis, way: str = "road") -> list:
     """``[(kind, index, (sx, sy), label), ...]`` on screen."""
     spots, what = [], []
     for k, (x, y, _r) in enumerate(pis):
         spots.append((x, y))
         what.append((POINT, k, None))
-    for k in range(len(pis) - 1):
+    for k in range(len(pis) - 1 if way in ("road", "line", "area") else 0):
         spots.append(((pis[k][0] + pis[k + 1][0]) / 2,
                       (pis[k][1] + pis[k + 1][1]) / 2))
         what.append((ADD, k, None))
     from core.units import fmt_len
-    for k in range(1, len(pis) - 1):
+    for k in range(1, len(pis) - 1 if way == "road" else 0):
         got = _on_bend(pis, k)
         if got is None:
             continue
@@ -459,10 +511,11 @@ def handles(viewport, terrain, pis) -> list:
     return out
 
 
-def pick(viewport, terrain, pis, sx: float, sy: float):
+def pick(viewport, terrain, work, sx: float, sy: float):
     rank = {POINT: 0, RADIUS: 1, ADD: 2}
     near = [(math.hypot(p[0] - sx, p[1] - sy) + 2 * rank[kind], kind, k)
-            for kind, k, p, _l in handles(viewport, terrain, pis)
+            for kind, k, p, _l in handles(viewport, terrain, pis_of(work),
+                                          _way(work))
             if math.hypot(p[0] - sx, p[1] - sy) <= HANDLE_PX]
     return min(near)[1:] if near else None
 
@@ -472,8 +525,9 @@ class Drag:
 
     def __init__(self, viewport, road, terrain, kind, index, sx, sy) -> None:
         self.road, self.terrain = road, terrain
-        self.data = roads.data(road)
-        self.pis = [list(p) for p in self.data["pis"]]
+        self.way = _way(road)
+        self.data = roads.data(road) if self.way == "road" else {}
+        self.pis = [list(p) for p in pis_of(road)]
         self.press, self.moved = (sx, sy), False
         self.kind, self.index = kind, index
         if kind == ADD:
@@ -485,7 +539,7 @@ class Drag:
         k = self.index
         self._z = _high(terrain, [self.start[k][:2]])[0]
         self._grab = self._hit(viewport, sx, sy)
-        self.lines = drawn(terrain, {**self.data, "pis": self.pis})
+        self._now(self.pis)
 
     def _hit(self, viewport, sx, sy):
         o, d = viewport._pixel_to_ray(sx, sy)
@@ -521,6 +575,9 @@ class Drag:
         self._now(pis)
 
     def _now(self, pis) -> None:
+        if self.way != "road":
+            self.pis, self.lines = pis, []
+            return
         self.pis = _bent(pis)
         self.lines = drawn(self.terrain, {**self.data, "pis": self.pis})
 
@@ -534,11 +591,11 @@ class Drag:
         return True
 
     def command(self):
-        return (roads.EditRoadCommand(self.terrain, self.road, pis=self.pis)
+        return (reshaped(self.terrain, self.road, self.pis)
                 if self.moved else None)
 
 
-def draw(viewport, painter, terrain, pis, drag=None, hover=None) -> None:
+def draw(viewport, painter, terrain, work, drag=None, hover=None) -> None:
     from PySide6.QtCore import QPointF, QRectF
     from PySide6.QtGui import QColor, QPen, QPolygonF
 
@@ -552,10 +609,13 @@ def draw(viewport, painter, terrain, pis, drag=None, hover=None) -> None:
             p, q = px(a), px(b)
             if p is not None and q is not None:
                 painter.drawLine(QPointF(*p), QPointF(*q))
-    items = handles(viewport, terrain, pis)
+    pis, way = drag.pis if drag is not None else pis_of(work), _way(work)
+    items = handles(viewport, terrain, pis, way)
     points = [p for kind, _k, p, _l in items if kind == POINT]
     painter.setPen(QPen(QColor(24, 95, 165), 1.0, Qt.DashLine))
-    if len(points) == len(pis):
+    if len(points) == len(pis) and way in ("road", "line", "area", "two"):
+        if way == "area":
+            points.append(points[0])
         painter.drawPolyline(QPolygonF([QPointF(*p) for p in points]))
     for kind, k, (x, y), label in items:
         lit = hover == (kind, k) or (drag is not None and (
