@@ -242,3 +242,14 @@ def test_a_level_is_made_with_a_floor_plan_or_as_a_reference(win, plans):
     _type(win, ("Laje", "3"))
     assert list(plans()) == ["Casa", "Laje"]
     assert [z for _n, z in _levels(win)] == [3.0, 2.8, 2.1, 0.0]
+
+
+def test_a_drawing_of_the_project_is_moved_round_and_never_turned():
+    """8 px of Shift and the wheel took the plan off square, and the model
+    showed in colours in its place."""
+    from types import SimpleNamespace
+    from views.viewport.interaction import InteractionMixin
+    camera = SimpleNamespace(part_locked=lambda _part: False)
+    locked = InteractionMixin._orbit_locked
+    assert locked(SimpleNamespace(drawing_view=7, camera=camera))
+    assert not locked(SimpleNamespace(drawing_view=None, camera=camera))

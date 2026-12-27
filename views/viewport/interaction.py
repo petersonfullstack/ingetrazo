@@ -371,7 +371,11 @@ class InteractionMixin:
 
     def _orbit_locked(self) -> bool:
         """Whether this view's orbit is locked (its label ▸ Lock ▸ Orbit,
-        #1772): the wheel drag pans it instead, as a plan is moved round."""
+        #1772): the wheel drag pans it instead, as a plan is moved round.
+        With a drawing of the project open it always is: turned by a slip of
+        the hand the drawing went away and left the model in colours."""
+        if getattr(self, "drawing_view", None) is not None:
+            return True
         part_locked = getattr(self.camera, "part_locked", None)
         return bool(part_locked("orbit")) if callable(part_locked) else False
 
@@ -689,6 +693,7 @@ class InteractionMixin:
             self._pan_mode = (
                 self.nav_mode == "pan"
                 or bool(ev.modifiers() & Qt.ShiftModifier)
+                or self._orbit_locked()
             )
             self._orbit_pivot = (
                 self._orbit_pivot_at(ev.position().x(), ev.position().y())
