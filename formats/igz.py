@@ -1368,6 +1368,12 @@ def _save_document(scene, path, *, large, stream=None, thumbnail=None,
     if files:
         payload["bim"] = sorted(files)
         blobs.update(files)
+    # What the structural analysis answered (core.calc_store).
+    from core import calc_store
+    files = calc_store.files(scene)
+    if files:
+        payload["calc"] = sorted(files)
+        blobs.update(files)
     if plain:
         stats = _write_plain_json(path, payload, blobs, missing)
         if failed:
@@ -1924,10 +1930,11 @@ def _read_members(archive, names: list) -> dict:
         return dict(zip(names, ex.map(archive.read, names)))
 
 
-def _bim_files(payload: dict, archive) -> dict:
-    """The BIM side's files (core.bim_link) that are there."""
+def _side_files(payload: dict, archive, side: str) -> dict:
+    """The files of the ``bim`` side (core.bim_link) or of the ``calc`` one
+    (core.calc_store) that are there."""
     out = {}
-    for member in payload.get("bim", ()):
+    for member in payload.get(side, ()):
         try:
             out[member] = archive.read(member)
         except KeyError:
@@ -2109,7 +2116,7 @@ def _load_into_inner(scene, path: Path, progress=None,
     data, archive = _read_document(
         path, pump=(lambda: tick(0.1, "Reading the document…"))
         if progress is not None else None)
-    survey = bim_files = None
+    survey = bim_files = calc_files = None
     clouds: list = []
     geom: dict = {}
     try:
@@ -2125,7 +2132,8 @@ def _load_into_inner(scene, path: Path, progress=None,
             survey = _unpack_photo_mesh(data.get("scene", {}), archive)
             clouds = _unpack_point_clouds(data.get("scene", {}), archive,
                                           link_dir)
-            bim_files = _bim_files(data.get("scene", {}), archive)
+            bim_files = _side_files(data.get("scene", {}), archive, "bim")
+            calc_files = _side_files(data.get("scene", {}), archive, "calc")
         elif isinstance(data.get("assets"), str):
             # The plain-JSON layout: the same members, from the folder
             # beside the document instead of from inside it. Only the
@@ -2136,7 +2144,8 @@ def _load_into_inner(scene, path: Path, progress=None,
             survey = _unpack_photo_mesh(data.get("scene", {}), folder)
             clouds = _unpack_point_clouds(data.get("scene", {}), folder,
                                           link_dir)
-            bim_files = _bim_files(data.get("scene", {}), folder)
+            bim_files = _side_files(data.get("scene", {}), folder, "bim")
+            calc_files = _side_files(data.get("scene", {}), folder, "calc")
         else:
             # A bare JSON document: its linked clouds, if any (an embedded
             # cloud always made the writer choose the container).
@@ -2596,6 +2605,8 @@ def _load_into_inner(scene, path: Path, progress=None,
     bim_link.attach(scene, None if scene.bim_lost else bim_files)
     if scene.bim_lost:
         bim_link.release(scene)
+    from core import calc_store
+    calc_store.adopt(scene, calc_files or {})
 
     if progress is not None:
         _release_in_steps(data, lambda: tick(0.98, "Finishing…"))
