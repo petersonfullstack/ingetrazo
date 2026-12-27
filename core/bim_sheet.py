@@ -185,6 +185,27 @@ class _Sheet:
                 _same(e["comments"] for e in self.all), "text",
                 write("comments"))])
 
+    def phasing(self) -> Section | None:
+        """The phases they are built and demolished in."""
+        from core import bim_phases
+        rows = [self.link.project["elements"].get(str(n), {})
+                for n in self.ids]
+        if any(r.get("built") is None for r in rows):
+            return None
+        phases = bim_phases.phases(self.link)
+        built = _same(phases[r["built"]]["id"] for r in rows)
+        razed = _same(None if r["razed"] is None else phases[r["razed"]]["id"]
+                      for r in rows)
+        first = max(r["built"] for r in rows)
+        names = [(p["id"], p["name"]) for p in phases]
+        return self.section("phasing", [
+            Row(self.word("col-phase-created"), built, "choice",
+                lambda v: bim_phases.set_phase(self.ids, created=v),
+                tuple(names)),
+            Row(self.word("col-phase-demolished"), razed, "choice",
+                lambda v: bim_phases.set_phase(self.ids, demolished=v),
+                ((None, self.word("ph-not-demolished")), *names[first:]))])
+
     def ifc(self) -> Section:
         from core.bim_link import CLASSES
         rows = [Row(self.word("prop-ifc-class"), CLASSES.get(
@@ -504,6 +525,7 @@ class _Sheet:
 
     def sections(self) -> list[Section]:
         made = getattr(self, self.category, self.other)()
+        made.append(self.phasing())
         if self.category != "room":
             made.append(self.identity())
         return [s for s in (*made, self.ifc()) if s is not None
@@ -658,7 +680,22 @@ def view_sections(link: BimLink, known: dict) -> list[Section]:
         graphics += [param("structural", "prop-structural-plan", "check"),
                      param("structure_tags", "prop-structure-tags",
                            "check")]
+    phasing = []
+    if known.get("phase"):
+        from core import bim_phases
+        chosen = known.get("phase_filter")
+        phasing = [
+            Row(link.word("prop-phase"), known["phase"]["id"], "choice",
+                lambda v: put(phase=v), tuple(
+                    (p["id"], p["name"]) for p in bim_phases.phases(link))),
+            Row(link.word("prop-phase-filter"), chosen and chosen["id"],
+                "choice", lambda v: put(phase_filter=NOTHING if v is None
+                                        else v),
+                ((None, link.word("ph-filter-none")), *(
+                    (f["id"], f["name"])
+                    for f in bim_phases.filters(link))))]
     out = [
+        Section("phasing", link.word("section-phasing"), phasing),
         Section("graphics", link.word("section-graphics"), graphics),
         Section("extents", link.word("section-extents"), extents),
         Section("identity", link.word("section-identity"), [

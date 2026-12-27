@@ -920,5 +920,15 @@
  "Concrete (m³)": "Concrete (m³)",
  "To check": "To check",
  "Notice": "Notice",
- "Sawn": "Sawn"
+ "Sawn": "Sawn",
+ "Phases": "Phases",
+ "Phasing": "Phasing",
+ "Demolish": "Demolish",
+ "The phases of the work, what each view shows of them and how.": "The phases of the work, what each view shows of them and how.",
+ "The selected elements are demolished in the phase the model shows.": "The selected elements are demolished in the phase the model shows.",
+ "The model shows": "The model shows",
+ "The last phase": "The last phase",
+ "What stands at its end": "What stands at its end",
+ "elements": "elements",
+ "Fields and Sorting…": "Fields and Sorting…"
 }

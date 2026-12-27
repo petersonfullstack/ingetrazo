@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from PySide6.QtGui import QAction
 
-from core import (bim_blocks, bim_link, bim_place, bim_types,
+from core import (bim_blocks, bim_link, bim_phases, bim_place, bim_types,
                   project_views)
 from core.i18n import tr
 from tools.bim import level_z
@@ -69,6 +69,12 @@ class BimActions:
                   "takes the colours off.", self.room_colors)
         for key, (icon, name) in REPORTS.items():
             self._add(key, icon, name, "", self.report)
+        self._add("phases", "phases", "Phases",
+                  "The phases of the work, what each view shows of them and "
+                  "how.", self.phases)
+        self._add("demolish", "demolish", "Demolish",
+                  "The selected elements are demolished in the phase the "
+                  "model shows.", self.demolish)
         self._add("blocks", "blocks", "Blocks",
                   "Lays the selected walls in blocks, counted, or shows them "
                   "finished again.", self.blocks)
@@ -109,6 +115,27 @@ class BimActions:
                 tr("Made: {n}", n=len(command.result)) if command.result
                 else tr("Done") if command._stepped
                 else tr("There was nothing to do"), 6000)
+
+    def phases(self, _key: str) -> None:
+        if self._link() is not None:
+            from views.phases_dialog import PhasesDialog
+            PhasesDialog(self._window).show()
+
+    def demolish(self, _key: str) -> None:
+        link, viewport = self._link(), self._window.viewport
+        if link is None:
+            return
+        groups = bim_types.selected(viewport.scene)
+        if not groups:
+            viewport.flash_status(tr("Select first: {what}",
+                                     what=tr("elements")), 8000)
+        elif self._window.run_bim(bim_phases.demolish(groups)):
+            at = link.phase[0]
+            phases = bim_phases.phases(link)
+            viewport.flash_status(bim_phases.named(
+                link, "msg-demolished", phase=next(
+                    (p["name"] for p in phases if p["id"] == at),
+                    phases[-1]["name"])), 8000)
 
     def blocks(self, _key: str) -> None:
         """The selected walls in blocks; all of them so already, finished."""

@@ -340,6 +340,13 @@ class BimCommand(Command):
         self._materials: tuple = ()
         #: The elements the model showed before and after it.
         self._shown: list = []
+        #: ``(group, before, after)`` of those a phase hides or shows, and
+        #: the whole of what it left out before and after.
+        self._hidden: list = []
+        self._away: tuple = ()
+        #: The phase and the filter the model shows from it on; then, before
+        #: and after it.
+        self._phase: tuple | None = None
 
     def do(self, scene) -> None:
         link = of(scene)
@@ -354,6 +361,7 @@ class BimCommand(Command):
             holder.children = list(after)
         for group, before, after in self._changes:
             _put(scene, group, before, after)
+        self._show_phase(link, 1)
         link.show_again(self._shown[1])
         scene.version += 1
 
@@ -367,8 +375,18 @@ class BimCommand(Command):
             holder.children = list(before)
         for name, _material in self._materials:
             scene.materials.pop(name, None)
+        self._show_phase(link, 0)
         link.show_again(self._shown[0])
         scene.version += 1
+
+    def _show_phase(self, link, after: int) -> None:
+        if not self._away:                # stopped before it got there
+            return
+        for group, *was in self._hidden:
+            group.hidden = was[after]
+        link.put_away = self._away[after]
+        if self._phase is not None:
+            link.phase = self._phase[after]
 
 
 def _state(scene, group):
@@ -463,6 +481,10 @@ class BimLink:
         #: The levels a document without any took from it (core/levels.py's
         #: data): none of the user's work.
         self.lent_levels: dict | None = None
+        #: The phase and the phase filter the model shows
+        #: (core/bim_phases.py), and the elements they leave out of it.
+        self.phase: tuple = (None, None)
+        self.put_away: set = set()
         #: The project as it is: ``levels``, ``types``, ``materials`` and
         #: ``elements`` (:meth:`Host.project` in rust/ingetrazo_bim).
         self.project: dict = {"levels": [], "types": [], "materials": [],
@@ -694,6 +716,7 @@ class BimLink:
         state = {"key": self.key, "levels": self.level_ids,
                  "next": self.next,
                  "synced": self._synced,
+                 "phase": self.phase, "away": sorted(self.put_away),
                  "given": {i: s.given for i, s in self.shown.items()},
                  "called": {i: s.called for i, s in self.shown.items()},
                  # Elements the engine has not followed yet.
@@ -723,6 +746,8 @@ class BimLink:
         self.level_ids = state["levels"]
         self.next = state["next"]
         self._synced = [tuple(lv) for lv in state["synced"]]
+        self.phase = tuple(state.get("phase", (None, None)))
+        self.put_away = set(state.get("away", ()))
         self._journal = state.get("calls", [])
         self._stale = bool(self._journal)
         late = state["late"]
@@ -794,6 +819,11 @@ class BimLink:
                 self.id_of(int(n)) for n in drawn["changed"]})
             if step._then is not None:
                 step._then(self, scene, step)
+            if step._phase is not None:
+                step._phase = (self.phase, step._phase)
+                self.phase = step._phase[1]
+            from core import bim_phases
+            bim_phases.follow(self, scene, step)
         except BaseException:
             # The engine has it and the model does not: neither will.
             step._materials = tuple((n, None) for n in

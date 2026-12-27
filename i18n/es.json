@@ -6150,5 +6150,15 @@
  "Concrete (m³)": "Hormigón (m³)",
  "To check": "Revisar",
  "Notice": "Aviso",
- "Sawn": "Cortados"
+ "Sawn": "Cortados",
+ "Phases": "Fases",
+ "Phasing": "Fases",
+ "Demolish": "Demoler",
+ "The phases of the work, what each view shows of them and how.": "Las fases de la obra, qué muestra cada vista de ellas y cómo.",
+ "The selected elements are demolished in the phase the model shows.": "Los elementos seleccionados se demuelen en la fase que muestra el modelo.",
+ "The model shows": "El modelo muestra",
+ "The last phase": "La última fase",
+ "What stands at its end": "Lo que queda en pie al final",
+ "elements": "elementos",
+ "Fields and Sorting…": "Campos y orden…"
 }

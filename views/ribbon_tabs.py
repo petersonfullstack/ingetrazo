@@ -368,6 +368,8 @@ TABS = (
         ("Group", (
             ("menu:Edit>Make Group", "group", "Make Group", BIG),
             ("menu:Edit>Explode Group", "ungroup", "Explode Group", BIG))),
+        ("Phasing", (
+            ("do:demolish", "demolish", "Demolish", BIG),)),
         ("Show", (
             ("menu:Edit>Hide", "hide", "Hide", BIG),
             ("menu:Edit>Unhide", "unhide", "Unhide", BIG))))),
@@ -445,6 +447,8 @@ TABS = (
             ("menu:Window>Panels", "interface", "Panels", BIG),
             ("call:classic", "interface", "Menus and toolbars", SMALL))))),
     ("manage", "Manage", (
+        ("Phasing", (
+            ("do:phases", "phases", "Phases", BIG),)),
         ("Project tab group", (
             ("menu:Window>Preferences…", "settings", "Preferences…", BIG),
             ("menu:Tools>Inferences", "snap", "Inferences", BIG))),

@@ -135,7 +135,9 @@ class ProjectPage(QWidget):
         close.setIconSize(QSize(16, 16))
         close.setToolTip(tr("Back to the model"))
         close.clicked.connect(self.close_page)
-        for button in (self.csv, self.pdf, close):
+        self.define = QPushButton(tr("Fields and Sorting…"))
+        self.define.clicked.connect(self._define)
+        for button in (self.define, self.csv, self.pdf, close):
             button.setCursor(Qt.PointingHandCursor)
             head.addWidget(button)
         box.addLayout(head)
@@ -222,7 +224,12 @@ QTableWidget::item {{ padding: 0 10px; }}""")
             self.close_page()                    # the view is gone
             return
         self.csv.setVisible(self._category == "schedule")
+        self.define.setVisible(self._category == "schedule")
         self.pdf.setVisible(self._category != "schedule")
+
+    def _define(self) -> None:
+        from views.schedule_dialog import ScheduleDialog
+        ScheduleDialog(self._window, self.view).show()
 
     def _fill(self, table: dict) -> None:
         self._answer = table

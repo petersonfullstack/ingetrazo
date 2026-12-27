@@ -9,7 +9,7 @@
 
 mod pack;
 
-use cc_core::{ElementId, ElementKind, MepData, TypeData, ViewId, ViewKind};
+use cc_core::{ElementId, ElementKind, MepData, ScheduleField, TypeData, ViewId, ViewKind};
 use cc_engine::{Session, i18n};
 use pack::{Buffers, drawing, other_side, parts};
 use serde_json::{Value, json};
@@ -118,6 +118,25 @@ impl Host {
                 let t = self.session.schedule(id).ok_or("the view is no table")?;
                 Ok(pack::table(&t))
             }
+            // What the fields a table may have are called, in the order
+            // `schedule_get` lists them: the key of its text, or the name of
+            // the project's parameter.
+            "fields" => {
+                let id = view_id(q)?;
+                let p = self.session.project();
+                let Some(ViewKind::Schedule { category, .. }) = p.view(id).map(|v| &v.kind) else {
+                    return Err("the view is no table".into());
+                };
+                Ok(json!(
+                    ScheduleField::available_in(p, *category)
+                        .into_iter()
+                        .map(|f| match f.parameter().and_then(|id| p.parameter(id)) {
+                            Some(own) => json!({"name": own.name}),
+                            None => json!({"key": f.key()}),
+                        })
+                        .collect::<Vec<_>>()
+                ))
+            }
             "sheet" => {
                 let id = view_id(q)?;
                 let s = self.session.sheet(id).ok_or("the view is no sheet")?;
@@ -180,7 +199,10 @@ impl Host {
             .elements
             .values()
             .map(|e| {
+                let phased = e.category().is_phased();
                 let row = json!({
+                    "built": phased.then(|| p.created_index(e)),
+                    "razed": phased.then(|| p.demolished_index(e)).flatten(),
                     "category": cc_engine::category_name(e.category()), "type": e.type_id.0, "level": e.level.0, "mark": e.mark, "host": host(&e.kind),
                 });
                 (e.id.0.to_string(), row)
