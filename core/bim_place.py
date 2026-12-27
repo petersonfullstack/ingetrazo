@@ -178,8 +178,7 @@ PLACES = {
     "column": Place("point", "column_create", "column", ("position",),
                     (_MATERIAL,), rises=True, turns=True),
     "beam": Place("chain", "beam_create", "beam", ("start", "end"), (
-        _MATERIAL, Option("top_offset", "Top above the level", "length",
-                          0.0))),
+        _MATERIAL, Option("top_offset", "Top above the level"))),
     "truss": Place("line", "truss_create", "truss", ("start", "end"), (
         _FRAME, Option("height", "Height", "length", 1.2),
         Option("shape", "Shape", "choice", "flat", (
@@ -348,6 +347,11 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
                 by - ay, bx - ax))), 4)
         if what.rises:
             given["top_level"] = link.top_of(level)
+        if what.category == "beam" and "top_offset" not in given and any(
+                lv["z"] < level["z"] for lv in link.levels()):
+            # On a floor above, its top is at that floor; on the ground the
+            # engine puts it over the storey.
+            given["top_offset"] = 0.0
         if what.turns and angle:
             given["rotation"] = angle
         return made_by(link, link.run(what.command, **given))

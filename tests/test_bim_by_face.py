@@ -174,6 +174,47 @@ def test_a_modelled_slab_becomes_a_floor_of_its_thickness(model):
     assert not scene.mesh.faces
 
 
+@pytest.mark.parametrize("corners", (
+    # from a block drawn on sloping ground, and a gable
+    [(0, 0, .3), (4, 0, .46), (4, 0, 1.46), (0, 0, 1.3)],
+    [(0, 0, .2), (4, 0, .2), (4, 0, 1), (2, 0, 1.6), (0, 0, 1)]))
+def test_a_wall_of_a_sloped_face_still_goes_up_to_the_level_chosen(
+        model, corners):
+    from core import bim_push, bim_sheet, levels
+    from core.history import SetPluginDataCommand
+    scene, history = model
+    history.execute(SetPluginDataCommand(levels.KEY, levels.payload(
+        [{"name": "Slab", "z": 3.05}, {"name": "House", "z": 0.2}])))
+    scene.mesh.add_face([QVector3D(*p) for p in corners])
+    assert history.execute(bim_make.by_face(
+        "wall", scene.mesh.faces[0], scene.mesh))
+    link, (wall,) = scene.bim, _made(scene)
+    drawn = _box(scene, wall)
+    assert link.params(wall)["params"]["profile"]
+
+    def field(word):
+        return next(row for part in bim_sheet.sections(
+            link, scene, [link.shown[wall].group]) for row in part.rows
+            if row.name == link.word(word))
+    top = field("prop-top-constraint")
+    slab = next(key for key, name in top.choices if name == "Slab")
+    assert history.execute(top.change(slab))
+    assert _box(scene, wall)[5] == 3.05
+    # Without a level over it, as a parapet: the height typed.
+    assert history.execute(field("prop-top-constraint").change(0))
+    assert history.execute(field("prop-unconnected-height").change(1.1))
+    box = _box(scene, wall)
+    assert box[5] - box[2] == pytest.approx(1.1, abs=0.011)
+    history.undo()
+    history.undo()
+    history.undo()
+    assert _box(scene, wall) == drawn
+    # Its top pulled does it too.
+    assert history.execute(bim_push.push(link, wall, (0, 0, 1),
+                                         (2, 0, drawn[5]), 1.0))
+    assert _box(scene, wall)[5] > drawn[5]
+
+
 def test_a_roof_lies_on_the_slope_of_the_face(model):
     scene, history = model
     corners = [(0, 0, 3), (4, 0, 4.5), (4, 6, 4.5), (0, 6, 3)]

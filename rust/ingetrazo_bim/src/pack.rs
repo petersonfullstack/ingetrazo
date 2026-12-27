@@ -36,6 +36,18 @@ impl Buffers {
     }
 }
 
+/// The corners of a face turning round its normal: some of the engine's (the
+/// start of a wall) turn the other way, and looked inside out.
+pub fn outward(face: &cc_geom::Face) -> Vec<DVec3> {
+    let n = face.verts.len();
+    let turn: DVec3 = (0..n).map(|i| face.verts[i].cross(face.verts[(i + 1) % n])).sum();
+    let mut verts = face.verts.clone();
+    if turn.dot(face.normal) < 0.0 {
+        verts.reverse();
+    }
+    verts
+}
+
 /// The other side of an element made of layers — the inside of a straight
 /// wall, the underside of a slab or a roof — with its last layer's material:
 /// the engine dresses the whole solid in the first one's.
@@ -80,6 +92,7 @@ pub fn parts(other: Option<&(DVec3, Value)>, solids: &[&cc_geom::Solid], out: &m
                 indices: Vec::new(),
             });
             let first = (part.positions.len() / 3) as i32;
+            let face = cc_geom::Face::new(outward(face), face.normal);
             part.positions.extend(face.verts.iter().flat_map(|v| [v.x, v.y, v.z]));
             for t in face.triangulate() {
                 part.indices.extend(t.map(|i| first + i as i32));

@@ -97,7 +97,8 @@ def test_panels_have_stable_names_a_menu_entry_and_are_added_once(win):
     mine = {k for k in win.extension_panels() if k.startswith("extension_myext")}
     assert mine == {"extension_myext", "extension_myext_extra"}
     # Tabbed with the trays, not squeezed beside them.
-    assert main in win.tabifiedDockWidgets(win.tray) or win.tray in \
+    assert main in win.tabifiedDockWidgets(
+        win.levels_dock) or win.levels_dock in \
         win.tabifiedDockWidgets(main)
     # An entry per panel in Window ▸ Panels, with the core's trays.
     win._fill_panels_menu(win._panels_menu)

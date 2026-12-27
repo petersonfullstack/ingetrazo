@@ -123,6 +123,7 @@ class RotateTool(ProtractorBase):
     def __init__(self) -> None:
         super().__init__()
         self._groups: list[Group] = []
+        self._upright = False               # only BIM elements turn
         self._splanes: list = []               # section planes being rotated
         self._images: list = []                # reference images being rotated
         self._clouds: list = []                # point clouds being rotated
@@ -197,8 +198,22 @@ class RotateTool(ProtractorBase):
         return True
 
     # ---- Spatial input ------------------------------------------------------
+    def _axis(self) -> QVector3D:
+        return QVector3D(0, 0, 1) if self._upright else super()._axis()
+
+    def _note_elements(self, viewport) -> None:
+        """BIM elements turn on the ground: tipped over they would be walls
+        no more."""
+        from core.bim_link import element_id
+        chosen = self._groups or viewport.scene.selection
+        self._upright = bool(chosen) and all(
+            isinstance(g, Group) and element_id(g) is not None
+            for g in chosen)
+
     def on_click(self, ctx: ToolContext) -> None:
         viewport = ctx.viewport
+        if self.start_point is None:
+            self._note_elements(viewport)
         self._last = None            # a click ends the retype window
         if self.start_point is None:
             groups, positions = gather_targets(ctx)
@@ -290,6 +305,8 @@ class RotateTool(ProtractorBase):
             self._commit(viewport, deg)
 
     def on_hover(self, ctx: ToolContext) -> None:
+        if self.start_point is None:
+            self._note_elements(ctx.viewport)
         self.hover_point = ctx.world
         self._track_axis_drag(ctx.viewport)   # live tilt preview (issue #25)
         self._infer_plane(ctx)

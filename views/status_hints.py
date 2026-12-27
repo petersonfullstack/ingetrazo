@@ -64,7 +64,7 @@ HINTS: dict = {
              "Click the end point, or type the length and Enter."),
     "wall": ("Click the start point. Arrows lock an axis, Shift locks the inference.",
              "Click the end point, or type the length and Enter."),
-    "wall_convert": "Click a modelled block to turn it into walls.",
+    "wall_convert": "Click a mass to turn it into walls.",
     "wall_split": "Click the point where the wall divides.",
     "bim_door": "Click the point of a wall where the door goes.",
     "bim_window": "Click the point of a wall where the window goes.",
@@ -78,12 +78,12 @@ HINTS: dict = {
     "bim_hole": "Draw the opening corner by corner; Enter closes it.",
     **{f"bim_{key}": words[2] for key, words in bim_place.WORDS.items()},
     "bim_room": "Click inside closed walls: the room takes its area.",
-    "bim_wall_face": ("Click a vertical face of what you modelled: the wall "
-                      "stands behind it."),
-    "bim_floor_face": ("Click a level face of what you modelled: the floor "
-                       "takes its outline."),
-    "bim_roof_face": ("Click a sloped or level face of what you modelled: "
-                      "the roof lies on it."),
+    "bim_wall_face": ("Click a vertical face of a mass: the wall takes its "
+                      "place."),
+    "bim_floor_face": ("Click a level face of a mass: the floor takes its "
+                       "place."),
+    "bim_roof_face": ("Click a sloped or level face of a mass: the roof lies "
+                      "on it."),
     "bim_section": ("Click the two ends of the section; it looks to the "
                     "right of the way you go."),
     "freehand": "Press and drag to draw a freehand line.",

@@ -106,7 +106,7 @@ from tools.flip import FlipTool
 from tools.freehand import FreehandTool
 from tools.section import SectionPlaneTool
 from tools.section_box import SectionBoxTool
-from tools.pushpull import PushPullTool
+from tools.push_elements import PushTool
 from tools.rectangle import RectangleTool
 from tools.select import SelectTool, LassoSelectTool
 from views.tray import BimTray, GeorefTray, Tray, style_slider
@@ -825,7 +825,7 @@ class MainWindow(QMainWindow):
             "arc3": ThreePointArcTool(),
             "center_arc": CenterArcTool(),
             "pie": PieTool(),
-            "pushpull": PushPullTool(),
+            "pushpull": PushTool(),
             "offset": OffsetTool(),
             "move": MoveTool(),
             "rotate": RotateTool(),

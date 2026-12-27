@@ -485,6 +485,8 @@ class BimLink:
         #: The element picked in a drawing that no group shows (a room, a
         #: dimension): its number.
         self.picked: int | None = None
+        #: What the last change drew again (:meth:`_join_new`).
+        self._drawn: dict = {}
         #: Answers kept while the project stays: ``{question: answer}``.
         self._known: dict = {}
         self._known_at = None
@@ -753,6 +755,7 @@ class BimLink:
                 self._sync_levels(scene)
                 self._sync_materials(scene)
                 step.result = work(self, scene)
+                self._join_new()
                 step._stepped = self._tell("commit", name="IngeTrazo")
             except BaseException:
                 # As if it had not been: an engine started again must not
@@ -763,6 +766,7 @@ class BimLink:
                     del scene.materials[name]
                 if self._engine.alive:
                     self._engine.ask("rollback")
+                    self._engine.ask("changes")   # as the model shows them
                     self.project = self._engine.ask("project")
                 raise
         except EngineRefused as exc:
@@ -772,7 +776,7 @@ class BimLink:
                                      reason=exc)) from exc
         if not step._stepped:
             del self._journal[told:]
-        drawn = self._engine.ask("changes")
+        drawn = self._drawn
         self.project = self._engine.ask("project")
         self._stale = True
         step._shown = [shown, shown]
@@ -798,6 +802,48 @@ class BimLink:
         step._materials = tuple((n, m) for n, m in scene.materials.items()
                                 if n not in known)
         scene.version += 1
+
+    def _join_new(self) -> None:
+        """What the step made or moved, joined with what it goes through: a
+        column or a beam takes its place out of the walls. ``_drawn`` is then
+        all that changed."""
+        drawn = self._engine.ask("changes")
+        rows = self._engine.ask("project")["elements"]
+        cutters = {n for n in drawn["changed"] if n in rows
+                   and rows[n]["category"] in ("column", "beam")}
+        walls = {n for n in drawn["changed"] if n in rows
+                 and rows[n]["category"] == "wall"}
+        there: dict = {}
+
+        def points(n):
+            if n not in there:
+                parts = drawn["changed"].get(n)
+                shown = self.shown.get(self.id_of(int(n)))
+                there[n] = (np.concatenate([p["positions"].reshape(-1, 3)
+                                            for p in parts]) if parts
+                            else shown.points if shown is not None
+                            else np.empty((0, 3)))
+            return there[n]
+
+        def of(category, new):
+            return new | {n for n, row in rows.items()
+                          if row["category"] == category}
+        pairs = {(c, w) for c in cutters for w in of("wall", walls)}
+        pairs |= {(c, w) for w in walls
+                  for c in of("column", of("beam", cutters))}
+        joined = False
+        for c, w in sorted(pairs):
+            if _go_through(points(c), points(w)):
+                try:
+                    self.run("geometry_join", first=int(c), second=int(w))
+                    joined = True
+                except EngineRefused:     # they only touch
+                    pass
+        if joined:
+            again = self._engine.ask("changes")
+            drawn = {"changed": {**drawn["changed"], **again["changed"]},
+                     "gone": [*drawn["gone"], *again["gone"]]}
+        self._drawn = drawn
 
     # ---- levels ---------------------------------------------------------------
     def levels(self) -> list[dict]:
@@ -1214,6 +1260,19 @@ class BimLink:
             raise EngineRefused(tr("this element does not leave its level"))
         self.run("element_set", id=n, params={
             field: round(float(known["params"][field] or 0.0) + z, 5)})
+
+
+def _go_through(one: np.ndarray, other: np.ndarray) -> bool:
+    """Whether two bodies fill some of the same place, as their outlines in
+    plan and their heights say."""
+    if not len(one) or not len(other):
+        return False
+    low = np.maximum(one.min(0), other.min(0))
+    if (np.minimum(one.max(0), other.max(0)) - low < 1e-3).any():
+        return False
+    import shapely
+    a, b = (shapely.MultiPoint(p[:, :2]).convex_hull for p in (one, other))
+    return a.intersection(b).area > 1e-5
 
 
 def number(i: str) -> int:

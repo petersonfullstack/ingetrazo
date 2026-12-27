@@ -132,6 +132,38 @@ def test_a_frame_on_grids_with_its_footings_bars_and_marks(house):
     assert len(_do(house, "strips_under")) == 4
 
 
+def test_a_column_takes_its_place_out_of_the_wall_by_itself(house):
+    from core.history import DeleteGroupCommand, MoveGroupCommand
+    from core.solids import solid_volume
+    from PySide6.QtGui import QVector3D
+    scene, history = house
+    assert history.execute(bim_walls.add_wall((0, 20), (20, 20), 0.0))
+    link = scene.bim
+    wall = list(link.shown)[-1]
+
+    def left():
+        return round(solid_volume(link.shown[wall].group), 3)
+    assert left() == 9.0                  # 20 x 0.15 x 3 m
+    _put(house, "column", [(0, 20)])
+    last, = _put(house, "column", [(20, 20)])
+    middle, = _put(house, "column", [(10, 20)])
+    # Half of each 20 cm column at the ends, all of the one between.
+    assert left() == pytest.approx(9.0 - 0.45 * 0.4, abs=1e-3)
+    history.execute(MoveGroupCommand(link.shown[middle].group,
+                                     QVector3D(0, 3, 0)))
+    assert left() == pytest.approx(9.0 - 0.45 * 0.2, abs=1e-3)
+    history.execute(DeleteGroupCommand(link.shown[last].group))
+    assert left() == pytest.approx(9.0 - 0.45 * 0.1, abs=1e-3)
+    history.undo()
+    history.undo()
+    assert left() == pytest.approx(9.0 - 0.45 * 0.4, abs=1e-3)
+    # The wall drawn after the column, too.
+    _put(house, "column", [(0, 30)])
+    assert history.execute(bim_walls.add_wall((0, 30), (20, 30), 0.0))
+    wall = list(link.shown)[-1]
+    assert left() == pytest.approx(9.0 - 0.45 * 0.1, abs=1e-3)
+
+
 def test_what_needs_a_selection_asks_for_it(house):
     scene, _history = house
     assert isinstance(bim_place.act("tie_beams", scene, 0.0), str)

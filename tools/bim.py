@@ -369,30 +369,30 @@ class ByFaceTool(_Maker):
                 self.category, face, mesh, blocks, every=True))
 
     def refusal(self) -> str:
-        return {"wall": tr("Click a vertical face"),
-                "roof": tr("Click a sloped or a level face")}.get(
-                    self.category, tr("Click a level face"))
+        return {"wall": tr("Click a vertical face of a mass"),
+                "roof": tr("Click a sloped or level face of a mass")}.get(
+                    self.category, tr("Click a level face of a mass"))
 
 
 class WallByFaceTool(ByFaceTool):
     name = "Wall by Face"
     category = "wall"
-    description = ("Click a vertical face of what you modelled: the wall "
-                   "stands behind it.")
+    description = ("Click a vertical face of a mass: the wall takes its "
+                   "place.")
 
 
 class FloorByFaceTool(ByFaceTool):
     name = "Floor by Face"
     category = "floor"
-    description = ("Click a level face of what you modelled: the floor "
-                   "takes its outline.")
+    description = ("Click a level face of a mass: the floor takes its "
+                   "place.")
 
 
 class RoofByFaceTool(ByFaceTool):
     name = "Roof by Face"
     category = "roof"
-    description = ("Click a sloped or level face of what you modelled: the "
-                   "roof lies on it.")
+    description = ("Click a sloped or level face of a mass: the roof lies "
+                   "on it.")
 
 
 class HoleTool(OutlineTool):

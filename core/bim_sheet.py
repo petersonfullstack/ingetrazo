@@ -11,6 +11,7 @@ from math import atan2, degrees, dist
 from core import bim_types
 from core.bim_link import (NOTHING, BimCommand, BimLink, element_id,
                            number)
+from core.bim_walls import square_off
 from core.i18n import tr
 from core.units import fmt_len, localized
 
@@ -119,9 +120,19 @@ class _Sheet:
 
     def top(self) -> list[Row]:
         """The top constraint, and the offset or the height it leaves."""
+        def reach(**params):
+            """A wall told how far up it goes leaves its drawn outline."""
+            ids = self.ids
+
+            def work(link, _scene):
+                for n in ids:
+                    square_off(link, n)
+                link.run("elements_set", ids=ids, params=params)
+            return BimCommand(work)
+
         def to(level):
-            return self.set(top={"Level": {"level": level, "offset": 0.0}}
-                            if level else "Unconnected")
+            return reach(top={"Level": {"level": level, "offset": 0.0}}
+                         if level else "Unconnected")
         tops = [e["params"]["top"] for e in self.all]
         levels = _same(t["Level"]["level"] if isinstance(t, dict) else 0
                        for t in tops)
@@ -133,10 +144,12 @@ class _Sheet:
                 t["Level"]["offset"] for t in tops))
             rows.append(Row(
                 self.word("prop-top-offset"), offset, "length",
-                None if levels is VARIES else lambda v: self.set(
+                None if levels is VARIES else lambda v: reach(
                     top={"Level": {"level": levels, "offset": v}})))
         else:
-            rows.append(self.param("height", "prop-unconnected-height"))
+            height = self.param("height", "prop-unconnected-height")
+            height.change = lambda v: reach(height=v)
+            rows.append(height)
         return rows
 
     def structural(self) -> Section | None:

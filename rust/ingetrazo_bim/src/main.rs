@@ -134,6 +134,10 @@ impl Host {
         for solid in &geometry.solids {
             now.entry(solid.element).or_default().push(solid);
         }
+        let cut = cut_walls(project, geometry, &now);
+        for (id, solid) in &cut {
+            now.insert(*id, vec![solid]);
+        }
         let mut seen = BTreeMap::new();
         let mut changed = serde_json::Map::new();
         for (id, solids) in &now {
@@ -182,6 +186,46 @@ impl Host {
             "levels": levels, "elements": elements, "types": types, "materials": materials,
         })
     }
+}
+
+/// The walls joined with what goes through them (a column at their end, a
+/// beam, a slab), without the part it takes: the engine takes it off their
+/// quantities and their plan alone.
+fn cut_walls(
+    project: &cc_core::Project,
+    geometry: &cc_geom::ModelGeometry,
+    solids: &BTreeMap<ElementId, Vec<&cc_geom::Solid>>,
+) -> BTreeMap<ElementId, cc_geom::Solid> {
+    let polygons = |s: &cc_geom::Solid| s.faces.iter().map(pack::outward).collect::<Vec<_>>();
+    let mut out: BTreeMap<ElementId, cc_geom::Solid> = BTreeMap::new();
+    for &(cutting, cut) in &project.joins {
+        let Some(wall) = geometry.walls.get(&cut).filter(|w| w.curtain.is_none()) else { continue };
+        let (Some(was), Some(cutters)) = (solids.get(&cut).and_then(|s| s.first()), solids.get(&cutting)) else {
+            continue;
+        };
+        for cutter in cutters.iter().filter(|s| !s.secondary) {
+            // Its joints with other walls are open: closed, to be cut.
+            let whole = out.get(&cut).map(polygons).unwrap_or_else(|| {
+                let mut closed = wall.clone();
+                closed.start_joined = false;
+                closed.end_joined = false;
+                closed.face_gaps.clear();
+                polygons(&closed.to_solid(was.color))
+            });
+            let by = polygons(cutter);
+            if !cc_geom::csg::bounds_overlap(&whole, &by) {
+                continue;
+            }
+            if let Some(rest) = cc_geom::csg::subtract(&whole, &by) {
+                let mut solid = (*was).clone();
+                solid.faces.clear();
+                solid.painted.clear();
+                solid.add_polygons(rest);
+                out.insert(cut, solid);
+            }
+        }
+    }
+    out
 }
 
 /// What a type is within its category: the form of a foundation, what a

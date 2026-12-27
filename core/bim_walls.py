@@ -78,6 +78,14 @@ def split(link: BimLink, wall, point) -> BimCommand:
     return BimCommand(work, then, beside=wall)
 
 
+def square_off(link: BimLink, n: int) -> None:
+    """The wall ``n`` (the engine's number) without the outline of its own it
+    took from a sloped face or a gable, inside a command: with one, it does
+    not hear of the level it goes up to nor of its height."""
+    if link.params(link.id_of(n))["params"].get("profile"):
+        link.run("wall_profile_remove", wall=n)
+
+
 def let_go(groups) -> BimCommand:
     """These elements as plain groups: out of the engine and its tables."""
     found = _Found()

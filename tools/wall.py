@@ -174,7 +174,7 @@ class ConvertWallTool(Tool):
 
     name = "Turn into Walls"
     description = ("Put layered walls, with their openings, in the place of "
-                   "modelled blocks.")
+                   "masses.")
     uses_snap = False
 
     def __init__(self) -> None:
@@ -221,6 +221,13 @@ class ConvertWallTool(Tool):
     def _start(self, viewport, groups) -> None:
         if not groups:
             return
+        # A component is turned in all its copies.
+        meshes = {id(b.group.mesh) for b in bim_walls.blocks_in(groups)
+                  if b.group.is_component()}
+        if meshes:
+            groups = [*groups, *(
+                b.group for b in bim_walls.pieces_in(viewport.scene.groups)
+                if id(b.group.mesh) in meshes and b.group not in groups)]
         found, refused = [], []
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:

@@ -11248,6 +11248,20 @@ class Tray(SidePanel):
         self._fit_to_selection()
         self.elements.refresh()
 
+    def _is_mass(self) -> bool:
+        """Whether what is selected was modelled by faces: a mass, until it
+        is made a wall, a floor or a roof."""
+        from core.bim_link import element_id
+        from core.group import Group
+        from core.mesh import Edge, Face
+        from core.terrain_mesh import is_terrain
+        chosen = self._window.viewport.scene.selection
+        return bool(chosen) and all(
+            isinstance(x, (Face, Edge)) or (
+                isinstance(x, Group) and element_id(x) is None
+                and not getattr(x, "billboard", False) and not is_terrain(x))
+            for x in chosen)
+
     def sync_view(self) -> None:
         """Another view is shown, or worked in."""
         self._window.navigator_dock.navigator.sync_view()
@@ -11310,6 +11324,7 @@ class Tray(SidePanel):
         """Only what the selection has: an element of the BIM project or a
         view its own properties; else the softening of its edges, the
         options of a component."""
+        self.head.about.setText(tr("Mass") if self._is_mass() else "")
         ours = self.elements.concerns()
         self._stack.setCurrentWidget(self.elements if ours else self._cards)
         from core.terrain_mesh import is_terrain
