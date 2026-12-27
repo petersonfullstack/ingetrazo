@@ -250,8 +250,9 @@ def said_value(value, how: str) -> str:
 
 def said(field, value) -> str:
     if field.kind == "choice":
-        return next((tr(words) for key, words in field.choices
-                     if key == value), str(value))
+        return next((tr(words) for key, words in (
+            field.choices.now() if hasattr(field.choices, "now")
+            else field.choices) if key == value), str(value))
     return said_value(value, field.kind)
 
 

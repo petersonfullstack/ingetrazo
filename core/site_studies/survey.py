@@ -488,7 +488,7 @@ class AsBuilt(Study):
         out.facts = [(tr("Built right"), str(count[0]), "info"),
                      (tr("Built wrong"), str(count[1]), "info"),
                      (tr("Not told"), str(count[2]), "info")]
-        words = {"pass": tr("Right"), "fail": tr("Wrong"),
+        words = {"pass": tr("Approved"), "fail": tr("Not approved"),
                  "none": tr("Not told")}
         out.tables = [Table(tr("Check What Was Built"), [
             tr("Point"), tr("Level"), tr("Level as designed"),

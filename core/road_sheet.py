@@ -60,7 +60,9 @@ def _study(terrain, group) -> list:
             return Row(tr(f.name), "", button=(tr("Edit…"),
                                                "study_lines:" + f.key))
         return Row(tr(f.name), d[f.key], f.kind, change, tuple(
-            (key, tr(words)) for key, words in f.choices))
+            (key, tr(words)) for key, words in (
+                f.choices.now() if hasattr(f.choices, "now")
+                else f.choices)))
     out = [Section("study", tr(kind.name), [
         row(f) for f in studies.shown_fields(kind, d)])]
     facts = [Row(name, value, how) for name, value, how in made.facts]

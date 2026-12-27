@@ -68,6 +68,7 @@ datas = [
     # CivilCraft's calculations, for the roads (core/civil.py).
     ('vendor/civilcraft/civil.js', 'vendor/civilcraft'),
     ('vendor/civilcraft/words.json', 'vendor/civilcraft'),
+    ('vendor/civilcraft/plants.json', 'vendor/civilcraft'),
     ('vendor/civilcraft/README.md', 'vendor/civilcraft'),
     ('vendor/civilcraft/LICENSE',  'vendor/civilcraft'),
     ('vendor/civilcraft/NOTICE',   'vendor/civilcraft'),

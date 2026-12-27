@@ -137,7 +137,8 @@ TABS = (
             ("tool:terrain_stamp", "pad", "Stamp Platform", BIG),
             ("tool:ramp", "ramp", "Ramp", SMALL),
             ("tool:terrain_drape", None, "Drape", SMALL),
-            ("do:breakline", "edit-profile", "Breakline", SMALL))),
+            ("do:breakline", "edit-profile", "Breakline", SMALL),
+            ("do:study_mound", "topography", "Mound", SMALL))),
         ("Roads", (
             ("tool:road", None, "Road", BIG),
             ("do:road_line", "pick-lines", "Road from Line", BIG),
@@ -154,6 +155,20 @@ TABS = (
             ("do:lots_table", "property-line-table", "Table of Lots",
              BIG),
             ("do:deeds", "text", "Descriptions of the Lots…", SMALL))),
+        ("Site Layout", (
+            ("do:study_parking", "property-line", "Parking Lot", BIG),
+            (LIST, "wall", "Walls and Paths", (
+                "do:study_fence", "do:study_gardenwall", "do:study_path",
+                "do:study_steps", "do:study_accessramp",
+                "do:study_paving")),
+            (LIST, "draw-point", "Planting", (
+                "do:study_trees", "do:study_treerow", "do:study_bed",
+                "do:study_watering")),
+            (LIST, "mass", "What the Lot Allows", (
+                "do:study_limits", "do:study_mass", "do:study_sunhours")),
+            (LIST, "filled-region", "Erosion control", (
+                "do:study_erosion_line", "do:study_erosion_area",
+                "do:study_erosion_point")))),
         ("Survey", (
             ("do:study_points", "spot-coordinates", "Survey Points", BIG),
             ("do:cogo", "draw-point", "Points by Calculation…", SMALL),
@@ -166,6 +181,7 @@ TABS = (
             ("do:study_rain", "plumbing-plan", "Make It Rain", BIG),
             ("do:study_sewer", "pipe", "Sewer", SMALL),
             ("do:study_mains", "valve", "Water Mains", SMALL),
+            ("do:study_ditch", "trench", "Ditch", SMALL),
             ("do:study_basin", "pad", "Retention Basin", SMALL),
             ("do:study_river", "draw-spline", "River and Flood", SMALL))),
         ("Earthwork", (
@@ -179,6 +195,7 @@ TABS = (
              "Contour Lines…", SMALL),
             ("menu:Topography>Colours by Height", "fill-patterns",
              "Colours by Height", SMALL),
+            ("do:study_slopes", "spot-slope", "Slopes and Flow", SMALL),
             ("menu:Topography>Terrain profile of selection",
              "wall-profile", "Terrain profile of selection", SMALL),
             ("tool:geopath", None, "Path", SMALL),

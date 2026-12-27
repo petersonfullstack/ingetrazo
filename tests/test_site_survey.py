@@ -113,10 +113,10 @@ def test_what_was_built_is_checked_against_the_road():
         ["c", 50, 30, 1.05, ""], ["d", 60, 30, None, ""]])
     got = [r[5] for r in _table(terrain, group)]
     from core.i18n import tr
-    assert got == [tr("Right"), tr("Wrong"), tr("Wrong"), tr("Not told")]
+    assert got == [tr("Approved"), tr("Not approved"), tr("Not approved"), tr("Not told")]
     assert history.execute(EditStudyCommand(terrain, group, side=0.3,
                                             high=0.1))
-    assert [r[5] for r in _table(terrain, group)][:3] == [tr("Right")] * 3
+    assert [r[5] for r in _table(terrain, group)][:3] == [tr("Approved")] * 3
 
 
 def test_points_by_calculation():

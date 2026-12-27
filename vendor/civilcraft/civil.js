@@ -2504,8 +2504,8 @@ var civil = (() => {
       const { X, Y, Z: Z2, tris } = this;
       const a = tris[3 * t2], b = tris[3 * t2 + 1], c = tris[3 * t2 + 2];
       const ux = X[b] - X[a], uy = Y[b] - Y[a], uz = Z2[b] - Z2[a], vx = X[c] - X[a], vy = Y[c] - Y[a], vz = Z2[c] - Z2[a];
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      const gx = -nx / nz, gy = -ny / nz;
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz3 = ux * vy - uy * vx;
+      const gx = -nx / nz3, gy = -ny / nz3;
       return { slope: Math.hypot(gx, gy), dir: Math.atan2(-gy, -gx), gx, gy };
     }
     slopes() {
@@ -2530,7 +2530,7 @@ var civil = (() => {
         const L = base + k * interval;
         const zv = (i) => Math.abs(Z2[i] - L) < eps ? L + eps : Z2[i];
         const segs = [];
-        const cross2 = (i, j) => {
+        const cross3 = (i, j) => {
           const zi = zv(i), zj = zv(j);
           if (zi > L === zj > L) return null;
           const t2 = (L - zi) / (zj - zi);
@@ -2540,29 +2540,29 @@ var civil = (() => {
           const a = tris[t2], b = tris[t2 + 1], c = tris[t2 + 2];
           const za = zv(a), zb = zv(b), zc = zv(c);
           if (za > L && zb > L && zc > L || za < L && zb < L && zc < L) continue;
-          const hits = [cross2(a, b), cross2(b, c), cross2(c, a)].filter(Boolean);
+          const hits = [cross3(a, b), cross3(b, c), cross3(c, a)].filter(Boolean);
           if (hits.length === 2) segs.push(hits);
         }
-        for (const line2 of chain(segs)) if (extent(line2.pts) > tiny) out.push({ z: L, pts: line2.pts.map((p) => keys ? { x: p.x + ox, y: p.y + oy, e: [p.i, p.j] } : { x: p.x + ox, y: p.y + oy }), closed: line2.closed });
+        for (const line3 of chain(segs)) if (extent(line3.pts) > tiny) out.push({ z: L, pts: line3.pts.map((p) => keys ? { x: p.x + ox, y: p.y + oy, e: [p.i, p.j] } : { x: p.x + ox, y: p.y + oy }), closed: line3.closed });
       }
       return out;
     }
     /** Elevation band pieces: levels ascending [l0, l1, …]; band i is l(i) ≤ z < l(i+1) (below l0 = -1). */
-    bands(levels) {
+    bands(levels2) {
       const { X, Y, Z: Z2, tris, ox, oy } = this, out = [];
       for (let t2 = 0; t2 < tris.length; t2 += 3) {
         const v2 = [tris[t2], tris[t2 + 1], tris[t2 + 2]].map((i) => [X[i] + ox, Y[i] + oy, Z2[i]]);
         const zmin = Math.min(v2[0][2], v2[1][2], v2[2][2]), zmax = Math.max(v2[0][2], v2[1][2], v2[2][2]);
-        let bi = bandIndex(levels, zmin);
-        const bj = bandIndex(levels, zmax);
+        let bi = bandIndex(levels2, zmin);
+        const bj = bandIndex(levels2, zmax);
         if (bi === bj) {
           out.push({ band: bi, loop: v2.flatMap((p) => [p[0], p[1]]) });
           continue;
         }
         for (; bi <= bj; bi++) {
           let poly = v2;
-          if (bi >= 0) poly = clipZ(poly, levels[bi], 1);
-          if (bi + 1 < levels.length) poly = clipZ(poly, levels[bi + 1], -1);
+          if (bi >= 0) poly = clipZ(poly, levels2[bi], 1);
+          if (bi + 1 < levels2.length) poly = clipZ(poly, levels2[bi + 1], -1);
           if (poly.length >= 3) out.push({ band: bi, loop: poly.flatMap((p) => [p[0], p[1]]) });
         }
       }
@@ -2638,15 +2638,15 @@ var civil = (() => {
       const used = this.usedVertices(), map = new Int32Array(this.X.length).fill(-1);
       let n = 0;
       for (let i = 0; i < this.X.length; i++) if (used[i]) map[i] = n++;
-      const pos2 = new Float64Array(n * 3), idx = new Uint32Array(this.tris.length);
+      const pos3 = new Float64Array(n * 3), idx = new Uint32Array(this.tris.length);
       for (let i = 0; i < this.X.length; i++) if (map[i] >= 0) {
         const k = map[i] * 3;
-        pos2[k] = this.X[i] + this.ox;
-        pos2[k + 1] = this.Y[i] + this.oy;
-        pos2[k + 2] = this.Z[i];
+        pos3[k] = this.X[i] + this.ox;
+        pos3[k + 1] = this.Y[i] + this.oy;
+        pos3[k + 2] = this.Z[i];
       }
       for (let t2 = 0; t2 < this.tris.length; t2++) idx[t2] = map[this.tris[t2]];
-      return { pos: pos2, idx };
+      return { pos: pos3, idx };
     }
     /** Vertices in project coordinates [{x,y,z}] and faces [[i,j,k]] (for LandXML). */
     toFaces() {
@@ -2674,9 +2674,9 @@ var civil = (() => {
     const i = Math.floor(v2);
     return i < 0 ? 0 : i >= n ? n - 1 : i;
   }
-  function bandIndex(levels, z) {
+  function bandIndex(levels2, z) {
     let i = -1;
-    while (i + 1 < levels.length && z >= levels[i + 1]) i++;
+    while (i + 1 < levels2.length && z >= levels2[i + 1]) i++;
     return i;
   }
   function clipZ(poly, L, sign) {
@@ -2761,23 +2761,23 @@ var civil = (() => {
     return polyArea(pts) < 0 ? pts.slice().reverse() : pts.slice();
   }
   function pointInPoly(x, y, pts) {
-    let inside = false;
+    let inside4 = false;
     for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
       const a = pts[i], b = pts[j];
-      if (a.y > y !== b.y > y && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+      if (a.y > y !== b.y > y && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside4 = !inside4;
     }
-    return inside;
+    return inside4;
   }
   function clipConvex(subject, clip) {
     let out = subject;
     for (let i = 0; i < clip.length && out.length; i++) {
       const a = clip[i], b = clip[(i + 1) % clip.length];
-      const inside = (p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= -1e-9;
+      const inside4 = (p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= -1e-9;
       const inp = out;
       out = [];
       for (let k = 0; k < inp.length; k++) {
         const p = inp[k], q = inp[(k + 1) % inp.length];
-        const ip = inside(p), iq = inside(q);
+        const ip = inside4(p), iq = inside4(q);
         if (ip) out.push(p);
         if (ip !== iq) {
           const dx = q.x - p.x, dy = q.y - p.y, ex = b.x - a.x, ey = b.y - a.y;
@@ -2816,17 +2816,17 @@ var civil = (() => {
       const v2 = pvis[i], g1 = grades[i - 1].g, g2 = grades[i].g, A = (g2 - g1) * 100;
       let L = Number(v2.L) || 0;
       if (!L && Number(v2.K) > 0) L = Number(v2.K) * Math.abs(A);
-      const R = Number(v2.R) > 0 ? Number(v2.R) : 0;
-      if (R > 0 && Math.abs(A) >= 1e-9) {
-        const th1 = Math.atan(g1), th2 = Math.atan(g2), T = R * Math.tan(Math.abs(th2 - th1) / 2);
+      const R2 = Number(v2.R) > 0 ? Number(v2.R) : 0;
+      if (R2 > 0 && Math.abs(A) >= 1e-9) {
+        const th1 = Math.atan(g1), th2 = Math.atan(g2), T = R2 * Math.tan(Math.abs(th2 - th1) / 2);
         const bvc2 = v2.sta - T * Math.cos(th1), evc2 = v2.sta + T * Math.cos(th2);
         L = evc2 - bvc2;
         v2.L = L;
         const sag = g2 > g1, zBvc = v2.z - g1 * (v2.sta - bvc2), zEvc = v2.z + g2 * (evc2 - v2.sta);
-        const cx = bvc2 + (sag ? -1 : 1) * R * Math.sin(th1), cz = zBvc + (sag ? 1 : -1) * R * Math.cos(th1);
-        const c2 = { i, pvi: v2.sta, zPvi: v2.z, bvc: bvc2, evc: evc2, L, R, T, circ: true, cx, cz, sg: sag ? -1 : 1, g1, g2, A, K: L / Math.abs(A), zBvc, zEvc, kind: sag ? "sag" : "crest" };
+        const cx = bvc2 + (sag ? -1 : 1) * R2 * Math.sin(th1), cz = zBvc + (sag ? 1 : -1) * R2 * Math.cos(th1);
+        const c2 = { i, pvi: v2.sta, zPvi: v2.z, bvc: bvc2, evc: evc2, L, R: R2, T, circ: true, cx, cz, sg: sag ? -1 : 1, g1, g2, A, K: L / Math.abs(A), zBvc, zEvc, kind: sag ? "sag" : "crest" };
         if (g1 * g2 < 0 && cx > bvc2 && cx < evc2) {
-          const pt = { sta: cx, z: sag ? cz - R : cz + R };
+          const pt = { sta: cx, z: sag ? cz - R2 : cz + R2 };
           if (sag) c2.low = pt;
           else c2.high = pt;
         }
@@ -2867,14 +2867,14 @@ var civil = (() => {
       return this.pvis.length >= 2 && !this.errors.length;
     }
     elevationAt(sta) {
-      const P = this.pvis;
-      if (P.length < 2 || sta < this.start - 1e-9 || sta > this.end + 1e-9) return null;
+      const P4 = this.pvis;
+      if (P4.length < 2 || sta < this.start - 1e-9 || sta > this.end + 1e-9) return null;
       for (const c of this.curves) if (sta >= c.bvc && sta <= c.evc) {
         if (c.circ) return circleZ(c, sta);
         const x = sta - c.bvc;
         return c.zBvc + c.g1 * x + (c.g2 - c.g1) * x * x / (2 * c.L);
       }
-      for (let i = 0; i + 1 < P.length; i++) if (sta <= P[i + 1].sta + 1e-9) return P[i].z + this.grades[i].g * (sta - P[i].sta);
+      for (let i = 0; i + 1 < P4.length; i++) if (sta <= P4[i + 1].sta + 1e-9) return P4[i].z + this.grades[i].g * (sta - P4[i].sta);
       return null;
     }
     gradeAt(sta) {
@@ -3431,13 +3431,13 @@ var civil = (() => {
   function wallQuantities(walls) {
     let length = 0, faceArea = 0, maxH = 0;
     for (const w of walls || []) {
-      const P = w.pts, n = P.length, m = w.closed ? n : n - 1;
+      const P4 = w.pts, n = P4.length, m = w.closed ? n : n - 1;
       for (let i = 0; i < m; i++) {
-        const a = P[i], b = P[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y);
+        const a = P4[i], b = P4[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y);
         length += l;
         faceArea += l * (a.h + b.h) / 2;
       }
-      for (const p of P) maxH = Math.max(maxH, p.h);
+      for (const p of P4) maxH = Math.max(maxH, p.h);
     }
     return { n: (walls || []).length, length, faceArea, maxH, avgH: length > 0 ? faceArea / length : 0 };
   }
@@ -3605,8 +3605,8 @@ var civil = (() => {
   }
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/superelev.js
-  function rateFor(R, rate) {
-    for (const [r, e] of rate) if (R >= r) return e;
+  function rateFor(R2, rate) {
+    for (const [r, e] of rate) if (R2 >= r) return e;
     return rate.length ? rate[rate.length - 1][1] : null;
   }
   function superPlan(al, { super: sp, nc = 0.02, lane = 12 } = {}) {
@@ -3662,20 +3662,20 @@ var civil = (() => {
     return Math.max(up(sta), down(sta), -e);
   }
   function slopesAt(plan, sta, nc = 0.02) {
-    let L = nc, R = nc;
+    let L = nc, R2 = nc;
     for (const c of (plan == null ? void 0 : plan.curves) || []) {
       if (sta <= c.stations.nc0 || sta >= c.stations.nc1) continue;
       const o = outsideAt(c, sta, nc);
-      const inside = Math.max(nc, -o);
+      const inside4 = Math.max(nc, -o);
       if (c.outside === "L") {
         L = o;
-        R = inside;
+        R2 = inside4;
       } else {
-        R = o;
-        L = inside;
+        R2 = o;
+        L = inside4;
       }
     }
-    return { L, R };
+    return { L, R: R2 };
   }
   function keyStations(plan) {
     const out = [];
@@ -3763,8 +3763,8 @@ var civil = (() => {
   }
   function cantPlan(al, rail, { speed = null, minSpeed = null, units = "m", id = "", name = "", t: t2 = t } = {}) {
     var _a;
-    const curves = [], warnings = [], segments = [], stations = [];
-    if (!(al == null ? void 0 : al.ok) || !(rail == null ? void 0 : rail.on)) return { curves, segments, warnings, stations };
+    const curves = [], warnings = [], segments2 = [], stations2 = [];
+    if (!(al == null ? void 0 : al.ok) || !(rail == null ? void 0 : rail.on)) return { curves, segments: segments2, warnings, stations: stations2 };
     const L = rail.limits || railDefaults(units).limits, base = baseOf(rail), U3 = units === "m" ? "m" : "ft";
     const v2 = speed > 0 ? speed / 3.6 : null;
     const n1 = (x) => String(Math.round(x * 10) / 10), n2 = (x) => String(Math.round(x * 100) / 100);
@@ -3789,7 +3789,7 @@ var civil = (() => {
         rec.rampIn = c.ls1 > 0 ? ramp("in", true, c.ts, c.sc) : ramp("in", false, c.ts - toProj(Math.abs(E) / L.gradient, units), c.ts);
         rec.rampOut = c.ls2 > 0 ? ramp("out", true, c.cs, c.st) : ramp("out", false, c.st, c.st + toProj(Math.abs(E) / L.gradient, units));
         for (const r of [rec.rampIn, rec.rampOut]) {
-          stations.push(r.from, r.to);
+          stations2.push(r.from, r.to);
           if (!r.onTransition) warn("rail.cant.notransition", "warning", part + "-" + r.end, { pi: c.piIndex + 1, cant: n1(E), len: n2(r.len), u: U3, end: r.end === "in" ? "TS" : "ST" });
           if (r.gradient > L.gradient + 1e-9) warn("rail.cant.gradient", "warning", part + "-" + r.end, { pi: c.piIndex + 1, end: r.end === "in" ? "TS" : "ST", g: n2(r.gradient), max: n2(L.gradient) }, { limit: L.gradient, value: r.gradient, unit: "mm/m" });
           if (r.rate !== null && r.rate > L.rate + 1e-9) warn("rail.cant.rate", "warning", part + "-" + r.end, { pi: c.piIndex + 1, end: r.end === "in" ? "TS" : "ST", r: n1(r.rate), max: n1(L.rate) }, { limit: L.rate, value: r.rate, unit: "mm/s" });
@@ -3805,7 +3805,7 @@ var civil = (() => {
       const a = curves[k - 1], b = curves[k], aEnd = a.rampOut ? a.rampOut.to : a.st, bStart = b.rampIn ? b.rampIn.from : b.ts;
       if ((a.cant || b.cant) && bStart < aEnd - 1e-9) warn("rail.cant.overlap", "warning", "pi" + (a.piIndex + 1) + "-" + (b.piIndex + 1), { a: a.piIndex + 1, b: b.piIndex + 1 });
     }
-    const plan = { curves, segments, warnings, stations, pivot: rail.pivot || "low", start: al.start, end: al.end };
+    const plan = { curves, segments: segments2, warnings, stations: stations2, pivot: rail.pivot || "low", start: al.start, end: al.end };
     const pieces = [];
     for (const c of curves) {
       if (!c.cant) continue;
@@ -3817,7 +3817,7 @@ var civil = (() => {
       const a = Math.max(from, al.start), b = Math.min(to, al.end);
       if (!(b - a > 1e-9)) return;
       const h0 = heights(e0, high, plan.pivot), h1 = heights(e1, high, plan.pivot);
-      segments.push({ start: a, length: b - a, type, startCant: e0, endCant: e1, startLeft: h0.L, startRight: h0.R, endLeft: h1.L, endRight: h1.R, high });
+      segments2.push({ start: a, length: b - a, type, startCant: e0, endCant: e1, startLeft: h0.L, startRight: h0.R, endLeft: h1.L, endRight: h1.R, high });
     };
     for (const p of pieces) {
       const from = Math.max(p.from, at);
@@ -3848,9 +3848,9 @@ var civil = (() => {
     return { E: 0, L: 0, R: 0 };
   }
   function trackShape(rail, { hL = 0, hR = 0 } = {}, units = "m") {
-    const mm = (v2) => mmTo(v2, units), P = RAIL_PROFILES[rail.rail] || RAIL_PROFILES["60E1"];
+    const mm = (v2) => mmTo(v2, units), P4 = RAIL_PROFILES[rail.rail] || RAIL_PROFILES["60E1"];
     const base = mm(baseOf(rail)), n = rail.tracks || 1, S = rail.sleeper, B2 = rail.ballast, SB = rail.sub;
-    const below = mm(P.h + (rail.pad || 0));
+    const below = mm(P4.h + (rail.pad || 0));
     const slope = (mm(hR) - mm(hL)) / base;
     const tracks = [];
     for (let k = 0; k < n; k++) {
@@ -3897,10 +3897,10 @@ var civil = (() => {
       return k;
     }), top, ballast, sub, areas: { ballast: Math.abs(area(ballast)), sub: Math.abs(area(sub)) }, z0 };
   }
-  function area(P) {
+  function area(P4) {
     let s = 0;
-    for (let i = 0; i < P.length; i++) {
-      const a = P[i], b = P[(i + 1) % P.length];
+    for (let i = 0; i < P4.length; i++) {
+      const a = P4[i], b = P4[(i + 1) % P4.length];
       s += a.o * b.z - b.o * a.z;
     }
     return s / 2;
@@ -3941,25 +3941,33 @@ var civil = (() => {
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/geom2d.js
   function pointInPolygon(x, y, pts) {
-    let inside = false;
+    let inside4 = false;
     for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
       const p = pts[i], q = pts[j];
-      if (p.y > y !== q.y > y && x < (q.x - p.x) * (y - p.y) / (q.y - p.y) + p.x) inside = !inside;
+      if (p.y > y !== q.y > y && x < (q.x - p.x) * (y - p.y) / (q.y - p.y) + p.x) inside4 = !inside4;
     }
-    return inside;
+    return inside4;
+  }
+  function signedArea(pts) {
+    let s = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      s += p.x * q.y - p.y * q.x;
+    }
+    return s / 2;
   }
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/point-controls.js
   var fin6 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
   var CONTROL_KINDS = /* @__PURE__ */ new Set(["slope", "delta", "vertical"]);
   function rateValueAt(rate, sta) {
-    const R = (rate == null ? void 0 : rate.rows) || [];
-    if (!R.length) return null;
-    if (sta <= R[0].sta) return R[0].v;
-    if (sta >= R[R.length - 1].sta) return R[R.length - 1].v;
+    const R2 = (rate == null ? void 0 : rate.rows) || [];
+    if (!R2.length) return null;
+    if (sta <= R2[0].sta) return R2[0].v;
+    if (sta >= R2[R2.length - 1].sta) return R2[R2.length - 1].v;
     let i = 0;
-    while (R[i + 1].sta < sta) i++;
-    const a = R[i], b = R[i + 1], u4 = (sta - a.sta) / (b.sta - a.sta);
+    while (R2[i + 1].sta < sta) i++;
+    const a = R2[i], b = R2[i + 1], u4 = (sta - a.sta) / (b.sta - a.sta);
     if (b.tr === "hold") return sta < b.sta ? a.v : b.v;
     const w = b.tr === "curve" ? u4 * u4 * (3 - 2 * u4) : u4;
     return a.v + (b.v - a.v) * w;
@@ -4090,7 +4098,7 @@ var civil = (() => {
     const last = tops[tops.length - 1];
     return last && END_KINDS.has(last.kind) ? last.kind : null;
   }
-  function evalTemplate(tpl, { params = {}, origin = { o: 0, z: 0 }, ground = null, cast = null, hit = null, control = null } = {}) {
+  function evalTemplate(tpl, { params = {}, origin = { o: 0, z: 0 }, ground: ground2 = null, cast = null, hit = null, control = null } = {}) {
     const pts = /* @__PURE__ */ new Map([[ORIGIN, { o: origin.o, z: origin.z, code: ORIGIN, kind: "origin" }]]);
     const top = [], problems = [], comps = [];
     let hits = 0;
@@ -4126,14 +4134,14 @@ var civil = (() => {
         }
       } else if (q.kind === "ground") {
         o = b.o + V(q.dx);
-        const g = ground ? ground(o) : null;
+        const g = ground2 ? ground2(o) : null;
         if (g === null || g === void 0) {
-          z = ground ? b.z : b.z - 1;
-          kind = ground ? "off" : "preview";
+          z = ground2 ? b.z : b.z - 1;
+          kind = ground2 ? "off" : "preview";
         } else z = g;
       } else if (q.kind === "wall") {
         const T = Math.max(0, V(q.dx));
-        const gi = ground ? ground(b.o) : b.z - 3, go = ground ? ground(b.o + T) : b.z - 3;
+        const gi = ground2 ? ground2(b.o) : b.z - 3, go = ground2 ? ground2(b.o + T) : b.z - 3;
         if (gi === null || go === null || gi === void 0 || go === void 0) {
           const off = { o: b.o + T, z: b.z, code: q.code, kind: "off" };
           pts.set(q.code + "_I", { o: b.o + T, z: b.z, code: q.code + "_I", kind: "wall" });
@@ -4145,7 +4153,7 @@ var civil = (() => {
         const inner = cut ? { o: b.o, z: gi } : { o: b.o + T, z: b.z };
         const outer = { o: b.o + T, z: go };
         pts.set(q.code + "_I", __spreadProps(__spreadValues({}, inner), { code: q.code + "_I", kind: "wall" }));
-        pts.set(q.code, __spreadProps(__spreadValues({}, outer), { code: q.code, kind: ground ? "wall" : "preview" }));
+        pts.set(q.code, __spreadProps(__spreadValues({}, outer), { code: q.code, kind: ground2 ? "wall" : "preview" }));
         top.push(pts.get(q.code + "_I"), pts.get(q.code));
         const poly = cut ? [{ o: b.o, z: b.z }, { o: b.o, z: gi }, { o: b.o + T, z: go }, { o: b.o + T, z: b.z }] : [{ o: b.o, z: b.z }, { o: b.o + T, z: b.z }, { o: b.o + T, z: go }, { o: b.o, z: gi }];
         wallComps.push({ name: q.name || "", material: q.material || "", kind: "wall", poly, wall: q.code, h: Math.abs(go - b.z) });
@@ -4202,15 +4210,15 @@ var civil = (() => {
   var MIN_SIN = 0.34;
   function nominalWidths(asm, units = "ft") {
     var _a, _b;
-    const simple = () => {
+    const simple2 = () => {
       const lane = (asm == null ? void 0 : asm.lane) > 0 ? asm.lane : units === "m" ? 3.6 : 12, sh = (asm == null ? void 0 : asm.shoulder) >= 0 ? asm.shoulder : 0;
       return { pave: lane, body: lane + sh };
     };
     const tplOn = Array.isArray(asm == null ? void 0 : asm.regions) && asm.regions.length > 0;
-    const side = (parts) => {
-      if (tplOn || !Array.isArray(parts) || !parts.length) return simple();
+    const side = (parts2) => {
+      if (tplOn || !Array.isArray(parts2) || !parts2.length) return simple2();
       let pave = 0, body = 0, inPave = true, lanes = 0;
-      for (const q of parts) {
+      for (const q of parts2) {
         if (q.type === "daylight") break;
         const w = Number(q.w) > 0 ? Number(q.w) : 0;
         body += w;
@@ -4219,7 +4227,7 @@ var civil = (() => {
           if (q.type === "lane") lanes++;
         } else inPave = false;
       }
-      return pave > 0 ? { pave, body } : simple();
+      return pave > 0 ? { pave, body } : simple2();
     };
     return { L: side((_a = asm == null ? void 0 : asm.parts) == null ? void 0 : _a.L), R: side((_b = asm == null ? void 0 : asm.parts) == null ? void 0 : _b.R) };
   }
@@ -4330,11 +4338,11 @@ var civil = (() => {
       const p = road.al.pointAt(end === "start" ? road.from : road.to);
       if (!p) continue;
       for (const pad of pads || []) {
-        const P = pad.pts || [];
-        if (P.length < 3) continue;
-        let hit = pointInPoly(p.x, p.y, P);
-        for (let i = 0; i < P.length && !hit; i++) {
-          const a = P[i], b = P[(i + 1) % P.length], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+        const P4 = pad.pts || [];
+        if (P4.length < 3) continue;
+        let hit = pointInPoly(p.x, p.y, P4);
+        for (let i = 0; i < P4.length && !hit; i++) {
+          const a = P4[i], b = P4[(i + 1) % P4.length], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
           const u4 = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0;
           if (Math.hypot(p.x - a.x - dx * u4, p.y - a.y - dy * u4) <= tol) hit = true;
         }
@@ -4361,11 +4369,11 @@ var civil = (() => {
       const q = s[side][1];
       return { x: q.x, y: q.y, z: q.z };
     });
-    const L = edge("L"), R = edge("R"), cl = secs.map((s) => {
+    const L = edge("L"), R2 = edge("R"), cl = secs.map((s) => {
       const q = s.L[0];
       return { x: q.x, y: q.y, z: q.z };
     });
-    return { poly: [...L, ...R.slice().reverse()].map((q) => ({ x: q.x, y: q.y })), lines: [cl, eop("L"), eop("R"), L, R] };
+    return { poly: [...L, ...R2.slice().reverse()].map((q) => ({ x: q.x, y: q.y })), lines: [cl, eop("L"), eop("R"), L, R2] };
   }
   function roadZAt(info, al) {
     const secs = (info == null ? void 0 : info.sections) || [], n = secs.length;
@@ -4396,24 +4404,24 @@ var civil = (() => {
     };
   }
   function padZAt(pad) {
-    const P = (pad == null ? void 0 : pad.pts) || [], z0 = Number(pad == null ? void 0 : pad.z);
-    if (P.length < 3) return () => null;
-    const zs = P.map((p) => Number.isFinite(p.z) ? p.z : z0), flat = P.every((p) => !Number.isFinite(p.z));
+    const P4 = (pad == null ? void 0 : pad.pts) || [], z0 = Number(pad == null ? void 0 : pad.z);
+    if (P4.length < 3) return () => null;
+    const zs = P4.map((p) => Number.isFinite(p.z) ? p.z : z0), flat = P4.every((p) => !Number.isFinite(p.z));
     return (x, y) => {
-      if (!pointInPoly(x, y, P)) {
-        for (let i = 0; i < P.length; i++) {
-          const a = P[i], b = P[(i + 1) % P.length], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+      if (!pointInPoly(x, y, P4)) {
+        for (let i = 0; i < P4.length; i++) {
+          const a = P4[i], b = P4[(i + 1) % P4.length], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
           const u4 = L ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L)) : 0;
-          if (Math.hypot(x - a.x - dx * u4, y - a.y - dy * u4) <= 1e-6) return zs[i] + u4 * (zs[(i + 1) % P.length] - zs[i]);
+          if (Math.hypot(x - a.x - dx * u4, y - a.y - dy * u4) <= 1e-6) return zs[i] + u4 * (zs[(i + 1) % P4.length] - zs[i]);
         }
         return null;
       }
       if (flat) return Number.isFinite(z0) ? z0 : null;
-      const n = P.length, r = P.map((p) => Math.hypot(p.x - x, p.y - y));
+      const n = P4.length, r = P4.map((p) => Math.hypot(p.x - x, p.y - y));
       for (let i = 0; i < n; i++) if (r[i] < 1e-9) return zs[i];
       const tanHalf = [];
       for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n, ax = P[i].x - x, ay = P[i].y - y, bx = P[j].x - x, by = P[j].y - y, cr = ax * by - ay * bx, dt = ax * bx + ay * by;
+        const j = (i + 1) % n, ax = P4[i].x - x, ay = P4[i].y - y, bx = P4[j].x - x, by = P4[j].y - y, cr = ax * by - ay * bx, dt = ax * bx + ay * by;
         if (Math.abs(cr) < 1e-12 && dt < 0) {
           const u4 = r[i] / (r[i] + r[j]);
           return zs[i] + u4 * (zs[j] - zs[i]);
@@ -4457,9 +4465,9 @@ var civil = (() => {
     }
   }
   function presetParts(name, units = "ft") {
-    const P = (type, o = {}) => __spreadValues(__spreadValues({}, defaultPart(type, units)), o);
-    if (name === "urban") return [P("lane"), P("lane"), P("gutter"), P("curb"), P("strip"), P("walk"), P("daylight")];
-    return [P("lane"), P("shoulder"), P("daylight")];
+    const P4 = (type, o = {}) => __spreadValues(__spreadValues({}, defaultPart(type, units)), o);
+    if (name === "urban") return [P4("lane"), P4("lane"), P4("gutter"), P4("curb"), P4("strip"), P4("walk"), P4("daylight")];
+    return [P4("lane"), P4("shoulder"), P4("daylight")];
   }
   function ncOf(asm) {
     var _a;
@@ -4485,10 +4493,10 @@ var civil = (() => {
   var TARGET_SIDES = ["L", "R"];
   var TARGET_WHAT = ["width", "elev"];
   var TARGET_PARTS = ["eop", "sh"];
-  function sectionHit(p, ux, uy, line2) {
+  function sectionHit(p, ux, uy, line3) {
     let best = null;
-    for (let i = 1; i < ((line2 == null ? void 0 : line2.length) || 0); i++) {
-      const a = line2[i - 1], b = line2[i], dx = b.x - a.x, dy = b.y - a.y, den = ux * dy - uy * dx;
+    for (let i = 1; i < ((line3 == null ? void 0 : line3.length) || 0); i++) {
+      const a = line3[i - 1], b = line3[i], dx = b.x - a.x, dy = b.y - a.y, den = ux * dy - uy * dx;
       if (Math.abs(den) < 1e-15) continue;
       const wx = a.x - p.x, wy = a.y - p.y;
       const t2 = (wx * dy - wy * dx) / den, u4 = (wx * uy - wy * ux) / den;
@@ -4500,11 +4508,11 @@ var civil = (() => {
   function edgeEnd(last, ux, uy, eps) {
     return { x: last.x + ux * eps, y: last.y + uy * eps, z: last.z, kind: "flat", code: "DL" };
   }
-  function walkSide(parts, c) {
+  function walkSide(parts2, c) {
     var _a;
     const { p, ux, uy, z0, cl, dsl, A, surface, step, far, eps, tg } = c;
-    const day = parts.find((q) => q.type === "daylight");
-    const body = parts.filter((q) => q.type !== "daylight");
+    const day = parts2.find((q) => q.type === "daylight");
+    const body = parts2.filter((q) => q.type !== "daylight");
     let run = 0;
     while (run < body.length && body[run].type === "lane") run++;
     const hW = tg("width", "eop"), hE = tg("elev", "eop"), hSW = tg("width", "sh"), hSE = tg("elev", "sh");
@@ -4583,7 +4591,7 @@ var civil = (() => {
     const rx0 = Math.sin(p.dir), ry0 = -Math.cos(p.dir);
     const named = ((_a = A.named) == null ? void 0 : _a.length) ? namedAt(A.named, sta) : null;
     const W = (o) => ({ x: p.x + ux * o, y: p.y + uy * o });
-    const ground = (o) => {
+    const ground2 = (o) => {
       const q = W(o), z = surface.elevationAt(q.x, q.y, 1e-6);
       return z === null || !Number.isFinite(z) ? null : z;
     };
@@ -4608,13 +4616,13 @@ var civil = (() => {
       }
       const hit = (cd2, what) => {
         var _a3;
-        const line2 = (_a3 = u4.lines) == null ? void 0 : _a3[cd2];
-        if (!line2 || line2.length < 2) return null;
-        const h = sectionHit(p, ux, uy, line2);
+        const line3 = (_a3 = u4.lines) == null ? void 0 : _a3[cd2];
+        if (!line3 || line3.length < 2) return null;
+        const h = sectionHit(p, ux, uy, line3);
         return h ? what === "width" ? { o: h.t } : Number.isFinite(h.z) ? { z: h.z } : null : null;
       };
       const control = u4.ctlRes && c.ctlLog ? makeControl({ resolved: u4.ctlRes, rates: (_a2 = A.pc) == null ? void 0 : _a2.rates, log: c.ctlLog, tplId: u4.tpl, sec: { sta, px: p.x, py: p.y, dir: p.dir, rx: rx0, ry: ry0, sx: c.sx, z0, side: c.side, region: c.ri, use: end ? "E" : k } }) : null;
-      const r = evalTemplate(tpl, __spreadValues({ params: named ? __spreadValues(__spreadValues({}, u4.params || {}), named) : u4.params || {}, origin: base, ground, cast, hit }, control ? { control } : {}));
+      const r = evalTemplate(tpl, __spreadValues({ params: named ? __spreadValues(__spreadValues({}, u4.params || {}), named) : u4.params || {}, origin: base, ground: ground2, cast, hit }, control ? { control } : {}));
       for (const q of r.top) {
         const o = Math.max(q.o, lastO + eps);
         lastO = o;
@@ -4766,8 +4774,8 @@ var civil = (() => {
           was = now;
         }
         let extra = 0;
-        for (const line3 of g.lines || []) for (let i = 0; i + 1 < line3.length && extra < 64; i++) for (let k = 1; k <= n; k++) {
-          const a = cl[k - 1], b = cl[k], c = line3[i], d = line3[i + 1], dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y, den = dx * ey - dy * ex;
+        for (const line4 of g.lines || []) for (let i = 0; i + 1 < line4.length && extra < 64; i++) for (let k = 1; k <= n; k++) {
+          const a = cl[k - 1], b = cl[k], c = line4[i], d = line4[i + 1], dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y, den = dx * ey - dy * ex;
           if (Math.abs(den) < 1e-15) continue;
           const u4 = ((c.x - a.x) * ey - (c.y - a.y) * ex) / den, v2 = ((c.x - a.x) * dy - (c.y - a.y) * dx) / den;
           if (u4 < 0 || u4 >= 1 || v2 < 0 || v2 > 1) continue;
@@ -4782,8 +4790,8 @@ var civil = (() => {
               const p = alignment.pointAt(q.s);
               return { s: q.s, x: p.x + Math.sin(p.dir) * sg * off2, y: p.y - Math.cos(p.dir) * sg * off2 };
             });
-            for (const line3 of g.lines) for (let i = 0; i + 1 < line3.length && more < 256; i++) for (let k = 1; k <= n; k++) {
-              const a = os[k - 1], b = os[k], c = line3[i], d = line3[i + 1], dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y, den = dx * ey - dy * ex;
+            for (const line4 of g.lines) for (let i = 0; i + 1 < line4.length && more < 256; i++) for (let k = 1; k <= n; k++) {
+              const a = os[k - 1], b = os[k], c = line4[i], d = line4[i + 1], dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y, den = dx * ey - dy * ex;
               if (Math.abs(den) < 1e-15) continue;
               const u4 = ((c.x - a.x) * ey - (c.y - a.y) * ex) / den, v2 = ((c.x - a.x) * dy - (c.y - a.y) * dx) / den;
               if (u4 < 0 || u4 >= 1 || v2 < 0 || v2 > 1) continue;
@@ -4794,7 +4802,7 @@ var civil = (() => {
         }
       }
     }
-    const stations = [...st].sort((a, b) => a - b).filter((s, i, a) => !i || s - a[i - 1] > 1e-6);
+    const stations2 = [...st].sort((a, b) => a - b).filter((s, i, a) => !i || s - a[i - 1] > 1e-6);
     const sb = surface.bounds, far = 2 * Math.hypot(sb.maxX - sb.minX, sb.maxY - sb.minY);
     const sections = [];
     const tgs = (targets || []).filter((g) => TARGET_SIDES.includes(g.side) && TARGET_WHAT.includes(g.what) && TARGET_PARTS.includes(g.part)).map((g) => __spreadProps(__spreadValues({}, g), { found: 0, of: 0 }));
@@ -4817,7 +4825,7 @@ var civil = (() => {
     let off = 0;
     const tplMiss = /* @__PURE__ */ new Set();
     const ctlLog = tplOn ? newLog() : null;
-    for (const sta of stations) {
+    for (const sta of stations2) {
       const p = alignment.pointAt(sta), z0 = profile2.elevationAt(sta);
       if (z0 === null) continue;
       const rx = Math.sin(p.dir), ry = -Math.cos(p.dir);
@@ -4902,9 +4910,9 @@ var civil = (() => {
     for (const s of sections) for (const w of wid) {
       let e = 0;
       {
-        const K2 = w.knots;
-        if (s.sta >= K2[0][0] && s.sta <= K2[K2.length - 1][0]) for (let i = 1; i < K2.length; i++) {
-          const [s0, w0] = K2[i - 1], [s1, w1] = K2[i];
+        const K3 = w.knots;
+        if (s.sta >= K3[0][0] && s.sta <= K3[K3.length - 1][0]) for (let i = 1; i < K3.length; i++) {
+          const [s0, w0] = K3[i - 1], [s1, w1] = K3[i];
           if (s.sta <= s1) {
             e = s1 - s0 < 1e-9 ? Math.max(w0, w1) : w0 + (s.sta - s0) / (s1 - s0) * (w1 - w0);
             break;
@@ -5009,11 +5017,11 @@ var civil = (() => {
     if (off) problems.push(t("corr.off", { n: off }));
     if (tplMiss.size) problems.push(t("tpl.err.missing", { n: tplMiss.size }));
     const tgInfo = tgs.map((_o) => {
-      var _p = _o, { line: line3 } = _p, g = __objRest(_p, ["line"]);
+      var _p = _o, { line: line4 } = _p, g = __objRest(_p, ["line"]);
       return g;
     });
-    const line2 = (side, k) => sections.map((s) => s[side][k]);
-    const lines = { CL: line2("L", 0), EOP_L: line2("L", 1), SH_L: line2("L", 2), DL_L: line2("L", 3), EOP_R: line2("R", 1), SH_R: line2("R", 2), DL_R: line2("R", 3) };
+    const line3 = (side, k) => sections.map((s) => s[side][k]);
+    const lines = { CL: line3("L", 0), EOP_L: line3("L", 1), SH_L: line3("L", 2), DL_L: line3("L", 3), EOP_R: line3("R", 1), SH_R: line3("R", 2), DL_R: line3("R", 3) };
     if (tplOn) {
       for (const side of ["L", "R"]) {
         const codes = new Set(sections.flatMap((s) => {
@@ -5095,12 +5103,12 @@ var civil = (() => {
   function courseQuantities(info) {
     const out = [];
     for (const c of (info == null ? void 0 : info.courses) || []) {
-      let area2 = 0;
+      let area5 = 0;
       for (let k = 1; k < c.edges.length; k++) {
         const a = c.edges[k - 1], b = c.edges[k], w = (e) => Math.hypot(e.o.x - e.i.x, e.o.y - e.i.y);
-        area2 += (w(a) + w(b)) / 2 * (b.sta - a.sta);
+        area5 += (w(a) + w(b)) / 2 * (b.sta - a.sta);
       }
-      c.layers.forEach((L, k) => out.push({ side: c.side, code: c.code, part: c.part, k, name: L.name, material: L.material, course: L.course, t: L.t, area: area2, volume: area2 * L.t, length: c.edges[c.edges.length - 1].sta - c.edges[0].sta }));
+      c.layers.forEach((L, k) => out.push({ side: c.side, code: c.code, part: c.part, k, name: L.name, material: L.material, course: L.course, t: L.t, area: area5, volume: area5 * L.t, length: c.edges[c.edges.length - 1].sta - c.edges[0].sta }));
     }
     return out;
   }
@@ -5238,15 +5246,15 @@ var civil = (() => {
     const zC = (_a = zm(C)) != null ? _a : zn(C), z1 = (_b = zn(T1)) != null ? _b : zC, z2 = (_c = zm(T2)) != null ? _c : zC;
     if (zC === null || z1 === null || z2 === null) return null;
     const zCn = (_d = zn(C)) != null ? _d : zC, dz = zC - zCn;
-    const lerp = (p, q, u4) => ({ x: p.x + (q.x - p.x) * u4, y: p.y + (q.y - p.y) * u4 });
+    const lerp2 = (p, q, u4) => ({ x: p.x + (q.x - p.x) * u4, y: p.y + (q.y - p.y) * u4 });
     const n1 = Math.max(2, Math.ceil(hyp2(C, T1) / sp)), e1 = [];
     for (let i = 0; i <= n1; i++) {
-      const u4 = i / n1, p = lerp(C, T1, u4);
+      const u4 = i / n1, p = lerp2(C, T1, u4);
       e1.push(__spreadProps(__spreadValues({}, p), { z: i === 0 ? zC : i === n1 ? z1 : ((_e = zn(p)) != null ? _e : z1) + (1 - u4) * dz }));
     }
     const n2 = Math.max(2, Math.ceil(hyp2(T2, C) / sp)), e2 = [];
     for (let i = 0; i <= n2; i++) {
-      const u4 = i / n2, p = lerp(T2, C, u4);
+      const u4 = i / n2, p = lerp2(T2, C, u4);
       e2.push(__spreadProps(__spreadValues({}, p), { z: i === 0 ? z2 : i === n2 ? zC : (_f = zm(p)) != null ? _f : zC }));
     }
     let len2 = 0;
@@ -5401,7 +5409,7 @@ var civil = (() => {
   function splitZero(xy4, d) {
     const n = d.length, res = {};
     for (const sign of [1, -1]) {
-      const px = [], pd = [], cross2 = [];
+      const px = [], pd = [], cross3 = [];
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n, fp = sign * d[i], fq = sign * d[j];
         if (fp >= 0) {
@@ -5412,11 +5420,11 @@ var civil = (() => {
           const u4 = fp / (fp - fq), x = xy4[2 * i] + (xy4[2 * j] - xy4[2 * i]) * u4, y = xy4[2 * i + 1] + (xy4[2 * j + 1] - xy4[2 * i + 1]) * u4;
           px.push(x, y);
           pd.push(0);
-          cross2.push(x, y);
+          cross3.push(x, y);
         }
       }
       res[sign > 0 ? "pos" : "neg"] = pd.length >= 3 ? { xy: px, d: pd } : null;
-      if (sign > 0 && cross2.length === 4) res.seg = cross2;
+      if (sign > 0 && cross3.length === 4) res.seg = cross3;
     }
     return res;
   }
@@ -5435,7 +5443,7 @@ var civil = (() => {
     const n = pts.length;
     if (n < 3) return null;
     let idx = pts.map((_, i) => i);
-    const area2 = (() => {
+    const area5 = (() => {
       let s = 0;
       for (let i = 0; i < n; i++) {
         const p = pts[i], q = pts[(i + 1) % n];
@@ -5443,41 +5451,41 @@ var civil = (() => {
       }
       return s / 2;
     })();
-    if (!(Math.abs(area2) > 1e-12 * scale2 * scale2)) return null;
-    if (area2 < 0) idx.reverse();
-    const P = (i) => pts[i];
-    const cross2 = (a, b, c) => (P(b).x - P(a).x) * (P(c).y - P(a).y) - (P(b).y - P(a).y) * (P(c).x - P(a).x);
-    const inside = (a, b, c, p) => cross2(a, b, p) >= 0 && cross2(b, c, p) >= 0 && cross2(c, a, p) >= 0;
+    if (!(Math.abs(area5) > 1e-12 * scale2 * scale2)) return null;
+    if (area5 < 0) idx.reverse();
+    const P4 = (i) => pts[i];
+    const cross3 = (a, b, c) => (P4(b).x - P4(a).x) * (P4(c).y - P4(a).y) - (P4(b).y - P4(a).y) * (P4(c).x - P4(a).x);
+    const inside4 = (a, b, c, p) => cross3(a, b, p) >= 0 && cross3(b, c, p) >= 0 && cross3(c, a, p) >= 0;
     const out = [];
     let guard = 0;
     while (idx.length > 3 && guard++ < n * n + 10) {
       let cut = false;
       for (let k = 0; k < idx.length; k++) {
         const a = idx[(k + idx.length - 1) % idx.length], b = idx[k], c = idx[(k + 1) % idx.length];
-        if (!(cross2(a, b, c) > 1e-14 * scale2 * scale2)) continue;
+        if (!(cross3(a, b, c) > 1e-14 * scale2 * scale2)) continue;
         let ear = true;
         for (const q of idx) {
           if (q === a || q === b || q === c) continue;
-          const pq = P(q);
-          if (pq.x === P(a).x && pq.y === P(a).y || pq.x === P(b).x && pq.y === P(b).y || pq.x === P(c).x && pq.y === P(c).y) continue;
-          if (inside(a, b, c, q)) {
+          const pq = P4(q);
+          if (pq.x === P4(a).x && pq.y === P4(a).y || pq.x === P4(b).x && pq.y === P4(b).y || pq.x === P4(c).x && pq.y === P4(c).y) continue;
+          if (inside4(a, b, c, q)) {
             ear = false;
             break;
           }
         }
         if (!ear) continue;
-        out.push([P(a).x, P(a).y, P(b).x, P(b).y, P(c).x, P(c).y]);
+        out.push([P4(a).x, P4(a).y, P4(b).x, P4(b).y, P4(c).x, P4(c).y]);
         idx.splice(k, 1);
         cut = true;
         break;
       }
       if (!cut) {
-        const z = idx.findIndex((b, k) => Math.abs(cross2(idx[(k + idx.length - 1) % idx.length], b, idx[(k + 1) % idx.length])) <= 1e-14 * scale2 * scale2);
+        const z = idx.findIndex((b, k) => Math.abs(cross3(idx[(k + idx.length - 1) % idx.length], b, idx[(k + 1) % idx.length])) <= 1e-14 * scale2 * scale2);
         if (z < 0) return null;
         idx.splice(z, 1);
       }
     }
-    if (idx.length === 3 && cross2(idx[0], idx[1], idx[2]) > 0) out.push([P(idx[0]).x, P(idx[0]).y, P(idx[1]).x, P(idx[1]).y, P(idx[2]).x, P(idx[2]).y]);
+    if (idx.length === 3 && cross3(idx[0], idx[1], idx[2]) > 0) out.push([P4(idx[0]).x, P4(idx[0]).y, P4(idx[1]).x, P4(idx[1]).y, P4(idx[2]).x, P4(idx[2]).y]);
     return out.length ? out : null;
   }
   var insidePoly = (x, y, poly) => {
@@ -5675,13 +5683,13 @@ var civil = (() => {
     }
     return { ok: true, method: "grid", cut: cut.v, fill: fill2.v, cutArea: nc * A, fillArea: nf * A, maxCut, maxFill, cell: c, cells, raised, pieces, zero: [], truncated };
   }
-  function compareSurfaces(base, comp, { method = "prism", cell = 0, region = null, shrink = 0, swell = 0, keep = true } = {}) {
+  function compareSurfaces(base, comp, { method = "prism", cell = 0, region = null, shrink: shrink2 = 0, swell = 0, keep = true } = {}) {
     if (!base || !comp) return { ok: false, why: "nosurface" };
     const rg = region && region.length ? region.filter((p) => p && p.length >= 3) : null;
     const t0 = Date.now();
     const r = method === "grid" ? gridMethod(base, comp, rg, fin9(cell) ? cell : 0, keep) : prismMethod(meshOf(base), meshOf(comp), rg, keep);
     if (!r.ok) return r;
-    const s = Math.min(99, Math.max(0, fin9(shrink) ? shrink : 0)), w = Math.min(500, Math.max(0, fin9(swell) ? swell : 0));
+    const s = Math.min(99, Math.max(0, fin9(shrink2) ? shrink2 : 0)), w = Math.min(500, Math.max(0, fin9(swell) ? swell : 0));
     r.net = r.fill - r.cut;
     r.area = r.cutArea + r.fillArea;
     r.shrink = s;
@@ -5694,7 +5702,7 @@ var civil = (() => {
   }
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/earthwork.js
-  function cellsInside(ground, polygon, { cell } = {}) {
+  function cellsInside(ground2, polygon, { cell } = {}) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of polygon) {
       x0 = Math.min(x0, p.x);
@@ -5704,28 +5712,28 @@ var civil = (() => {
     }
     if (!(x1 > x0 && y1 > y0)) return [];
     const c = cell > 0 ? cell : Math.sqrt((x1 - x0) * (y1 - y0) / 2e4);
-    const inside = (x, y) => pointInPolygon(x, y, polygon);
+    const inside4 = (x, y) => pointInPolygon(x, y, polygon);
     const out = [];
     for (let y = y0 + c / 2; y < y1; y += c) for (let x = x0 + c / 2; x < x1; x += c) {
-      if (!inside(x, y)) continue;
-      const z = ground.elevationAt(x, y);
+      if (!inside4(x, y)) continue;
+      const z = ground2.elevationAt(x, y);
       if (z !== null && z !== void 0 && Number.isFinite(z)) out.push({ x, y, zg: z });
     }
     out.cell = c;
     return out;
   }
-  function volumes(cells, designOf, z0, { area: area2 = 1, factor = 1 } = {}) {
+  function volumes(cells, designOf, z0, { area: area5 = 1, factor = 1 } = {}) {
     let cut = 0, fill2 = 0;
     for (const p of cells) {
       const dz = designOf(p.x, p.y, z0) - p.zg;
       if (dz > 0) fill2 += dz;
       else cut -= dz;
     }
-    cut *= area2;
-    fill2 *= area2;
+    cut *= area5;
+    fill2 *= area5;
     return { cut, fill: fill2, usable: cut * factor, net: cut * factor - fill2 };
   }
-  function balanceLevel(cells, designOf, { area: area2 = 1, factor = 1, lo = null, hi = null } = {}) {
+  function balanceLevel(cells, designOf, { area: area5 = 1, factor = 1, lo = null, hi = null } = {}) {
     if (!cells.length) return { z0: 0, cut: 0, fill: 0, net: 0, ok: false };
     let a = lo, b = hi;
     if (a === null || b === null) {
@@ -5740,10 +5748,10 @@ var civil = (() => {
     }
     for (let k = 0; k < 80; k++) {
       const m = (a + b) / 2;
-      if (volumes(cells, designOf, m, { area: area2, factor }).net > 0) a = m;
+      if (volumes(cells, designOf, m, { area: area5, factor }).net > 0) a = m;
       else b = m;
     }
-    const z0 = (a + b) / 2, v2 = volumes(cells, designOf, z0, { area: area2, factor });
+    const z0 = (a + b) / 2, v2 = volumes(cells, designOf, z0, { area: area5, factor });
     return { z0, cut: v2.cut, fill: v2.fill, net: v2.net, ok: true };
   }
   var planeOf2 = ({ cx = 0, cy = 0, gx = 0, gy = 0 } = {}) => (x, y, z0) => z0 + gx * (x - cx) + gy * (y - cy);
@@ -5916,23 +5924,23 @@ var civil = (() => {
     }
     return out.length ? out : design;
   }
-  function cutFill(ground, design) {
+  function cutFill(ground2, design) {
     const os = /* @__PURE__ */ new Set();
-    for (const r of [...ground, ...design]) for (const p of r) os.add(p.o);
+    for (const r of [...ground2, ...design]) for (const p of r) os.add(p.o);
     const xs = [...os].sort((a, b) => a - b);
     let cut = 0, fill2 = 0;
-    const parts = [];
-    const push = (o0, o1, kind, area2) => {
-      if (!(area2 > 0) || o1 - o0 <= 0) return;
-      const l = parts[parts.length - 1];
+    const parts2 = [];
+    const push = (o0, o1, kind, area5) => {
+      if (!(area5 > 0) || o1 - o0 <= 0) return;
+      const l = parts2[parts2.length - 1];
       if (l && l.kind === kind && Math.abs(l.o1 - o0) < 1e-9) l.o1 = o1;
-      else parts.push({ o0, o1, kind });
-      if (kind === "cut") cut += area2;
-      else fill2 += area2;
+      else parts2.push({ o0, o1, kind });
+      if (kind === "cut") cut += area5;
+      else fill2 += area5;
     };
     for (let i = 1; i < xs.length; i++) {
       const o0 = xs[i - 1], o1 = xs[i], om = (o0 + o1) / 2;
-      const gv = segValues(ground, o0, o1), dv = segValues(design, o0, o1);
+      const gv = segValues(ground2, o0, o1), dv = segValues(design, o0, o1);
       if (!gv || !dv) continue;
       const [g0, g1] = gv, [d0, d1] = dv;
       const e0 = d0 - g0, e1 = d1 - g1, w = o1 - o0;
@@ -5945,11 +5953,11 @@ var civil = (() => {
         push(om2, o1, e1 > 0 ? "fill" : "cut", a1);
       }
     }
-    return { cut, fill: fill2, parts };
+    return { cut, fill: fill2, parts: parts2 };
   }
-  function featureMarks(lines, line2) {
+  function featureMarks(lines, line3) {
     const out = [];
-    const { a, b, left, right } = line2;
+    const { a, b, left, right } = line3;
     const dx = b.x - a.x, dy = b.y - a.y;
     for (const [code, pts] of Object.entries(lines || {})) {
       if (!Array.isArray(pts)) continue;
@@ -5965,8 +5973,8 @@ var civil = (() => {
     }
     return out.sort((m, n) => m.o - n.o);
   }
-  function regionSpans(line2, regions) {
-    const { a, b, left, right } = line2, dx = b.x - a.x, dy = b.y - a.y;
+  function regionSpans(line3, regions) {
+    const { a, b, left, right } = line3, dx = b.x - a.x, dy = b.y - a.y;
     const ts = /* @__PURE__ */ new Set([0, 1]);
     for (const r of regions || []) for (let i = 0; i < r.length; i++) {
       const p = r[i], q = r[(i + 1) % r.length];
@@ -5974,14 +5982,14 @@ var civil = (() => {
       if (tt !== null) ts.add(tt);
     }
     const xs = [...ts].sort((m, n) => m - n), out = [];
-    const onEdge = (x, y, r) => r.some((p, i) => {
+    const onEdge2 = (x, y, r) => r.some((p, i) => {
       const q = r[(i + 1) % r.length], ex = q.x - p.x, ey = q.y - p.y, L = ex * ex + ey * ey, u4 = L ? Math.max(0, Math.min(1, ((x - p.x) * ex + (y - p.y) * ey) / L)) : 0;
       return Math.hypot(x - p.x - u4 * ex, y - p.y - u4 * ey) <= 1e-6 * Math.max(1, Math.sqrt(L));
     });
-    const inside = (x, y) => (regions || []).some((r) => pointInPolygon(x, y, r) || onEdge(x, y, r));
+    const inside4 = (x, y) => (regions || []).some((r) => pointInPolygon(x, y, r) || onEdge2(x, y, r));
     for (let i = 1; i < xs.length; i++) {
       const tm = (xs[i - 1] + xs[i]) / 2;
-      if (xs[i] - xs[i - 1] < 1e-12 || !inside(a.x + dx * tm, a.y + dy * tm)) continue;
+      if (xs[i] - xs[i - 1] < 1e-12 || !inside4(a.x + dx * tm, a.y + dy * tm)) continue;
       const o0 = -left + (left + right) * xs[i - 1], o1 = -left + (left + right) * xs[i];
       const l = out[out.length - 1];
       if (l && Math.abs(l[1] - o0) < 1e-9) l[1] = o1;
@@ -6002,14 +6010,14 @@ var civil = (() => {
     }
     return out;
   }
-  function layerMarks(courses2, line2) {
+  function layerMarks(courses2, line3) {
     const out = [];
     for (const c of courses2 || []) {
       let D3 = 0;
       c.layers.forEach((L, k) => {
         D3 += L.t;
         const low = (key) => c.edges.map((e) => ({ x: e[key].x, y: e[key].y, z: e[key].z - D3 }));
-        const m = featureMarks({ i: low("i"), o: low("o") }, line2);
+        const m = featureMarks({ i: low("i"), o: low("o") }, line3);
         const a = m.find((x) => x.code === "i"), b = m.find((x) => x.code === "o");
         if (a && b && Number.isFinite(a.z) && Number.isFinite(b.z)) out.push({ side: c.side, code: c.code, k, name: L.name, a: { o: a.o, z: a.z }, b: { o: b.o, z: b.z } });
       });
@@ -6034,25 +6042,25 @@ var civil = (() => {
     seg("SUBBALLAST", 0, U3[4], U3[3]);
     return out;
   }
-  function buildSections({ alignment, ground, design, regions = null, corridor: corridor2 = null, courses: courses2 = null, track = null, sampling, from, to, volumeBasis = "bottom", extraLayers = null, stripLayers = null }) {
+  function buildSections({ alignment, ground: ground2, design, regions = null, corridor: corridor2 = null, courses: courses2 = null, track = null, sampling, from, to, volumeBasis = "bottom", extraLayers = null, stripLayers = null }) {
     const smp = sampling || SAMPLE_DEFAULTS();
-    const stations = sampleStations(alignment, { step: smp.step, extra: smp.extra, from, to });
-    const sections = stations.map((sta) => {
-      const line2 = sampleLine(alignment, sta, smp.left, smp.right);
-      const g = surfaceSection(ground, line2.a, line2.b, -smp.left, smp.right);
-      let d = design && design !== ground ? surfaceSection(design, line2.a, line2.b, -smp.left, smp.right) : g;
-      if (d !== g && regions) d = clipRuns(d, regionSpans(line2, regions));
-      const layers = [...(courses2 == null ? void 0 : courses2.length) ? layerMarks(courses2, line2) : [], ...track ? trackMarks(track, sta) : [], ...extraLayers ? extraLayers(sta, { a: line2.a, b: line2.b, left: smp.left, right: smp.right }) : []];
+    const stations2 = sampleStations(alignment, { step: smp.step, extra: smp.extra, from, to });
+    const sections = stations2.map((sta) => {
+      const line3 = sampleLine(alignment, sta, smp.left, smp.right);
+      const g = surfaceSection(ground2, line3.a, line3.b, -smp.left, smp.right);
+      let d = design && design !== ground2 ? surfaceSection(design, line3.a, line3.b, -smp.left, smp.right) : g;
+      if (d !== g && regions) d = clipRuns(d, regionSpans(line3, regions));
+      const layers = [...(courses2 == null ? void 0 : courses2.length) ? layerMarks(courses2, line3) : [], ...track ? trackMarks(track, sta) : [], ...extraLayers ? extraLayers(sta, { a: line3.a, b: line3.b, left: smp.left, right: smp.right }) : []];
       const top = cutFill(g, d);
       const basis = d !== g && volumeBasis !== "top" ? bottomSurface(d, layers) : d;
-      const slAll = stripLayers ? stripLayers(sta, { a: line2.a, b: line2.b, left: smp.left, right: smp.right }) : [], sl = d !== g && volumeBasis !== "top" ? slAll : [];
+      const slAll = stripLayers ? stripLayers(sta, { a: line3.a, b: line3.b, left: smp.left, right: smp.right }) : [], sl = d !== g && volumeBasis !== "top" ? slAll : [];
       const low = sl.length ? bottomSurface(g, sl) : g, stripped = low !== g;
       let cf = basis === d && !stripped ? top : cutFill(g, basis);
       if (stripped) {
         const bs = cutFill(g, low), over2 = cutFill(low, basis);
         cf = __spreadProps(__spreadValues({}, cf), { cut: bs.cut + over2.cut, fill: over2.fill });
       }
-      return { sta, a: line2.a, b: line2.b, c: line2.c, left: smp.left, right: smp.right, ground: g, design: d, basis, cut: cf.cut, fill: cf.fill, cutTop: top.cut, fillTop: top.fill, parts: cf.parts, marks: corridor2 ? featureMarks(corridor2, line2) : [], layers: slAll.length ? [...layers, ...slAll] : layers };
+      return { sta, a: line3.a, b: line3.b, c: line3.c, left: smp.left, right: smp.right, ground: g, design: d, basis, cut: cf.cut, fill: cf.fill, cutTop: top.cut, fillTop: top.fill, parts: cf.parts, marks: corridor2 ? featureMarks(corridor2, line3) : [], layers: slAll.length ? [...layers, ...slAll] : layers };
     });
     const rows = [];
     let cumCut = 0, cumFill = 0;
@@ -6110,16 +6118,16 @@ var civil = (() => {
       const volume = Math.abs(peak) - Math.abs(e);
       if (!(volume > 1e-9)) continue;
       const sg = Math.sign(peak), ex = (v2) => Math.max(0, sg * v2 - Math.abs(e));
-      let area2 = 0;
+      let area5 = 0;
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1], b = pts[i], fa = ex(a.m), fb = ex(b.m), L = b.sta - a.sta;
-        if (fa > 0 && fb > 0) area2 += (fa + fb) / 2 * L;
+        if (fa > 0 && fb > 0) area5 += (fa + fb) / 2 * L;
         else if (fa > 0 || fb > 0) {
           const ga = sg * a.m - Math.abs(e), gb = sg * b.m - Math.abs(e), x = ga / (ga - gb) * L;
-          area2 += fa > 0 ? fa * x / 2 : fb * (L - x) / 2;
+          area5 += fa > 0 ? fa * x / 2 : fb * (L - x) / 2;
         }
       }
-      spans.push({ from: s0, to: s1, volume, dir: peak > 0 ? "ahead" : "back", haul: area2 / volume });
+      spans.push({ from: s0, to: s1, volume, dir: peak > 0 ? "ahead" : "back", haul: area5 / volume });
     }
     const end = m;
     return { points, balance, spans, totals: { cut, cutAdj: cut * k, fill: fill2, end, kind: Math.abs(end) < 1e-6 * Math.max(1, cut + fill2) ? "balanced" : end > 0 ? "waste" : "borrow" }, factor: k };
@@ -6186,23 +6194,23 @@ var civil = (() => {
   var GRID = "#b8b8b8";
   var VEXES = [10, 5, 4, 2, 1];
   function layout(paper, landscape) {
-    const P = orient(paperBy(paper), landscape);
-    const ix0 = MARGIN + 16, ix1 = P.w - MARGIN - 16;
-    const top = P.h - MARGIN - 3, bottom = MARGIN + TITLE_H + 9;
+    const P4 = orient(paperBy(paper), landscape);
+    const ix0 = MARGIN + 16, ix1 = P4.w - MARGIN - 16;
+    const top = P4.h - MARGIN - 3, bottom = MARGIN + TITLE_H + 9;
     const span = top - bottom;
     const profile2 = { x0: ix0, x1: ix1, y0: bottom, y1: bottom + span * 0.4 };
     const plan = { x0: ix0, x1: ix1, y0: profile2.y1 + 10, y1: top };
-    return { P, plan, profile: profile2 };
+    return { P: P4, plan, profile: profile2 };
   }
   function sheetPlan(al, { paper = "tabloid", landscape = true, scale: scale2, from, to, units = "ft" } = {}) {
     const L = layout(paper, landscape);
     const a0 = Math.max(al.start, Number.isFinite(from) ? from : al.start), a1 = Math.min(al.end, Number.isFinite(to) ? to : al.end);
-    const fits = (L.plan.x1 - L.plan.x0) / scale2.mmPerUnit;
-    const round3 = units === "m" ? fits > 200 ? 20 : fits > 25 ? 5 : 0 : fits > 500 ? 50 : fits > 50 ? 10 : 0;
-    const length = round3 ? Math.floor(fits / round3) * round3 : fits;
-    const stations = [];
-    for (let a = a0; a < a1 - 1e-6 && stations.length < 500; a += length) stations.push([a, Math.min(a1, a + length)]);
-    return { length, stations, window: L };
+    const fits2 = (L.plan.x1 - L.plan.x0) / scale2.mmPerUnit;
+    const round3 = units === "m" ? fits2 > 200 ? 20 : fits2 > 25 ? 5 : 0 : fits2 > 500 ? 50 : fits2 > 50 ? 10 : 0;
+    const length = round3 ? Math.floor(fits2 / round3) * round3 : fits2;
+    const stations2 = [];
+    for (let a = a0; a < a1 - 1e-6 && stations2.length < 500; a += length) stations2.push([a, Math.min(a1, a + length)]);
+    return { length, stations: stations2, window: L };
   }
   function rotation(al, a, b) {
     const p = al.pointAt(a), q = al.pointAt(b);
@@ -6211,7 +6219,7 @@ var civil = (() => {
   function planProfileSheets(scene, { alignment: al, eg = [], profile: profile2 = null, paper = "tabloid", landscape = true, scale: scale2, vex = 10, units = "ft", title = "", name = "", from, to, cant = null }) {
     var _a, _b;
     const plan = sheetPlan(al, { paper, landscape, scale: scale2, from, to, units });
-    const { P, plan: PW, profile: VW0 } = plan.window;
+    const { P: P4, plan: PW, profile: VW0 } = plan.window;
     const band = ((_a = cant == null ? void 0 : cant.curves) == null ? void 0 : _a.some((c) => c.cant)) ? { y0: VW0.y0, y1: VW0.y0 + 10 } : null;
     const VW = band ? __spreadProps(__spreadValues({}, VW0), { y0: VW0.y0 + 16 }) : VW0;
     const s = scale2.mmPerUnit, notes = [];
@@ -6269,14 +6277,14 @@ var civil = (() => {
       };
       const strokes = [], texts = [], points = [], fills = [];
       for (const it of scene.items) {
-        const color = it.color || RGB[layerAci.get(it.layer)] || INK, width = it.width || WIDTH[it.layer] || 0.18;
+        const color = it.color || RGB[layerAci.get(it.layer)] || INK, width2 = it.width || WIDTH[it.layer] || 0.18;
         if (it.kind === "fill") {
           if (hit(it.pts)) fills.push({ color: tint(it.color, it.strength), pts: it.pts.map(tx) });
-        } else if (it.kind === "segs") strokes.unshift({ color, width, segs: it.segs.filter((g) => hit([{ x: g[0], y: g[1] }, { x: g[2], y: g[3] }])).map((g) => [tx({ x: g[0], y: g[1] }), tx({ x: g[2], y: g[3] })]) });
+        } else if (it.kind === "segs") strokes.unshift({ color, width: width2, segs: it.segs.filter((g) => hit([{ x: g[0], y: g[1] }, { x: g[2], y: g[3] }])).map((g) => [tx({ x: g[0], y: g[1] }), tx({ x: g[2], y: g[3] })]) });
         else if (it.kind === "poly") {
-          if (it.pts.length && hit(it.pts)) strokes.push({ color, width, pts: it.pts.map(tx), closed: !!it.closed });
+          if (it.pts.length && hit(it.pts)) strokes.push({ color, width: width2, pts: it.pts.map(tx), closed: !!it.closed });
         } else if (it.kind === "arc") {
-          if (hit([{ x: it.c.x - it.r, y: it.c.y - it.r }, { x: it.c.x + it.r, y: it.c.y + it.r }])) strokes.push({ color, width, arc: __spreadProps(__spreadValues({}, tx(it.c)), { r: it.r * s, a0: it.a0 - th, a1: it.a1 - th }) });
+          if (hit([{ x: it.c.x - it.r, y: it.c.y - it.r }, { x: it.c.x + it.r, y: it.c.y + it.r }])) strokes.push({ color, width: width2, arc: __spreadProps(__spreadValues({}, tx(it.c)), { r: it.r * s, a0: it.a0 - th, a1: it.a1 - th }) });
         } else if (it.kind === "point") {
           if (hit([it])) points.push(__spreadValues({ color }, tx(it)));
         } else if (it.kind === "points") eachPoint(it, (x, y) => {
@@ -6364,22 +6372,22 @@ var civil = (() => {
         }
       }
       const chrome = [], tt = [];
-      chrome.push({ color: INK, width: 0.5, pts: [{ x: MARGIN, y: MARGIN }, { x: P.w - MARGIN, y: MARGIN }, { x: P.w - MARGIN, y: P.h - MARGIN }, { x: MARGIN, y: P.h - MARGIN }], closed: true });
-      chrome.push({ color: INK, width: 0.35, pts: [{ x: MARGIN, y: MARGIN + TITLE_H }, { x: P.w - MARGIN, y: MARGIN + TITLE_H }] });
+      chrome.push({ color: INK, width: 0.5, pts: [{ x: MARGIN, y: MARGIN }, { x: P4.w - MARGIN, y: MARGIN }, { x: P4.w - MARGIN, y: P4.h - MARGIN }, { x: MARGIN, y: P4.h - MARGIN }], closed: true });
+      chrome.push({ color: INK, width: 0.35, pts: [{ x: MARGIN, y: MARGIN + TITLE_H }, { x: P4.w - MARGIN, y: MARGIN + TITLE_H }] });
       chrome.push({ color: INK, width: 0.25, pts: [{ x: PW.x0, y: PW.y0 }, { x: PW.x1, y: PW.y0 }, { x: PW.x1, y: PW.y1 }, { x: PW.x0, y: PW.y1 }], closed: true });
       const hLabel = scale2.label, vLabel = units === "m" ? "1:" + Math.round(1e3 / sv) : '1" = ' + String(+(25.4 / sv).toFixed(1)) + "'";
       tt.push({ color: INK, x: MARGIN + 4, y: MARGIN + TITLE_H - 6, h: 4, rot: 0, align: "left", text: title || name });
       tt.push({ color: INK, x: MARGIN + 4, y: MARGIN + 3.5, h: 2.2, rot: 0, align: "left", text: t("pp.strip", { name, a: formatStation(a, units), b: formatStation(b, units), h: hLabel, v: vLabel, vex: used }) });
-      tt.push({ color: INK, x: P.w - MARGIN - 4, y: MARGIN + TITLE_H - 6, h: 4, rot: 0, align: "right", text: t("pp.sheet", { n: k + 1, N }) });
-      tt.push({ color: INK, x: P.w - MARGIN - 4, y: MARGIN + 3.5, h: 2.2, rot: 0, align: "right", text: t("pp.made", { date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) }) });
+      tt.push({ color: INK, x: P4.w - MARGIN - 4, y: MARGIN + TITLE_H - 6, h: 4, rot: 0, align: "right", text: t("pp.sheet", { n: k + 1, N }) });
+      tt.push({ color: INK, x: P4.w - MARGIN - 4, y: MARGIN + 3.5, h: 2.2, rot: 0, align: "right", text: t("pp.made", { date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) }) });
       const na = { x: PW.x1 - 10, y: PW.y1 - 14 }, nd = { x: Math.sin(th), y: Math.cos(th) };
       const nx = -nd.y, ny = nd.x;
       chrome.push({ color: INK, width: 0.35, pts: [{ x: na.x - nd.x * 6, y: na.y - nd.y * 6 }, { x: na.x + nd.x * 8, y: na.y + nd.y * 8 }] });
       chrome.push({ color: INK, width: 0.35, pts: [{ x: na.x + nd.x * 3 + nx * 3, y: na.y + nd.y * 3 + ny * 3 }, { x: na.x + nd.x * 8, y: na.y + nd.y * 8 }, { x: na.x + nd.x * 3 - nx * 3, y: na.y + nd.y * 3 - ny * 3 }] });
       tt.push({ color: INK, x: na.x + nd.x * 11, y: na.y + nd.y * 11, h: 3, rot: 0, align: "center", middle: true, text: t("pp.north") });
       return {
-        w: P.w,
-        h: P.h,
+        w: P4.w,
+        h: P4.h,
         name: (title || name) + " " + (k + 1),
         views: [{ clip: PW, fills, strokes, texts, points }, pv],
         chrome,
@@ -6405,8 +6413,8 @@ var civil = (() => {
     const secs = ((set == null ? void 0 : set.sections) || []).filter((x) => x.sta >= from - 1e-9 && x.sta <= to + 1e-9);
     const notes = [];
     if (!secs.length) return { sheets: [], cell: null, perPage: 0, vex, notes: [t("xs.none")] };
-    const P = orient(paperBy(paper), landscape);
-    const area2 = { x0: MARGIN + 4, x1: P.w - MARGIN - 4, y0: MARGIN + TITLE_H + 4, y1: P.h - MARGIN - 4 };
+    const P4 = orient(paperBy(paper), landscape);
+    const area5 = { x0: MARGIN + 4, x1: P4.w - MARGIN - 4, y0: MARGIN + TITLE_H + 4, y1: P4.h - MARGIN - 4 };
     const s = scale2.mmPerUnit;
     const left = secs[0].left, right = secs[0].right;
     const relief = (x) => {
@@ -6421,14 +6429,14 @@ var civil = (() => {
     const maxRel = Math.max(1, ...rel.filter(Boolean).map(([lo, hi]) => hi - lo));
     const padX = 14, padTop = 6, padBot = 13;
     const cw = (left + right) * s + padX + 4;
-    if (cw > area2.x1 - area2.x0) notes.push(t("xs.wide"));
-    const fitV = (v2) => maxRel * 1.2 * s * v2 + padTop + padBot <= area2.y1 - area2.y0;
+    if (cw > area5.x1 - area5.x0) notes.push(t("xs.wide"));
+    const fitV = (v2) => maxRel * 1.2 * s * v2 + padTop + padBot <= area5.y1 - area5.y0;
     const want = SHEET_VEXES.includes(vex) ? vex : 5;
     const used = (_a = SHEET_VEXES.filter((v2) => v2 <= want).find(fitV)) != null ? _a : 1;
     if (used !== want) notes.push(t("xs.vex", { want, used }));
     const sv = s * used;
     const ch = maxRel * 1.2 * sv + padTop + padBot;
-    const cols = Math.max(1, Math.floor((area2.x1 - area2.x0) / cw)), rows = Math.max(1, Math.floor((area2.y1 - area2.y0) / ch));
+    const cols = Math.max(1, Math.floor((area5.x1 - area5.x0) / cw)), rows = Math.max(1, Math.floor((area5.y1 - area5.y0) / ch));
     const perPage = cols * rows;
     const pages = Math.ceil(secs.length / perPage);
     const oStepRaw = 10 / s, oStep = [1, 2, 5, 10, 20, 25, 50, 100, 200].find((v2) => v2 >= oStepRaw) || 200;
@@ -6441,7 +6449,7 @@ var civil = (() => {
       const here = secs.slice(pg * perPage, (pg + 1) * perPage);
       here.forEach((x, k) => {
         const col = k % cols, row = Math.floor(k / cols);
-        const cx0 = area2.x0 + col * cw + padX, cy1 = area2.y1 - row * ch - padTop, cy0 = cy1 - (ch - padTop - padBot);
+        const cx0 = area5.x0 + col * cw + padX, cy1 = area5.y1 - row * ch - padTop, cy0 = cy1 - (ch - padTop - padBot);
         const r = rel[pg * perPage + k] || [0, 1], zmid = (r[0] + r[1]) / 2, zSpan = (cy1 - cy0) / sv;
         const z0 = Math.floor((zmid - zSpan / 2) / zStep) * zStep;
         const X = (o) => cx0 + (o + left) * s, Y = (z) => cy0 + (z - z0) * sv;
@@ -6474,13 +6482,13 @@ var civil = (() => {
         texts.push({ color: INK2, x: (cx0 + xr) / 2, y: cy0 - 7.5, h: 1.8, rot: 0, align: "center", text: t("xs.cell", { sta: formatStation(x.sta, units), cut: fixed(x.cut, 2), fill: fixed(x.fill, 2), u: areaU }) });
       });
       const chrome = [], tt = [];
-      chrome.push({ color: INK2, width: 0.5, pts: [{ x: MARGIN, y: MARGIN }, { x: P.w - MARGIN, y: MARGIN }, { x: P.w - MARGIN, y: P.h - MARGIN }, { x: MARGIN, y: P.h - MARGIN }], closed: true });
-      chrome.push({ color: INK2, width: 0.35, pts: [{ x: MARGIN, y: MARGIN + TITLE_H }, { x: P.w - MARGIN, y: MARGIN + TITLE_H }] });
+      chrome.push({ color: INK2, width: 0.5, pts: [{ x: MARGIN, y: MARGIN }, { x: P4.w - MARGIN, y: MARGIN }, { x: P4.w - MARGIN, y: P4.h - MARGIN }, { x: MARGIN, y: P4.h - MARGIN }], closed: true });
+      chrome.push({ color: INK2, width: 0.35, pts: [{ x: MARGIN, y: MARGIN + TITLE_H }, { x: P4.w - MARGIN, y: MARGIN + TITLE_H }] });
       tt.push({ color: INK2, x: MARGIN + 4, y: MARGIN + TITLE_H - 6, h: 4, rot: 0, align: "left", text: title || name });
       tt.push({ color: INK2, x: MARGIN + 4, y: MARGIN + 3.5, h: 2.2, rot: 0, align: "left", text: t("xs.strip", { name, a: formatStation(here[0].sta, units), b: formatStation(here[here.length - 1].sta, units), h: hLabel, v: vLabel, vex: used }) });
-      tt.push({ color: INK2, x: P.w - MARGIN - 4, y: MARGIN + TITLE_H - 6, h: 4, rot: 0, align: "right", text: t("pp.sheet", { n: pg + 1, N: pages }) });
-      tt.push({ color: INK2, x: P.w - MARGIN - 4, y: MARGIN + 3.5, h: 2.2, rot: 0, align: "right", text: t("pp.made", { date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) }) });
-      sheets.push({ w: P.w, h: P.h, name: (title || name) + " " + (pg + 1), views: [{ clip: { x0: MARGIN, y0: MARGIN + TITLE_H, x1: P.w - MARGIN, y1: P.h - MARGIN }, strokes, texts, fills }], chrome, chromeTexts: tt, stations: here.map((x) => x.sta) });
+      tt.push({ color: INK2, x: P4.w - MARGIN - 4, y: MARGIN + TITLE_H - 6, h: 4, rot: 0, align: "right", text: t("pp.sheet", { n: pg + 1, N: pages }) });
+      tt.push({ color: INK2, x: P4.w - MARGIN - 4, y: MARGIN + 3.5, h: 2.2, rot: 0, align: "right", text: t("pp.made", { date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) }) });
+      sheets.push({ w: P4.w, h: P4.h, name: (title || name) + " " + (pg + 1), views: [{ clip: { x0: MARGIN, y0: MARGIN + TITLE_H, x1: P4.w - MARGIN, y1: P4.h - MARGIN }, strokes, texts, fills }], chrome, chromeTexts: tt, stations: here.map((x) => x.sta) });
     }
     return { sheets, cell: { w: cw, h: ch, cols, rows }, perPage, vex: used, notes };
   }
@@ -6493,8 +6501,8 @@ var civil = (() => {
     if (a > Math.PI) a -= TAU3;
     return a;
   };
-  function clothoid(l, R, Ls) {
-    const th = l * l / (2 * R * Ls), t2 = th * th;
+  function clothoid(l, R2, Ls) {
+    const th = l * l / (2 * R2 * Ls), t2 = th * th;
     let x = 0, y = 0, fx = 1, fy = th;
     for (let n = 0; n < 24; n++) {
       x += fx / (4 * n + 1);
@@ -6504,10 +6512,10 @@ var civil = (() => {
     }
     return { x: l * x, y: l * y, th };
   }
-  function spiralConstants(R, Ls, kind = "clothoid") {
-    if (!(Ls > 0) || !(R > 0)) return { th: 0, Xc: 0, Yc: 0, p: 0, k: 0, len: 0 };
-    const len2 = transitionLength(kind, R, Ls), c = transitionAt(kind, len2, R, Ls);
-    return { th: c.th, Xc: c.x, Yc: c.y, p: c.y - R * (1 - Math.cos(c.th)), k: c.x - R * Math.sin(c.th), len: len2 };
+  function spiralConstants(R2, Ls, kind = "clothoid") {
+    if (!(Ls > 0) || !(R2 > 0)) return { th: 0, Xc: 0, Yc: 0, p: 0, k: 0, len: 0 };
+    const len2 = transitionLength(kind, R2, Ls), c = transitionAt(kind, len2, R2, Ls);
+    return { th: c.th, Xc: c.x, Yc: c.y, p: c.y - R2 * (1 - Math.cos(c.th)), k: c.x - R2 * Math.sin(c.th), len: len2 };
   }
   var TRANSITIONS = ["clothoid", "cubic", "bloss", "helmert", "sinehalf", "sine"];
   var trOf = (v2) => TRANSITIONS.includes(v2) ? v2 : "clothoid";
@@ -6529,31 +6537,31 @@ var civil = (() => {
     }
     return s * h / 2;
   }
-  var cubicArc = (x, R, Ls) => gauss((v2) => Math.hypot(1, v2 * v2 / (2 * R * Ls)), 0, x, 4);
-  function transitionLength(kind, R, Ls) {
-    return kind === "cubic" && R > 0 && Ls > 0 ? cubicArc(Ls, R, Ls) : Ls;
+  var cubicArc = (x, R2, Ls) => gauss((v2) => Math.hypot(1, v2 * v2 / (2 * R2 * Ls)), 0, x, 4);
+  function transitionLength(kind, R2, Ls) {
+    return kind === "cubic" && R2 > 0 && Ls > 0 ? cubicArc(Ls, R2, Ls) : Ls;
   }
-  function cubicParamFor(R, len2) {
+  function cubicParamFor(R2, len2) {
     let L = len2;
     for (let i = 0; i < 30; i++) {
-      const d = cubicArc(L, R, L) - len2;
+      const d = cubicArc(L, R2, L) - len2;
       if (Math.abs(d) < 1e-12 * Math.max(1, len2)) break;
-      L -= d / Math.hypot(1, L / (2 * R));
+      L -= d / Math.hypot(1, L / (2 * R2));
     }
     return L;
   }
-  function transitionAt(kind, l, R, Ls) {
+  function transitionAt(kind, l, R2, Ls) {
     if (kind === "cubic") {
       let x = l;
       for (let i = 0; i < 30; i++) {
-        const d = cubicArc(x, R, Ls) - l;
+        const d = cubicArc(x, R2, Ls) - l;
         if (Math.abs(d) < 1e-13 * Math.max(1, l)) break;
-        x -= d / Math.hypot(1, x * x / (2 * R * Ls));
+        x -= d / Math.hypot(1, x * x / (2 * R2 * Ls));
       }
-      return { x, y: __pow(x, 3) / (6 * R * Ls), th: Math.atan(x * x / (2 * R * Ls)) };
+      return { x, y: __pow(x, 3) / (6 * R2 * Ls), th: Math.atan(x * x / (2 * R2 * Ls)) };
     }
-    if (!SHAPES[kind]) return clothoid(l, R, Ls);
-    const F = SHAPES[kind].F, th = (s) => Ls * F(Math.min(1, Math.max(0, s / Ls))) / R;
+    if (!SHAPES[kind]) return clothoid(l, R2, Ls);
+    const F = SHAPES[kind].F, th = (s) => Ls * F(Math.min(1, Math.max(0, s / Ls))) / R2;
     if (!(l > 0)) return { x: 0, y: 0, th: 0 };
     const n = Math.max(4, Math.ceil(16 * (l / Ls)));
     return { x: gauss((s) => Math.cos(th(s)), 0, l, n), y: gauss((s) => Math.sin(th(s)), 0, l, n), th: th(l) };
@@ -6562,8 +6570,8 @@ var civil = (() => {
   function buildAlignment({ pis, start = 0 }) {
     var _a, _b, _c, _d;
     const errors = [], elements = [];
-    const P = (pis || []).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
-    const Q = P.filter((p, i) => i === 0 || Math.hypot(p.x - P[i - 1].x, p.y - P[i - 1].y) > 1e-9);
+    const P4 = (pis || []).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+    const Q = P4.filter((p, i) => i === 0 || Math.hypot(p.x - P4[i - 1].x, p.y - P4[i - 1].y) > 1e-9);
     if (Q.length < 2) return new Alignment([], start, [t("al.err.two")]);
     const n = Q.length;
     const curves = new Array(n).fill(null);
@@ -6745,9 +6753,9 @@ var civil = (() => {
     return { x: p.x + gauss((u4) => Math.cos(th(u4)), 0, s, panels), y: p.y + gauss((u4) => Math.sin(th(u4)), 0, s, panels), dir: th(s) };
   }
   function outEnd(p, h, r, Ls, sg, tr) {
-    const K2 = spiralConstants(r, Ls, tr), th = (s) => h + sg * (K2.th - transitionAt(tr, Math.max(0, K2.len - s), r, Ls).th);
-    const panels = GP(K2.th * 8 + 1);
-    return { x: p.x + gauss((u4) => Math.cos(th(u4)), 0, K2.len, panels), y: p.y + gauss((u4) => Math.sin(th(u4)), 0, K2.len, panels), dir: h + sg * K2.th, len: K2.len, th: K2.th };
+    const K3 = spiralConstants(r, Ls, tr), th = (s) => h + sg * (K3.th - transitionAt(tr, Math.max(0, K3.len - s), r, Ls).th);
+    const panels = GP(K3.th * 8 + 1);
+    return { x: p.x + gauss((u4) => Math.cos(th(u4)), 0, K3.len, panels), y: p.y + gauss((u4) => Math.sin(th(u4)), 0, K3.len, panels), dir: h + sg * K3.th, len: K3.len, th: K3.th };
   }
   function arcEl(p, h, r, sg, m, sta, piIndex) {
     const ccw2 = sg > 0, nx = ccw2 ? -Math.sin(h) : Math.sin(h), ny = ccw2 ? Math.cos(h) : -Math.cos(h);
@@ -6761,11 +6769,11 @@ var civil = (() => {
     const D3 = c1.d + c2.d, a3 = a1 + D3, thC = (k1 + k2) / 2 * lsc;
     const S1 = c1.ls1 > 0 ? spiralConstants(r1, c1.ls1, tr) : { th: 0 }, S2 = c2.ls2 > 0 ? spiralConstants(r2, c2.ls2, tr2) : { th: 0 };
     const u32 = { x: Math.cos(a3), y: Math.sin(a3) };
-    const run = (m1, build) => {
+    const run = (m1, build2) => {
       const els2 = [];
       let p = start, h = a1, s = sta;
       const push = (e, len2, p1, h1) => {
-        if (build) els2.push(e);
+        if (build2) els2.push(e);
         p = p1;
         h = h1;
         s += len2;
@@ -6835,22 +6843,22 @@ var civil = (() => {
     return { elements: els, records: recs, end: q.end, sta: q.s, error: null };
   }
   function spiralElement(io, { p0, dir0, p1, dir1, r, Ls, ccw: ccw2, sta, piIndex, tr = "clothoid" }) {
-    const sg = ccw2 ? 1 : -1, K2 = spiralConstants(r, Ls, tr), e = { type: "spiral", io, ccw: ccw2, r, Ls, Lp: Ls, tr, len: K2.len, sta, piIndex, theta: K2.th, delta: K2.th, Xc: K2.Xc, Yc: K2.Yc, p: K2.p, k: K2.k };
+    const sg = ccw2 ? 1 : -1, K3 = spiralConstants(r, Ls, tr), e = { type: "spiral", io, ccw: ccw2, r, Ls, Lp: Ls, tr, len: K3.len, sta, piIndex, theta: K3.th, delta: K3.th, Xc: K3.Xc, Yc: K3.Yc, p: K3.p, k: K3.k };
     if (io === "in") {
       e.p0 = p0;
       e.dir0 = dir0;
       e.dirIn = dir0;
-      e.dir1 = dir0 + sg * K2.th;
+      e.dir1 = dir0 + sg * K3.th;
     } else {
       e.p1 = p1;
       e.dir1 = dir1;
-      e.dir0 = dir1 - sg * K2.th;
+      e.dir0 = dir1 - sg * K3.th;
       e.dirIn = e.dir0;
     }
     const at = (s) => spiralAt(e, s);
     if (io === "in") e.p1 = at(e.len);
     else e.p0 = at(0);
-    const tl = K2.Xc - K2.Yc / Math.tan(K2.th), ts = K2.Yc / Math.sin(K2.th);
+    const tl = K3.Xc - K3.Yc / Math.tan(K3.th), ts = K3.Yc / Math.sin(K3.th);
     e.tanLong = tl;
     e.tanShort = ts;
     e.pi = io === "in" ? { x: e.p0.x + Math.cos(e.dir0) * tl, y: e.p0.y + Math.sin(e.dir0) * tl } : { x: e.p1.x - Math.cos(e.dir1) * tl, y: e.p1.y - Math.sin(e.dir1) * tl };
@@ -6868,11 +6876,11 @@ var civil = (() => {
     return { x: e.p1.x + c.x * co + sg * c.y * si2, y: e.p1.y + c.x * si2 - sg * c.y * co, dir: e.dir1 - sg * c.th };
   }
   function spiralNearest(e, x, y) {
-    const N = 32, P = [];
+    const N = 32, P4 = [];
     let k = 0, best = Infinity;
     for (let i = 0; i <= N; i++) {
       const q = spiralAt(e, e.len * i / N), d = __pow(q.x - x, 2) + __pow(q.y - y, 2);
-      P.push(q);
+      P4.push(q);
       if (d < best) {
         best = d;
         k = i;
@@ -7127,9 +7135,9 @@ var civil = (() => {
         pis.push(__spreadProps(__spreadValues({}, pointOn(e, 0.5)), { arc: null }));
         continue;
       }
-      const A = side(i, -1), B2 = side(i, 1), P = meet(A.p, A.u, B2.p, B2.u);
-      if (!P) return { bad: [i] };
-      pis.push({ x: P.x, y: P.y, radius: cleanRadius(e.r), arc: i });
+      const A = side(i, -1), B2 = side(i, 1), P4 = meet(A.p, A.u, B2.p, B2.u);
+      if (!P4) return { bad: [i] };
+      pis.push({ x: P4.x, y: P4.y, radius: cleanRadius(e.r), arc: i });
     }
     pis.push(__spreadProps(__spreadValues({}, E[n - 1].b), { arc: null }));
     const hair = (end, next2, u4) => {
@@ -7178,11 +7186,11 @@ var civil = (() => {
     }
     return worst;
   }
-  function alignmentFromPath(segments, { tol = 0.01, tanTol = TAN_TOL, reverse = false, closed = false } = {}) {
+  function alignmentFromPath(segments2, { tol = 0.01, tanTol = TAN_TOL, reverse = false, closed = false } = {}) {
     const fail = (error) => ({ pis: [], notes: [], curves: 0, error });
-    if (!Array.isArray(segments)) return fail("short");
-    if (segments.length > MAX_SEGMENTS) return fail("many");
-    let L = tidy(segments, tol);
+    if (!Array.isArray(segments2)) return fail("short");
+    if (segments2.length > MAX_SEGMENTS) return fail("many");
+    let L = tidy(segments2, tol);
     if (!L.length) return fail("short");
     if (closed || dist2(L[0].a, L[L.length - 1].b) <= tol) return fail("closed");
     if (reverse) L = reversed(L);
@@ -7237,12 +7245,12 @@ var civil = (() => {
     return { c: { x: a.x + ux, y: a.y + uy }, r: Math.hypot(ux, uy) };
   }
   function segmentsFromPoints(pts, { tol = 0.01, tanTol = TAN_TOL } = {}) {
-    const P = [];
-    for (const p of pts || []) if (Number.isFinite(p == null ? void 0 : p.x) && Number.isFinite(p == null ? void 0 : p.y) && (!P.length || dist2(P[P.length - 1], p) > 1e-6)) P.push(xy(p));
-    const m = P.length - 1;
-    if (m > MAX_SEGMENTS) return { segments: P.slice(1).map((b, i) => ({ type: "line", a: P[i], b })), found: 0 };
-    const len2 = (i) => dist2(P[i], P[i + 1]);
-    const turn = (i) => normAng(dirOf(P[i], P[i + 1]) - dirOf(P[i - 1], P[i]));
+    const P4 = [];
+    for (const p of pts || []) if (Number.isFinite(p == null ? void 0 : p.x) && Number.isFinite(p == null ? void 0 : p.y) && (!P4.length || dist2(P4[P4.length - 1], p) > 1e-6)) P4.push(xy(p));
+    const m = P4.length - 1;
+    if (m > MAX_SEGMENTS) return { segments: P4.slice(1).map((b, i) => ({ type: "line", a: P4[i], b })), found: 0 };
+    const len2 = (i) => dist2(P4[i], P4[i + 1]);
+    const turn = (i) => normAng(dirOf(P4[i], P4[i + 1]) - dirOf(P4[i - 1], P4[i]));
     const same = Math.max(2e-4, tol / 10);
     const runFrom = (i) => {
       if (i + 1 >= m) return 1;
@@ -7254,12 +7262,12 @@ var civil = (() => {
       return j - i;
     };
     const arcOver = (i, k) => {
-      const C = circle(P[i], P[i + Math.ceil(k / 2)], P[i + k]);
+      const C = circle(P4[i], P4[i + Math.ceil(k / 2)], P4[i + k]);
       if (!C) return null;
-      for (let j = i; j <= i + k; j++) if (Math.abs(dist2(C.c, P[j]) - C.r) > same) return null;
+      for (let j = i; j <= i + k; j++) if (Math.abs(dist2(C.c, P4[j]) - C.r) > same) return null;
       let sweep = 0;
-      for (let j = i; j < i + k; j++) sweep += normAng(dirOf(C.c, P[j + 1]) - dirOf(C.c, P[j]));
-      return { type: "arc", a: P[i], b: P[i + k], c: C.c, r: C.r, sweep };
+      for (let j = i; j < i + k; j++) sweep += normAng(dirOf(C.c, P4[j + 1]) - dirOf(C.c, P4[j]));
+      return { type: "arc", a: P4[i], b: P4[i + k], c: C.c, r: C.r, sweep };
     };
     const out = [];
     let found = 0;
@@ -7267,15 +7275,15 @@ var civil = (() => {
       const k = runFrom(i);
       let A = k >= 2 ? arcOver(i, k) : null;
       if (A && k === 2) {
-        const fits = i > 0 && i + 2 < m && Math.abs(normAng(dirIn(A) - dirOf(P[i - 1], P[i]))) <= tanTol && Math.abs(normAng(dirOf(P[i + 2], P[i + 3]) - dirOut(A))) <= tanTol;
-        if (!fits) A = null;
+        const fits2 = i > 0 && i + 2 < m && Math.abs(normAng(dirIn(A) - dirOf(P4[i - 1], P4[i]))) <= tanTol && Math.abs(normAng(dirOf(P4[i + 2], P4[i + 3]) - dirOut(A))) <= tanTol;
+        if (!fits2) A = null;
       }
       if (A) {
         out.push(A);
         found++;
         i += k;
       } else {
-        out.push({ type: "line", a: P[i], b: P[i + 1] });
+        out.push({ type: "line", a: P4[i], b: P4[i + 1] });
         i++;
       }
     }
@@ -7298,14 +7306,14 @@ var civil = (() => {
     return d + m / 60 + sec / 3600;
   }
   function parseBearing(s) {
-    const str4 = String(s != null ? s : "").trim().toUpperCase().replace(/[’′]/g, "'").replace(/[”″]/g, '"').replace(/º/g, "\xB0");
-    if (!str4 || str4.length > 60) return null;
-    const az = /^AZ(?:IMUTH)?\s*(.+)$/.exec(str4);
+    const str7 = String(s != null ? s : "").trim().toUpperCase().replace(/[’′]/g, "'").replace(/[”″]/g, '"').replace(/º/g, "\xB0");
+    if (!str7 || str7.length > 60) return null;
+    const az = /^AZ(?:IMUTH)?\s*(.+)$/.exec(str7);
     if (az) {
       const a2 = parseAngle(az[1]);
       return a2 === null || a2 > 360 ? null : wrap((90 - a2) * Math.PI / 180);
     }
-    const m = /^([NS])\s*(.*?)\s*([EW])$/.exec(str4);
+    const m = /^([NS])\s*(.*?)\s*([EW])$/.exec(str7);
     if (!m) return null;
     const a = parseAngle(m[2]);
     if (a === null || a > 90) return null;
@@ -7314,10 +7322,10 @@ var civil = (() => {
   }
   function arcOf(a, b, bulge) {
     const chord = Math.hypot(b.x - a.x, b.y - a.y), delta = 4 * Math.atan(Math.abs(bulge)), turn = bulge > 0 ? 1 : -1;
-    const R = chord / (2 * Math.sin(delta / 2)), chordDir = Math.atan2(b.y - a.y, b.x - a.x);
+    const R2 = chord / (2 * Math.sin(delta / 2)), chordDir = Math.atan2(b.y - a.y, b.x - a.x);
     const dirIn2 = chordDir - turn * delta / 2, dirOut2 = chordDir + turn * delta / 2;
-    const toC = dirIn2 + turn * Math.PI / 2, c = { x: a.x + R * Math.cos(toC), y: a.y + R * Math.sin(toC) };
-    return { R, L: R * delta, delta, turn, chordDir, chord, dirIn: dirIn2, dirOut: dirOut2, c };
+    const toC = dirIn2 + turn * Math.PI / 2, c = { x: a.x + R2 * Math.cos(toC), y: a.y + R2 * Math.sin(toC) };
+    return { R: R2, L: R2 * delta, delta, turn, chordDir, chord, dirIn: dirIn2, dirOut: dirOut2, c };
   }
   function courses(pts) {
     const out = [];
@@ -7487,17 +7495,17 @@ var civil = (() => {
       }
       return { pts: out };
     };
-    const R = sideLine("right", -right);
-    if (R.error) return R.error;
+    const R2 = sideLine("right", -right);
+    if (R2.error) return R2.error;
     const L = sideLine("left", left);
     if (L.error) return L.error;
     const back = [];
     for (let k = L.pts.length - 1; k >= 0; k--) back.push({ x: L.pts[k].x, y: L.pts[k].y, b: k ? -L.pts[k - 1].b : 0 });
-    const all = [...R.pts, ...back].map((q) => q.b ? { x: q.x, y: q.y, b: q.b } : { x: q.x, y: q.y });
+    const all = [...R2.pts, ...back].map((q) => q.b ? { x: q.x, y: q.y, b: q.b } : { x: q.x, y: q.y });
     if (all.length > MAX_CORNERS || corners > MAX_CORNERS * 4) return no("corners", { n: all.length, max: MAX_CORNERS });
-    const area2 = signedParcelArea(all);
-    if (!(area2 > 0) || crosses(flattenOutline(all, Math.max((left + right) / 20, 1e-3)))) return no("cross");
-    return { ok: true, pts: all, spirals: spirals.map((s) => ({ sta: s.sta, left: s.left, right: s.right })), sta0: a, sta1: b, area: area2 };
+    const area5 = signedParcelArea(all);
+    if (!(area5 > 0) || crosses(flattenOutline(all, Math.max((left + right) / 20, 1e-3)))) return no("cross");
+    return { ok: true, pts: all, spirals: spirals.map((s) => ({ sta: s.sta, left: s.left, right: s.right })), sta0: a, sta1: b, area: area5 };
   }
   var lenWord = (units) => units === "m" ? t("pc.lw.m") : t("pc.lw.ft");
   function areaWords(a, units) {
@@ -7506,22 +7514,22 @@ var civil = (() => {
   function legalDescription(parcel, { units = "ft", pob = null } = {}) {
     const pts = parcel.pts, cs = courses(pts), L = lenWord(units), d = (v2) => fixed(v2, 2) + " " + L;
     const start = pob || t("pc.pob.at", { n: fixed(pts[0].y, 3), e: fixed(pts[0].x, 3) });
-    const parts = cs.map((c, i) => {
+    const parts2 = cs.map((c, i) => {
       const last = i === cs.length - 1;
       const s = c.kind === "line" ? t("pc.call.line", { b: bearing(c.dir), d: d(c.dist) }) : t(c.turn > 0 ? "pc.call.left" : "pc.call.right", { r: d(c.R), l: d(c.L), delta: dms(c.delta * 180 / Math.PI), cb: bearing(c.chordDir), cd: d(c.chord) });
       return t("pc.thence", { call: s }) + (last ? " " + t("pc.to.pob") + "." : ";");
     });
-    return [parcel.name, "", t("pc.begin", { at: start }) + ";", ...parts, "", t("pc.containing", { area: areaWords(parcelArea(pts), units) })].join("\n");
+    return [parcel.name, "", t("pc.begin", { at: start }) + ";", ...parts2, "", t("pc.containing", { area: areaWords(parcelArea(pts), units) })].join("\n");
   }
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/textin.js
   var V8_MAX_STRING = 536870888;
   var PART_BYTES = 4 << 20;
   var TextParts = class {
-    constructor(parts = [], encoding = "utf-8") {
-      this.parts = parts;
+    constructor(parts2 = [], encoding = "utf-8") {
+      this.parts = parts2;
       this.encoding = encoding;
-      this.length = parts.reduce((n, p) => n + p.length, 0);
+      this.length = parts2.reduce((n, p) => n + p.length, 0);
     }
     string() {
       if (this.length > V8_MAX_STRING) throw new RangeError("this text is " + this.length + " characters, more than one string can hold: read its parts (linesOf, partsOf)");
@@ -7568,30 +7576,30 @@ var civil = (() => {
     return i < 0 ? n : n.slice(i + 1);
   };
   function parseXml(text, { maxDepth = 256 } = {}) {
-    const parts = typeof text === "string" ? [text] : isParts(text) ? partsOf(text) : [String(text)];
+    const parts2 = typeof text === "string" ? [text] : isParts(text) ? partsOf(text) : [String(text)];
     let pi = 1;
-    let s = parts.length ? parts[0] : "";
+    let s = parts2.length ? parts2[0] : "";
     const canMore = () => {
-      while (pi < parts.length && !parts[pi]) pi++;
-      return pi < parts.length;
+      while (pi < parts2.length && !parts2[pi]) pi++;
+      return pi < parts2.length;
     };
     const more = () => {
       if (!canMore()) return false;
-      s += parts[pi++];
+      s += parts2[pi++];
       return true;
     };
-    const idx = (str4, from) => {
+    const idx = (str7, from) => {
       for (; ; ) {
-        const k = s.indexOf(str4, from);
+        const k = s.indexOf(str7, from);
         if (k >= 0) return k;
         const had = s.length;
         if (!more()) return -1;
-        from = Math.max(from, had - str4.length + 1);
+        from = Math.max(from, had - str7.length + 1);
       }
     };
-    const has2 = (str4, at) => {
-      if (s.startsWith(str4, at)) return true;
-      if (s.length - at < str4.length && str4.startsWith(s.slice(at)) && more()) return s.startsWith(str4, at);
+    const has2 = (str7, at) => {
+      if (s.startsWith(str7, at)) return true;
+      if (s.length - at < str7.length && str7.startsWith(s.slice(at)) && more()) return s.startsWith(str7, at);
       return false;
     };
     const NEED = /* @__PURE__ */ Symbol("need more text");
@@ -7638,7 +7646,7 @@ var civil = (() => {
     }
     const nextWindow = () => {
       if (!canMore()) return false;
-      s = parts[pi++];
+      s = parts2[pi++];
       i = 0;
       return true;
     };
@@ -7761,14 +7769,14 @@ var civil = (() => {
     return out;
   }
   function cutLists(text) {
-    const parts = typeof text === "string" ? [text] : Array.isArray(text) ? text : Array.isArray(text == null ? void 0 : text.parts) ? text.parts : null;
-    if (!parts) return null;
+    const parts2 = typeof text === "string" ? [text] : Array.isArray(text) ? text : Array.isArray(text == null ? void 0 : text.parts) ? text.parts : null;
+    if (!parts2) return null;
     const tag = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
     const rest = [], blocks = [];
     let pi = 0, s = "", i = 0, last = "";
     const more = () => {
-      while (pi < parts.length) {
-        const p = parts[pi++];
+      while (pi < parts2.length) {
+        const p = parts2[pi++];
         if (p) {
           s = s.slice(i) + p;
           i = 0;
@@ -7777,16 +7785,16 @@ var civil = (() => {
       }
       return false;
     };
-    const find = (str4, from) => {
+    const find = (str7, from) => {
       for (; ; ) {
-        const k = s.indexOf(str4, from);
+        const k = s.indexOf(str7, from);
         if (k >= 0) return k;
-        if (pi >= parts.length) return -1;
+        if (pi >= parts2.length) return -1;
         from -= i;
         flushTo(i);
         const had = s.length;
         if (!more()) return -1;
-        from = Math.max(0, Math.min(from, had - str4.length + 1));
+        from = Math.max(0, Math.min(from, had - str7.length + 1));
       }
     };
     let out = "";
@@ -7817,7 +7825,7 @@ var civil = (() => {
         last = s[k2];
         break;
       }
-      if (s.length - lt < 16 && pi < parts.length) {
+      if (s.length - lt < 16 && pi < parts2.length) {
         i = lt;
         flushTo(i);
         more();
@@ -7888,7 +7896,7 @@ var civil = (() => {
           continue;
         }
         const left = s.length - j;
-        if (pi < parts.length && (left < MAXEL || /^\s*$/.test(s.slice(j)))) {
+        if (pi < parts2.length && (left < MAXEL || /^\s*$/.test(s.slice(j)))) {
           s = s.slice(j);
           j = 0;
           i = 0;
@@ -7924,13 +7932,13 @@ var civil = (() => {
       this.lines = 0;
       this.done = false;
     }
-    add(line2) {
+    add(line3) {
       if (this.curLen >= FLUSH) {
         this.parts.push(this.cur.join(this.sep) + this.sep);
         this.cur = [];
         this.curLen = 0;
       }
-      const s = typeof line2 === "string" ? line2 : String(line2);
+      const s = typeof line3 === "string" ? line3 : String(line3);
       this.cur.push(s);
       this.curLen += s.length + this.sep.length;
       this.length += s.length + (this.lines ? this.sep.length : 0);
@@ -7994,12 +8002,12 @@ var civil = (() => {
     return pieces.map(([f0, f1]) => {
       const s0 = e.len * f0, s1 = e.len * f1, a = spiralAt(e, s0), b = spiralAt(e, s1), ka = e.k1 + (e.k2 - e.k1) * s0 / e.len, kb = e.k1 + (e.k2 - e.k1) * s1 / e.len;
       const turn = AN(b.dir - a.dir), sgn = (Math.abs(ka) > Math.abs(kb) ? ka : kb) > 0 ? 1 : -1;
-      const rad = (k) => Math.abs(k) < 1e-12 ? "INF" : alignmentNum(1 / Math.abs(k));
+      const rad2 = (k) => Math.abs(k) < 1e-12 ? "INF" : alignmentNum(1 / Math.abs(k));
       const ux = Math.cos(a.dir), uy = Math.sin(a.dir), vx = Math.cos(b.dir), vy = Math.sin(b.dir), den = ux * vy - uy * vx, dx = b.x - a.x, dy = b.y - a.y;
       const t1 = Math.abs(den) > 1e-12 ? (dx * vy - dy * vx) / den : Math.hypot(dx, dy) / 2, pi = { x: a.x + ux * t1, y: a.y + uy * t1 }, t2 = Math.hypot(b.x - pi.x, b.y - pi.y);
       const lx = dx * ux + dy * uy, ly = -(dx * uy - dy * ux) * sgn;
       const c = Math.abs(kb - ka) > 1e-15 ? Math.sqrt(Math.abs((s1 - s0) / (kb - ka))) : 0;
-      return `        <Spiral rot="${sgn > 0 ? "ccw" : "cw"}" spiType="clothoid" length="${alignmentNum(s1 - s0)}" radiusStart="${rad(ka)}" radiusEnd="${rad(kb)}" staStart="${alignmentNum(e.sta + s0)}" theta="${num(Math.abs(turn) * 180 / Math.PI, 8)}" totalX="${alignmentNum(lx)}" totalY="${alignmentNum(ly)}" tanLong="${alignmentNum(Math.max(t1, t2))}" tanShort="${alignmentNum(Math.min(t1, t2))}"${c > 0 ? ` constant="${alignmentNum(c)}"` : ""}><Start>${alignmentNE(a)}</Start><PI>${alignmentNE(pi)}</PI><End>${alignmentNE(b)}</End></Spiral>`;
+      return `        <Spiral rot="${sgn > 0 ? "ccw" : "cw"}" spiType="clothoid" length="${alignmentNum(s1 - s0)}" radiusStart="${rad2(ka)}" radiusEnd="${rad2(kb)}" staStart="${alignmentNum(e.sta + s0)}" theta="${num(Math.abs(turn) * 180 / Math.PI, 8)}" totalX="${alignmentNum(lx)}" totalY="${alignmentNum(ly)}" tanLong="${alignmentNum(Math.max(t1, t2))}" tanShort="${alignmentNum(Math.min(t1, t2))}"${c > 0 ? ` constant="${alignmentNum(c)}"` : ""}><Start>${alignmentNE(a)}</Start><PI>${alignmentNE(pi)}</PI><End>${alignmentNE(b)}</End></Spiral>`;
     });
   }
   var AN = (x) => {
@@ -8521,10 +8529,10 @@ var civil = (() => {
         const metric = out.units !== "ft", g = Number(cantEl.attrs.gauge), gmm = Number.isFinite(g) && g > 0 ? Math.round((metric ? g : g * (1200 / 3937)) * 1e3) : null;
         const sp = kids(cantEl, "SpeedStation").map((x) => Number(x.attrs.speed)).filter((v2) => v2 > 0);
         rec.cant = { gauge: gmm, pivot: String(cantEl.attrs.rotationPoint || "").toLowerCase() === "center" ? "centre" : "low", speed: sp.length ? Math.max(...sp) : null, speedUnit: metric ? "km/h" : "mph" };
-        const stations = kids(cantEl, "CantStation").map((x) => ({ sta: Number(x.attrs.station), e: Number(x.attrs.appliedCant) * (metric ? 1 : 25.4) * (String(x.attrs.adverse) === "true" ? -1 : 1) })).filter((x) => Number.isFinite(x.sta) && Number.isFinite(x.e));
+        const stations2 = kids(cantEl, "CantStation").map((x) => ({ sta: Number(x.attrs.station), e: Number(x.attrs.appliedCant) * (metric ? 1 : 25.4) * (String(x.attrs.adverse) === "true" ? -1 : 1) })).filter((x) => Number.isFinite(x.sta) && Number.isFinite(x.e));
         for (const c of geo.curves) {
           let best = 0;
-          for (const q of stations) if (q.sta >= c.ts - 1e-3 && q.sta <= c.st + 1e-3 && Math.abs(q.e) > Math.abs(best)) best = q.e;
+          for (const q of stations2) if (q.sta >= c.ts - 1e-3 && q.sta <= c.st + 1e-3 && Math.abs(q.e) > Math.abs(best)) best = q.e;
           if (best && Math.abs(best) <= 300) pis[c.piIndex].cant = Math.round(best * 1e3) / 1e3;
         }
       }
@@ -8601,7 +8609,7 @@ var civil = (() => {
     for (const pfs of kids(root, "PlanFeatures")) for (const pf of kids(pfs, "PlanFeature")) {
       const pts = [];
       let gaps = 0, noZ = false;
-      const P = (el) => {
+      const P4 = (el) => {
         const v2 = nums2(textOf(el));
         if (v2.length < 2 || !v2.every(Number.isFinite)) return null;
         if (v2.length < 3) noZ = true;
@@ -8621,14 +8629,14 @@ var civil = (() => {
       };
       for (const cg of kids(pf, "CoordGeom")) for (const c of cg.children) {
         if (c.name === "Line" || c.name === "Curve") {
-          const a = P(kid(c, "Start")), b = P(kid(c, "End"));
+          const a = P4(kid(c, "Start")), b = P4(kid(c, "End"));
           if (!a || !b) {
             note(t("lx.fl.bad", { name: pf.attrs.name || "" }));
             continue;
           }
           const from = join(a);
           if (c.name === "Curve") {
-            const cc2 = P(kid(c, "Center"));
+            const cc2 = P4(kid(c, "Center"));
             const bulge = cc2 ? curveBulge(from, cc2, b, c.attrs.rot) : 0;
             if (bulge) from.b = bulge;
             else note(t("lx.fl.bad", { name: pf.attrs.name || "" }));
@@ -8868,10 +8876,10 @@ var civil = (() => {
     var _a;
     const i = ((_a = els[0]) == null ? void 0 : _a.name) === "Curve" ? 0 : 1, cv = els[i];
     if ((cv == null ? void 0 : cv.name) !== "Curve" || els.length > i + 2) return -1;
-    const roundingLine = (line2, outer, join, arcJoin) => {
-      const length = roundedCoordGeomMeasure(line2.attrs.length);
-      if (line2.name !== "Line" || !length || length.value > ALIGNMENT_FIT_FLOOR) return false;
-      const a = pt(line2, outer), b = pt(line2, join), c = pt(cv, arcJoin);
+    const roundingLine = (line3, outer, join, arcJoin) => {
+      const length = roundedCoordGeomMeasure(line3.attrs.length);
+      if (line3.name !== "Line" || !length || length.value > ALIGNMENT_FIT_FLOOR) return false;
+      const a = pt(line3, outer), b = pt(line3, join), c = pt(cv, arcJoin);
       if (!a || !b || !c || b.x !== c.x || b.y !== c.y) return false;
       const span = Math.hypot(a.x - b.x, a.y - b.y);
       return span <= ALIGNMENT_FIT_FLOOR && (length.value === 0 || Math.abs(length.value - span) <= length.rounding + ALIGNMENT_FIT_EPSILON);
@@ -9036,7 +9044,7 @@ var civil = (() => {
     const last = pis.length - 1;
     variables.push([0, "x"], [0, "y"], [last, "x"], [last, "y"]);
     const stationIndex = variables.length;
-    const build = (offsets) => {
+    const build2 = (offsets) => {
       var _a;
       const trial = localPis.map((p) => __spreadValues({}, p));
       variables.forEach(([i, key], k) => {
@@ -9046,7 +9054,7 @@ var civil = (() => {
       return { pis: trial, geo: buildAlignment({ pis: trial, start: station }) };
     };
     const assessSource = (offsets) => {
-      const { geo: geo2 } = build(offsets);
+      const { geo: geo2 } = build2(offsets);
       if (!geo2.ok || !Number.isFinite(geo2.end) || geo2.elements.length !== source.length) return { score: Infinity, offsets };
       const deltas = [];
       const record = (m, v2) => {
@@ -9099,7 +9107,7 @@ var civil = (() => {
       const geo2 = buildAlignment({ pis, start });
       return coordGeomResidual(els, geo2, pt, length, bound, standalone) <= bound ? { pis, geo: geo2 } : null;
     }
-    const witness = build(sourceFit.offsets);
+    const witness = build2(sourceFit.offsets);
     const fittedPis = witness.pis.map((p) => __spreadProps(__spreadValues({}, p), { x: p.x + anchor.x, y: p.y + anchor.y }));
     const anchored = [pis[0], ...fittedPis.slice(1, last), pis[last]];
     const endpointShift = Math.max(...[0, last].map((i) => Math.hypot(fittedPis[i].x - pis[i].x, fittedPis[i].y - pis[i].y)));
@@ -9107,7 +9115,7 @@ var civil = (() => {
     const sourceError = coordGeomResidual(els, fittedGeo, pt, length, bound, standalone, void 0, measure);
     if (!Number.isFinite(sourceError)) return null;
     const fitScale = Math.max(bound, sourceError, endpointShift);
-    const guides = new Map([...alternatives].map(([i, fits]) => [i, fits.map((p) => p && __spreadProps(__spreadValues({}, anchored[i]), { x: p.x, y: p.y }))]));
+    const guides = new Map([...alternatives].map(([i, fits2]) => [i, fits2.map((p) => p && __spreadProps(__spreadValues({}, anchored[i]), { x: p.x, y: p.y }))]));
     const assessAnchors = (trial) => {
       const geo2 = buildAlignment({ pis: trial, start: witness.geo.start });
       const observations = [];
@@ -9199,22 +9207,22 @@ var civil = (() => {
     const angle2 = (p, q) => Math.atan2(q.y - p.y, q.x - p.x);
     const direction = (h) => ({ x: Math.cos(h), y: Math.sin(h) });
     const fit2 = (entry3, exit2) => meet2(a, direction(entry3), d, direction(exit2));
-    const fits = [fit2(angle2(a, b), angle2(c, d))];
+    const fits2 = [fit2(angle2(a, b), angle2(c, d))];
     const center = pt(cv, "Center"), rot = (_a = cv.attrs.rot) == null ? void 0 : _a.trim().toLowerCase();
-    if (!center || !(rec.r > 0) || rot !== "cw" && rot !== "ccw") return fits;
+    if (!center || !(rec.r > 0) || rot !== "cw" && rot !== "ccw") return fits2;
     const sign = rot === "cw" ? -1 : 1;
     const r = rec.r, entry2 = spiralConstants(r, rec.ls1, rec.tr), exit = spiralConstants(r, rec.ls2, rec.tr);
     const arcStart = pt(cv, "Start"), arcEnd = pt(cv, "End");
-    fits.push(arcStart && arcEnd ? fit2(
+    fits2.push(arcStart && arcEnd ? fit2(
       angle2(center, arcStart) + sign * (Math.PI / 2 - entry2.th),
       angle2(center, arcEnd) + sign * (Math.PI / 2 + exit.th)
     ) : null);
     const length = coordGeomMeasure(cv.attrs.length);
     const turn = sign * (length / r + entry2.th + exit.th);
-    if (!(length > 0 && Math.abs(turn) < Math.PI)) return fits;
+    if (!(length > 0 && Math.abs(turn) < Math.PI)) return fits2;
     const tangent = (p, offset, back) => {
-      const dist3 = Math.hypot(center.x - p.x, center.y - p.y);
-      const along = Math.sqrt((dist3 - Math.abs(offset)) * (dist3 + Math.abs(offset)));
+      const dist5 = Math.hypot(center.x - p.x, center.y - p.y);
+      const along = Math.sqrt((dist5 - Math.abs(offset)) * (dist5 + Math.abs(offset)));
       return { heading: angle2(p, center) - Math.atan2(offset, back ? -along : along), weight: __pow(along, 2) };
     };
     const inTangent = tangent(a, sign * (r + entry2.p), false);
@@ -9222,8 +9230,8 @@ var civil = (() => {
     const correction = outTangent.heading - turn - inTangent.heading;
     const wrap3 = Math.atan2(Math.sin(correction), Math.cos(correction));
     const heading = inTangent.heading + wrap3 * outTangent.weight / (inTangent.weight + outTangent.weight);
-    fits.push(fit2(heading, heading + turn));
-    return fits;
+    fits2.push(fit2(heading, heading + turn));
+    return fits2;
   }
   function readCoordGeom(els, pt, alternatives, standalone, lineJoinPIs) {
     var _a, _b, _c, _d;
@@ -9335,8 +9343,8 @@ var civil = (() => {
         pis.push(rec2);
       }
       const rec = pis.at(-1);
-      const fits = coordGeomFits(cv, rec, els[i - 1], els[j], pt, meet2).map((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y) ? __spreadValues(__spreadValues({}, rec), p) : null);
-      if (fits.some(Boolean)) alternatives.set(pis.length - 1, fits);
+      const fits2 = coordGeomFits(cv, rec, els[i - 1], els[j], pt, meet2).map((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y) ? __spreadValues(__spreadValues({}, rec), p) : null);
+      if (fits2.some(Boolean)) alternatives.set(pis.length - 1, fits2);
       i = j;
     }
     pis.push({ x: last.x, y: last.y, r: 0 });
@@ -9479,9 +9487,9 @@ var civil = (() => {
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/ground-surface.js
   var finite = (v2) => typeof v2 === "number" && Number.isFinite(v2);
-  function levelOf(line2) {
-    if (finite(line2 == null ? void 0 : line2.z)) return line2.z;
-    const pts = (line2 == null ? void 0 : line2.pts) || [];
+  function levelOf(line3) {
+    if (finite(line3 == null ? void 0 : line3.z)) return line3.z;
+    const pts = (line3 == null ? void 0 : line3.pts) || [];
     if (!pts.length || !pts.every((p) => finite(p.z))) return null;
     const z = pts[0].z;
     if (!pts.every((p) => Math.abs(p.z - z) < 1e-9)) return null;
@@ -9500,13 +9508,13 @@ var civil = (() => {
     const issues = [], push = (i) => {
       if (issues.length < maxIssues) issues.push(i);
     };
-    const levels = lines.map(levelOf);
+    const levels2 = lines.map(levelOf);
     lines.forEach((l, i) => {
       if ((l.pts || []).length < 2) push({ code: "short", a: i });
-      else if (levels[i] === null) push({ code: "noz", a: i });
+      else if (levels2[i] === null) push({ code: "noz", a: i });
       else if (interval > 0) {
-        const k = (levels[i] - base) / interval;
-        if (Math.abs(k - Math.round(k)) > 1e-6) push({ code: "offgrid", a: i, z: levels[i] });
+        const k = (levels2[i] - base) / interval;
+        if (Math.abs(k - Math.round(k)) > 1e-6) push({ code: "offgrid", a: i, z: levels2[i] });
       }
     });
     const sig = /* @__PURE__ */ new Map();
@@ -9561,8 +9569,8 @@ var civil = (() => {
           const lo = Math.min(A.i, B2.i), hi = Math.max(A.i, B2.i), key = lo + "_" + hi;
           if (pairSeen.has(key)) continue;
           pairSeen.add(key);
-          const same = levels[A.i] !== null && levels[A.i] === levels[B2.i];
-          push({ code: same && A.i !== B2.i ? "samelevel" : "crossing", a: lo, b: hi, x: x.x, y: x.y, z: levels[lo], zb: levels[hi] });
+          const same = levels2[A.i] !== null && levels2[A.i] === levels2[B2.i];
+          push({ code: same && A.i !== B2.i ? "samelevel" : "crossing", a: lo, b: hi, x: x.x, y: x.y, z: levels2[lo], zb: levels2[hi] });
         }
       }
     }
@@ -9604,7 +9612,7 @@ var civil = (() => {
     }
     const con = new Set((constrained || surface.constrainedEdges || []).map(([a, b]) => key(a, b)));
     const flat = (t2) => Math.abs(Z2[tris[3 * t2]] - Z2[tris[3 * t2 + 1]]) < eps && Math.abs(Z2[tris[3 * t2 + 1]] - Z2[tris[3 * t2 + 2]]) < eps;
-    const dist3 = (p, a, b) => {
+    const dist5 = (p, a, b) => {
       const dx = X[b] - X[a], dy = Y[b] - Y[a];
       return Math.abs((X[p] - X[a]) * dy - (Y[p] - Y[a]) * dx) / (Math.hypot(dx, dy) || 1);
     };
@@ -9612,8 +9620,8 @@ var civil = (() => {
     for (let t2 = 0; t2 < nT; t2++) {
       if (!flat(t2)) continue;
       const v2 = [tris[3 * t2], tris[3 * t2 + 1], tris[3 * t2 + 2]], z0 = Z2[v2[0]];
-      const area2 = Math.abs((X[v2[1]] - X[v2[0]]) * (Y[v2[2]] - Y[v2[0]]) - (X[v2[2]] - X[v2[0]]) * (Y[v2[1]] - Y[v2[0]]));
-      if (area2 < 1e-12) continue;
+      const area22 = Math.abs((X[v2[1]] - X[v2[0]]) * (Y[v2[2]] - Y[v2[0]]) - (X[v2[2]] - X[v2[0]]) * (Y[v2[1]] - Y[v2[0]]));
+      if (area22 < 1e-12) continue;
       const ests = [];
       for (let e = 0; e < 3; e++) {
         const a = v2[e], b = v2[(e + 1) % 3], c = v2[(e + 2) % 3], k = key(a, b);
@@ -9621,9 +9629,9 @@ var civil = (() => {
         const other = (edgeTris.get(k) || []).find((u4) => u4 !== t2);
         if (other === void 0 || flat(other)) continue;
         const apex = [tris[3 * other], tris[3 * other + 1], tris[3 * other + 2]].find((q) => q !== a && q !== b);
-        const hn = dist3(apex, a, b);
+        const hn = dist5(apex, a, b);
         if (!(hn > 0)) continue;
-        ests.push(z0 - (Z2[apex] - z0) / hn * (dist3(c, a, b) / 3));
+        ests.push(z0 - (Z2[apex] - z0) / hn * (dist5(c, a, b) / 3));
       }
       if (!ests.length) continue;
       let z = ests.reduce((s, q) => s + q, 0) / ests.length;
@@ -9702,10 +9710,10 @@ var civil = (() => {
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/swept-envelope.js
   var sorted = (a) => a.sort((p, q) => p[0] - q[0]);
   function sweptEnvelope(polys, opts = {}) {
-    const P = (polys || []).filter((p) => Array.isArray(p) && p.length >= 3);
-    if (!P.length) return { loops: [], area: 0, cell: 0, cells: 0, error: 0 };
+    const P4 = (polys || []).filter((p) => Array.isArray(p) && p.length >= 3);
+    if (!P4.length) return { loops: [], area: 0, cell: 0, cells: 0, error: 0 };
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, narrow = Infinity;
-    for (const p of P) {
+    for (const p of P4) {
       let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
       for (const q of p) {
         if (q.x < a) a = q.x;
@@ -9723,7 +9731,7 @@ var civil = (() => {
     let h = opts.cell > 0 ? opts.cell : (opts.tol > 0 ? opts.tol : Math.min(0.1, Math.max(narrow, 1e-6) * 0.04)) / 2.2;
     const rowsOf = (hh) => {
       let n = 0;
-      for (const p of P) {
+      for (const p of P4) {
         let a = Infinity, b = -Infinity;
         for (const q of p) {
           if (q.y < a) a = q.y;
@@ -9736,7 +9744,7 @@ var civil = (() => {
     while (rowsOf(h) > maxRuns) h *= 1.5;
     const x0 = minX - h, y0 = minY - h;
     const rows = /* @__PURE__ */ new Map();
-    for (const p of P) {
+    for (const p of P4) {
       let a = Infinity, b = -Infinity;
       for (const q of p) {
         if (q.y < a) a = q.y;
@@ -9836,25 +9844,25 @@ var civil = (() => {
     }
     return o.length >= 3 ? o : L;
   }
-  function simplify(P, tol) {
-    if (P.length < 8) return P;
-    const keep = new Uint8Array(P.length);
+  function simplify(P4, tol) {
+    if (P4.length < 8) return P4;
+    const keep = new Uint8Array(P4.length);
     let b = 0, best = -1;
-    for (let i = 0; i < P.length; i++) {
-      const d = __pow(P[i].x - P[0].x, 2) + __pow(P[i].y - P[0].y, 2);
+    for (let i = 0; i < P4.length; i++) {
+      const d = __pow(P4[i].x - P4[0].x, 2) + __pow(P4[i].y - P4[0].y, 2);
       if (d > best) {
         best = d;
         b = i;
       }
     }
     keep[0] = keep[b] = 1;
-    const stack = [[0, b], [b, P.length]];
+    const stack = [[0, b], [b, P4.length]];
     while (stack.length) {
       const [i, j] = stack.pop();
-      const p = P[i], q = P[j % P.length], dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1;
+      const p = P4[i], q = P4[j % P4.length], dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1;
       let far = -1, fd = tol;
       for (let k = i + 1; k < j; k++) {
-        const d = Math.abs((P[k].x - p.x) * dy - (P[k].y - p.y) * dx) / L;
+        const d = Math.abs((P4[k].x - p.x) * dy - (P4[k].y - p.y) * dx) / L;
         if (d > fd) {
           fd = d;
           far = k;
@@ -9865,11 +9873,28 @@ var civil = (() => {
         stack.push([i, far], [far, j]);
       }
     }
-    return P.filter((_, i) => keep[i]);
+    return P4.filter((_, i) => keep[i]);
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/links.js
+  var HEX = /^[0-9A-F]{1,16}$/;
+  var IDS = /^[A-Za-z0-9_.:-]{1,64}$/;
+  var FP = /^[0-9a-f]{8}$/;
+  function cleanLink(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const as = raw.as === "outline" ? "outline" : "line", at = FP.test(raw.at || "") ? raw.at : "";
+    if (raw.src === "feature" && IDS.test(String(raw.feature || ""))) return { src: "feature", as, at, feature: String(raw.feature) };
+    if (raw.src === "gis" && raw.gis && IDS.test(String(raw.gis.layer || "")) && Number.isInteger(raw.gis.i) && raw.gis.i >= 0) {
+      const h = String(raw.gis.handle || "").toUpperCase();
+      return { src: "gis", as, at, gis: __spreadProps(__spreadValues({ layer: String(raw.gis.layer), i: raw.gis.i }, HEX.test(h) ? { handle: h } : {}), { fp: FP.test(raw.gis.fp || "") ? raw.gis.fp : at }) };
+    }
+    if (raw.src === "member" && IDS.test(String(raw.member || "")) && HEX.test(String(raw.handle || "").toUpperCase())) return { src: "member", as, at, member: String(raw.member), handle: String(raw.handle).toUpperCase() };
+    return null;
   }
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/featureline.js
   var fin11 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var segLen = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
   var okBulge = (b) => fin11(b) && b !== 0 && Math.abs(b) < 100 ? b : 0;
   function arcOf2(a, b, bulge) {
     const bb2 = okBulge(bulge), dx = b.x - a.x, dy = b.y - a.y, c = Math.hypot(dx, dy);
@@ -9884,6 +9909,52 @@ var civil = (() => {
     if (!A) return { x: a.x + (b.x - a.x) * u4, y: a.y + (b.y - a.y) * u4, dir: Math.atan2(b.y - a.y, b.x - a.x) };
     const th = A.a0 + A.sweep * u4;
     return { x: A.cx + A.r * Math.cos(th), y: A.cy + A.r * Math.sin(th), dir: th + (A.sweep > 0 ? Math.PI / 2 : -Math.PI / 2) };
+  }
+  function offsetFeature(f, dist5, { dz = null, slope = null } = {}) {
+    var _a, _b;
+    if (!fin11(dist5) || dist5 === 0) return { f: null, problem: t("fl.offset.zero") };
+    const raiseBy = fin11(dz) ? dz : fin11(slope) ? Math.abs(dist5) * slope : 0;
+    const P4 = f.pts, n = P4.length;
+    const right = (dir) => ({ x: Math.sin(dir), y: -Math.cos(dir) });
+    const norm2 = (a, b) => {
+      if (!(segLen(a, b) > 1e-12)) return null;
+      const p0 = pointOnSeg(a, b, a.b, 0), p1 = pointOnSeg(a, b, a.b, 1);
+      return { s: right(p0.dir), e: right(p1.dir) };
+    };
+    const segN = [];
+    const m = f.closed ? n : n - 1;
+    for (let i = 0; i < m; i++) segN.push(norm2(P4[i], P4[(i + 1) % n]));
+    if (segN.some((v2) => !v2)) return { f: null, problem: t("fl.offset.repeat") };
+    for (let i = 0; i < m; i++) {
+      const A = arcOf2(P4[i], P4[(i + 1) % n], P4[i].b);
+      if (A && A.r + Math.sign(A.sweep) * dist5 <= 1e-9 * Math.max(1, A.r)) return { f: null, problem: t("fl.offset.fold") };
+    }
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const nIn = (_a = f.closed ? segN[(i - 1 + m) % m] : segN[i - 1]) == null ? void 0 : _a.e, nOut = (_b = f.closed ? segN[i % m] : segN[i]) == null ? void 0 : _b.s;
+      let ox, oy;
+      if (!nIn) {
+        ox = nOut.x * dist5;
+        oy = nOut.y * dist5;
+      } else if (!nOut) {
+        ox = nIn.x * dist5;
+        oy = nIn.y * dist5;
+      } else {
+        const bx = nIn.x + nOut.x, by = nIn.y + nOut.y, c = (bx * nOut.x + by * nOut.y) / Math.hypot(bx, by);
+        if (Math.hypot(bx, by) < 1e-9 || c < 0.1) return { f: null, problem: t("fl.offset.sharp") };
+        const L = Math.hypot(bx, by);
+        ox = bx / L * (dist5 / c);
+        oy = by / L * (dist5 / c);
+      }
+      const q = { x: P4[i].x + ox, y: P4[i].y + oy, z: P4[i].z + raiseBy };
+      if (okBulge(P4[i].b)) q.b = P4[i].b;
+      out.push(q);
+    }
+    for (let i = 0; i < m; i++) {
+      const a = P4[i], b = P4[(i + 1) % n], c = out[i], d = out[(i + 1) % n];
+      if ((b.x - a.x) * (d.x - c.x) + (b.y - a.y) * (d.y - c.y) <= 0) return { f: null, problem: t("fl.offset.fold") };
+    }
+    return { f: __spreadProps(__spreadValues({}, f), { id: null, pts: out }), problem: null };
   }
   var TAU5 = Math.PI * 2;
 
@@ -9979,24 +10050,24 @@ var civil = (() => {
   };
   function simulate(vehicle, path, { mode = "forward", step = null } = {}) {
     const v2 = vehicle, U3 = unitDims(v2), n = U3.length;
-    const P = (path || []).filter((p) => p && fin12(p.x) && fin12(p.y));
+    const P4 = (path || []).filter((p) => p && fin12(p.x) && fin12(p.y));
     const segs = [];
-    for (let i = 1; i < P.length; i++) {
-      const a = P[i - 1], b = P[i], A = arcOf2(a, b, a.b), L = A ? A.L : Math.hypot(b.x - a.x, b.y - a.y);
+    for (let i = 1; i < P4.length; i++) {
+      const a = P4[i - 1], b = P4[i], A = arcOf2(a, b, a.b), L = A ? A.L : Math.hypot(b.x - a.x, b.y - a.y);
       if (L > 1e-12) segs.push({ a, b, L });
     }
     const total = segs.reduce((m, q) => m + q.L, 0);
     const problems = [];
     if (!segs.length) return { frames: [], wheels: [], corners: [], maxSteer: 0, maxArt: [], problems: [{ kind: "short", s: 0, value: 0, limit: 0 }], length: 0, mode };
     const ds = step > 0 ? step : Math.max(1e-3, Math.min(v2.wheelbase, ...v2.trailers.map((tr) => tr.wheelbase)) / 40);
-    const walk = [__spreadProps(__spreadValues({}, pointOnSeg(segs[0].a, segs[0].b, segs[0].a.b, 0)), { s: 0 })];
+    const walk2 = [__spreadProps(__spreadValues({}, pointOnSeg(segs[0].a, segs[0].b, segs[0].a.b, 0)), { s: 0 })];
     let s = 0;
     for (const q of segs) {
       const k = Math.max(1, Math.ceil(q.L / ds));
-      for (let j = 1; j <= k; j++) walk.push(__spreadProps(__spreadValues({}, pointOnSeg(q.a, q.b, q.a.b, j / k)), { s: s + q.L * j / k }));
+      for (let j = 1; j <= k; j++) walk2.push(__spreadProps(__spreadValues({}, pointOnSeg(q.a, q.b, q.a.b, j / k)), { s: s + q.L * j / k }));
       s += q.L;
     }
-    const t0 = walk[0].dir, pts = [walk[0]];
+    const t0 = walk2[0].dir, pts = [walk2[0]];
     const units = [];
     if (mode === "forward") {
       let lead = { x: pts[0].x, y: pts[0].y }, th = t0;
@@ -10022,8 +10093,8 @@ var civil = (() => {
     let maxSteer = 0;
     const maxArt = new Array(n - 1).fill(0);
     const said = { steer: false, art: new Array(n - 1).fill(false), hitch: false };
-    for (let k = 1; k < walk.length; k++) {
-      const A = walk[k - 1], B2 = walk[k];
+    for (let k = 1; k < walk2.length; k++) {
+      const A = walk2[k - 1], B2 = walk2[k];
       let steer = 0;
       const prev0 = __spreadValues({}, units[0]);
       if (mode === "forward") {
@@ -10112,7 +10183,7 @@ var civil = (() => {
     const polys = [];
     for (const f of sim.frames) for (let i = 0; i < n; i++) polys.push(bodyOutline(v2, f, i));
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const P of polys) for (const p of P) {
+    for (const P4 of polys) for (const p of P4) {
       minX = Math.min(minX, p.x);
       minY = Math.min(minY, p.y);
       maxX = Math.max(maxX, p.x);
@@ -10122,9 +10193,9 @@ var civil = (() => {
     while (((maxX - minX) / h + 3) * ((maxY - minY) / h + 3) > maxCells) h *= 1.5;
     const W = Math.ceil((maxX - minX) / h) + 3, H = Math.ceil((maxY - minY) / h) + 3, x0 = minX - h, y0 = minY - h;
     const g = new Uint8Array(W * H);
-    for (const P of polys) {
+    for (const P4 of polys) {
       let a = Infinity, b = -Infinity;
-      for (const p of P) {
+      for (const p of P4) {
         a = Math.min(a, p.y);
         b = Math.max(b, p.y);
       }
@@ -10132,7 +10203,7 @@ var civil = (() => {
       for (let j = j0; j <= j1; j++) {
         const yc = y0 + (j + 0.5) * h, xs = [];
         for (let k = 0; k < 4; k++) {
-          const p = P[k], q = P[(k + 1) % 4];
+          const p = P4[k], q = P4[(k + 1) % 4];
           if (p.y <= yc !== q.y <= yc) xs.push(p.x + (yc - p.y) * (q.x - p.x) / (q.y - p.y));
         }
         if (xs.length < 2) continue;
@@ -10184,25 +10255,25 @@ var civil = (() => {
     }
     return loops;
   }
-  function simplify2(P, tol) {
-    if (P.length < 8) return P;
-    const keep = new Uint8Array(P.length);
+  function simplify2(P4, tol) {
+    if (P4.length < 8) return P4;
+    const keep = new Uint8Array(P4.length);
     let a = 0, b = 0, best = -1;
-    for (let i = 0; i < P.length; i++) {
-      const d = __pow(P[i].x - P[0].x, 2) + __pow(P[i].y - P[0].y, 2);
+    for (let i = 0; i < P4.length; i++) {
+      const d = __pow(P4[i].x - P4[0].x, 2) + __pow(P4[i].y - P4[0].y, 2);
       if (d > best) {
         best = d;
         b = i;
       }
     }
     keep[a] = keep[b] = 1;
-    const stack = [[a, b], [b, P.length]];
+    const stack = [[a, b], [b, P4.length]];
     while (stack.length) {
       const [i, j] = stack.pop();
-      const p = P[i], q = P[j % P.length], dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1;
+      const p = P4[i], q = P4[j % P4.length], dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1;
       let far = -1, fd = tol;
       for (let k = i + 1; k < j; k++) {
-        const d = Math.abs((P[k].x - p.x) * dy - (P[k].y - p.y) * dx) / L;
+        const d = Math.abs((P4[k].x - p.x) * dy - (P4[k].y - p.y) * dx) / L;
         if (d > fd) {
           fd = d;
           far = k;
@@ -10213,7 +10284,7 @@ var civil = (() => {
         stack.push([i, far], [far, j]);
       }
     }
-    return P.filter((_, i) => keep[i]);
+    return P4.filter((_, i) => keep[i]);
   }
   function alignmentPath(al) {
     var _a;
@@ -10429,10 +10500,10 @@ var civil = (() => {
       return Math.hypot(1 + kappaEl(this.al, p.el, x) * o, d);
     }
     _pieceAt(psta) {
-      const P = this.pieces;
-      if (psta <= P[0].a) return P[0];
-      for (let i = 0; i < P.length; i++) if (psta <= P[i].b + 1e-12) return P[i];
-      return P[P.length - 1];
+      const P4 = this.pieces;
+      if (psta <= P4[0].a) return P4[0];
+      for (let i = 0; i < P4.length; i++) if (psta <= P4[i].b + 1e-12) return P4[i];
+      return P4[P4.length - 1];
     }
     /** Own station of parent station `psta` (clamped to the range). */
     stationOfParent(psta) {
@@ -10467,8 +10538,8 @@ var civil = (() => {
         const q = this._chordAt(p.g, psta);
         return { x: q.x, y: q.y, dir: q.dir, off: this._asOffset(q.x, q.y, psta) };
       }
-      const [o, d] = this._off(psta, p.g), P = this.al.pointAt(psta), k = kappaEl(this.al, p.el, psta);
-      return { x: P.x + o * Math.sin(P.dir), y: P.y - o * Math.cos(P.dir), dir: P.dir - Math.atan2(d, 1 + k * o), off: o };
+      const [o, d] = this._off(psta, p.g), P4 = this.al.pointAt(psta), k = kappaEl(this.al, p.el, psta);
+      return { x: P4.x + o * Math.sin(P4.dir), y: P4.y - o * Math.cos(P4.dir), dir: P4.dir - Math.atan2(d, 1 + k * o), off: o };
     }
     /** At parent station `psta` (the stations of the tables): the point, direction, own station, offset from the parent, elevation and cross slope. */
     atParentStation(psta) {
@@ -10651,17 +10722,17 @@ var civil = (() => {
     const p = al.pointAt(sta);
     return { x: p.x + off * Math.sin(p.dir), y: p.y - off * Math.cos(p.dir) };
   }
-  function stakeRows(al, { stations, offsets = [0], design = () => null, ground = () => null, first = 1, prefix = "" }) {
+  function stakeRows(al, { stations: stations2, offsets = [0], design = () => null, ground: ground2 = () => null, first = 1, prefix = "" }) {
     const rows = [];
     let n = first;
-    for (const sta of stations) for (const off of offsets) {
+    for (const sta of stations2) for (const off of offsets) {
       const { x, y } = place(al, sta, off);
-      const d = design(sta, off, x, y), g = ground(x, y);
+      const d = design(sta, off, x, y), g = ground2(x, y);
       rows.push({ id: prefix + n++, sta, off, x, y, design: fin14(d) ? d : null, ground: fin14(g) ? g : null, cf: fin14(d) && fin14(g) ? g - d : null });
     }
     return rows;
   }
-  function pointRows(al, points, { design = () => null, ground = null } = {}) {
+  function pointRows(al, points, { design = () => null, ground: ground2 = null } = {}) {
     const rows = [];
     let outside = 0;
     for (const p of points) {
@@ -10670,7 +10741,7 @@ var civil = (() => {
         outside++;
         continue;
       }
-      const d = design(so.sta, so.off, p.x, p.y), g = fin14(p.z) ? p.z : ground ? ground(p.x, p.y) : null;
+      const d = design(so.sta, so.off, p.x, p.y), g = fin14(p.z) ? p.z : ground2 ? ground2(p.x, p.y) : null;
       rows.push({ id: p.n, sta: so.sta, off: so.off, x: p.x, y: p.y, design: fin14(d) ? d : null, ground: fin14(g) ? g : null, cf: fin14(d) && fin14(g) ? g - d : null });
     }
     rows.sort((a, b) => a.sta - b.sta || a.off - b.off);
@@ -10687,34 +10758,34 @@ var civil = (() => {
       return this.k.length;
     }
     push(key, val) {
-      const K2 = this.k, V = this.v;
-      let i = K2.length;
-      K2.push(key);
+      const K3 = this.k, V = this.v;
+      let i = K3.length;
+      K3.push(key);
       V.push(val);
       while (i > 0) {
         const p = i - 1 >> 1;
-        if (K2[p] <= key) break;
-        K2[i] = K2[p];
+        if (K3[p] <= key) break;
+        K3[i] = K3[p];
         V[i] = V[p];
         i = p;
       }
-      K2[i] = key;
+      K3[i] = key;
       V[i] = val;
     }
     pop() {
-      const K2 = this.k, V = this.v, rv = V[0], lk = K2.pop(), lv = V.pop(), n = K2.length;
+      const K3 = this.k, V = this.v, rv = V[0], lk = K3.pop(), lv = V.pop(), n = K3.length;
       if (n) {
         let i = 0;
         for (; ; ) {
           let c = 2 * i + 1;
           if (c >= n) break;
-          if (c + 1 < n && K2[c + 1] < K2[c]) c++;
-          if (K2[c] >= lk) break;
-          K2[i] = K2[c];
+          if (c + 1 < n && K3[c + 1] < K3[c]) c++;
+          if (K3[c] >= lk) break;
+          K3[i] = K3[c];
           V[i] = V[c];
           i = c;
         }
-        K2[i] = lk;
+        K3[i] = lk;
         V[i] = lv;
       }
       return rv;
@@ -10722,13 +10793,13 @@ var civil = (() => {
   };
   var gcd = (a, b) => b ? gcd(b, a % b) : Math.abs(a);
   var inPoly = (poly, x, y) => pointInPolygon(x, y, poly);
-  function directions(K2) {
+  function directions(K3) {
     const out = [];
-    for (let dy = -K2; dy <= K2; dy++) for (let dx = -K2; dx <= K2; dx++) if ((dx || dy) && gcd(dx, dy) === 1) out.push({ dx, dy, a: Math.atan2(dy, dx), n: Math.hypot(dx, dy) });
+    for (let dy = -K3; dy <= K3; dy++) for (let dx = -K3; dx <= K3; dx++) if ((dx || dy) && gcd(dx, dy) === 1) out.push({ dx, dy, a: Math.atan2(dy, dx), n: Math.hypot(dx, dy) });
     out.sort((p, q) => p.a - q.a);
     return out;
   }
-  function findRoute(ground, from, to, opts = {}) {
+  function findRoute(ground2, from, to, opts = {}) {
     var _a, _b, _c, _d, _e, _f, _g, _h;
     const o = {
       maxGrade: (_a = opts.maxGrade) != null ? _a : 0.08,
@@ -10740,12 +10811,12 @@ var civil = (() => {
       gradeWeight: (_g = opts.gradeWeight) != null ? _g : 1,
       maxStates: (_h = opts.maxStates) != null ? _h : 8e6
     };
-    const dist3 = Math.hypot(to.x - from.x, to.y - from.y);
-    if (!(dist3 > 0)) return { found: false, reason: "same" };
-    let c = opts.cell > 0 ? opts.cell : dist3 / 120;
-    let K2 = o.minRadius > 0 ? Math.min(6, Math.max(1, Math.ceil(Math.sqrt(o.minRadius / c)))) : 2;
-    const dirs = directions(K2), H = dirs.length;
-    const pad = Math.max(c * (K2 + 1), dist3 * 0.5);
+    const dist5 = Math.hypot(to.x - from.x, to.y - from.y);
+    if (!(dist5 > 0)) return { found: false, reason: "same" };
+    let c = opts.cell > 0 ? opts.cell : dist5 / 120;
+    let K3 = o.minRadius > 0 ? Math.min(6, Math.max(1, Math.ceil(Math.sqrt(o.minRadius / c)))) : 2;
+    const dirs = directions(K3), H = dirs.length;
+    const pad = Math.max(c * (K3 + 1), dist5 * 0.5);
     const b = opts.bounds || { minX: Math.min(from.x, to.x) - pad, minY: Math.min(from.y, to.y) - pad, maxX: Math.max(from.x, to.x) + pad, maxY: Math.max(from.y, to.y) + pad };
     let nx = Math.ceil((b.maxX - b.minX) / c), ny = Math.ceil((b.maxY - b.minY) / c);
     while (nx * ny * H > o.maxStates) {
@@ -10755,7 +10826,7 @@ var civil = (() => {
     }
     const N = nx * ny, z = new Float32Array(N), fac = new Float32Array(N).fill(1);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const x = b.minX + (i + 0.5) * c, y = b.minY + (j + 0.5) * c, v2 = ground.elevationAt(x, y);
+      const x = b.minX + (i + 0.5) * c, y = b.minY + (j + 0.5) * c, v2 = ground2.elevationAt(x, y);
       z[j * nx + i] = v2 === null || v2 === void 0 || !Number.isFinite(v2) ? NaN : v2;
     }
     const mark = (list2, fn) => {
@@ -10804,10 +10875,10 @@ var civil = (() => {
       heap.push(hOf(s0), s0 * H + h);
     }
     const zAt2 = (x, y) => {
-      const v2 = ground.elevationAt(x, y);
+      const v2 = ground2.elevationAt(x, y);
       return v2 === null || v2 === void 0 ? NaN : v2;
     };
-    const endTol = K2 * c * 1.0001;
+    const endTol = K3 * c * 1.0001;
     let goal = -1, expanded = 0;
     while (heap.size) {
       const s = heap.pop(), cell = s / H | 0, h = s - cell * H, gs = g[s];
@@ -10832,8 +10903,8 @@ var civil = (() => {
           const zl = zAt2(mx + ux * w, my + uy * w), zr = zAt2(mx - ux * w, my - uy * w);
           if (Number.isFinite(zl) && Number.isFinite(zr)) {
             const s2 = Math.abs(zl - zr) / o.width, den = 1 - o.sideSlope * s2;
-            const area2 = den > 0.05 ? o.width * o.width * s2 / 4 / den : o.width * o.width * 0.05 / 4 / 0.05;
-            cost += area2 * len2 * o.earthCost;
+            const area5 = den > 0.05 ? o.width * o.width * s2 / 4 / den : o.width * o.width * 0.05 / 4 / 0.05;
+            cost += area5 * len2 * o.earthCost;
           }
         }
         const ns = nc * H + k2, ng = gs + cost;
@@ -10844,7 +10915,7 @@ var civil = (() => {
         }
       }
     }
-    if (goal < 0) return { found: false, reason: expanded >= N * H * 0.98 ? "unreachable" : o.minRadius > 0 ? "unreachable-curve" : "unreachable", expanded, cell: c, K: K2 };
+    if (goal < 0) return { found: false, reason: expanded >= N * H * 0.98 ? "unreachable" : o.minRadius > 0 ? "unreachable-curve" : "unreachable", expanded, cell: c, K: K3 };
     const cells = [];
     for (let s = goal; s >= 0; s = prev2[s]) cells.push(s / H | 0);
     cells.reverse();
@@ -10864,10 +10935,10 @@ var civil = (() => {
       }
       path.push(q);
     }
-    const st = routeStats(path, ground, __spreadProps(__spreadValues({}, o), { existing: opts.existing }));
-    return __spreadValues({ found: true, path, cost: g[goal], snapped, cell: c, K: K2, expanded }, st);
+    const st = routeStats(path, ground2, __spreadProps(__spreadValues({}, o), { existing: opts.existing }));
+    return __spreadValues({ found: true, path, cost: g[goal], snapped, cell: c, K: K3, expanded }, st);
   }
-  function routeStats(path, ground, o = {}) {
+  function routeStats(path, ground2, o = {}) {
     var _a, _b;
     let length = 0, maxGrade = 0, cut = 0, fill2 = 0;
     for (let i = 1; i < path.length; i++) {
@@ -10879,11 +10950,11 @@ var civil = (() => {
         for (let s = 0; s < n; s++) {
           const t2 = (s + 0.5) / n, x = a.x + (b.x - a.x) * t2, y = a.y + (b.y - a.y) * t2;
           if ((_a = o.existing) == null ? void 0 : _a.some((poly) => poly.length >= 3 && inPoly(poly, x, y))) continue;
-          const zl = ground.elevationAt(x + ux * w, y + uy * w), zr = ground.elevationAt(x - ux * w, y - uy * w), zc = ground.elevationAt(x, y);
+          const zl = ground2.elevationAt(x + ux * w, y + uy * w), zr = ground2.elevationAt(x - ux * w, y - uy * w), zc = ground2.elevationAt(x, y);
           if (![zl, zr, zc].every((v2) => v2 !== null && v2 !== void 0 && Number.isFinite(v2))) continue;
-          const s2 = Math.abs(zl - zr) / o.width, den = Math.max(0.05, 1 - ((_b = o.sideSlope) != null ? _b : 3) * s2), area2 = o.width * o.width * s2 / 4 / den;
-          if (zc >= a.z + (b.z - a.z) * t2) cut += area2 * l / n;
-          else fill2 += area2 * l / n;
+          const s2 = Math.abs(zl - zr) / o.width, den = Math.max(0.05, 1 - ((_b = o.sideSlope) != null ? _b : 3) * s2), area5 = o.width * o.width * s2 / 4 / den;
+          if (zc >= a.z + (b.z - a.z) * t2) cut += area5 * l / n;
+          else fill2 += area5 * l / n;
         }
       }
     }
@@ -10924,8 +10995,8 @@ var civil = (() => {
       return VEHICLES(U);
     },
     /** The way of a vehicle along a road or a line. */
-    swept({ vehicle, road = null, line: line2 = [], mode = "forward", bodies = 12 }) {
-      const v2 = cleanVehicle(vehicle, U), path = road ? alignmentPath(alignmentOf(road)) : line2.map(xy2);
+    swept({ vehicle, road = null, line: line3 = [], mode = "forward", bodies = 12 }) {
+      const v2 = cleanVehicle(vehicle, U), path = road ? alignmentPath(alignmentOf(road)) : line3.map(xy2);
       if (!v2) return { ok: false };
       const step = Math.min(v2.wheelbase, ...v2.trailers.map((t2) => t2.wheelbase)) / 16;
       const sim = simulate(v2, path, { mode, step }), env = envelope(sim, v2, { tol: 0.1 }), n = 1 + v2.trailers.length, every = Math.max(1, Math.floor(sim.frames.length / Math.max(1, bodies)));
@@ -10989,7 +11060,7 @@ var civil = (() => {
     var _a, _b, _c, _d, _e;
     const problems = [], structs = /* @__PURE__ */ new Map(), pipes = /* @__PURE__ */ new Map();
     const D3 = (dia) => (Number(dia) || 0) / DIA_UNIT[units === "m" ? "m" : "ft"].perUnit;
-    const R = net.rules || {};
+    const R2 = net.rules || {};
     for (const s of net.structures) {
       const g = surface ? surface.elevationAt(s.x, s.y, 1e-6) : null;
       const rim = Number.isFinite(s.rim) ? s.rim : g;
@@ -11013,7 +11084,7 @@ var civil = (() => {
       }
       info.slope = len2 > 0 ? (p.invUp - p.invDn) / len2 : 0;
       if (info.slope <= 0) problems.push({ id: p.id, kind: "pipe", msg: t(info.slope < 0 ? "pipes.p.uphill" : "pipes.p.flat", { name: p.name, slope: pctTxt(info.slope) }) });
-      else if (R.minSlope > 0 && info.slope < R.minSlope - 1e-9) problems.push({ id: p.id, kind: "pipe", msg: t("pipes.p.flatter", { name: p.name, slope: pctTxt(info.slope), min: pctTxt(R.minSlope) }) });
+      else if (R2.minSlope > 0 && info.slope < R2.minSlope - 1e-9) problems.push({ id: p.id, kind: "pipe", msg: t("pipes.p.flatter", { name: p.name, slope: pctTxt(info.slope), min: pctTxt(R2.minSlope) }) });
       const n = Math.max(2, Math.min(200, Math.ceil(len2 / 2)));
       let minC = Infinity, at = null, off = 0;
       for (let k = 0; k <= n; k++) {
@@ -11037,7 +11108,7 @@ var civil = (() => {
         info.coverAt = at;
       }
       if (off) problems.push({ id: p.id, kind: "pipe", msg: t("pipes.p.partoff", { name: p.name }) });
-      if (Number.isFinite(minC) && R.minCover > 0 && minC < R.minCover - 1e-9) problems.push({ id: p.id, kind: "pipe", msg: at <= 0 ? t("pipes.p.cover.up", { name: p.name, cover: minC.toFixed(2), min: R.minCover }) : at >= 1 ? t("pipes.p.cover.down", { name: p.name, cover: minC.toFixed(2), min: R.minCover }) : t("pipes.p.cover.along", { name: p.name, cover: minC.toFixed(2), at: Math.round(at * len2), min: R.minCover }) });
+      if (Number.isFinite(minC) && R2.minCover > 0 && minC < R2.minCover - 1e-9) problems.push({ id: p.id, kind: "pipe", msg: at <= 0 ? t("pipes.p.cover.up", { name: p.name, cover: minC.toFixed(2), min: R2.minCover }) : at >= 1 ? t("pipes.p.cover.down", { name: p.name, cover: minC.toFixed(2), min: R2.minCover }) : t("pipes.p.cover.along", { name: p.name, cover: minC.toFixed(2), at: Math.round(at * len2), min: R2.minCover }) });
     }
     for (const [id, st] of structs) {
       const inv = [];
@@ -11057,7 +11128,7 @@ var civil = (() => {
         for (const i of st.ins) {
           const pi = (_d = pipes.get(i)) == null ? void 0 : _d.p;
           if (!Number.isFinite(pi == null ? void 0 : pi.invDn)) continue;
-          if (po.invUp > pi.invDn - (R.minDrop || 0) + 1e-9) problems.push({ id, kind: "structure", msg: po.invUp > pi.invDn ? t("pipes.s.drop.above", { name: st.s.name, out: po.name, outInv: po.invUp.toFixed(2), in: pi.name, inInv: pi.invDn.toFixed(2) }) : t("pipes.s.drop.less", { name: st.s.name, out: po.name, outInv: po.invUp.toFixed(2), drop: R.minDrop, in: pi.name, inInv: pi.invDn.toFixed(2) }) });
+          if (po.invUp > pi.invDn - (R2.minDrop || 0) + 1e-9) problems.push({ id, kind: "structure", msg: po.invUp > pi.invDn ? t("pipes.s.drop.above", { name: st.s.name, out: po.name, outInv: po.invUp.toFixed(2), in: pi.name, inInv: pi.invDn.toFixed(2) }) : t("pipes.s.drop.less", { name: st.s.name, out: po.name, outInv: po.invUp.toFixed(2), drop: R2.minDrop, in: pi.name, inInv: pi.invDn.toFixed(2) }) });
         }
       }
       if (st.rim !== null) for (const pid of [...st.ins, ...st.outs]) {
@@ -11110,10 +11181,10 @@ var civil = (() => {
   function autoInverts(net, surface, units = "ft", { only: only2 = null } = {}) {
     const order2 = flowOrder(net);
     if (!order2) return { pipes: net.pipes, problems: [t("pipes.loop.inv")] };
-    const R = net.rules || {}, c = Number(R.minCover) || 0, s = Number(R.minSlope) || 0, drop = Number(R.minDrop) || 0;
+    const R2 = net.rules || {}, c = Number(R2.minCover) || 0, s = Number(R2.minSlope) || 0, drop = Number(R2.minDrop) || 0;
     const per = DIA_UNIT[units === "m" ? "m" : "ft"].perUnit;
     const byId = new Map(net.structures.map((x) => [x.id, x]));
-    const ground = (x, y, st) => st && Number.isFinite(st.rim) ? st.rim : surface ? surface.elevationAt(x, y, 1e-6) : null;
+    const ground2 = (x, y, st) => st && Number.isFinite(st.rim) ? st.rim : surface ? surface.elevationAt(x, y, 1e-6) : null;
     const res = new Map(net.pipes.map((p) => [p.id, __spreadValues({}, p)]));
     const problems = [];
     for (const p0 of order2) {
@@ -11122,7 +11193,7 @@ var civil = (() => {
       const a = byId.get(p.from), b = byId.get(p.to);
       if (!a || !b) continue;
       const Dm = (Number(p.dia) || 0) / per, len2 = Math.hypot(b.x - a.x, b.y - a.y);
-      const ga = ground(a.x, a.y, a);
+      const ga = ground2(a.x, a.y, a);
       const incoming = net.pipes.filter((q) => q.to === p.from).map((q) => res.get(q.id).invDn).filter(Number.isFinite);
       let up = ga === null ? null : ga - c - Dm;
       if (incoming.length) {
@@ -11137,7 +11208,7 @@ var civil = (() => {
       const n = Math.max(2, Math.min(200, Math.ceil(len2 / 2)));
       for (let k = 1; k <= n; k++) {
         const t2 = k / n, x = a.x + (b.x - a.x) * t2, y = a.y + (b.y - a.y) * t2;
-        const g = k === n ? ground(b.x, b.y, b) : ground(x, y, null);
+        const g = k === n ? ground2(b.x, b.y, b) : ground2(x, y, null);
         if (g === null) continue;
         const lim = up + (g - c - Dm - up) / t2;
         if (lim < dn) dn = lim;
@@ -11334,7 +11405,7 @@ var civil = (() => {
   function sagCapacity(kind, s, g, d, units) {
     const u4 = U2(units), gr = GR(u4), depressed = g.W > 0 && g.a > 0;
     const grate = () => {
-      const P = 2 * s.W + s.L, Qw = CW.gm[u4] * P * Math.pow(d, 1.5), Qo = 0.67 * s.open * s.W * s.L * Math.sqrt(2 * gr * d);
+      const P4 = 2 * s.W + s.L, Qw = CW.gm[u4] * P4 * Math.pow(d, 1.5), Qo = 0.67 * s.open * s.W * s.L * Math.sqrt(2 * gr * d);
       return Qw <= Qo ? { Q: Qw, form: "weir" } : { Q: Qo, form: "orifice" };
     };
     const curb = (L) => {
@@ -11401,13 +11472,13 @@ var civil = (() => {
     var _a, _b, _c;
     const d = HYDRO_DEFAULTS(units);
     if (!o || typeof o !== "object") return __spreadProps(__spreadValues({}, d), { idf: __spreadValues({}, d.idf) });
-    const pos2 = (v2, dv, max) => fin17(v2) && v2 > 0 && v2 < max ? v2 : dv;
+    const pos3 = (v2, dv, max) => fin17(v2) && v2 > 0 && v2 < max ? v2 : dv;
     return __spreadValues(__spreadValues({
-      idf: { a: pos2((_a = o.idf) == null ? void 0 : _a.a, d.idf.a, 1e6), b: fin17((_b = o.idf) == null ? void 0 : _b.b) && o.idf.b >= 0 && o.idf.b < 1e3 ? o.idf.b : d.idf.b, c: pos2((_c = o.idf) == null ? void 0 : _c.c, d.idf.c, 5) },
-      n: pos2(o.n, d.n, 1),
+      idf: { a: pos3((_a = o.idf) == null ? void 0 : _a.a, d.idf.a, 1e6), b: fin17((_b = o.idf) == null ? void 0 : _b.b) && o.idf.b >= 0 && o.idf.b < 1e3 ? o.idf.b : d.idf.b, c: pos3((_c = o.idf) == null ? void 0 : _c.c, d.idf.c, 5) },
+      n: pos3(o.n, d.n, 1),
       kj: fin17(o.kj) && o.kj >= 0 && o.kj <= 10 ? o.kj : d.kj,
       tailwater: fin17(o.tailwater) && Math.abs(o.tailwater) < 1e6 ? o.tailwater : null,
-      minTc: pos2(o.minTc, d.minTc, 1e3),
+      minTc: pos3(o.minTc, d.minTc, 1e3),
       vAssumed: d.vAssumed
     }, fin17(o.spreadLimit) && o.spreadLimit > 0 && o.spreadLimit < 1e3 ? { spreadLimit: o.spreadLimit } : {}), rsPart(o));
   }
@@ -11431,8 +11502,8 @@ var civil = (() => {
   var diaOf = (p, units) => (Number(p.dia) || 0) / DIA_UNIT[units === "m" ? "m" : "ft"].perUnit;
   function manningFull(D3, S, n, units = "ft") {
     if (!(D3 > 0) || !(S > 0) || !(n > 0)) return { Q: 0, V: 0, A: Math.PI * D3 * D3 / 4 };
-    const A = Math.PI * D3 * D3 / 4, R = D3 / 4;
-    const Q = K(units) / n * A * Math.pow(R, 2 / 3) * Math.sqrt(S);
+    const A = Math.PI * D3 * D3 / 4, R2 = D3 / 4;
+    const Q = K(units) / n * A * Math.pow(R2, 2 / 3) * Math.sqrt(S);
     return { Q, V: Q / A, A };
   }
   function partFull(y, D3) {
@@ -11441,8 +11512,8 @@ var civil = (() => {
     return { A: D3 * D3 / 8 * (th - Math.sin(th)), P: D3 * th / 2, T: D3 * Math.sin(th / 2) };
   }
   var qAt = (y, D3, S, n, units) => {
-    const { A, P } = partFull(y, D3);
-    return P > 0 ? K(units) / n * A * Math.pow(A / P, 2 / 3) * Math.sqrt(S) : 0;
+    const { A, P: P4 } = partFull(y, D3);
+    return P4 > 0 ? K(units) / n * A * Math.pow(A / P4, 2 / 3) * Math.sqrt(S) : 0;
   };
   function normalDepth(Q, D3, S, n, units = "ft") {
     if (!(Q > 0)) return 0;
@@ -11603,7 +11674,7 @@ var civil = (() => {
       const yn = f.S > 0 ? normalDepth(f.Q, D3, f.S, nn, units) : null;
       const surch = yn === null;
       const startDn = Math.max(p.invDn + (surch ? D3 : yn), outlet ? (_a = h.tailwater) != null ? _a : -Infinity : (_b = below == null ? void 0 : below.hgl) != null ? _b : -Infinity);
-      const A = full.A, R = D3 / 4, Sf = A > 0 ? Math.pow(f.Q * nn / (K(units) * A * Math.pow(R, 2 / 3)), 2) : 0;
+      const A = full.A, R2 = D3 / 4, Sf = A > 0 ? Math.pow(f.Q * nn / (K(units) * A * Math.pow(R2, 2 / 3)), 2) : 0;
       const fullFlow = surch || startDn > p.invDn + D3 + 1e-9;
       let hglDn = startDn, hglUp;
       if (fullFlow) hglUp = Math.max(hglDn + Sf * f.len, p.invUp + D3);
@@ -11630,33 +11701,33 @@ var civil = (() => {
   function cleanSewer(o, units = "ft") {
     const d = SEWER_DEFAULTS(units);
     if (!o || typeof o !== "object") return __spreadValues({}, d);
-    const pos2 = (v2, dv, max) => fin18(v2) && v2 > 0 && v2 < max ? v2 : dv;
+    const pos3 = (v2, dv, max) => fin18(v2) && v2 > 0 && v2 < max ? v2 : dv;
     const non = (v2, dv, max) => fin18(v2) && v2 >= 0 && v2 < max ? v2 : dv;
-    const pfMin = pos2(o.pfMin, d.pfMin, 100), pfMax = pos2(o.pfMax, d.pfMax, 100);
+    const pfMin = pos3(o.pfMin, d.pfMin, 100), pfMax = pos3(o.pfMax, d.pfMax, 100);
     return {
       perCap: non(o.perCap, d.perCap, 1e5),
       infil: non(o.infil, d.infil, 1e6),
       peak: o.peak === "babbitt" ? "babbitt" : "harmon",
       pfMin: Math.min(pfMin, pfMax),
       pfMax: Math.max(pfMin, pfMax),
-      n: pos2(o.n, d.n, 1),
+      n: pos3(o.n, d.n, 1),
       vMin: non(o.vMin, d.vMin, 100),
-      vMax: pos2(o.vMax, d.vMax, 100),
+      vMax: pos3(o.vMax, d.vMax, 100),
       maxFull: fin18(o.maxFull) && o.maxFull > 0 && o.maxFull <= 1 ? o.maxFull : d.maxFull
     };
   }
   function cleanSewLoad(o) {
     if (!o || typeof o !== "object") return null;
-    const pop = fin18(o.pop) && o.pop >= 0 && o.pop < 1e9 ? o.pop : 0, area2 = fin18(o.area) && o.area >= 0 && o.area < 1e9 ? o.area : 0;
-    return pop || area2 ? { pop, area: area2 } : null;
+    const pop = fin18(o.pop) && o.pop >= 0 && o.pop < 1e9 ? o.pop : 0, area5 = fin18(o.area) && o.area >= 0 && o.area < 1e9 ? o.area : 0;
+    return pop || area5 ? { pop, area: area5 } : null;
   }
   function peakingFactor(pop, sw) {
-    const P = Math.max(0, pop) / 1e3;
-    const f = !(P > 0) ? sw.pfMax : sw.peak === "babbitt" ? 5 / Math.pow(P, 0.2) : 1 + 14 / (4 + Math.sqrt(P));
+    const P4 = Math.max(0, pop) / 1e3;
+    const f = !(P4 > 0) ? sw.pfMax : sw.peak === "babbitt" ? 5 / Math.pow(P4, 0.2) : 1 + 14 / (4 + Math.sqrt(P4));
     return Math.min(sw.pfMax, Math.max(sw.pfMin, f));
   }
   var domFlow = (pop, sw, units) => units === "m" ? pop * sw.perCap / 1e3 / 86400 : pop * sw.perCap * GAL_FT3 / 86400;
-  var infFlow = (area2, sw, units) => units === "m" ? area2 * sw.infil / 1e3 : area2 * sw.infil * GAL_FT3 / 86400;
+  var infFlow = (area5, sw, units) => units === "m" ? area5 * sw.infil / 1e3 : area5 * sw.infil * GAL_FT3 / 86400;
   var diaOf2 = (p, units) => (Number(p.dia) || 0) / DIA_UNIT[units === "m" ? "m" : "ft"].perUnit;
   function sewerFlows(net, units = "ft") {
     const sw = cleanSewer(net == null ? void 0 : net.sewer, units), problems = [];
@@ -11842,25 +11913,25 @@ var civil = (() => {
   }
   function solve(water, units, opts = {}) {
     var _a, _b, _c, _d, _e, _f;
-    const W = cleanWater(water, units), K2 = si(units), S = W.settings;
+    const W = cleanWater(water, units), K3 = si(units), S = W.settings;
     const nodes = W.nodes, N = nodes.length;
     const idx = new Map(nodes.map((n, i) => [n.id, i]));
     const mult = (_a = opts.mult) != null ? _a : 1;
     const problems = [];
-    const z = nodes.map((n) => n.z == null ? 0 : n.z * K2.len);
+    const z = nodes.map((n) => n.z == null ? 0 : n.z * K3.len);
     nodes.forEach((n, i) => {
       if (n.z == null && n.kind !== "reservoir") problems.push({ code: "noelev", id: n.id });
     });
     const fixedHead = new Array(N).fill(null);
     nodes.forEach((n, i) => {
       var _a2, _b2, _c2, _d2;
-      if (n.kind === "reservoir") fixedHead[i] = (n.head == null ? (_a2 = n.z) != null ? _a2 : 0 : n.head) * K2.len;
-      else if (n.kind === "tank") fixedHead[i] = z[i] + ((_d2 = (_c2 = (_b2 = opts.levels) == null ? void 0 : _b2[n.id]) != null ? _c2 : n.level) != null ? _d2 : 0) * K2.len;
+      if (n.kind === "reservoir") fixedHead[i] = (n.head == null ? (_a2 = n.z) != null ? _a2 : 0 : n.head) * K3.len;
+      else if (n.kind === "tank") fixedHead[i] = z[i] + ((_d2 = (_c2 = (_b2 = opts.levels) == null ? void 0 : _b2[n.id]) != null ? _c2 : n.level) != null ? _d2 : 0) * K3.len;
     });
-    const dem = nodes.map((n) => n.kind === "junction" ? n.demand * mult * K2.q : 0);
+    const dem = nodes.map((n) => n.kind === "junction" ? n.demand * mult * K3.q : 0);
     for (const [id, f] of Object.entries(opts.extra || {})) {
       const i = idx.get(id);
-      if (i != null && nodes[i].kind === "junction") dem[i] += f * K2.q;
+      if (i != null && nodes[i].kind === "junction") dem[i] += f * K3.q;
     }
     const L = [];
     for (const p of W.pipes) {
@@ -11868,16 +11939,16 @@ var civil = (() => {
       const k = { id: p.id, src: p, kind: p.kind, a, b, status: p.status === "closed" ? "closed" : "open", check: p.check === true };
       if (p.kind === "pump") {
         const off = opts.pumpOn && opts.pumpOn[p.id] === false;
-        k.pc = pumpCurve((p.curve || []).map(([q, h]) => [q * K2.q, h * K2.len]));
+        k.pc = pumpCurve((p.curve || []).map(([q, h]) => [q * K3.q, h * K3.len]));
         if (!k.pc) {
           problems.push({ code: "pumpcurve", id: p.id });
           k.status = "closed";
         }
         if (off) k.status = "closed";
-        k.q0 = ((_d = (_c = p.curve) == null ? void 0 : _c[Math.min(1, (((_b = p.curve) == null ? void 0 : _b.length) || 1) - 1)]) == null ? void 0 : _d[0]) * K2.q || 1e-3;
+        k.q0 = ((_d = (_c = p.curve) == null ? void 0 : _c[Math.min(1, (((_b = p.curve) == null ? void 0 : _b.length) || 1) - 1)]) == null ? void 0 : _d[0]) * K3.q || 1e-3;
       } else {
-        const len2 = ((_e = p.length) != null ? _e : Math.hypot(nodes[a].x - nodes[b].x, nodes[a].y - nodes[b].y)) * K2.len;
-        const D3 = ((_f = p.d) != null ? _f : 0) * K2.dia;
+        const len2 = ((_e = p.length) != null ? _e : Math.hypot(nodes[a].x - nodes[b].x, nodes[a].y - nodes[b].y)) * K3.len;
+        const D3 = ((_f = p.d) != null ? _f : 0) * K3.dia;
         if (!(D3 > 0)) {
           problems.push({ code: "nodiameter", id: p.id });
           k.status = "closed";
@@ -11892,7 +11963,7 @@ var civil = (() => {
         k.m = 8 * (p.minor || 0) / (Math.PI * Math.PI * G3 * Math.pow(k.D, 4));
         k.q0 = Math.PI * k.D * k.D / 4 * 0.3;
         if (p.kind === "prv") {
-          k.hs = (nodes[b].z == null ? 0 : nodes[b].z * K2.len) + (p.setting || 0) / K2.p;
+          k.hs = (nodes[b].z == null ? 0 : nodes[b].z * K3.len) + (p.setting || 0) / K3.p;
           k.status = p.status === "closed" ? "closed" : "active";
         }
       }
@@ -11916,24 +11987,24 @@ var civil = (() => {
     for (it = 1; it <= 300; it++) {
       const fh = fixedHead.slice();
       for (const k of L) if (k.kind === "prv" && k.status === "active") fh[k.b] = k.hs;
-      const P = new Array(L.length), Y = new Array(L.length);
+      const P4 = new Array(L.length), Y = new Array(L.length);
       L.forEach((k, i) => {
         if (k.kind === "prv" && k.status === "active") {
-          P[i] = 0;
+          P4[i] = 0;
           Y[i] = 0;
           return;
         }
         const [f, g] = link(k, Q[i]);
-        P[i] = 1 / g;
+        P4[i] = 1 / g;
         Y[i] = Q[i] - f / g;
         if (k.status === "closed") {
-          P[i] = 1e-8;
+          P4[i] = 1e-8;
           Y[i] = Q[i];
         }
       });
       const adj = Array.from({ length: N }, () => []);
       L.forEach((k, i) => {
-        if (P[i] > 0 && !(k.status === "closed")) {
+        if (P4[i] > 0 && !(k.status === "closed")) {
           adj[k.a].push(k.b);
           adj[k.b].push(k.a);
         }
@@ -11966,19 +12037,19 @@ var civil = (() => {
       }
       for (let j = 0; j < M; j++) rhs[j] = -(dem[unk[j]] + extra[unk[j]]);
       L.forEach((k, i) => {
-        if (!(P[i] > 0)) return;
+        if (!(P4[i] > 0)) return;
         const ua = pos0[k.a], ub = pos0[k.b];
         if (ub >= 0) {
-          diag[ub] += P[i];
+          diag[ub] += P4[i];
           rhs[ub] += Y[i];
-          if (ua >= 0) rows[ub].push([ua, -P[i]]);
-          else if (fh[k.a] != null) rhs[ub] += P[i] * fh[k.a];
+          if (ua >= 0) rows[ub].push([ua, -P4[i]]);
+          else if (fh[k.a] != null) rhs[ub] += P4[i] * fh[k.a];
         }
         if (ua >= 0) {
-          diag[ua] += P[i];
+          diag[ua] += P4[i];
           rhs[ua] -= Y[i];
-          if (ub >= 0) rows[ua].push([ub, -P[i]]);
-          else if (fh[k.b] != null) rhs[ua] += P[i] * fh[k.b];
+          if (ub >= 0) rows[ua].push([ub, -P4[i]]);
+          else if (fh[k.b] != null) rhs[ua] += P4[i] * fh[k.b];
         }
       });
       const Hn = solveSpd(M, diag, rows, rhs, unk.map((i) => H[i]));
@@ -11990,7 +12061,7 @@ var civil = (() => {
         if (k.kind === "prv" && k.status === "active") qn = null;
         else if (!reach[k.a] && !reach[k.b]) qn = 0;
         else if (k.status === "closed") qn = 0;
-        else qn = P[i] * (H[k.a] - H[k.b]) + Y[i];
+        else qn = P4[i] * (H[k.a] - H[k.b]) + Y[i];
         if (qn != null) {
           dq += Math.abs(qn - Q[i]);
           sq += Math.abs(qn);
@@ -12067,9 +12138,9 @@ var civil = (() => {
     const outNodes = /* @__PURE__ */ new Map(), outPipes = /* @__PURE__ */ new Map();
     nodes.forEach((n, i) => {
       const connected = reach[i];
-      const head = connected ? H[i] / K2.len : null;
-      const pressure = connected && n.kind === "junction" ? (H[i] - z[i]) * K2.p : null;
-      const d = dem[i] / K2.q;
+      const head = connected ? H[i] / K3.len : null;
+      const pressure = connected && n.kind === "junction" ? (H[i] - z[i]) * K3.p : null;
+      const d = dem[i] / K3.q;
       if (n.kind === "junction") totals.demand += d;
       if (n.kind === "junction" && !connected) problems.push({ code: "isolated", id: n.id });
       outNodes.set(n.id, { head, pressure, demand: d, kind: n.kind, z: n.z });
@@ -12079,15 +12150,15 @@ var civil = (() => {
     });
     L.forEach((k, i) => {
       var _a2, _b2;
-      const q = Q[i] / K2.q;
-      let v2 = null, hl = (H[k.a] - H[k.b]) / K2.len, hl1000 = null;
+      const q = Q[i] / K3.q;
+      let v2 = null, hl = (H[k.a] - H[k.b]) / K3.len, hl1000 = null;
       if (k.kind !== "pump") {
-        v2 = Math.abs(Q[i]) / (Math.PI * k.D * k.D / 4) / K2.len;
-        hl1000 = k.kind === "pipe" ? Math.abs(hl) / (k.L / K2.len / 1e3) : null;
+        v2 = Math.abs(Q[i]) / (Math.PI * k.D * k.D / 4) / K3.len;
+        hl1000 = k.kind === "pipe" ? Math.abs(hl) / (k.L / K3.len / 1e3) : null;
         if (k.kind === "pipe" && v2 > S.vMax) problems.push({ code: "fast", id: k.id, value: v2, limit: S.vMax });
       }
       outPipes.set(k.id, { q, v: v2, hl, hl1000, status: k.status, kind: k.kind });
-      if (k.kind === "pump" && k.pc && k.status === "open" && Q[i] > 2 * (((_b2 = (_a2 = k.src.curve) == null ? void 0 : _a2[Math.min(1, k.src.curve.length - 1)]) == null ? void 0 : _b2[0]) || Infinity) * K2.q) problems.push({ code: "pumpfar", id: k.id });
+      if (k.kind === "pump" && k.pc && k.status === "open" && Q[i] > 2 * (((_b2 = (_a2 = k.src.curve) == null ? void 0 : _a2[Math.min(1, k.src.curve.length - 1)]) == null ? void 0 : _b2[0]) || Infinity) * K3.q) problems.push({ code: "pumpfar", id: k.id });
     });
     for (const n of nodes) if (n.kind === "reservoir" || n.kind === "tank") {
       let inflow = 0;
@@ -12096,8 +12167,8 @@ var civil = (() => {
         if (k.b === i) inflow += Q[j];
         if (k.a === i) inflow -= Q[j];
       });
-      outNodes.get(n.id).inflow = inflow / K2.q;
-      if (inflow < 0) totals.supplied -= inflow / K2.q;
+      outNodes.get(n.id).inflow = inflow / K3.q;
+      if (inflow < 0) totals.supplied -= inflow / K3.q;
     }
     return { ok: converged && !problems.some((p) => p.code === "noconverge"), converged, iterations: it, nodes: outNodes, pipes: outPipes, problems, totals, units };
   }
@@ -12210,24 +12281,24 @@ var civil = (() => {
   }
   function extended(water, units, { hours, step } = {}) {
     var _a;
-    const W = cleanWater(water, units), K2 = si(units), S = W.settings;
+    const W = cleanWater(water, units), K3 = si(units), S = W.settings;
     const dt = step || S.step, T = Math.round((hours != null ? hours : S.duration) * 3600 / dt);
-    const levels = {};
-    for (const n of W.nodes) if (n.kind === "tank") levels[n.id] = n.level;
+    const levels2 = {};
+    for (const n of W.nodes) if (n.kind === "tank") levels2[n.id] = n.level;
     const steps = [], problems = [];
     for (let s = 0; s <= T; s++) {
       const mult = S.pattern.length ? S.pattern[s % S.pattern.length] : 1;
       const pumpOn = {};
       for (const p of W.pipes) if (p.kind === "pump" && ((_a = p.pattern) == null ? void 0 : _a.length)) pumpOn[p.id] = p.pattern[s % p.pattern.length] > 0;
-      const r = solve(W, units, { mult, levels, pumpOn });
+      const r = solve(W, units, { mult, levels: levels2, pumpOn });
       const tanks = {};
-      for (const n of W.nodes) if (n.kind === "tank") tanks[n.id] = { level: levels[n.id], inflow: r.nodes.get(n.id).inflow };
+      for (const n of W.nodes) if (n.kind === "tank") tanks[n.id] = { level: levels2[n.id], inflow: r.nodes.get(n.id).inflow };
       steps.push({ t: s * dt, mult, nodes: r.nodes, pipes: r.pipes, tanks, ok: r.ok, problems: r.problems });
       if (s === T) break;
       for (const n of W.nodes) if (n.kind === "tank") {
-        const inflow = (r.nodes.get(n.id).inflow || 0) * K2.q;
-        const areaSI = Math.PI * Math.pow(n.diameter * K2.len, 2) / 4;
-        let lv = levels[n.id] + inflow * dt / areaSI / K2.len;
+        const inflow = (r.nodes.get(n.id).inflow || 0) * K3.q;
+        const areaSI = Math.PI * Math.pow(n.diameter * K3.len, 2) / 4;
+        let lv = levels2[n.id] + inflow * dt / areaSI / K3.len;
         if (lv > n.maxLevel) {
           problems.push({ code: "tankfull", id: n.id, t: (s + 1) * dt });
           lv = n.maxLevel;
@@ -12236,7 +12307,7 @@ var civil = (() => {
           problems.push({ code: "tankempty", id: n.id, t: (s + 1) * dt });
           lv = n.minLevel;
         }
-        levels[n.id] = lv;
+        levels2[n.id] = lv;
       }
     }
     return { steps, problems, dt };
@@ -12284,15 +12355,15 @@ var civil = (() => {
     const sec = {};
     let cur = null;
     for (const raw of src.split(/\r?\n/)) {
-      const line2 = raw.replace(/;.*$/, "").trim();
-      if (!line2) continue;
-      const m = line2.match(/^\[(\w+)\]/);
+      const line3 = raw.replace(/;.*$/, "").trim();
+      if (!line3) continue;
+      const m = line3.match(/^\[(\w+)\]/);
       if (m) {
         cur = m[1].toUpperCase();
         sec[cur] = sec[cur] || [];
         continue;
       }
-      if (cur) sec[cur].push(line2.split(/\s+/));
+      if (cur) sec[cur].push(line3.split(/\s+/));
     }
     let fileUnits = "GPM";
     for (const r of sec.OPTIONS || []) if (/^units$/i.test(r[0])) fileUnits = String(r[1] || "").toUpperCase();
@@ -12306,10 +12377,10 @@ var civil = (() => {
     const W = emptyWater(u4);
     const xy4 = /* @__PURE__ */ new Map();
     for (const r of sec.COORDINATES || []) xy4.set(r[0], [num3(r[1], 0), num3(r[2], 0)]);
-    const place2 = (id) => xy4.get(id) || [0, 0];
-    for (const r of sec.JUNCTIONS || []) W.nodes.push({ id: r[0], name: "", x: place2(r[0])[0], y: place2(r[0])[1], z: num3(r[1], 0), demand: num3(r[2], 0), kind: "junction" });
-    for (const r of sec.RESERVOIRS || []) W.nodes.push({ id: r[0], name: "", x: place2(r[0])[0], y: place2(r[0])[1], z: num3(r[1], 0), demand: 0, kind: "reservoir", head: num3(r[1], 0) });
-    for (const r of sec.TANKS || []) W.nodes.push({ id: r[0], name: "", x: place2(r[0])[0], y: place2(r[0])[1], z: num3(r[1], 0), demand: 0, kind: "tank", level: num3(r[2], 0), minLevel: num3(r[3], 0), maxLevel: num3(r[4], 1), diameter: num3(r[5], 10) });
+    const place3 = (id) => xy4.get(id) || [0, 0];
+    for (const r of sec.JUNCTIONS || []) W.nodes.push({ id: r[0], name: "", x: place3(r[0])[0], y: place3(r[0])[1], z: num3(r[1], 0), demand: num3(r[2], 0), kind: "junction" });
+    for (const r of sec.RESERVOIRS || []) W.nodes.push({ id: r[0], name: "", x: place3(r[0])[0], y: place3(r[0])[1], z: num3(r[1], 0), demand: 0, kind: "reservoir", head: num3(r[1], 0) });
+    for (const r of sec.TANKS || []) W.nodes.push({ id: r[0], name: "", x: place3(r[0])[0], y: place3(r[0])[1], z: num3(r[1], 0), demand: 0, kind: "tank", level: num3(r[2], 0), minLevel: num3(r[3], 0), maxLevel: num3(r[4], 1), diameter: num3(r[5], 10) });
     for (const r of sec.PIPES || []) {
       const st = String(r[7] || "Open").toUpperCase();
       W.pipes.push({ id: r[0], name: "", a: r[1], b: r[2], kind: "pipe", length: num3(r[3]), d: num3(r[4]), c: num3(r[5]), minor: num3(r[6], 0), status: st === "CLOSED" ? "closed" : "open", check: st === "CV" });
@@ -12395,34 +12466,34 @@ var civil = (() => {
       return this.k.length;
     }
     push(key, val) {
-      const K2 = this.k, V = this.v;
-      let i = K2.length;
-      K2.push(key);
+      const K3 = this.k, V = this.v;
+      let i = K3.length;
+      K3.push(key);
       V.push(val);
       while (i > 0) {
         const p = i - 1 >> 1;
-        if (K2[p] <= key) break;
-        K2[i] = K2[p];
+        if (K3[p] <= key) break;
+        K3[i] = K3[p];
         V[i] = V[p];
         i = p;
       }
-      K2[i] = key;
+      K3[i] = key;
       V[i] = val;
     }
     pop() {
-      const K2 = this.k, V = this.v, rv = V[0], lk = K2.pop(), lv = V.pop(), n = K2.length;
+      const K3 = this.k, V = this.v, rv = V[0], lk = K3.pop(), lv = V.pop(), n = K3.length;
       if (n) {
         let i = 0;
         for (; ; ) {
           let c = 2 * i + 1;
           if (c >= n) break;
-          if (c + 1 < n && K2[c + 1] < K2[c]) c++;
-          if (K2[c] >= lk) break;
-          K2[i] = K2[c];
+          if (c + 1 < n && K3[c + 1] < K3[c]) c++;
+          if (K3[c] >= lk) break;
+          K3[i] = K3[c];
           V[i] = V[c];
           i = c;
         }
-        K2[i] = lk;
+        K3[i] = lk;
         V[i] = lv;
       }
       return rv;
@@ -12517,10 +12588,10 @@ var civil = (() => {
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/detention.js
   var G4 = 9.80665;
-  function runoffDepth(P, cn) {
+  function runoffDepth(P4, cn) {
     if (!(cn > 0 && cn <= 100)) return 0;
     const S = 25400 / cn - 254, Ia = 0.2 * S;
-    return P > Ia ? __pow(P - Ia, 2) / (P + 0.8 * S) : 0;
+    return P4 > Ia ? __pow(P4 - Ia, 2) / (P4 + 0.8 * S) : 0;
   }
   var rainAt = (rain, t2) => {
     if (typeof rain === "number") return rain;
@@ -12531,7 +12602,7 @@ var civil = (() => {
     }
     return v2;
   };
-  function scsHydrograph({ area: area2, cn, tc, rain, duration, dt = 5, tail = null } = {}) {
+  function scsHydrograph({ area: area5, cn, tc, rain, duration, dt = 5, tail = null } = {}) {
     const n = Math.max(1, Math.round(duration / dt)), incr = [];
     let cumP = 0, cumQ = 0;
     for (let k = 0; k < n; k++) {
@@ -12540,7 +12611,7 @@ var civil = (() => {
       incr.push(q2 - cumQ);
       cumQ = q2;
     }
-    const tpH = (dt / 2 + 0.6 * tc) / 60, qp = 0.208 * (area2 / 1e6) / tpH, tpMin = tpH * 60, base = 2.67 * tpMin;
+    const tpH = (dt / 2 + 0.6 * tc) / 60, qp = 0.208 * (area5 / 1e6) / tpH, tpMin = tpH * 60, base = 2.67 * tpMin;
     const total = duration + base + (tail != null ? tail : 0), m = Math.ceil(total / dt) + 1;
     const uh = (t2) => t2 <= 0 || t2 >= base ? 0 : t2 < tpMin ? qp * t2 / tpMin : qp * (base - t2) / (base - tpMin);
     const q = new Array(m).fill(0);
@@ -12559,15 +12630,15 @@ var civil = (() => {
     }
     return { dt, q, volume: vol, depth: cumQ, peak, tPeak: tp };
   }
-  function rationalHydrograph({ c, area: area2, intensity, tc, duration, dt = 5 } = {}) {
-    const qp = c * intensity * (area2 / 1e4) / 360, D3 = Math.max(duration, tc), total = D3 + tc, m = Math.ceil(total / dt) + 1, q = [];
+  function rationalHydrograph({ c, area: area5, intensity, tc, duration, dt = 5 } = {}) {
+    const qp = c * intensity * (area5 / 1e4) / 360, D3 = Math.max(duration, tc), total = D3 + tc, m = Math.ceil(total / dt) + 1, q = [];
     for (let i = 0; i < m; i++) {
       const t2 = i * dt;
       q.push(t2 <= tc ? qp * t2 / tc : t2 <= D3 ? qp : t2 < D3 + tc ? qp * (D3 + tc - t2) / tc : 0);
     }
     let vol = 0;
     for (const v2 of q) vol += v2 * dt * 60;
-    return { dt, q, volume: vol, depth: vol / area2 * 1e3, peak: qp, tPeak: tc };
+    return { dt, q, volume: vol, depth: vol / area5 * 1e3, peak: qp, tPeak: tc };
   }
   function stageStorage(def) {
     if (def.kind === "slopes") {
@@ -12715,35 +12786,35 @@ var civil = (() => {
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/terrain-section.js
   var EPS2 = 1e-12;
-  function lineLength(line2) {
+  function lineLength(line3) {
     let L = 0;
-    for (let i = 1; i < ((line2 == null ? void 0 : line2.length) || 0); i++) L += Math.hypot(line2[i].x - line2[i - 1].x, line2[i].y - line2[i - 1].y);
+    for (let i = 1; i < ((line3 == null ? void 0 : line3.length) || 0); i++) L += Math.hypot(line3[i].x - line3[i - 1].x, line3[i].y - line3[i - 1].y);
     return L;
   }
-  function pointAt(line2, d) {
+  function pointAt(line3, d) {
     let acc = 0;
-    for (let i = 1; i < line2.length; i++) {
-      const p2 = line2[i - 1], q = line2[i], l = Math.hypot(q.x - p2.x, q.y - p2.y);
+    for (let i = 1; i < line3.length; i++) {
+      const p2 = line3[i - 1], q = line3[i], l = Math.hypot(q.x - p2.x, q.y - p2.y);
       if (l <= 0) continue;
-      if (d <= acc + l || i === line2.length - 1) {
+      if (d <= acc + l || i === line3.length - 1) {
         const u4 = Math.max(0, Math.min(1, (d - acc) / l));
         return { x: p2.x + (q.x - p2.x) * u4, y: p2.y + (q.y - p2.y) * u4, dir: Math.atan2(q.y - p2.y, q.x - p2.x) };
       }
       acc += l;
     }
-    const p = line2[0];
+    const p = line3[0];
     return { x: p.x, y: p.y, dir: 0 };
   }
-  function locateOn(line2, p) {
+  function locateOn(line3, p) {
     let best = null, acc = 0;
-    for (let i = 1; i < line2.length; i++) {
-      const a = line2[i - 1], b = line2[i], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy, l = Math.sqrt(l2);
+    for (let i = 1; i < line3.length; i++) {
+      const a = line3[i - 1], b = line3[i], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy, l = Math.sqrt(l2);
       if (l2 <= 0) continue;
       const u4 = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
-      const x = a.x + dx * u4, y = a.y + dy * u4, dist3 = Math.hypot(p.x - x, p.y - y);
-      if (!best || dist3 < best.dist - 1e-12) {
-        const cross2 = dx * (p.y - a.y) - dy * (p.x - a.x);
-        best = { d: acc + u4 * l, off: cross2 > 0 ? -dist3 : dist3, x, y, dir: Math.atan2(dy, dx), dist: dist3 };
+      const x = a.x + dx * u4, y = a.y + dy * u4, dist5 = Math.hypot(p.x - x, p.y - y);
+      if (!best || dist5 < best.dist - 1e-12) {
+        const cross3 = dx * (p.y - a.y) - dy * (p.x - a.x);
+        best = { d: acc + u4 * l, off: cross3 > 0 ? -dist5 : dist5, x, y, dir: Math.atan2(dy, dx), dist: dist5 };
       }
       acc += l;
     }
@@ -12776,8 +12847,8 @@ var civil = (() => {
     }
     return null;
   }
-  function squareAcross(line2, d, left, right) {
-    const p = pointAt(line2, d);
+  function squareAcross(line3, d, left, right) {
+    const p = pointAt(line3, d);
     const rx = Math.sin(p.dir), ry = -Math.cos(p.dir);
     return [{ x: p.x - rx * left, y: p.y - ry * left }, { x: p.x + rx * right, y: p.y + ry * right }];
   }
@@ -12826,15 +12897,15 @@ var civil = (() => {
     }
     return out;
   }
-  function cutSection(surface, line2, { origin = 0 } = {}) {
-    const length = lineLength(line2);
+  function cutSection(surface, line3, { origin = 0 } = {}) {
+    const length = lineLength(line3);
     const res = { length, origin, runs: [], breaks: 0 };
-    if (!surface || !Array.isArray(line2) || line2.length < 2 || !(length > 0)) return res;
+    if (!surface || !Array.isArray(line3) || line3.length < 2 || !(length > 0)) return res;
     const { ox, oy } = surface;
     const cand = [];
     let acc = 0;
-    for (let i = 1; i < line2.length; i++) {
-      const a = line2[i - 1], b = line2[i], l = Math.hypot(b.x - a.x, b.y - a.y);
+    for (let i = 1; i < line3.length; i++) {
+      const a = line3[i - 1], b = line3[i], l = Math.hypot(b.x - a.x, b.y - a.y);
       if (!(l > 0)) continue;
       cand.push({ d: acc, x: a.x, y: a.y, k: i === 1 ? "end" : "vertex" });
       for (const t2 of edgeParams(surface, a.x - ox, a.y - oy, b.x - ox, b.y - oy)) {
@@ -12843,7 +12914,7 @@ var civil = (() => {
       }
       acc += l;
     }
-    const last = line2[line2.length - 1];
+    const last = line3[line3.length - 1];
     cand.push({ d: length, x: last.x, y: last.y, k: "end" });
     cand.sort((u4, v2) => u4.d - v2.d);
     const tol = Math.max(1e-9 * length, 1e-12);
@@ -13265,15 +13336,15 @@ var civil = (() => {
       reg.ch.K = k / nc * reg.ch.A * Math.pow(reg.ch.A / reg.ch.P, 2 / 3);
       reg.ch.n = nc;
     }
-    const A = reg.lob.A + reg.ch.A + reg.rob.A, K2 = reg.lob.K + reg.ch.K + reg.rob.K;
+    const A = reg.lob.A + reg.ch.A + reg.rob.A, K3 = reg.lob.K + reg.ch.K + reg.rob.K;
     let alpha = 1;
     if (geo.alphaFix) alpha = geo.alphaFix;
-    else if (K2 > 0) {
+    else if (K3 > 0) {
       let s = 0;
       for (const r of [reg.lob, reg.ch, reg.rob]) if (r.A > 0) s += r.K * r.K * r.K / (r.A * r.A);
-      alpha = Math.max(1, A * A * s / (K2 * K2 * K2));
+      alpha = Math.max(1, A * A * s / (K3 * K3 * K3));
     }
-    return { A, P: reg.lob.P + reg.ch.P + reg.rob.P, T: reg.lob.T + reg.ch.T + reg.rob.T, K: K2, alpha, M1, walls, reg };
+    return { A, P: reg.lob.P + reg.ch.P + reg.rob.P, T: reg.lob.T + reg.ch.T + reg.rob.T, K: K3, alpha, M1, walls, reg };
   }
   function brent(f, a, b, tol = TOL, maxIter = 200) {
     let fa = f(a), fb = f(b);
@@ -13854,7 +13925,7 @@ var civil = (() => {
     };
     const hasLevee = model.sections.some((s) => s.levees);
     const keyed = /* @__PURE__ */ new Map();
-    const cross2 = (a, b) => {
+    const cross3 = (a, b) => {
       const k = a < b ? a + "," + b : b + "," + a;
       if (keyed.has(k)) return keyed.get(k);
       const da2 = dOf(a), db = dOf(b), u4 = da2 / (da2 - db);
@@ -13877,14 +13948,14 @@ var civil = (() => {
       if (d.some((x) => x === null)) continue;
       out.triangles++;
       if (d.every((x) => x <= 0)) continue;
-      const piece = [], line2 = [];
+      const piece = [], line3 = [];
       for (let i = 0; i < 3; i++) {
         const a = v2[i], b = v2[(i + 1) % 3], da2 = d[i], db = d[(i + 1) % 3];
         if (da2 > 0) piece.push({ x: X[a] + ox, y: Y[a] + oy });
         if (da2 > 0 !== db > 0) {
-          const p = cross2(a, b);
+          const p = cross3(a, b);
           piece.push({ x: p.x, y: p.y });
-          line2.push(p);
+          line3.push(p);
         }
         if (da2 > out.maxDepth) out.maxDepth = da2;
       }
@@ -13897,7 +13968,7 @@ var civil = (() => {
         }
         out.area += Math.abs(a2) / 2;
       }
-      if (line2.length === 2) out.edges.push([line2[0], line2[1]]);
+      if (line3.length === 2) out.edges.push([line3[0], line3[1]]);
     }
     out.outline = chain2(out.edges);
     out.edges = out.edges.map(([p, q]) => [{ x: p.x, y: p.y }, { x: q.x, y: q.y }]);
@@ -13939,12 +14010,12 @@ var civil = (() => {
   var LEVELS = 200;
   function table(geo, units) {
     const lo = geo.minZ, depth = Math.max(geo.maxZ - geo.minZ, 1e-3), h0 = lo + 5e-3 * depth, hi = geo.maxZ + depth;
-    const h = [], A = [], K2 = [];
+    const h = [], A = [], K3 = [];
     for (let i = 0; i <= LEVELS; i++) {
       const w = h0 + (hi - h0) * __pow(i / LEVELS, 2), r = hydraulics(geo, w, units);
       h.push(w);
       A.push(r.A);
-      K2.push(r.K);
+      K3.push(r.K);
     }
     const at = (arr, w) => {
       if (w <= h0) {
@@ -13959,7 +14030,7 @@ var civil = (() => {
       const j = w < h[i] ? i - 1 : w > h[i + 1] ? i + 1 : i, k = Math.max(0, Math.min(LEVELS - 1, j));
       return arr[k] + (w - h[k]) / (h[k + 1] - h[k]) * (arr[k + 1] - arr[k]);
     };
-    return { lo, h0, A: (w) => at(A, w), K: (w) => at(K2, w) };
+    return { lo, h0, A: (w) => at(A, w), K: (w) => at(K3, w) };
   }
   var linear = (series, t2, key) => {
     if (!series.length) return 0;
@@ -14326,9 +14397,9 @@ var civil = (() => {
       return alternatingBlock((m) => idf(m, { idf: idf2 }), duration, step).map((q) => [q.t, q.i]);
     },
     /** The water of a river at a flow, section by section, with a culvert or a bridge in it, and the flood on the ground. */
-    river({ key, line: line2, q, slope, regime = "sub", opts, structures = [], flood = null }) {
+    river({ key, line: line3, q, slope, regime = "sub", opts, structures = [], flood = null }) {
       var _a;
-      const s = grounds.get(key), centre = line2.map(xy2), model = newRiver({ units: U, centreline: centre });
+      const s = grounds.get(key), centre = line3.map(xy2), model = newRiver({ units: U, centreline: centre });
       model.sections = sectionsAlong(s, centre, opts);
       if (model.sections.length < 2) return { ok: false, problems: [t("sx.su957.issue.fewsections")] };
       setReachLengths(model);
@@ -14337,7 +14408,7 @@ var civil = (() => {
       model.profiles = [{ name: "Q", q, changes: [], down: { type: "normal", slope }, up: { type: "normal", slope } }];
       const r = model.structures.length ? solveStructures(model) : solve2(model);
       if (!r.profiles.length) return { ok: false, problems: says("sx.su957.issue.", r.issues) };
-      const P = r.profiles[0], rows = P.rows, ext = floodExtent(s, model, rows), secs = ordered(model);
+      const P4 = r.profiles[0], rows = P4.rows, ext = floodExtent(s, model, rows), secs = ordered(model);
       let wave = null;
       if (flood) {
         let u4 = null;
@@ -14356,7 +14427,7 @@ var civil = (() => {
         wet: ext.wet.map((w) => w.map((p) => [p.x, p.y])),
         area: ext.area,
         maxDepth: ext.maxDepth,
-        structures: (P.structures || []).map((g) => ({ rs: g.rs, kind: g.kind, tw: g.tw, hw: g.hwWse, control: g.control, q: g.q, over: g.qRoad || 0, notes: (g.flags || []).map((c) => t("river.st.flag." + c)) })),
+        structures: (P4.structures || []).map((g) => ({ rs: g.rs, kind: g.kind, tw: g.tw, hw: g.hwWse, control: g.control, q: g.q, over: g.qRoad || 0, notes: (g.flags || []).map((c) => t("river.st.flag." + c)) })),
         notes: [...says("sx.su957.issue.", r.issues), ...Object.entries(notes).map(([c, n]) => t("sx.su957.flag." + c, { n }))],
         wave
       };
@@ -14373,10 +14444,10 @@ var civil = (() => {
     const legs = [], errors = [];
     let closingAngle = null;
     String(text != null ? text : "").split(/\r?\n/).slice(0, 2e3).forEach((raw, i) => {
-      const line2 = raw.replace(/\b(?:feet|foot|ft|meters?|metres?)\b\.?/gi, " ").replace(/[;,]/g, " ").trim();
-      if (!line2 || line2.startsWith("#")) return;
+      const line3 = raw.replace(/\b(?:feet|foot|ft|meters?|metres?)\b\.?/gi, " ").replace(/[;,]/g, " ").trim();
+      if (!line3 || line3.startsWith("#")) return;
       const n = i + 1;
-      const cl = /^close\s+(.+)$/i.exec(line2);
+      const cl = /^close\s+(.+)$/i.exec(line3);
       if (cl) {
         if (mode !== "angles") {
           errors.push({ line: n, msg: t("tv.err.closebearing") });
@@ -14392,7 +14463,7 @@ var civil = (() => {
       }
       let ang, rest;
       if (mode === "bearings") {
-        const m = /^(.*?[EW]|AZ(?:IMUTH)?\s*\S+)\s+(.+)$/i.exec(line2);
+        const m = /^(.*?[EW]|AZ(?:IMUTH)?\s*\S+)\s+(.+)$/i.exec(line3);
         if (!m) {
           errors.push({ line: n, msg: t("tv.err.read") });
           return;
@@ -14404,7 +14475,7 @@ var civil = (() => {
           return;
         }
       } else {
-        const tok = line2.split(/\s+/);
+        const tok = line3.split(/\s+/);
         const three = tok.length >= 4 && tok.slice(0, 3).every((x) => /^\d+(?:\.\d+)?$/.test(x)) ? 3 : 1;
         ang = parseAngle(tok.slice(0, three).join(" "));
         rest = tok.slice(three).join(" ");
@@ -14453,7 +14524,7 @@ var civil = (() => {
       st.push({ name: legs[i].name || "", x, y, dir: dirs[i], dist: legs[i].dist, run: length });
     }
     const end = close === "loop" ? start : close;
-    const dx = x - end.x, dy = y - end.y, dist3 = Math.hypot(dx, dy);
+    const dx = x - end.x, dy = y - end.y, dist5 = Math.hypot(dx, dy);
     for (const s of st) {
       s.cx = -dx * (s.run / length);
       s.cy = -dy * (s.run / length);
@@ -14461,7 +14532,7 @@ var civil = (() => {
       s.ay = s.y + s.cy;
     }
     if (n < 2) problems.push(t("tv.few"));
-    return { stations: st, angular, linear: { dx, dy, dist: dist3, dir: Math.atan2(dy, dx) }, length, precision: dist3 > 1e-12 ? length / dist3 : Infinity, problems, start, close };
+    return { stations: st, angular, linear: { dx, dy, dist: dist5, dir: Math.atan2(dy, dx) }, length, precision: dist5 > 1e-12 ? length / dist5 : Infinity, problems, start, close };
   }
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/collector.js
@@ -14478,33 +14549,33 @@ var civil = (() => {
   function parseRW5(text, o) {
     const setups = [], points = {}, problems = [];
     let cur = null, hi = 0, hr = 0, units = o.angle || "deg";
-    const field = (parts, key) => {
-      const p = parts.find((x) => x.startsWith(key));
+    const field = (parts2, key) => {
+      const p = parts2.find((x) => x.startsWith(key));
       return p === void 0 ? null : p.slice(key.length).trim();
     };
-    const coord = (parts) => {
+    const coord = (parts2) => {
       var _a, _b, _c;
-      return { n: num5((_a = field(parts, "N ")) != null ? _a : field(parts, "N")), e: num5((_b = field(parts, "E ")) != null ? _b : field(parts, "E")), z: num5((_c = field(parts, "EL")) != null ? _c : "NaN") };
+      return { n: num5((_a = field(parts2, "N ")) != null ? _a : field(parts2, "N")), e: num5((_b = field(parts2, "E ")) != null ? _b : field(parts2, "E")), z: num5((_c = field(parts2, "EL")) != null ? _c : "NaN") };
     };
-    text.split(/\r?\n/).forEach((line2, i) => {
-      const l = line2.trim();
+    text.split(/\r?\n/).forEach((line3, i) => {
+      const l = line3.trim();
       if (!l || l.startsWith("--")) return;
-      const parts = l.split(","), tag = parts[0].toUpperCase();
+      const parts2 = l.split(","), tag = parts2[0].toUpperCase();
       if (tag === "MO") {
-        const au = field(parts, "AU");
+        const au = field(parts2, "AU");
         if (au === "1") units = "gon";
-        else if (!o.angle && field(parts, "AD") === "0") units = "dms";
+        else if (!o.angle && field(parts2, "AD") === "0") units = "dms";
         return;
       }
       if (tag === "SP") {
-        const c = coord(parts);
-        const code = (parts.find((x) => x.startsWith("--")) || "").slice(2);
-        const id = field(parts, "PN");
+        const c = coord(parts2);
+        const code = (parts2.find((x) => x.startsWith("--")) || "").slice(2);
+        const id = field(parts2, "PN");
         if (id !== null && Number.isFinite(c.n) && Number.isFinite(c.e)) points[id] = __spreadProps(__spreadValues({}, c), { code });
         return;
       }
       if (tag === "OC") {
-        const id = field(parts, "OP"), c = coord(parts);
+        const id = field(parts2, "OP"), c = coord(parts2);
         cur = { station: id, hi, coords: Number.isFinite(c.n) ? c : points[id] || null, backsight: null, shots: [] };
         if (cur.coords && id) points[id] = points[id] || __spreadValues({}, cur.coords);
         setups.push(cur);
@@ -14515,12 +14586,12 @@ var civil = (() => {
           problems.push({ code: "col.order", line: i + 1 });
           return;
         }
-        const a = num5(field(parts, "BS"));
-        cur.backsight = { id: field(parts, "BP"), hz: Number.isFinite(a) ? toRad(a, units) : 0 };
+        const a = num5(field(parts2, "BS"));
+        cur.backsight = { id: field(parts2, "BP"), hz: Number.isFinite(a) ? toRad(a, units) : 0 };
         return;
       }
       if (tag === "LS") {
-        const h1 = num5(field(parts, "HI")), h2 = num5(field(parts, "HR"));
+        const h1 = num5(field(parts2, "HI")), h2 = num5(field(parts2, "HR"));
         if (Number.isFinite(h1)) {
           hi = h1;
           if (cur) cur.hi = h1;
@@ -14533,12 +14604,12 @@ var civil = (() => {
           problems.push({ code: "col.order", line: i + 1 });
           return;
         }
-        const hz = num5(field(parts, "AR")), vz = num5(field(parts, "ZE")), sd = num5(field(parts, "SD"));
+        const hz = num5(field(parts2, "AR")), vz = num5(field(parts2, "ZE")), sd = num5(field(parts2, "SD"));
         if (![hz, vz, sd].every(Number.isFinite)) {
           problems.push({ code: "col.shot", line: i + 1 });
           return;
         }
-        cur.shots.push({ id: field(parts, "FP"), hz: toRad(hz, units), vz: toRad(vz, units), sd, hr, code: (parts.find((x) => x.startsWith("--")) || "").slice(2) });
+        cur.shots.push({ id: field(parts2, "FP"), hz: toRad(hz, units), vz: toRad(vz, units), sd, hr, code: (parts2.find((x) => x.startsWith("--")) || "").slice(2) });
         return;
       }
       if (["JB", "GPS", "TR", "TP"].includes(tag)) return;
@@ -14575,8 +14646,8 @@ var civil = (() => {
           return { v: NaN, k: "?" };
       }
     };
-    text.split(/\r?\n/).forEach((line2, i) => {
-      const l = line2.trim().replace(/^\*/, "");
+    text.split(/\r?\n/).forEach((line3, i) => {
+      const l = line3.trim().replace(/^\*/, "");
       if (!l) return;
       const W = {};
       for (const w of l.split(/\s+/)) {
@@ -14684,8 +14755,8 @@ var civil = (() => {
   function parseCSV(text, o) {
     const setups = [], points = {}, problems = [];
     let cur = null;
-    text.split(/\r?\n/).forEach((line2, i) => {
-      const l = line2.trim();
+    text.split(/\r?\n/).forEach((line3, i) => {
+      const l = line3.trim();
       if (!l || l.startsWith("#")) return;
       const c = l.split(",").map((x) => x.trim());
       if (/^(station|stn)$/i.test(c[0])) return;
@@ -14871,7 +14942,7 @@ var civil = (() => {
     const nP = 2 * free.length, nu = nP + sets.length;
     const dirTo = (a, b) => Math.atan2(pts[b].y - pts[a].y, pts[b].x - pts[a].x);
     const az = (a, b) => Math.atan2(pts[b].x - pts[a].x, pts[b].y - pts[a].y);
-    const dist3 = (a, b) => Math.hypot(pts[b].x - pts[a].x, pts[b].y - pts[a].y);
+    const dist5 = (a, b) => Math.hypot(pts[b].x - pts[a].x, pts[b].y - pts[a].y);
     const part = (rows, id, dx, dy) => {
       const c = col.get(id);
       if (c !== void 0) {
@@ -14891,7 +14962,7 @@ var civil = (() => {
       const rows = [];
       switch (o.type) {
         case "dist": {
-          const d = dist3(o.from, o.to), ux = (pts[o.to].x - pts[o.from].x) / d, uy = (pts[o.to].y - pts[o.from].y) / d;
+          const d = dist5(o.from, o.to), ux = (pts[o.to].x - pts[o.from].x) / d, uy = (pts[o.to].y - pts[o.from].y) / d;
           part(rows, o.from, -ux, -uy);
           part(rows, o.to, ux, uy);
           return { l: o.value - d, rows, sd: o.sd };
@@ -14900,7 +14971,7 @@ var civil = (() => {
         case "dir":
         case "angle": {
           const aOf = (a, b) => {
-            const d = dist3(a, b), dx = pts[b].x - pts[a].x, dy = pts[b].y - pts[a].y;
+            const d = dist5(a, b), dx = pts[b].x - pts[a].x, dy = pts[b].y - pts[a].y;
             return { ex: dy / (d * d), ey: -dx / (d * d) };
           };
           const addAz = (a, b, sgn) => {
@@ -14940,7 +15011,7 @@ var civil = (() => {
           return null;
       }
     };
-    const build = () => {
+    const build2 = () => {
       const E2 = [];
       obs.forEach((o, k) => {
         const r = eq(o);
@@ -14954,7 +15025,7 @@ var civil = (() => {
     };
     let converged = false, it = 0, E = [], Ninv = null;
     for (; it < iterations; it++) {
-      E = build();
+      E = build2();
       if (E.length < nu) {
         problems.push({ code: "adj.underdetermined", observations: E.length, unknowns: nu });
         break;
@@ -14986,7 +15057,7 @@ var civil = (() => {
       }
     }
     if (!Ninv) return { points: pts, obs, problems, converged: false, dof: 0 };
-    E = build();
+    E = build2();
     const dof = E.length - nu;
     const vtpv = E.reduce((s, e) => s + e.w * e.l * e.l, 0);
     const sigma0 = dof > 0 ? Math.sqrt(vtpv / dof) : NaN;
@@ -15140,9 +15211,9 @@ var civil = (() => {
   }
   function against(q, x, y) {
     const u4 = Math.max(0, Math.min(1, ((x - q.a.x) * q.dx + (y - q.a.y) * q.dy) / (q.len * q.len)));
-    const dist3 = Math.hypot(x - (q.a.x + q.dx * u4), y - (q.a.y + q.dy * u4));
-    const cross2 = (x - q.a.x) * q.dy - (y - q.a.y) * q.dx;
-    return { u: u4, at: u4 * q.len, dist: dist3, off: cross2 < 0 ? -dist3 : dist3 };
+    const dist5 = Math.hypot(x - (q.a.x + q.dx * u4), y - (q.a.y + q.dy * u4));
+    const cross3 = (x - q.a.x) * q.dy - (y - q.a.y) * q.dx;
+    return { u: u4, at: u4 * q.len, dist: dist5, off: cross3 < 0 ? -dist5 : dist5 };
   }
   var invertAt = (p, u4) => fin20(p.invUp) && fin20(p.invDn) ? p.invUp + (p.invDn - p.invUp) * u4 : null;
   function checkDrain(net, points, { reach, endReach, tolInv, tolH, tolFall }) {
@@ -15228,7 +15299,7 @@ var civil = (() => {
   var fin23 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
   var finPt = (p) => !!p && fin23(p.x) && fin23(p.y);
   var scaleOf = (...v2) => Math.max(1, ...v2.map(Math.abs));
-  var polar = (from, theta, dist3) => ({ x: from.x + Math.cos(theta) * dist3, y: from.y + Math.sin(theta) * dist3 });
+  var polar = (from, theta, dist5) => ({ x: from.x + Math.cos(theta) * dist5, y: from.y + Math.sin(theta) * dist5 });
   function turned(backTheta, angleDeg, side = "right") {
     const a = angleDeg * Math.PI / 180;
     return backTheta + (side === "left" ? a : -a);
@@ -15236,10 +15307,10 @@ var civil = (() => {
   function bearingBearing(p1, t1, p2, t2) {
     if (!finPt(p1) || !finPt(p2) || !fin23(t1) || !fin23(t2)) return { ok: false, why: "input" };
     const d1 = { x: Math.cos(t1), y: Math.sin(t1) }, d2 = { x: Math.cos(t2), y: Math.sin(t2) };
-    const cross2 = d1.x * d2.y - d1.y * d2.x;
-    if (Math.abs(cross2) < PARALLEL) return { ok: false, why: "parallel" };
+    const cross3 = d1.x * d2.y - d1.y * d2.x;
+    if (Math.abs(cross3) < PARALLEL) return { ok: false, why: "parallel" };
     const w = { x: p2.x - p1.x, y: p2.y - p1.y };
-    const a = (w.x * d2.y - w.y * d2.x) / cross2, b = (w.x * d1.y - w.y * d1.x) / cross2;
+    const a = (w.x * d2.y - w.y * d2.x) / cross3, b = (w.x * d1.y - w.y * d1.x) / cross3;
     return { ok: true, points: [{ x: p1.x + d1.x * a, y: p1.y + d1.y * a, a, b }] };
   }
   function distanceDistance(p1, r1, p2, r2) {
@@ -15251,9 +15322,9 @@ var civil = (() => {
     const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
     const h = Math.sqrt(Math.max(0, r1 * r1 - a * a));
     const mx = p1.x + dx * a / d, my = p1.y + dy * a / d;
-    const L = { x: mx - dy * h / d, y: my + dx * h / d }, R = { x: mx + dy * h / d, y: my - dx * h / d };
+    const L = { x: mx - dy * h / d, y: my + dx * h / d }, R2 = { x: mx + dy * h / d, y: my - dx * h / d };
     if (h < tol) return { ok: true, points: [L], tangent: true };
-    return { ok: true, points: [L, R] };
+    return { ok: true, points: [L, R2] };
   }
   function bearingDistance(p1, t1, p2, r2) {
     if (!finPt(p1) || !finPt(p2) || !fin23(t1) || !fin23(r2) || r2 < 0) return { ok: false, why: "input" };
@@ -15359,12 +15430,12 @@ var civil = (() => {
     }
     return x;
   }
-  function makeIndex(P, bounds) {
+  function makeIndex(P4, bounds) {
     const w = Math.max(bounds.maxX - bounds.minX, 1e-9), h = Math.max(bounds.maxY - bounds.minY, 1e-9);
-    const cell = Math.max(Math.sqrt(w * h / Math.max(P.length, 1)) * 1.5, Math.max(w, h) / 2e3, 1e-9);
+    const cell = Math.max(Math.sqrt(w * h / Math.max(P4.length, 1)) * 1.5, Math.max(w, h) / 2e3, 1e-9);
     const cols = Math.floor(w / cell) + 1, rows = Math.floor(h / cell) + 1;
     const bins = /* @__PURE__ */ new Map();
-    P.forEach((p, i) => {
+    P4.forEach((p, i) => {
       const k = Math.floor((p.y - bounds.minY) / cell) * cols + Math.floor((p.x - bounds.minX) / cell);
       (bins.get(k) || bins.set(k, []).get(k)).push(i);
     });
@@ -15383,68 +15454,68 @@ var civil = (() => {
           }
         }
         if (found.length >= k) {
-          const d = found.map((q) => Math.hypot(P[q].x - x, P[q].y - y)).sort((a, b) => a - b);
+          const d = found.map((q) => Math.hypot(P4[q].x - x, P4[q].y - y)).sort((a, b) => a - b);
           if (d[k - 1] <= ring * cell || ring > Math.max(cols, rows)) break;
         } else if (ring > Math.max(cols, rows)) break;
       }
-      const sorted2 = found.map((q) => ({ q, d: Math.hypot(P[q].x - x, P[q].y - y) })).sort((a, b) => a.d - b.d).slice(0, k);
+      const sorted2 = found.map((q) => ({ q, d: Math.hypot(P4[q].x - x, P4[q].y - y) })).sort((a, b) => a.d - b.d).slice(0, k);
       return sorted2;
     }
     return { nearest, cell };
   }
-  function est_idw(P, ix, o) {
-    const k = Math.min(P.length, o.neighbours || 16), pw = finite2(o.power) && o.power > 0 ? o.power : 2;
+  function est_idw(P4, ix, o) {
+    const k = Math.min(P4.length, o.neighbours || 16), pw = finite2(o.power) && o.power > 0 ? o.power : 2;
     return (x, y) => {
       let sw = 0, sz = 0;
       for (const { q, d } of ix.nearest(x, y, k)) {
-        if (d < 1e-12) return P[q].z;
+        if (d < 1e-12) return P4[q].z;
         const w = 1 / __pow(d, pw);
         sw += w;
-        sz += w * P[q].z;
+        sz += w * P4[q].z;
       }
       return sz / sw;
     };
   }
-  function est_nearest(P, ix) {
-    return (x, y) => P[ix.nearest(x, y, 1)[0].q].z;
+  function est_nearest(P4, ix) {
+    return (x, y) => P4[ix.nearest(x, y, 1)[0].q].z;
   }
-  function est_movavg(P, ix, o, meanSpacing) {
-    const R = o.radius > 0 ? o.radius : 2.5 * meanSpacing;
+  function est_movavg(P4, ix, o, meanSpacing) {
+    const R2 = o.radius > 0 ? o.radius : 2.5 * meanSpacing;
     return (x, y) => {
-      const near = ix.nearest(x, y, Math.min(P.length, 64));
+      const near = ix.nearest(x, y, Math.min(P4.length, 64));
       let n = 0, s = 0;
-      for (const { q, d } of near) if (d <= R) {
+      for (const { q, d } of near) if (d <= R2) {
         n++;
-        s += P[q].z;
+        s += P4[q].z;
       }
-      return n ? s / n : P[near[0].q].z;
+      return n ? s / n : P4[near[0].q].z;
     };
   }
-  function est_shepard(P, ix, o) {
-    const k = Math.min(P.length, o.neighbours || 12);
+  function est_shepard(P4, ix, o) {
+    const k = Math.min(P4.length, o.neighbours || 12);
     return (x, y) => {
-      const near = ix.nearest(x, y, Math.min(P.length, k + 1));
-      const R = near[near.length - 1].d * 1.0000001;
+      const near = ix.nearest(x, y, Math.min(P4.length, k + 1));
+      const R2 = near[near.length - 1].d * 1.0000001;
       let sw = 0, sz = 0;
       for (const { q, d } of near) {
-        if (d < 1e-12) return P[q].z;
-        if (d >= R) continue;
-        const w = __pow((R - d) / (R * d), 2);
+        if (d < 1e-12) return P4[q].z;
+        if (d >= R2) continue;
+        const w = __pow((R2 - d) / (R2 * d), 2);
         sw += w;
-        sz += w * P[q].z;
+        sz += w * P4[q].z;
       }
-      return sw ? sz / sw : P[near[0].q].z;
+      return sw ? sz / sw : P4[near[0].q].z;
     };
   }
-  function est_polyreg(P, ix, o) {
+  function est_polyreg(P4, ix, o) {
     const order2 = Math.min(3, Math.max(1, Math.round(o.order || 1)));
     const terms = [];
     for (let a = 0; a <= order2; a++) for (let b = 0; a + b <= order2; b++) terms.push([a, b]);
     const m = terms.length;
-    if (P.length < m) return null;
+    if (P4.length < m) return null;
     const basis = (x, y) => terms.map(([a, b]) => __pow(x, a) * __pow(y, b));
     const A = Array.from({ length: m }, () => new Array(m).fill(0)), r = new Array(m).fill(0);
-    for (const p of P) {
+    for (const p of P4) {
       const f = basis(p.x, p.y);
       for (let i = 0; i < m; i++) {
         r[i] += f[i] * p.z;
@@ -15459,34 +15530,34 @@ var civil = (() => {
       return s;
     } : null;
   }
-  function est_localpoly(P, ix, o) {
-    const k = Math.min(P.length, o.neighbours || 16);
+  function est_localpoly(P4, ix, o) {
+    const k = Math.min(P4.length, o.neighbours || 16);
     return (x, y) => {
       const near = ix.nearest(x, y, k);
-      if (near[0].d < 1e-12) return P[near[0].q].z;
+      if (near[0].d < 1e-12) return P4[near[0].q].z;
       const h = near[near.length - 1].d * 1.0000001, quad = near.length >= 8;
       const terms = quad ? [[0, 0], [1, 0], [0, 1], [2, 0], [1, 1], [0, 2]] : [[0, 0], [1, 0], [0, 1]], m = terms.length;
-      if (near.length < m) return P[near[0].q].z;
+      if (near.length < m) return P4[near[0].q].z;
       const A = Array.from({ length: m }, () => new Array(m).fill(0)), r = new Array(m).fill(0);
       for (const { q, d } of near) {
-        const w = __pow(1 - __pow(d / h, 2), 2) + 1e-6, dx = P[q].x - x, dy = P[q].y - y;
+        const w = __pow(1 - __pow(d / h, 2), 2) + 1e-6, dx = P4[q].x - x, dy = P4[q].y - y;
         const f = terms.map(([a, b]) => __pow(dx, a) * __pow(dy, b));
         for (let i = 0; i < m; i++) {
-          r[i] += w * f[i] * P[q].z;
+          r[i] += w * f[i] * P4[q].z;
           for (let j = 0; j < m; j++) A[i][j] += w * f[i] * f[j];
         }
       }
       for (let i = 0; i < m; i++) A[i][i] += 1e-9 * (A[i][i] || 1);
       const c = solve3(A, r);
-      return c ? c[0] : P[near[0].q].z;
+      return c ? c[0] : P4[near[0].q].z;
     };
   }
-  function est_rbf(P, ix, o, spacing, notes) {
-    let S = P;
-    if (P.length > 1500) {
-      const st = P.length / 1500;
-      S = Array.from({ length: 1500 }, (_, i) => P[Math.floor(i * st)]);
-      notes.push({ code: "rbf.thinned", used: S.length, of: P.length });
+  function est_rbf(P4, ix, o, spacing, notes) {
+    let S = P4;
+    if (P4.length > 1500) {
+      const st = P4.length / 1500;
+      S = Array.from({ length: 1500 }, (_, i) => P4[Math.floor(i * st)]);
+      notes.push({ code: "rbf.thinned", used: S.length, of: P4.length });
     }
     const n = S.length, c2 = __pow(o.radius > 0 ? o.radius : spacing, 2);
     const phi = (d2) => Math.sqrt(d2 + c2);
@@ -15506,8 +15577,8 @@ var civil = (() => {
       return s;
     };
   }
-  function fitVariogram(P) {
-    const S = P.length > 400 ? Array.from({ length: 400 }, (_, i) => P[Math.floor(i * P.length / 400)]) : P;
+  function fitVariogram(P4) {
+    const S = P4.length > 400 ? Array.from({ length: 400 }, (_, i) => P4[Math.floor(i * P4.length / 400)]) : P4;
     const pairs = [];
     let maxD = 0;
     for (let i = 0; i < S.length; i++) for (let j = i + 1; j < S.length; j++) {
@@ -15544,25 +15615,25 @@ var civil = (() => {
     }
     return { range: best.range, sill: best.sill, nugget: 0 };
   }
-  function est_kriging(P, ix, o, spacing, notes) {
-    const v2 = fitVariogram(P), k = Math.min(P.length, o.neighbours || 16);
+  function est_kriging(P4, ix, o, spacing, notes) {
+    const v2 = fitVariogram(P4), k = Math.min(P4.length, o.neighbours || 16);
     notes.push({ code: "kriging.variogram", range: v2.range, sill: v2.sill });
     const gam = (h) => h <= 0 ? 0 : h >= v2.range ? v2.sill + v2.nugget : v2.nugget + v2.sill * (1.5 * h / v2.range - 0.5 * __pow(h / v2.range, 3));
     return (x, y) => {
       const near = ix.nearest(x, y, k);
-      if (near[0].d < 1e-12) return { z: P[near[0].q].z, sigma: 0 };
+      if (near[0].d < 1e-12) return { z: P4[near[0].q].z, sigma: 0 };
       const n = near.length, A = Array.from({ length: n + 1 }, () => new Array(n + 1).fill(1)), b = new Array(n + 1).fill(1);
       for (let i = 0; i < n; i++) {
-        for (let j = 0; j < n; j++) A[i][j] = gam(Math.hypot(P[near[i].q].x - P[near[j].q].x, P[near[i].q].y - P[near[j].q].y));
+        for (let j = 0; j < n; j++) A[i][j] = gam(Math.hypot(P4[near[i].q].x - P4[near[j].q].x, P4[near[i].q].y - P4[near[j].q].y));
         A[i][i] = 0;
         b[i] = gam(near[i].d);
       }
       A[n][n] = 0;
       const w = solve3(A, b);
-      if (!w) return { z: P[near[0].q].z, sigma: NaN };
+      if (!w) return { z: P4[near[0].q].z, sigma: NaN };
       let z = 0, s2 = w[n];
       for (let i = 0; i < n; i++) {
-        z += w[i] * P[near[i].q].z;
+        z += w[i] * P4[near[i].q].z;
         s2 += w[i] * b[i];
       }
       return { z, sigma: Math.sqrt(Math.max(s2, 0)) };
@@ -15588,21 +15659,21 @@ var civil = (() => {
     return { sill: den ? num6 / den : 0, n };
   }
   var evenly = (A, m) => A.length > m ? Array.from({ length: m }, (_, i) => A[Math.floor(i * A.length / m)]) : A;
-  function est_cokriging(P, ix, o, spacing, notes, bounds) {
+  function est_cokriging(P4, ix, o, spacing, notes, bounds) {
     const S2 = o.second || [], B2 = o.both || [];
     if (!o.model && (S2.length < 8 || B2.length < 8)) {
       notes.push({ code: "cokriging.none", n: S2.length, both: B2.length });
-      return est_kriging(P, ix, o, spacing, notes);
+      return est_kriging(P4, ix, o, spacing, notes);
     }
     const fixed2 = o.model || null;
-    const v1 = fixed2 ? { range: fixed2.range, sill: fixed2.b11 } : fitVariogram(P), range = v1.range, b11 = v1.sill;
+    const v1 = fixed2 ? { range: fixed2.range, sill: fixed2.b11 } : fitVariogram(P4), range = v1.range, b11 = v1.sill;
     let b22, rho, b12;
     if (fixed2) {
       b22 = fixed2.b22;
       rho = fixed2.rho;
       b12 = rho * Math.sqrt(b11 * b22);
     } else {
-      const sample = evenly(S2, 400), cross2 = evenly(B2, 400);
+      const sample = evenly(S2, 400), cross3 = evenly(B2, 400);
       let maxD = 0;
       const pv = [], pc = [];
       for (let i = 0; i < sample.length; i++) for (let j = i + 1; j < sample.length; j++) {
@@ -15610,10 +15681,10 @@ var civil = (() => {
         maxD = Math.max(maxD, d);
         pv.push([d, 0.5 * __pow(sample[i].v - sample[j].v, 2)]);
       }
-      for (let i = 0; i < cross2.length; i++) for (let j = i + 1; j < cross2.length; j++) {
-        const d = Math.hypot(cross2[i].x - cross2[j].x, cross2[i].y - cross2[j].y);
+      for (let i = 0; i < cross3.length; i++) for (let j = i + 1; j < cross3.length; j++) {
+        const d = Math.hypot(cross3[i].x - cross3[j].x, cross3[i].y - cross3[j].y);
         maxD = Math.max(maxD, d);
-        pc.push([d, 0.5 * (cross2[i].z - cross2[j].z) * (cross2[i].v - cross2[j].v)]);
+        pc.push([d, 0.5 * (cross3[i].z - cross3[j].z) * (cross3[i].v - cross3[j].v)]);
       }
       const lim = Math.max(maxD / 2, range / 2);
       b22 = Math.max(sillOf(pv, range, lim).sill, 1e-12);
@@ -15623,7 +15694,7 @@ var civil = (() => {
     }
     notes.push({ code: "cokriging.model", range, rho, n2: S2.length, both: B2.length });
     const shape = (h) => h >= range ? 0 : 1 - (1.5 * h / range - 0.5 * __pow(h / range, 3));
-    const k1 = Math.min(P.length, o.neighbours || 16), k2 = Math.min(S2.length, o.neighbours || 16);
+    const k1 = Math.min(P4.length, o.neighbours || 16), k2 = Math.min(S2.length, o.neighbours || 16);
     let minX = bounds.minX, minY = bounds.minY, maxX = bounds.maxX, maxY = bounds.maxY;
     for (const q of S2) {
       minX = Math.min(minX, q.x);
@@ -15634,10 +15705,10 @@ var civil = (() => {
     const ix2 = makeIndex(S2, { minX, minY, maxX, maxY });
     return (x, y) => {
       const n1 = ix.nearest(x, y, k1);
-      if (n1[0].d < 1e-12) return { z: P[n1[0].q].z, sigma: 0 };
+      if (n1[0].d < 1e-12) return { z: P4[n1[0].q].z, sigma: 0 };
       const n2 = ix2.nearest(x, y, k2), a = n1.length, b = n2.length, N = a + b + 2;
       const A = Array.from({ length: N }, () => new Array(N).fill(0)), r = new Array(N).fill(0);
-      const px = (i) => P[n1[i].q], sx = (j) => S2[n2[j].q];
+      const px = (i) => P4[n1[i].q], sx = (j) => S2[n2[j].q];
       for (let i = 0; i < a; i++) {
         for (let j = 0; j < a; j++) A[i][j] = b11 * shape(Math.hypot(px(i).x - px(j).x, px(i).y - px(j).y));
         for (let j = 0; j < b; j++) {
@@ -15657,7 +15728,7 @@ var civil = (() => {
       }
       r[a + b] = 1;
       const rhs = r.slice(), w = solve3(A, r);
-      if (!w) return { z: P[n1[0].q].z, sigma: NaN };
+      if (!w) return { z: P4[n1[0].q].z, sigma: NaN };
       let z = 0, s2 = b11 - w[a + b];
       for (let i = 0; i < a; i++) {
         z += w[i] * px(i).z;
@@ -15670,10 +15741,10 @@ var civil = (() => {
       return { z, sigma: Math.sqrt(Math.max(s2, 0)) };
     };
   }
-  function est_metric(P, ix, o, spacing) {
-    const R = o.radius > 0 ? o.radius : 2.5 * spacing, metric = o.metric;
+  function est_metric(P4, ix, o, spacing) {
+    const R2 = o.radius > 0 ? o.radius : 2.5 * spacing, metric = o.metric;
     return (x, y) => {
-      const near = ix.nearest(x, y, Math.min(P.length, 256)).filter((q) => q.d <= R).map((q) => P[q.q].z);
+      const near = ix.nearest(x, y, Math.min(P4.length, 256)).filter((q) => q.d <= R2).map((q) => P4[q.q].z);
       const n = near.length;
       if (metric === "count") return n;
       if (!n) return NaN;
@@ -15685,8 +15756,8 @@ var civil = (() => {
       return Math.sqrt(near.reduce((a, b) => a + __pow(b - m, 2), 0) / n);
     };
   }
-  function est_natural(P, ix, o, spacing, notes) {
-    const built = buildSurface({ points: P });
+  function est_natural(P4, ix, o, spacing, notes) {
+    const built = buildSurface({ points: P4 });
     const S = built.surface;
     if (!S) return null;
     const { X, Y, Z: Z2, tris, nT } = S;
@@ -15729,7 +15800,7 @@ var civil = (() => {
       for (const t2 of big2) test(t2);
       const fallback2 = () => {
         const n2 = ix.nearest(px, py, 1)[0];
-        return P[n2.q].z;
+        return P4[n2.q].z;
       };
       if (!cav.length) return fallback2();
       const edges = /* @__PURE__ */ new Map();
@@ -15750,10 +15821,10 @@ var civil = (() => {
       const n = cyc.length, cen = cyc.map((a, i) => circum(x, y, X[a], Y[a], X[cyc[(i + 1) % n]], Y[cyc[(i + 1) % n]]));
       let sw = 0, sz = 0;
       for (let i = 0; i < n; i++) {
-        const a = cyc[i], dist3 = Math.hypot(X[a] - x, Y[a] - y);
-        if (dist3 < 1e-12) return Z2[a];
+        const a = cyc[i], dist5 = Math.hypot(X[a] - x, Y[a] - y);
+        if (dist5 < 1e-12) return Z2[a];
         const c0 = cen[(i - 1 + n) % n], c1 = cen[i];
-        const w = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) / dist3;
+        const w = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) / dist5;
         if (!Number.isFinite(w)) return fallback2();
         sw += w;
         sz += w * Z2[a];
@@ -15769,10 +15840,10 @@ var civil = (() => {
     const useAreas = !!areas.length && (!!tinBase || !!opts.method && !/^(metric-|krigerr)/.test(opts.method));
     const def = METHODS.find((m) => m.key === method);
     if (!def) return { error: "method", notes };
-    const P = (points || []).filter((p) => p && finite2(p.x) && finite2(p.y) && finite2(p.z));
-    if (P.length < 3) return { error: "few", notes };
+    const P4 = (points || []).filter((p) => p && finite2(p.x) && finite2(p.y) && finite2(p.z));
+    if (P4.length < 3) return { error: "few", notes };
     const byXY = /* @__PURE__ */ new Map();
-    for (const p of P) {
+    for (const p of P4) {
       const k = p.x + "," + p.y;
       const e = byXY.get(k);
       if (e) {
@@ -15780,7 +15851,7 @@ var civil = (() => {
         e.n++;
       } else byXY.set(k, { x: p.x, y: p.y, s: p.z, n: 1 });
     }
-    const dupes = P.length - byXY.size;
+    const dupes = P4.length - byXY.size;
     if (dupes) notes.push({ code: "dupes", n: dupes });
     let cx = 0, cy = 0;
     for (const e of byXY.values()) {
@@ -15876,13 +15947,13 @@ var civil = (() => {
     const ix = makeIndex(C, bounds);
     const make = def.metric ? est_metric : method === "krigerr" ? est_kriging : method === "cokriging" ? (...a) => est_cokriging(...a, bounds) : { idw: est_idw, nearest: est_nearest, movavg: est_movavg, shepard: est_shepard, natural: est_natural, polyreg: est_polyreg, localpoly: est_localpoly, rbf: est_rbf, mincurv: null, abos: null, kriging: est_kriging }[method];
     const z = new Float64Array(nx * ny).fill(NaN);
-    const inside = new Uint8Array(nx * ny);
+    const inside4 = new Uint8Array(nx * ny);
     const bnd = Array.isArray(opts.boundary) && opts.boundary.length >= 3 ? opts.boundary.filter((q) => q && finite2(q.x) && finite2(q.y)).map((q) => ({ x: q.x - cx, y: q.y - cy })) : null;
     if (bnd && bnd.length >= 3) notes.push({ code: "boundary", n: bnd.length });
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) inside[j * nx + i] = pointInPoly(x0 + i * step, y0 + j * step, hull2) && (!bnd || pointInPoly(x0 + i * step, y0 + j * step, bnd)) && (!opts.mask || opts.mask(x0 + i * step + cx, y0 + j * step + cy)) ? 1 : 0;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) inside4[j * nx + i] = pointInPoly(x0 + i * step, y0 + j * step, hull2) && (!bnd || pointInPoly(x0 + i * step, y0 + j * step, bnd)) && (!opts.mask || opts.mask(x0 + i * step + cx, y0 + j * step + cy)) ? 1 : 0;
     let sigma = null;
-    if (method === "mincurv") minCurv(C, { nx, ny, x0, y0, step, inside, z }, notes);
-    else if (method === "abos") abos(C, { nx, ny, x0, y0, step, inside, z }, opts, notes);
+    if (method === "mincurv") minCurv(C, { nx, ny, x0, y0, step, inside: inside4, z }, notes);
+    else if (method === "abos") abos(C, { nx, ny, x0, y0, step, inside: inside4, z }, opts, notes);
     else {
       const f0 = make(C, ix, def.metric ? __spreadProps(__spreadValues({}, opts), { metric: def.metric }) : method === "cokriging" ? __spreadProps(__spreadValues({}, opts), { second, both }) : opts, spacing, notes);
       if (!f0) return { error: "fit", notes };
@@ -15892,7 +15963,7 @@ var civil = (() => {
       } : f0;
       if (method === "kriging" || method === "cokriging") sigma = new Float64Array(nx * ny).fill(NaN);
       for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-        if (!inside[j * nx + i]) continue;
+        if (!inside4[j * nx + i]) continue;
         const r = f(x0 + i * step, y0 + j * step);
         if (r && typeof r === "object") {
           z[j * nx + i] = r.z;
@@ -15902,7 +15973,7 @@ var civil = (() => {
     }
     if (opts.rawOnly) return { grid: { nx, ny, x0: x0 + cx, y0: y0 + cy, step, z }, sigma, notes, method, step };
     if (tinBase) {
-      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (inside[j * nx + i]) {
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (inside4[j * nx + i]) {
         const v2 = opts.baseSurface.elevationAt(x0 + i * step + cx, y0 + j * step + cy, 1e-6);
         z[j * nx + i] = Number.isFinite(v2) ? v2 : NaN;
       }
@@ -15925,7 +15996,7 @@ var civil = (() => {
         let count2 = 0;
         for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
           const k = j * nx + i, x = x0 + i * step, y = y0 + j * step;
-          if (inside[k] && x >= mnx && x <= mxx && y >= mny && y <= mxy && pointInPoly(x, y, rel)) {
+          if (inside4[k] && x >= mnx && x <= mxx && y >= mny && y <= mxy && pointInPoly(x, y, rel)) {
             mine[k] = 1;
             count2++;
           }
@@ -15980,7 +16051,7 @@ var civil = (() => {
       sigma = null;
     }
     const idx = new Int32Array(nx * ny).fill(-1), pts = [];
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (inside[j * nx + i] && Number.isFinite(z[j * nx + i])) {
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (inside4[j * nx + i] && Number.isFinite(z[j * nx + i])) {
       idx[j * nx + i] = pts.length;
       pts.push({ x: x0 + i * step + cx, y: y0 + j * step + cy, z: z[j * nx + i] });
     }
@@ -16017,8 +16088,8 @@ var civil = (() => {
     }
     return Math.abs(a) / 2;
   }
-  function minCurv(C, G7, notes) {
-    const { nx, ny, x0, y0, step, inside, z } = G7;
+  function minCurv(C, G8, notes) {
+    const { nx, ny, x0, y0, step, inside: inside4, z } = G8;
     const pin = new Float64Array(nx * ny).fill(NaN), cnt = new Uint16Array(nx * ny);
     for (const p of C) {
       const i = Math.min(nx - 1, Math.max(0, Math.round((p.x - x0) / step))), j = Math.min(ny - 1, Math.max(0, Math.round((p.y - y0) / step))), k = j * nx + i;
@@ -16038,16 +16109,16 @@ var civil = (() => {
       for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
         const k = j * nx + i;
         if (!Number.isNaN(pin[k])) continue;
-        const nz = (8 * (g(i - 1, j) + g(i + 1, j) + g(i, j - 1) + g(i, j + 1)) - 2 * (g(i - 1, j - 1) + g(i + 1, j - 1) + g(i - 1, j + 1) + g(i + 1, j + 1)) - (g(i - 2, j) + g(i + 2, j) + g(i, j - 2) + g(i, j + 2))) / 20;
-        delta = Math.max(delta, Math.abs(nz - v2[k]));
-        v2[k] = v2[k] + 0.9 * (nz - v2[k]);
+        const nz3 = (8 * (g(i - 1, j) + g(i + 1, j) + g(i, j - 1) + g(i, j + 1)) - 2 * (g(i - 1, j - 1) + g(i + 1, j - 1) + g(i - 1, j + 1) + g(i + 1, j + 1)) - (g(i - 2, j) + g(i + 2, j) + g(i, j - 2) + g(i, j + 2))) / 20;
+        delta = Math.max(delta, Math.abs(nz3 - v2[k]));
+        v2[k] = v2[k] + 0.9 * (nz3 - v2[k]);
       }
     }
     notes.push({ code: "mincurv.iter", n: it, converged: delta <= tol });
-    for (let k = 0; k < v2.length; k++) if (inside[k]) z[k] = v2[k];
+    for (let k = 0; k < v2.length; k++) if (inside4[k]) z[k] = v2[k];
   }
-  function abos(C, G7, o, notes) {
-    const { nx, ny, x0, y0, step, inside, z } = G7;
+  function abos(C, G8, o, notes) {
+    const { nx, ny, x0, y0, step, inside: inside4, z } = G8;
     const q = finite2(o.abosQ) && o.abosQ > 0 ? o.abosQ : 0.5;
     const acc = finite2(o.abosAccuracy) && o.abosAccuracy >= 0 ? o.abosAccuracy : 1;
     const les = !!o.abosLes;
@@ -16073,19 +16144,19 @@ var civil = (() => {
       by1 = Math.max(by1, p.y);
     }
     const ix = makeIndex(D3, { minX: bx0, minY: by0, maxX: bx1, maxY: by1 });
-    const NB = new Int32Array(N), K2 = new Int32Array(N), U3 = new Int32Array(N), V = new Int32Array(N);
+    const NB = new Int32Array(N), K3 = new Int32Array(N), U3 = new Int32Array(N), V = new Int32Array(N);
     let Kmax = 0;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const m = j * nx + i, r = ix.nearest(x0 + i * step, y0 + j * step, 1)[0];
       NB[m] = r.q;
-      K2[m] = Math.round(r.d / step);
-      if (K2[m] > Kmax) Kmax = K2[m];
+      K3[m] = Math.round(r.d / step);
+      if (K3[m] > Kmax) Kmax = K3[m];
       U3[m] = Math.round((D3[r.q].x - x0) / step) - i;
       V[m] = Math.round((D3[r.q].y - y0) / step) - j;
     }
     const kl = Math.max(Kmax, 10), Lc = 1 / ((0.107 * kl - 0.714) * kl);
     const cl = (v2, hi) => v2 < 0 ? 0 : v2 > hi ? hi : v2;
-    let P = new Float64Array(N), T = new Float64Array(N), W = new Float64Array(N);
+    let P4 = new Float64Array(N), T = new Float64Array(N), W = new Float64Array(N);
     const g = (A, i, j) => A[cl(j, ny - 1) * nx + cl(i, nx - 1)];
     const bil = (A, x, y) => {
       const fx = (x - x0) / step, fy = (y - y0) / step, i = Math.min(nx - 2, Math.max(0, Math.floor(fx))), j = Math.min(ny - 2, Math.max(0, Math.floor(fy)));
@@ -16098,19 +16169,19 @@ var civil = (() => {
     const nTen = Math.max(4, Math.floor(Kmax / 2) + 2), nSm = Math.max(4, Math.floor(Kmax * Kmax / 16));
     for (; cycles < 200; ) {
       cycles++;
-      for (let m = 0; m < N; m++) P[m] = DZ[NB[m]];
+      for (let m = 0; m < N; m++) P4[m] = DZ[NB[m]];
       for (let Nn = nTen; Nn >= 1; Nn--) {
         for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-          const m = j * nx + i, k = Math.min(K2[m], Nn);
-          T[m] = k ? (g(P, i + k, j) + g(P, i, j + k) + g(P, i - k, j) + g(P, i, j - k)) / 4 : P[m];
+          const m = j * nx + i, k = Math.min(K3[m], Nn);
+          T[m] = k ? (g(P4, i + k, j) + g(P4, i, j + k) + g(P4, i - k, j) + g(P4, i, j - k)) / 4 : P4[m];
         }
-        [P, T] = [T, P];
+        [P4, T] = [T, P4];
       }
       for (let Nn = nTen; Nn >= 1; Nn--) {
         for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
           const m = j * nx + i;
-          if (!K2[m]) {
-            T[m] = P[m];
+          if (!K3[m]) {
+            T[m] = P4[m];
             continue;
           }
           let u4 = U3[m], v2 = V[m];
@@ -16120,13 +16191,13 @@ var civil = (() => {
             v2 = Math.round(v2 * Nn / len2);
           }
           if (!u4 && !v2) {
-            T[m] = P[m];
+            T[m] = P4[m];
             continue;
           }
-          const Q = Lc * __pow(Kmax - K2[m], 2);
-          T[m] = (Q * (g(P, i + u4, j + v2) + g(P, i - u4, j - v2)) + g(P, i - v2, j + u4) + g(P, i + v2, j - u4)) / (2 * Q + 2);
+          const Q = Lc * __pow(Kmax - K3[m], 2);
+          T[m] = (Q * (g(P4, i + u4, j + v2) + g(P4, i - u4, j - v2)) + g(P4, i - v2, j + u4) + g(P4, i + v2, j - u4)) / (2 * Q + 2);
         }
-        [P, T] = [T, P];
+        [P4, T] = [T, P4];
       }
       let first = true;
       for (let Nn = nSm; Nn >= 1; Nn--) {
@@ -16134,10 +16205,10 @@ var civil = (() => {
         else {
           let wmax = 0;
           for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-            const m = j * nx + i, c = P[m];
+            const m = j * nx + i, c = P4[m];
             let s = 0;
             for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) {
-              const d = c - g(P, i + a, j + b);
+              const d = c - g(P4, i + a, j + b);
               s += d * d;
             }
             W[m] = s;
@@ -16148,21 +16219,21 @@ var civil = (() => {
         first = false;
         for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
           const m = j * nx + i;
-          if (les && Nn > K2[m] + 1) {
-            T[m] = P[m];
+          if (les && Nn > K3[m] + 1) {
+            T[m] = P4[m];
             continue;
           }
           let s = 0;
-          for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (a || b) s += g(P, i + a, j + b);
+          for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (a || b) s += g(P4, i + a, j + b);
           const qt = q * W[m];
-          T[m] = (s + qt * P[m]) / (qt + 8);
+          T[m] = (s + qt * P4[m]) / (qt + 8);
         }
-        [P, T] = [T, P];
+        [P4, T] = [T, P4];
       }
       {
         let sf = 0, sd = 0, sff = 0, sfd = 0;
         for (let k = 0; k < n; k++) {
-          const f = bil(P, D3[k].x, D3[k].y);
+          const f = bil(P4, D3[k].x, D3[k].y);
           sf += f;
           sd += DZ[k];
           sff += f * f;
@@ -16171,13 +16242,13 @@ var civil = (() => {
         const den = n * sff - sf * sf;
         if (Math.abs(den) > 1e-12 * (Math.abs(n * sff) + 1e-300)) {
           const a = (n * sfd - sf * sd) / den, b = (sd - a * sf) / n;
-          if (Number.isFinite(a) && Number.isFinite(b)) for (let m = 0; m < N; m++) P[m] = a * P[m] + b;
+          if (Number.isFinite(a) && Number.isFinite(b)) for (let m = 0; m < N; m++) P4[m] = a * P4[m] + b;
         }
       }
-      for (let m = 0; m < N; m++) P[m] += DP[m];
+      for (let m = 0; m < N; m++) P4[m] += DP[m];
       maxDiff = 0;
       for (let k = 0; k < n; k++) {
-        DZ[k] = D3[k].z - bil(P, D3[k].x, D3[k].y);
+        DZ[k] = D3[k].z - bil(P4, D3[k].x, D3[k].y);
         maxDiff = Math.max(maxDiff, Math.abs(DZ[k]));
       }
       if (maxDiff <= tol && (acc > 0 || maxDiff === 0)) {
@@ -16187,16 +16258,16 @@ var civil = (() => {
       if (!(maxDiff < prevMax)) {
         stalled = true;
         if (maxDiff > prevMax) {
-          P.set(DP);
+          P4.set(DP);
           maxDiff = prevMax;
         }
         break;
       }
       prevMax = maxDiff;
-      DP.set(P);
+      DP.set(P4);
     }
     notes.push({ code: "abos.iter", n: cycles, converged, stalled, max: maxDiff, tol, merged, kmax: Kmax, q, accuracy: acc });
-    for (let m = 0; m < N; m++) if (inside[m]) z[m] = P[m];
+    for (let m = 0; m < N; m++) if (inside4[m]) z[m] = P4[m];
   }
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/contour-smooth.js
@@ -16360,14 +16431,14 @@ var civil = (() => {
     },
     /** Points measured against a surface, a road or a network of pipes. */
     asbuilt({ key, points, tolV, tolH, road = null, net = null, reach = 1e9 }) {
-      const P = points.map((p) => ({ n: p[0], x: p[1], y: p[2], z: p[3] }));
-      if (net) return checkDrain(net, P, { reach, endReach: reach, tolInv: tolV, tolH, tolFall: tolV });
+      const P4 = points.map((p) => ({ n: p[0], x: p[1], y: p[2], z: p[3] }));
+      if (net) return checkDrain(net, P4, { reach, endReach: reach, tolInv: tolV, tolH, tolFall: tolV });
       if (road) {
         const pr = buildProfile(road.pvis || []);
-        return checkString(alignmentOf(road), P, { level: (s2) => pr.elevationAt(s2), tolH, tolV, reach });
+        return checkString(alignmentOf(road), P4, { level: (s2) => pr.elevationAt(s2), tolH, tolV, reach });
       }
       const s = grounds.get(key);
-      return checkSurface(P, { elevation: (x, y) => s.elevationAt(x, y, 1e-6), tolV });
+      return checkSurface(P4, { elevation: (x, y) => s.elevationAt(x, y, 1e-6), tolV });
     },
     /** Points by calculation; angles in degrees, azimuths clockwise from north. */
     cogo({ how, a, b = null, az = 0, az2 = 0, d = 0, d2 = 0, angle: angle2 = 0, side = "right", count: count2 = null, spacing = null, road = null, sta = 0, to = 0, step = 20, off = 0 }) {
@@ -16411,8 +16482,3479 @@ var civil = (() => {
     }
   };
 
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/parking-tables.js
+  var parking_tables_default = {
+    "format": "cadcraft-parking-tables",
+    "version": 1,
+    "note": "Reference values for the parking layout tool. The accessible-space numbers are the 2010 ADA Standards for Accessible Design as the session remembered them; the stall and aisle values are typical design values from parking design guides. NOTHING HERE WAS CHECKED AGAINST THE PRINTED SOURCE: every table carries verified:false until a person reads it against the standard and local code. Local code and the owner of the lot decide; the person can overwrite every number in the tool.",
+    "units": "feet and inches as the sources print them; the tool converts for a metric project",
+    "regions": {
+      "us": {
+        "name": "United States (ADA 2010 for accessible spaces; typical design values for stalls)",
+        "accessible": {
+          "source": "2010 ADA Standards for Accessible Design, section 208.2 Table 208.2 (number of accessible spaces), 208.2.4 (van spaces), 502.2 (space width), 502.3 (access aisle), 502.4 (floor slope), 208.3.1 (route to an entrance); U.S. Department of Justice, 28 CFR part 36, Appendix D",
+          "verified": false,
+          "total": [[25, 1], [50, 2], [75, 3], [100, 4], [150, 5], [200, 6], [300, 7], [400, 8], [500, 9]],
+          "over500": { "to": 1e3, "percent": 2, "rule": "2 percent of the total, rounded up" },
+          "over1000": { "base": 20, "per": 100, "rule": "20, plus 1 for each 100, or fraction thereof, over 1000" },
+          "vanOneIn": 6,
+          "carWidthIn": 96,
+          "vanWidthIn": 132,
+          "vanWidthNarrowIn": 96,
+          "aisleWidthIn": 60,
+          "aisleWidthVanNarrowIn": 96,
+          "maxSlope": 0.0208333,
+          "maxSlopeText": "1:48 in any direction (502.4)"
+        },
+        "stall": {
+          "source": "Typical design values (for example the stall and aisle dimensions tabulated in ITE and Urban Land Institute parking design guides); local zoning sets the real minimums",
+          "verified": false,
+          "wFt": 9,
+          "lFt": 18,
+          "parallelWFt": 8,
+          "parallelLFt": 22
+        },
+        "aisle": {
+          "source": "Typical design values, same as the stall row above; one-way aisles for angled stalls",
+          "verified": false,
+          "ftByAngle": { "90": { "one": 22, "two": 24 }, "75": { "one": 20, "two": 24 }, "60": { "one": 18, "two": 22 }, "45": { "one": 13, "two": 22 }, "30": { "one": 12, "two": 20 }, "0": { "one": 12, "two": 20 } }
+        }
+      },
+      "custom": {
+        "name": "Custom (the person enters the accessible count rule and every dimension)",
+        "accessible": { "source": "the person's own code", "verified": false, "percent": 5, "min": 1, "vanOneIn": 6, "carWidthIn": 96, "vanWidthIn": 132, "vanWidthNarrowIn": 96, "aisleWidthIn": 60, "aisleWidthVanNarrowIn": 96, "maxSlope": 0.0208333, "maxSlopeText": "set by the person" },
+        "stall": { "source": "the person's own code", "verified": false, "wFt": 9, "lFt": 18, "parallelWFt": 8, "parallelLFt": 22 },
+        "aisle": { "source": "the person's own code", "verified": false, "ftByAngle": { "90": { "one": 22, "two": 24 }, "75": { "one": 20, "two": 24 }, "60": { "one": 18, "two": 22 }, "45": { "one": 13, "two": 22 }, "30": { "one": 12, "two": 20 }, "0": { "one": 12, "two": 20 } } }
+      }
+    }
+  };
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/parking-regions.js
+  var READ = "2026-12-02";
+  var SURREY = { source: "Surrey County Council, Healthy Streets for Surrey, section 10.4 Parking space dimensions", url: "https://www.surreycc.gov.uk/land-planning-and-development/healthy-streets/requirements-and-guidance/section?id=10.4" };
+  var BUCKS = { source: "Buckinghamshire Council, Parking guidance for new developments, Blue Badge parking, Table 13 (district standards and DfT Traffic Advisory Leaflet 5/95)", url: "https://www.buckinghamshire.gov.uk/planning-and-building-control/planning-policy/local-planning-guidance/parking-guidance-for-new-developments/blue-badge-parking" };
+  var CITE_SURREY = { source: SURREY.source, url: SURREY.url, read: READ };
+  var CITE_BUCKS = { source: BUCKS.source, url: BUCKS.url, read: READ };
+  var REGIONS = {
+    uk: {
+      name: "United Kingdom",
+      source: "Manual for Streets 2 and BS 8300 (accessible bays), local parking standards: read the edition you design to",
+      read: false,
+      stall: { w: 2.4, l: 4.8, parallelW: 2, parallelL: 6 },
+      aisle: { one: 3.6, two: 6 },
+      accessibleStall: { w: 3.6, l: 5, aisleW: 0 },
+      accessibleCount: null,
+      // 0.13 FX.720: the accessible length 4.8 became 5.0 (Surrey's echelon figure; Buckinghamshire's off-street figure is 5.1); the width stays the generic 3.6
+      cited: [__spreadProps(__spreadValues({ field: "accessibleStall.l", value: 5 }, CITE_SURREY), { note: "the echelon figure; the generic UK table is otherwise not read" })]
+    },
+    "uk-surrey": {
+      name: "United Kingdom (Surrey County Council)",
+      source: SURREY.source,
+      read: false,
+      // read: false stays at region level because the aisle widths are NOT cited (Surrey sets none); the cited fields are listed in `cited`
+      stall: { w: 2.4, l: 4.8, parallelW: 2, parallelL: 6 },
+      aisle: { one: 3.6, two: 6 },
+      accessibleStall: { w: 2.8, l: 4.8, aisleW: 1.2 },
+      accessibleCount: null,
+      extra: { nextToObstruction: 0.5, echelon: { w: 2.4, l: 4.8, accessible: { w: 3.6, l: 5 } }, parallelAccessible: { w: 2.7, l: 6.6, preferredW: 3.6 }, curtilage: { w: 2.6, l: 4.8, accessible: { w: 3.6, l: 4.8 } } },
+      cited: [
+        __spreadValues({ field: "stall.w", value: 2.4 }, CITE_SURREY),
+        __spreadValues({ field: "stall.l", value: 4.8 }, CITE_SURREY),
+        __spreadValues({ field: "stall.parallelW", value: 2 }, CITE_SURREY),
+        __spreadValues({ field: "stall.parallelL", value: 6 }, CITE_SURREY),
+        __spreadValues({ field: "accessibleStall.w", value: 2.8 }, CITE_SURREY),
+        __spreadValues({ field: "accessibleStall.l", value: 4.8 }, CITE_SURREY),
+        __spreadProps(__spreadValues({ field: "accessibleStall.aisleW", value: 1.2 }, CITE_SURREY), { note: "between two disabled bays" }),
+        __spreadProps(__spreadValues({ field: "extra.nextToObstruction", value: 0.5 }, CITE_SURREY), { note: "added to a bay next to a wall, fence, hedge or tree" }),
+        __spreadValues({ field: "extra.echelon", value: "2.4 x 4.8; disabled 3.6 x 5.0" }, CITE_SURREY),
+        __spreadValues({ field: "extra.parallelAccessible", value: "2.7 x 6.6 minimum, 3.6 x 6.6 preferred" }, CITE_SURREY),
+        __spreadValues({ field: "extra.curtilage", value: "2.6 x 4.8; disabled 3.6 x 4.8" }, CITE_SURREY)
+      ]
+    },
+    "uk-bucks": {
+      name: "United Kingdom (Buckinghamshire Council, accessible bays)",
+      source: BUCKS.source,
+      read: false,
+      // accessible bays only; the standard bay is taken from `uk` (not read): the page that holds Buckinghamshire's standard bays returned 404 on 2026-12-02
+      stall: { w: 2.4, l: 4.8, parallelW: 2, parallelL: 6 },
+      aisle: { one: 3.6, two: 6 },
+      accessibleStall: { w: 3.8, l: 5.1, aisleW: 0 },
+      accessibleCount: null,
+      extra: { offStreetParallel: { w: 3.8, l: 6.6 }, onStreetAngled: { w: 3.3, l: 5.1 }, onStreetParallel: { w: 3, l: 6.6, ifFootwayNotReachable: 3.3 }, sharedZone: 1.2 },
+      cited: [
+        __spreadProps(__spreadValues({ field: "accessibleStall.w", value: 3.8 }, CITE_BUCKS), { note: "off-street, adjacent; 1.2 m may be shared between two" }),
+        __spreadProps(__spreadValues({ field: "accessibleStall.l", value: 5.1 }, CITE_BUCKS), { note: "off-street, adjacent" }),
+        __spreadValues({ field: "extra.offStreetParallel", value: "3.8 x 6.6" }, CITE_BUCKS),
+        __spreadValues({ field: "extra.onStreetAngled", value: "3.3 x 5.1" }, CITE_BUCKS),
+        __spreadValues({ field: "extra.onStreetParallel", value: "3.0 x 6.6 (3.3 if the footway cannot be reached)" }, CITE_BUCKS)
+      ]
+    },
+    au: {
+      name: "Australia and New Zealand",
+      source: "AS/NZS 2890.1 (off-street parking) and AS/NZS 2890.6 (accessible parking): read the edition you design to",
+      read: false,
+      stall: { w: 2.4, l: 5.4, parallelW: 2.3, parallelL: 6.7 },
+      aisle: { one: 5.8, two: 5.8 },
+      accessibleStall: { w: 2.4, l: 5.4, aisleW: 2.4 },
+      accessibleCount: null
+    },
+    eu: {
+      name: "Continental Europe (generic)",
+      source: "The national garage or parking regulation of the country (for example the German EAR / Garagenverordnung): read the one that applies",
+      read: false,
+      stall: { w: 2.5, l: 5, parallelW: 2, parallelL: 6 },
+      aisle: { one: 4, two: 6 },
+      accessibleStall: { w: 3.5, l: 5, aisleW: 0 },
+      accessibleCount: null
+    }
+  };
+  var IDS2 = Object.keys(REGIONS);
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/parking.js
+  var ANGLES = [90, 75, 60, 45, 30, 0];
+  var FT3 = 0.3048;
+  var EPS4 = 1e-9;
+  var fin25 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var r3 = (v2) => Math.round(v2 * 1e3) / 1e3;
+  var rad = (d) => d * Math.PI / 180;
+  var conv = (ft, units) => units === "m" ? Math.round(ft * FT3 * 20) / 20 : ft;
+  var REGION_IDS = ["us", "custom", ...IDS2];
+  var FT_PER_M = 1 / 0.3048;
+  var ftOf = (m) => Math.round(m * FT_PER_M * 1e3) / 1e3;
+  var otherCache = {};
+  function otherRegion(id) {
+    if (otherCache[id]) return otherCache[id];
+    const R2 = REGIONS[id], st = R2.stall, row = { one: ftOf(R2.aisle.one), two: ftOf(R2.aisle.two) };
+    const base = parking_tables_default.regions.custom;
+    return otherCache[id] = {
+      name: R2.name,
+      unread: true,
+      source: R2.source,
+      accessible: __spreadProps(__spreadValues({}, base.accessible), { source: R2.source, verified: false, percent: 0, min: 0, carWidthIn: R2.accessibleStall ? Math.round(R2.accessibleStall.w * FT_PER_M * 12) : base.accessible.carWidthIn, vanWidthIn: R2.accessibleStall ? Math.round(R2.accessibleStall.w * FT_PER_M * 12) : base.accessible.vanWidthIn, vanWidthNarrowIn: R2.accessibleStall ? Math.round(R2.accessibleStall.w * FT_PER_M * 12) : base.accessible.vanWidthNarrowIn, aisleWidthIn: R2.accessibleStall ? Math.round(R2.accessibleStall.aisleW * FT_PER_M * 12) : 0, aisleWidthVanNarrowIn: R2.accessibleStall ? Math.round(R2.accessibleStall.aisleW * FT_PER_M * 12) : 0 }),
+      stall: { source: R2.source, verified: false, wFt: ftOf(st.w), lFt: ftOf(st.l), parallelWFt: ftOf(st.parallelW), parallelLFt: ftOf(st.parallelL) },
+      aisle: { source: R2.source, verified: false, ftByAngle: Object.fromEntries(ANGLES.map((a) => [String(a), row])) }
+    };
+  }
+  function regionOf(region) {
+    return REGIONS[region] ? otherRegion(region) : parking_tables_default.regions[region] || parking_tables_default.regions.us;
+  }
+  function defaults2(units = "ft", { region = "us", angle: angle2 = 90, traffic = null } = {}) {
+    const R2 = regionOf(region), a = ANGLES.includes(angle2) ? angle2 : 90;
+    const tr = traffic || (a === 90 ? "two" : "one"), row = R2.aisle.ftByAngle[String(a)];
+    const wFt = a === 0 ? R2.stall.parallelWFt : R2.stall.wFt, lFt = a === 0 ? R2.stall.parallelLFt : R2.stall.lFt;
+    return {
+      angle: a,
+      traffic: tr,
+      stallW: conv(wFt, units),
+      stallL: conv(lFt, units),
+      aisleW: conv(tr === "two" ? row.two : row.one, units),
+      islandW: conv(6, units),
+      maxRun: 10,
+      endIslands: true,
+      fallPct: 1.5,
+      drainSpacing: conv(100, units),
+      setback: 0
+    };
+  }
+  function accessibleCount(total, region = "us", custom = null) {
+    if (!(total > 0)) return 0;
+    const A = regionOf(region).accessible;
+    if (region === "custom" || !A.total) {
+      const c = __spreadValues(__spreadValues({}, A), custom || {});
+      return Math.max(c.min || 0, Math.ceil(total * (c.percent || 0) / 100));
+    }
+    for (const [upTo, n] of A.total) if (total <= upTo) return n;
+    if (total <= A.over500.to) return Math.ceil(total * A.over500.percent / 100);
+    return A.over1000.base + Math.ceil((total - 1e3) / A.over1000.per);
+  }
+  var vanCount = (n, region = "us") => n > 0 ? Math.ceil(n / regionOf(region).accessible.vanOneIn) : 0;
+  var area2 = (P4) => {
+    let a = 0;
+    for (let i = 0, j = P4.length - 1; i < P4.length; j = i++) a += (P4[j].x + P4[i].x) * (P4[j].y - P4[i].y);
+    return -a / 2;
+  };
+  var polyArea5 = (P4) => Math.abs(area2(P4));
+  var pointIn = (x, y, P4) => pointInPolygon(x, y, P4);
+  function segCross5(a, b, c, d) {
+    const d1x = b.x - a.x, d1y = b.y - a.y, d2x = d.x - c.x, d2y = d.y - c.y, den = d1x * d2y - d1y * d2x;
+    if (Math.abs(den) < EPS4) return false;
+    const t2 = ((c.x - a.x) * d2y - (c.y - a.y) * d2x) / den, u4 = ((c.x - a.x) * d1y - (c.y - a.y) * d1x) / den;
+    return t2 > 1e-7 && t2 < 1 - 1e-7 && u4 > 1e-7 && u4 < 1 - 1e-7;
+  }
+  function distSeg(p, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+    const t2 = l2 < EPS4 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+    return Math.hypot(p.x - (a.x + t2 * dx), p.y - (a.y + t2 * dy));
+  }
+  var centroid = (P4) => ({ x: P4.reduce((s, p) => s + p.x, 0) / P4.length, y: P4.reduce((s, p) => s + p.y, 0) / P4.length });
+  var shrink = (P4, f = 0.999) => {
+    const c = centroid(P4);
+    return P4.map((p) => ({ x: c.x + (p.x - c.x) * f, y: c.y + (p.y - c.y) * f }));
+  };
+  var toFrame = (p, ph) => ({ x: p.x * Math.cos(ph) + p.y * Math.sin(ph), y: -p.x * Math.sin(ph) + p.y * Math.cos(ph) });
+  var fromFrame = (p, ph) => ({ x: p.x * Math.cos(ph) - p.y * Math.sin(ph), y: p.x * Math.sin(ph) + p.y * Math.cos(ph) });
+  function fits(Q, B2, holes, setback) {
+    const q = shrink(Q);
+    for (const p of q) if (!pointIn(p.x, p.y, B2)) return false;
+    for (let i = 0; i < B2.length; i++) {
+      const a = B2[i], b = B2[(i + 1) % B2.length];
+      for (let k = 0; k < 4; k++) if (segCross5(a, b, q[k], q[(k + 1) % 4])) return false;
+      if (pointIn(a.x, a.y, q)) return false;
+      if (setback > 0) {
+        for (const p of Q) if (distSeg(p, a, b) < setback - 1e-9) return false;
+        for (let k = 0; k < 4; k++) if (distSeg(a, Q[k], Q[(k + 1) % 4]) < setback - 1e-9) return false;
+      }
+    }
+    for (const H of holes) {
+      for (const p of H) if (pointIn(p.x, p.y, q)) return false;
+      for (const p of q) if (pointIn(p.x, p.y, H)) return false;
+      for (let i = 0; i < H.length; i++) for (let k = 0; k < 4; k++) if (segCross5(H[i], H[(i + 1) % H.length], q[k], q[(k + 1) % 4])) return false;
+    }
+    return true;
+  }
+  function geom(o) {
+    const a = o.angle, s = Math.sin(rad(a)), c = Math.cos(rad(a));
+    if (a === 0) return { pitch: o.stallL, D: o.stallW, shear: 0 };
+    if (a === 90) return { pitch: o.stallW, D: o.stallL, shear: 0 };
+    return { pitch: o.stallW / s, D: o.stallL * s + o.stallW * c, shear: (o.stallL * s + o.stallW * c) / Math.tan(rad(a)) };
+  }
+  var stallPoly = (u0, va, g, dir) => [{ x: u0, y: va }, { x: u0 + g.pitch, y: va }, { x: u0 + g.pitch + g.shear, y: va + dir * g.D }, { x: u0 + g.shear, y: va + dir * g.D }];
+  function place2(B2, holes, g, o, vStart, uStart, bb2) {
+    const A = o.aisleW, H = 2 * g.D + A, bands = [];
+    const colsFor = (kind, v02) => {
+      const cols = [];
+      let n = 0;
+      const lowerVa = kind === "double" ? v02 + g.D : kind === "singleTop" ? v02 + g.D : null;
+      const upperVa = kind === "double" ? v02 + g.D + A : kind === "singleBottom" ? v02 + A : null;
+      const aLo = kind === "double" ? v02 + g.D : kind === "singleTop" ? v02 + g.D : v02, aHi = aLo + A;
+      for (let c = 0, u0 = uStart; u0 < bb2.maxU + g.pitch; c++, u0 += g.pitch) {
+        const cell = [{ x: u0, y: aLo }, { x: u0 + g.pitch, y: aLo }, { x: u0 + g.pitch, y: aHi }, { x: u0, y: aHi }];
+        if (u0 + g.pitch < bb2.minU - g.shear - g.pitch) continue;
+        const lower = lowerVa !== null ? stallPoly(u0, lowerVa, g, -1) : null, upper = upperVa !== null ? stallPoly(u0, upperVa, g, 1) : null;
+        const lo = lower && fits(lower, B2, holes, o.setback), up = upper && fits(upper, B2, holes, o.setback);
+        if (!lo && !up) continue;
+        if (!fits(cell, B2, holes, 0)) continue;
+        cols.push({ c, u0, aisle: cell, lower: lo ? lower : null, upper: up ? upper : null });
+        n += (lo ? 1 : 0) + (up ? 1 : 0);
+      }
+      return { kind, v0: v02, aLo, aHi, cols, n };
+    };
+    let v0 = vStart, top = null, bottom = null;
+    while (v0 < bb2.maxV) {
+      const b = colsFor("double", v0);
+      if (b.n) {
+        bands.push(b);
+        top = v0 + H;
+        bottom != null ? bottom : bottom = v0;
+      }
+      v0 += H;
+    }
+    if (bands.length) {
+      const sb = colsFor("singleBottom", bottom - g.D - A);
+      if (sb.n) bands.unshift(sb);
+      const st = colsFor("singleTop", top);
+      if (st.n) bands.push(st);
+    }
+    return { bands, count: bands.reduce((s, b) => s + b.n, 0) };
+  }
+  function candidateAngles(B2) {
+    const e = [];
+    for (let i = 0; i < B2.length; i++) {
+      const a = B2[i], b = B2[(i + 1) % B2.length], l = Math.hypot(b.x - a.x, b.y - a.y);
+      if (l > EPS4) e.push({ l, d: (Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI % 180 + 180) % 180 });
+    }
+    e.sort((x, y) => y.l - x.l);
+    const out = [];
+    for (const k of e) if (!out.some((d) => Math.abs(d - k.d) < 1 || Math.abs(Math.abs(d - k.d) - 180) < 1)) out.push(k.d);
+    if (!out.length) out.push(0);
+    return out.slice(0, 8);
+  }
+  function layout2(boundary, opts = {}) {
+    var _a;
+    const units = opts.units === "m" ? "m" : "ft", region = REGION_IDS.includes(opts.region) ? opts.region : "us";
+    const d = defaults2(units, { region, angle: ANGLES.includes(opts.angle) ? opts.angle : 90, traffic: opts.traffic });
+    const o = __spreadProps(__spreadValues(__spreadValues({}, d), Object.fromEntries(Object.entries(opts).filter(([, v2]) => v2 !== void 0 && v2 !== null))), { units, region });
+    if (!ANGLES.includes(o.angle)) o.angle = 90;
+    const out = {
+      stalls: [],
+      aisles: [],
+      accessAisles: [],
+      islands: [],
+      counts: { total: 0, standard: 0, accessible: 0, van: 0, accessAisles: 0, islands: 0, required: 0 },
+      area: { lot: 0, stalls: 0, aisles: 0, islands: 0, perStall: null },
+      orientation: null,
+      angle: o.angle,
+      region,
+      problems: [],
+      notes: [],
+      tables: { region, verified: false, unread: !!regionOf(region).unread }
+    };
+    const B2 = (boundary || []).filter((p) => p && fin25(p.x) && fin25(p.y)).map((p) => ({ x: p.x, y: p.y }));
+    if (B2.length < 3 || polyArea5(B2) < EPS4) {
+      out.problems.push({ code: "boundary" });
+      return out;
+    }
+    out.area.lot = polyArea5(B2);
+    const g = geom(o);
+    if (!(g.pitch > 0 && g.D > 0 && o.aisleW > 0)) {
+      out.problems.push({ code: "dims" });
+      return out;
+    }
+    if (o.angle !== 90 && o.angle !== 0 && o.traffic === "two" && o.aisleW < defaults2(units, { region, angle: o.angle, traffic: "two" }).aisleW - 1e-9) out.notes.push({ code: "twoway.narrow" });
+    const holesW = (o.holes || []).filter((h) => Array.isArray(h) && h.length >= 3);
+    const cands = fin25(o.orientation) ? [(o.orientation % 180 + 180) % 180] : candidateAngles(B2);
+    let best = null;
+    for (const deg of cands) {
+      const ph2 = rad(deg), Bf = B2.map((p) => toFrame(p, ph2)), Hf = holesW.map((h) => h.map((p) => toFrame(p, ph2)));
+      const bb2 = { minU: Math.min(...Bf.map((p) => p.x)), maxU: Math.max(...Bf.map((p) => p.x)), minV: Math.min(...Bf.map((p) => p.y)), maxV: Math.max(...Bf.map((p) => p.y)) };
+      const H = 2 * g.D + o.aisleW;
+      for (let kv = 0; kv < 4; kv++) for (let ku = 0; ku < 3; ku++) {
+        const r = place2(Bf, Hf, g, o, bb2.minV - H + kv * H / 4, bb2.minU - g.pitch + ku * g.pitch / 3, bb2);
+        if (!best || r.count > best.count) best = __spreadProps(__spreadValues({}, r), { deg, ph: ph2, Bf, Hf });
+      }
+    }
+    if (!best || !best.count) {
+      out.problems.push({ code: "nofit" });
+      out.orientation = (_a = best == null ? void 0 : best.deg) != null ? _a : 0;
+      return out;
+    }
+    out.orientation = r3(best.deg);
+    const { ph } = best, W = (poly) => poly.map((p) => {
+      const q = fromFrame(p, ph);
+      return { x: q.x, y: q.y };
+    });
+    const rows = /* @__PURE__ */ new Map();
+    best.bands.forEach((b, bi) => {
+      for (const c of b.cols) {
+        if (c.lower) (rows.get(bi + ":l") || rows.set(bi + ":l", []).get(bi + ":l")).push({ c: c.c, poly: c.lower, band: bi, side: "l" });
+        if (c.upper) (rows.get(bi + ":u") || rows.set(bi + ":u", []).get(bi + ":u")).push({ c: c.c, poly: c.upper, band: bi, side: "u" });
+      }
+    });
+    const icols = Math.max(1, Math.ceil(o.islandW / g.pitch - 1e-9)), isl = [];
+    const islandPoly = (run, side, b) => {
+      const first = run[0], last = run[run.length - 1];
+      const u0 = first.poly[0].x, u1 = last.poly[1].x, va = first.poly[0].y, vb = first.poly[3].y;
+      return [{ x: u0, y: va }, { x: u1, y: va }, { x: u1 + g.shear, y: vb }, { x: u0 + g.shear, y: vb }];
+    };
+    for (const [key2, list2] of rows) {
+      list2.sort((a, b) => a.c - b.c);
+      const runs = [];
+      for (const s of list2) {
+        const r = runs.at(-1);
+        if (r && s.c === r[r.length - 1].c + 1) r.push(s);
+        else runs.push([s]);
+      }
+      for (const run of runs) {
+        const mark = /* @__PURE__ */ new Set();
+        if (o.endIslands && run.length >= icols * 2 + 2) {
+          for (let k = 0; k < icols; k++) {
+            mark.add(k);
+            mark.add(run.length - 1 - k);
+          }
+        }
+        if (o.maxRun > 0) {
+          let n = 0;
+          for (let k = 0; k < run.length; k++) {
+            if (mark.has(k)) {
+              n = 0;
+              continue;
+            }
+            n++;
+            if (n === o.maxRun && k + icols < run.length - (o.endIslands ? icols : 0) - 1) {
+              for (let q = 1; q <= icols; q++) mark.add(k + q);
+              k += icols;
+              n = 0;
+            }
+          }
+        }
+        for (const k of [...mark]) run[k].island = true;
+        let cur = [];
+        const flush = () => {
+          if (cur.length) {
+            isl.push({ poly: islandPoly(cur, cur[0].side), cols: cur.length });
+            cur = [];
+          }
+        };
+        for (const s of run) {
+          if (s.island) cur.push(s);
+          else flush();
+        }
+        flush();
+      }
+    }
+    let stalls = [];
+    for (const list2 of rows.values()) for (const s of list2) if (!s.island) stalls.push(s);
+    stalls.sort((a, b) => a.band - b.band || (a.side < b.side ? -1 : 1) || a.c - b.c);
+    const ent = o.entrance && fin25(o.entrance.x) ? toFrame(o.entrance, ph) : toFrame(B2[0], ph);
+    const key = (s) => s.band + s.side;
+    const byRow = /* @__PURE__ */ new Map();
+    for (const s of stalls) (byRow.get(key(s)) || byRow.set(key(s), /* @__PURE__ */ new Map()).get(key(s))).set(s.c, s);
+    const dist5 = (s) => {
+      const c = centroid(s.poly);
+      return Math.hypot(c.x - ent.x, c.y - ent.y);
+    };
+    const order2 = [...stalls].sort((a, b) => dist5(a) - dist5(b));
+    const N = stalls.length;
+    const assign = (n) => {
+      const used = /* @__PURE__ */ new Set(), groups = [], acc = [], aisles = [];
+      let left = n;
+      for (const s of stalls) {
+        s.kind = "standard";
+        delete s.aisle;
+      }
+      const free = (x) => x && !used.has(x) && !x.aisle;
+      while (left > 0) {
+        let done = false;
+        for (const s of order2) {
+          if (!free(s)) continue;
+          const row = byRow.get(key(s)), n1 = row.get(s.c + 1), n2 = row.get(s.c + 2), p1 = row.get(s.c - 1);
+          if (left >= 2 && free(n1) && free(n2)) {
+            acc.push(s, n2);
+            aisles.push(n1);
+            used.add(s);
+            used.add(n1);
+            used.add(n2);
+            left -= 2;
+            done = true;
+            break;
+          }
+          if (free(n1)) {
+            acc.push(s);
+            aisles.push(n1);
+            used.add(s);
+            used.add(n1);
+            left -= 1;
+            done = true;
+            break;
+          }
+          if (free(p1)) {
+            acc.push(s);
+            aisles.push(p1);
+            used.add(s);
+            used.add(p1);
+            left -= 1;
+            done = true;
+            break;
+          }
+        }
+        if (!done) break;
+      }
+      for (const s of acc) s.kind = "accessible";
+      for (const s of aisles) {
+        s.aisle = true;
+        s.kind = "aisle";
+      }
+      return { acc, aisles };
+    };
+    let need2 = fin25(o.accessible) && o.accessible >= 0 ? Math.floor(o.accessible) : accessibleCount(N, region, o.custom), picked = assign(need2);
+    if (!(fin25(o.accessible) && o.accessible >= 0)) {
+      for (let k = 0; k < 4; k++) {
+        const total = N - picked.aisles.length, n2 = accessibleCount(total, region, o.custom);
+        if (n2 === need2) break;
+        need2 = n2;
+        picked = assign(need2);
+      }
+    }
+    const vans = vanCount(picked.acc.length, region);
+    [...picked.acc].sort((a, b) => dist5(a) - dist5(b)).slice(0, vans).forEach((s) => {
+      s.kind = "van";
+    });
+    out.counts.required = need2;
+    let id = 1;
+    for (const s of stalls) {
+      if (s.aisle) {
+        out.accessAisles.push({ poly: W(s.poly) });
+        continue;
+      }
+      out.stalls.push({ id: "s" + id++, poly: W(s.poly), kind: s.kind, row: s.band + (s.side === "l" ? "a" : "b"), col: s.c });
+    }
+    for (const i of isl) out.islands.push({ poly: W(i.poly), area: polyArea5(i.poly), center: (() => {
+      const c = centroid(i.poly), q = fromFrame(c, ph);
+      return { x: q.x, y: q.y };
+    })(), width: i.cols * g.pitch });
+    best.bands.forEach((b, bi) => {
+      let run = [];
+      const flush = () => {
+        if (run.length) {
+          const u0 = run[0].aisle[0].x, u1 = run.at(-1).aisle[1].x;
+          out.aisles.push({ band: bi, poly: W([{ x: u0, y: b.aLo }, { x: u1, y: b.aLo }, { x: u1, y: b.aHi }, { x: u0, y: b.aHi }]), from: fromFrame({ x: u0, y: (b.aLo + b.aHi) / 2 }, ph), to: fromFrame({ x: u1, y: (b.aLo + b.aHi) / 2 }, ph) });
+          run = [];
+        }
+      };
+      for (const c of b.cols) {
+        if (run.length && c.c !== run.at(-1).c + 1) flush();
+        run.push(c);
+      }
+      flush();
+    });
+    const cnt = out.counts;
+    cnt.total = out.stalls.length;
+    cnt.accessible = out.stalls.filter((s) => s.kind === "accessible" || s.kind === "van").length;
+    cnt.van = out.stalls.filter((s) => s.kind === "van").length;
+    cnt.standard = cnt.total - cnt.accessible;
+    cnt.accessAisles = out.accessAisles.length;
+    cnt.islands = out.islands.length;
+    out.area.stalls = out.stalls.reduce((s, x) => s + polyArea5(x.poly), 0);
+    out.area.aisles = out.aisles.reduce((s, x) => s + polyArea5(x.poly), 0);
+    out.area.islands = out.islands.reduce((s, x) => s + x.area, 0);
+    out.area.perStall = cnt.total ? out.area.lot / cnt.total : null;
+    const A = regionOf(region).accessible, win = (ft) => ft * 12 / 12 * (units === "m" ? FT3 : 1), inch = (i) => i / 12 * (units === "m" ? FT3 : 1);
+    if (cnt.accessible < cnt.required) out.problems.push({ code: "access.short", have: cnt.accessible, need: cnt.required });
+    if (cnt.accessible) {
+      if (o.stallW < inch(A.carWidthIn) - 1e-6) out.problems.push({ code: "access.width", have: o.stallW, need: inch(A.carWidthIn) });
+      if (cnt.van && !(o.stallW >= inch(A.vanWidthIn) - 1e-6) && !(o.stallW >= inch(A.vanWidthNarrowIn) - 1e-6 && o.stallW >= inch(A.aisleWidthVanNarrowIn) - 1e-6)) out.problems.push({ code: "access.van", have: o.stallW });
+      if (o.stallW < inch(A.aisleWidthIn) - 1e-6) out.problems.push({ code: "access.aisle", have: o.stallW, need: inch(A.aisleWidthIn) });
+    }
+    void win;
+    return out;
+  }
+  function pickDrains(lay2, boundary, spacing) {
+    const pts = [];
+    for (const a of lay2.aisles) {
+      const l = Math.hypot(a.to.x - a.from.x, a.to.y - a.from.y), n = Math.max(1, Math.ceil(l / (spacing / 2)));
+      for (let k = 0; k <= n; k++) pts.push({ x: a.from.x + (a.to.x - a.from.x) * k / n, y: a.from.y + (a.to.y - a.from.y) * k / n });
+    }
+    if (!pts.length) {
+      const c = centroid(boundary);
+      return [{ x: c.x, y: c.y }];
+    }
+    const out = [];
+    for (const p of pts) if (!out.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < spacing)) out.push(p);
+    return out;
+  }
+  function dishGrade(boundary, drains, { zAt: zAt2 = null, fallPct = 1.5, step = null, units = "ft", edgeTol = null, maxSpots = 2500, maxFallPct = null } = {}) {
+    const res = { spots: [], z0: null, fallPct, cut: 0, fill: 0, edgeStep: 0, problems: [] };
+    if (!drains.length || boundary.length < 3) {
+      res.problems.push({ code: "nodrain" });
+      return res;
+    }
+    const s = fallPct / 100, area5 = polyArea5(boundary), xs = boundary.map((p) => p.x), ys = boundary.map((p) => p.y);
+    const st = Math.max(step || (units === "m" ? 3 : 10), Math.sqrt(area5 / maxSpots));
+    const dmin = (x, y) => {
+      let m = Infinity;
+      for (const d of drains) m = Math.min(m, Math.hypot(x - d.x, y - d.y));
+      return m;
+    };
+    const zg = (x, y) => {
+      const z = zAt2 ? zAt2(x, y) : null;
+      return fin25(z) ? z : null;
+    };
+    const pts = [];
+    for (let x = Math.min(...xs) + st / 2; x <= Math.max(...xs); x += st) for (let y = Math.min(...ys) + st / 2; y <= Math.max(...ys); y += st) if (pointIn(x, y, boundary)) pts.push({ x, y });
+    for (const d of drains) pts.push({ x: d.x, y: d.y });
+    const cells = pts.map((p) => __spreadProps(__spreadValues({}, p), { g: zg(p.x, p.y), d: dmin(p.x, p.y) }));
+    const known = cells.filter((c) => c.g !== null);
+    if (!zAt2 || !known.length) res.problems.push({ code: "noground" });
+    const meanD = cells.reduce((a, c) => a + c.d, 0) / cells.length, meanG = known.length ? known.reduce((a, c) => a + c.g, 0) / known.length : 0;
+    const knownMeanD = known.length ? known.reduce((a, c) => a + c.d, 0) / known.length : meanD;
+    res.z0 = meanG - s * knownMeanD;
+    const cellA = st * st;
+    for (const c of cells) {
+      const z = res.z0 + s * c.d;
+      c.z = z;
+      if (c.g !== null && !drains.some((d) => d.x === c.x && d.y === c.y)) {
+        if (c.g > z) res.cut += (c.g - z) * cellA;
+        else res.fill += (z - c.g) * cellA;
+      }
+    }
+    res.spots = cells.map((c) => ({ x: c.x, y: c.y, z: c.z }));
+    let worst = 0;
+    for (let i = 0; i < boundary.length; i++) {
+      const a = boundary[i], b = boundary[(i + 1) % boundary.length], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / st));
+      for (let k = 0; k < n; k++) {
+        const x = a.x + (b.x - a.x) * k / n, y = a.y + (b.y - a.y) * k / n, g = zg(x, y);
+        if (g !== null) worst = Math.max(worst, Math.abs(res.z0 + s * dmin(x, y) - g));
+      }
+    }
+    res.edgeStep = worst;
+    const tol = edgeTol != null ? edgeTol : units === "m" ? 0.3 : 1;
+    if (zAt2 && worst > tol) res.problems.push({ code: "edgestep", step: worst, tol });
+    if (maxFallPct !== null && fallPct > maxFallPct + 1e-9) res.problems.push({ code: "fall.steep", have: fallPct, limit: maxFallPct });
+    if (fallPct < 0.5) res.problems.push({ code: "fall.flat", have: fallPct });
+    return res;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/street.js
+  var fin26 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  function segDist2(p, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+    const u4 = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+    return Math.hypot(p.x - (a.x + u4 * dx), p.y - (a.y + u4 * dy));
+  }
+  var cross2 = (a, b, c, d) => {
+    const o = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+  };
+  var inside = (p, P4) => {
+    let c = false;
+    for (let i = 0, j = P4.length - 1; i < P4.length; j = i++) {
+      const a = P4[i], b = P4[j];
+      if (a.y > p.y !== b.y > p.y && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c;
+    }
+    return c;
+  };
+  function dist3(A, closedA, B2, closedB) {
+    const na = closedA ? A.length : A.length - 1, nb = closedB ? B2.length : B2.length - 1;
+    let best = Infinity;
+    for (let i = 0; i < na; i++) {
+      const a = A[i], b = A[(i + 1) % A.length];
+      for (let j = 0; j < nb; j++) {
+        const c = B2[j], d = B2[(j + 1) % B2.length];
+        if (cross2(a, b, c, d)) return 0;
+        best = Math.min(best, segDist2(a, c, d), segDist2(b, c, d), segDist2(c, a, b), segDist2(d, a, b));
+      }
+    }
+    if (closedA && A.length >= 3 && B2.length && inside(B2[0], A)) return 0;
+    if (closedB && B2.length >= 3 && A.length && inside(A[0], B2)) return 0;
+    return best;
+  }
+  var width = (P4) => {
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    for (const p of P4) {
+      a = Math.min(a, p.x);
+      b = Math.min(b, p.y);
+      c = Math.max(c, p.x);
+      d = Math.max(d, p.y);
+    }
+    return Math.min(c - a, d - b);
+  };
+  function streetAccess(layout3, streets, { tol = null, reach = null } = {}) {
+    const A = ((layout3 == null ? void 0 : layout3.aisles) || []).filter((x) => Array.isArray(x.poly) && x.poly.length >= 3), S = ((layout3 == null ? void 0 : layout3.stalls) || []).filter((x) => Array.isArray(x.poly) && x.poly.length >= 3);
+    const L = (streets || []).map((s) => Array.isArray(s) ? s : s == null ? void 0 : s.pts).filter((p) => Array.isArray(p) && p.length >= 2 && p.every((q) => fin26(q.x) && fin26(q.y)));
+    const out = { ok: true, aisles: [], groups: 0, unreachableAisles: [], unreachableStalls: 0, entrances: [] };
+    if (!A.length) return out;
+    const t2 = fin26(tol) && tol >= 0 ? tol : Math.max(1e-6, 0.05 * Math.min(...A.map((x) => width(x.poly))));
+    const par = A.map((_, i) => i), find = (i) => par[i] === i ? i : par[i] = find(par[i]);
+    for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) if (dist3(A[i].poly, true, A[j].poly, true) <= t2) par[find(i)] = find(j);
+    const reachesBy = /* @__PURE__ */ new Map();
+    A.forEach((a, i) => {
+      const r = fin26(reach) && reach >= 0 ? reach : width(a.poly);
+      L.forEach((line3, si2) => {
+        const d = dist3(a.poly, true, line3, false);
+        if (d <= r + 1e-9) {
+          const k = find(i);
+          if (!reachesBy.has(k)) reachesBy.set(k, []);
+          reachesBy.get(k).push({ street: si2, i, d });
+        }
+      });
+    });
+    const roots = /* @__PURE__ */ new Map();
+    let g = 0;
+    A.forEach((_, i) => {
+      const k = find(i);
+      if (!roots.has(k)) roots.set(k, ++g);
+    });
+    out.groups = g;
+    A.forEach((a, i) => {
+      const k = find(i), reaches = reachesBy.has(k);
+      out.aisles.push({ index: i, reaches, group: roots.get(k) });
+      if (!reaches) out.unreachableAisles.push(i);
+    });
+    for (const [k, list2] of reachesBy) {
+      const best = list2.sort((x, y) => x.d - y.d)[0];
+      const p = A[best.i].poly;
+      out.entrances.push({ x: p.reduce((s, q) => s + q.x, 0) / p.length, y: p.reduce((s, q) => s + q.y, 0) / p.length, street: best.street, group: roots.get(k) });
+    }
+    const goodIdx = A.map((_, i) => i).filter((i) => reachesBy.has(find(i)));
+    for (const s of S) if (!goodIdx.some((i) => dist3(s.poly, true, A[i].poly, true) <= t2)) out.unreachableStalls++;
+    const used = (i) => S.some((s) => dist3(s.poly, true, A[i].poly, true) <= t2);
+    out.ok = !out.unreachableAisles.some(used);
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/fence/index.js
+  var STYLES = ["panel", "rails", "pickets"];
+  var TERRAIN = ["raked", "stepped"];
+  var KINDS3 = ["end", "line", "corner", "gate"];
+  var MAX_POSTS = 5e3;
+  var fin27 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var str4 = (v2, n = 120) => String(v2 != null ? v2 : "").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, n);
+  var EPS5 = 1e-9;
+  var r6 = (v2) => Math.round(v2 * 1e6) / 1e6;
+  function defaults3(units) {
+    const m = units === "m";
+    return {
+      height: m ? 1.8 : 6,
+      postSize: m ? 0.1 : 0.33,
+      postSpacing: m ? 2.4 : 8,
+      embed: m ? 0.6 : 2,
+      gap: m ? 0.05 : 0.15,
+      maxGap: m ? 0.15 : 0.5,
+      panelThk: m ? 0.03 : 0.1,
+      rails: 2,
+      railSize: m ? 0.05 : 0.17,
+      picketW: m ? 0.09 : 0.3,
+      picketGap: m ? 0.01 : 0.03,
+      gateWidth: m ? 1 : 3.5,
+      doubleFrom: m ? 1.8 : 6,
+      cornerDeg: 20,
+      chordTol: m ? 0.03 : 0.1,
+      terrain: "raked",
+      style: "panel"
+    };
+  }
+  function clean(rec, units) {
+    var _a;
+    if (!rec || typeof rec !== "object" || !/^fc\d{1,9}$/.test(String(rec.id))) return null;
+    const pts = (Array.isArray(rec.pts) ? rec.pts.slice(0, 5e3) : []).filter((q) => q && fin27(q.x) && fin27(q.y) && Math.abs(q.x) < 1e9 && Math.abs(q.y) < 1e9).map((q) => ({ x: q.x, y: q.y }));
+    const closed = rec.closed === true;
+    const nSeg = closed ? pts.length : pts.length - 1;
+    const bulges = Array.isArray(rec.bulges) && rec.smooth !== true ? Array.from({ length: Math.max(0, nSeg) }, (_, i) => fin27(rec.bulges[i]) && Math.abs(rec.bulges[i]) <= 1 ? rec.bulges[i] : 0) : [];
+    if (pts.length < (closed ? 3 : 2)) return null;
+    const d = defaults3(units), pos3 = (v2, dv, max = 1e4) => fin27(v2) && v2 > 0 && v2 <= max ? v2 : dv, nn = (v2, dv, max = 1e4) => fin27(v2) && v2 >= 0 && v2 <= max ? v2 : dv;
+    const gates = (Array.isArray(rec.gates) ? rec.gates.slice(0, 200) : []).filter((g) => g && fin27(g.s) && g.s >= 0 && fin27(g.width) && g.width > 0 && g.width < 1e3).map((g) => ({ s: g.s, width: g.width, name: str4(g.name, 60) })).sort((a, b) => a.s - b.s);
+    return {
+      id: String(rec.id),
+      name: str4(rec.name) || String(rec.id),
+      pts,
+      closed,
+      bulges: bulges.some((b) => b !== 0) ? bulges : [],
+      smooth: rec.smooth === true && pts.length >= 3,
+      style: STYLES.includes(rec.style) ? rec.style : d.style,
+      terrain: TERRAIN.includes(rec.terrain) ? rec.terrain : d.terrain,
+      height: pos3(rec.height, d.height, 100),
+      postSize: pos3(rec.postSize, d.postSize, 10),
+      postSpacing: pos3(rec.postSpacing, d.postSpacing, 1e3),
+      embed: nn(rec.embed, d.embed, 100),
+      gap: nn(rec.gap, d.gap, 100),
+      maxGap: nn(rec.maxGap, d.maxGap, 100),
+      panelThk: pos3(rec.panelThk, d.panelThk, 10),
+      rails: Number.isInteger(rec.rails) && rec.rails >= 1 && rec.rails <= 8 ? rec.rails : d.rails,
+      railSize: pos3(rec.railSize, d.railSize, 10),
+      picketW: pos3(rec.picketW, d.picketW, 10),
+      picketGap: nn(rec.picketGap, d.picketGap, 10),
+      cornerDeg: nn(rec.cornerDeg, d.cornerDeg, 180),
+      chordTol: pos3(rec.chordTol, d.chordTol, 100),
+      doubleFrom: pos3(rec.doubleFrom, d.doubleFrom, 1e3),
+      gates,
+      type: str4(rec.type, 120),
+      typeRef: /^[0-9a-f-]{8,40}$/i.test(String((_a = rec.typeRef) != null ? _a : "")) ? String(rec.typeRef) : ""
+    };
+  }
+  var lerp = (a, b, f) => ({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
+  function lineSeg(a, b) {
+    const l = Math.hypot(b.x - a.x, b.y - a.y), h = Math.atan2(b.y - a.y, b.x - a.x);
+    return { a, b, l, curved: false, pt: (f) => lerp(a, b, f), tan: () => h };
+  }
+  function arcSeg(a, b, bulge) {
+    const c = Math.hypot(b.x - a.x, b.y - a.y), th = 4 * Math.atan(bulge);
+    if (c < EPS5 || Math.abs(th) < 1e-9) return lineSeg(a, b);
+    const R2 = c / (2 * Math.abs(Math.sin(th / 2))), ux = (b.x - a.x) / c, uy = (b.y - a.y) / c, d = c / 2 / Math.tan(th / 2);
+    const cx = (a.x + b.x) / 2 - uy * d, cy = (a.y + b.y) / 2 + ux * d, a0 = Math.atan2(a.y - cy, a.x - cx), sg = th > 0 ? 1 : -1;
+    return { a, b, l: R2 * Math.abs(th), curved: true, arc: { cx, cy, r: R2, a0, th }, pt: (f) => f <= 0 ? a : f >= 1 ? b : { x: cx + R2 * Math.cos(a0 + th * f), y: cy + R2 * Math.sin(a0 + th * f) }, tan: (f) => a0 + th * f + sg * Math.PI / 2 };
+  }
+  function splineSeg(p0, p1, p2, p3) {
+    const N = 48, tab = [{ x: p1.x, y: p1.y, s: 0 }];
+    const q = (t2) => {
+      const t22 = t2 * t2, t3 = t22 * t2, w = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t2 + (2 * a - 5 * b + 4 * c - d) * t22 + (-a + 3 * b - 3 * c + d) * t3);
+      return { x: w(p0.x, p1.x, p2.x, p3.x), y: w(p0.y, p1.y, p2.y, p3.y) };
+    };
+    for (let i = 1; i <= N; i++) {
+      const p = q(i / N), o = tab[i - 1];
+      tab.push({ x: p.x, y: p.y, s: o.s + Math.hypot(p.x - o.x, p.y - o.y) });
+    }
+    const l = tab[N].s, find = (f) => {
+      const s = f * l;
+      let i = 1;
+      while (i < N && tab[i].s < s) i++;
+      const A = tab[i - 1], B2 = tab[i], u4 = B2.s - A.s > 0 ? (s - A.s) / (B2.s - A.s) : 0;
+      return { A, B: B2, u: u4 };
+    };
+    return { a: p1, b: p2, l, curved: true, pt: (f) => {
+      if (f <= 0) return p1;
+      if (f >= 1) return p2;
+      const { A, B: B2, u: u4 } = find(f);
+      return { x: A.x + (B2.x - A.x) * u4, y: A.y + (B2.y - A.y) * u4 };
+    }, tan: (f) => {
+      const { A, B: B2 } = find(Math.min(1, Math.max(0, f)));
+      return Math.atan2(B2.y - A.y, B2.x - A.x);
+    } };
+  }
+  function pathSegs(r) {
+    const n = r.pts.length, out = [];
+    const cnt = r.closed ? n : n - 1;
+    for (let i = 0; i < cnt; i++) {
+      const a = r.pts[i], b = r.pts[(i + 1) % n];
+      if (Math.hypot(b.x - a.x, b.y - a.y) <= EPS5) continue;
+      if (r.smooth) {
+        const P4 = (k) => r.closed ? r.pts[(k + n) % n] : r.pts[Math.min(n - 1, Math.max(0, k))];
+        out.push(splineSeg(P4(i - 1), a, b, P4(i + 2)));
+      } else out.push(r.bulges.length && r.bulges[i] ? arcSeg(a, b, r.bulges[i]) : lineSeg(a, b));
+    }
+    return out;
+  }
+  function build(rec, { zAt: zAt2 = null, units = "ft" } = {}) {
+    var _a;
+    const r = clean(rec, units), out = { posts: [], panels: [], rails: [], gates: [], stats: null, problems: [] };
+    if (!r) {
+      out.problems.push({ code: "record" });
+      out.stats = { length: 0, spans: 0, steps: 0, postsByKind: {}, panelArea: 0, railLength: 0, pickets: 0, maxGap: 0, minGap: 0 };
+      return out;
+    }
+    const segs = pathSegs(r);
+    let L = 0;
+    for (const g of segs) {
+      g.s0 = L;
+      L += g.l;
+    }
+    if (!segs.length) {
+      out.problems.push({ code: "short" });
+      out.stats = { length: 0, spans: 0, steps: 0, postsByKind: {}, panelArea: 0, railLength: 0, pickets: 0, maxGap: 0, minGap: 0 };
+      return out;
+    }
+    const at = (s) => {
+      const g = segs.find((q) => s <= q.s0 + q.l + 1e-7) || segs[segs.length - 1];
+      return g.pt(Math.min(1, Math.max(0, (s - g.s0) / g.l)));
+    };
+    const defl = (i) => {
+      const a = segs[(i + segs.length - 1) % segs.length], b = segs[i % segs.length];
+      const t1 = a.tan(1), t2 = b.tan(0);
+      let d = Math.abs(t2 - t1) * 180 / Math.PI % 360;
+      if (d > 180) d = 360 - d;
+      return d;
+    };
+    const mand = /* @__PURE__ */ new Map();
+    const mark = (s, f) => {
+      const k = r6(s);
+      const cur = mand.get(k) || {};
+      mand.set(k, __spreadValues(__spreadValues({}, cur), f));
+    };
+    mark(0, { vertex: 0 });
+    mark(L, { vertex: r.closed ? 0 : segs.length });
+    segs.forEach((g, i) => {
+      if (i > 0) mark(g.s0, { vertex: i });
+    });
+    const gates = [];
+    for (const g of r.gates) {
+      const seg = segs.find((q) => g.s >= q.s0 - 1e-7 && g.s + g.width <= q.s0 + q.l + 1e-7);
+      if (!seg) {
+        const cv = segs.find((q) => g.s < q.s0 + q.l - 1e-7 && g.s + g.width > q.s0 + 1e-7 && q.curved);
+        out.problems.push({ code: cv ? "gate.curve" : "gate.span", s: g.s, name: g.name });
+        continue;
+      }
+      if (seg.curved) {
+        out.problems.push({ code: "gate.curve", s: g.s, name: g.name });
+        continue;
+      }
+      if (gates.some((o) => g.s < o.s + o.width - 1e-7 && o.s < g.s + g.width - 1e-7)) {
+        out.problems.push({ code: "gate.overlap", s: g.s, name: g.name });
+        continue;
+      }
+      gates.push(g);
+      mark(g.s, { gate: true });
+      mark(g.s + g.width, { gate: true });
+    }
+    const st = [...mand.keys()].sort((a, b) => a - b);
+    const gateAt = (a, b) => gates.find((g) => Math.abs(g.s - a) < 1e-6 && Math.abs(g.s + g.width - b) < 1e-6);
+    const nodes = [];
+    const kindOf = (s) => {
+      const m = mand.get(r6(s));
+      if (!m) return "line";
+      if (m.gate) return "gate";
+      if (m.vertex != null) {
+        if (!r.closed && (m.vertex === 0 || m.vertex === segs.length)) return "end";
+        const i = m.vertex === segs.length ? 0 : m.vertex;
+        return defl(i) >= r.cornerDeg ? "corner" : "line";
+      }
+      return "line";
+    };
+    const spans = [];
+    const devOf = (s0, s1) => {
+      const A = at(s0), B2 = at(s1), c = Math.hypot(B2.x - A.x, B2.y - A.y) || 1;
+      let m = 0;
+      for (let k = 1; k < 4; k++) {
+        const p = at(s0 + (s1 - s0) * k / 4);
+        m = Math.max(m, Math.abs((p.x - A.x) * (B2.y - A.y) - (p.y - A.y) * (B2.x - A.x)) / c);
+      }
+      return m;
+    };
+    const dev = (a, b, n) => {
+      let m = 0;
+      for (let k = 0; k < n; k++) m = Math.max(m, devOf(a + (b - a) * k / n, a + (b - a) * (k + 1) / n));
+      return m;
+    };
+    for (let i = 0; i + 1 < st.length; i++) {
+      const a = st[i], b = st[i + 1];
+      if (b - a < EPS5) continue;
+      const gt = gateAt(a, b);
+      if (gt) {
+        nodes.push({ s: a });
+        spans.push({ s0: a, s1: b, gate: gt });
+        continue;
+      }
+      let n = Math.max(1, Math.ceil((b - a) / r.postSpacing - 1e-9));
+      if (r.style === "panel" && segs.some((q) => q.curved && a >= q.s0 - 1e-7 && b <= q.s0 + q.l + 1e-7)) {
+        const n0 = n;
+        while (n < 400 && dev(a, b, n) > r.chordTol + 1e-9) n++;
+        if (n > n0) out.problems.push({ code: "chord.tight", s: a, from: n0, to: n, tol: r.chordTol });
+      }
+      for (let k = 0; k < n; k++) {
+        nodes.push({ s: a + (b - a) * k / n });
+        spans.push({ s0: a + (b - a) * k / n, s1: a + (b - a) * (k + 1) / n, gate: null });
+      }
+    }
+    nodes.push({ s: L });
+    if (nodes.length > MAX_POSTS) {
+      out.problems.push({ code: "toomany", posts: nodes.length });
+      out.stats = { length: L, spans: 0, steps: 0, postsByKind: {}, panelArea: 0, railLength: 0, pickets: 0, maxGap: 0, minGap: 0 };
+      return out;
+    }
+    let off = 0;
+    const zOf = (x, y) => {
+      const z = zAt2 ? zAt2(x, y) : 0;
+      if (fin27(z)) return z;
+      off++;
+      return null;
+    };
+    const ground2 = nodes.map((n) => {
+      const p = at(n.s);
+      return zOf(p.x, p.y);
+    });
+    let last = (_a = ground2.find((z) => z !== null)) != null ? _a : 0;
+    for (let i = 0; i < ground2.length; i++) {
+      if (ground2[i] === null) ground2[i] = last;
+      else last = ground2[i];
+    }
+    if (off) out.problems.push({ code: "ground.off", count: off });
+    const closedLast = r.closed ? nodes.length - 1 : -1;
+    const nz3 = (s) => ({ s });
+    let maxGap = 0, minGap = Infinity, steps = 0, railLen = 0, pickets2 = 0, area5 = 0;
+    const top = nodes.map(() => -Infinity);
+    const samples = (a, b, f, s0, s1) => {
+      const o = [];
+      for (let k = 0; k <= 6; k++) {
+        const p = s0 === void 0 ? lerp(a, b, k / 6) : at(s0 + (s1 - s0) * k / 6);
+        o.push(f(p, k / 6));
+      }
+      return o;
+    };
+    spans.forEach((sp, i) => {
+      const a = at(sp.s0), b = at(sp.s1), za = ground2[i], zb = ground2[i + 1], len2 = sp.s1 - sp.s0;
+      const gr = samples(a, b, (p) => {
+        const z = zOf(p.x, p.y);
+        return z === null ? za + (zb - za) : z;
+      }, sp.s0, sp.s1);
+      if (sp.gate) {
+        const bz = Math.max(za, zb) + r.gap, nx = -(b.y - a.y) / len2, ny = (b.x - a.x) / len2;
+        out.gates.push({ id: r.id + "-g" + (out.gates.length + 1), name: sp.gate.name, a: { x: a.x, y: a.y, z: bz }, b: { x: b.x, y: b.y, z: bz }, width: len2, height: r.height, leaves: len2 >= r.doubleFrom ? 2 : 1, normal: { x: nx, y: ny } });
+        top[i] = Math.max(top[i], bz + r.height);
+        top[i + 1] = Math.max(top[i + 1], bz + r.height);
+        return;
+      }
+      let ba, bb2;
+      if (r.terrain === "stepped") {
+        ba = bb2 = Math.max(...gr) + r.gap;
+      } else {
+        ba = za + r.gap;
+        bb2 = zb + r.gap;
+      }
+      const gaps = gr.map((g, k) => ba + (bb2 - ba) * (k / 6) - g), gMax = Math.max(...gaps), gMin = Math.min(...gaps);
+      maxGap = Math.max(maxGap, gMax);
+      minGap = Math.min(minGap, gMin);
+      const slope = Math.hypot(len2, bb2 - ba);
+      out.panels.push({ id: r.id + "-n" + (out.panels.length + 1), a: { x: a.x, y: a.y, z: ba }, b: { x: b.x, y: b.y, z: bb2 }, height: r.height, len: slope, plan: len2, gapMax: gMax, gapMin: gMin });
+      let bend = null;
+      if (r.style !== "panel" && segs.some((q) => q.curved && sp.s0 >= q.s0 - 1e-7 && sp.s1 <= q.s0 + q.l + 1e-7)) {
+        let k = 1;
+        while (k < 64 && devOf(sp.s0, sp.s1) > 0 && dev(sp.s0, sp.s1, k) > r.chordTol / 4 + 1e-9) k++;
+        bend = [];
+        for (let j = 0; j <= k; j++) {
+          const p = at(sp.s0 + len2 * j / k);
+          bend.push({ x: p.x, y: p.y, f: j / k });
+        }
+        out.panels.at(-1).curve = bend;
+      }
+      area5 += slope * r.height;
+      if (gMax > r.maxGap + 1e-9) out.problems.push({ code: "gap.wide", panel: out.panels.at(-1).id, gap: gMax, limit: r.maxGap });
+      if (gMin < -1e-9) out.problems.push({ code: "gap.ground", panel: out.panels.at(-1).id, by: -gMin });
+      top[i] = Math.max(top[i], ba + r.height);
+      top[i + 1] = Math.max(top[i + 1], bb2 + r.height);
+      if (r.style === "rails") {
+        for (let k = 0; k < r.rails; k++) {
+          const f = r.rails === 1 ? 0.5 : k / (r.rails - 1), h = r.railSize / 2 + f * (r.height - r.railSize);
+          if (bend) for (let j = 0; j + 1 < bend.length; j++) {
+            const p = bend[j], q = bend[j + 1], z0 = ba + h + (bb2 - ba) * p.f, z1 = ba + h + (bb2 - ba) * q.f;
+            out.rails.push({ id: r.id + "-r" + (out.rails.length + 1), a: { x: p.x, y: p.y, z: z0 }, b: { x: q.x, y: q.y, z: z1 }, size: r.railSize });
+            railLen += Math.hypot(q.x - p.x, q.y - p.y, z1 - z0);
+          }
+          else {
+            out.rails.push({ id: r.id + "-r" + (out.rails.length + 1), a: { x: a.x, y: a.y, z: ba + h }, b: { x: b.x, y: b.y, z: bb2 + h }, size: r.railSize });
+            railLen += slope;
+          }
+        }
+      }
+      if (r.style === "pickets") pickets2 += Math.max(0, Math.floor((len2 + r.picketGap) / (r.picketW + r.picketGap) + 1e-9));
+    });
+    if (r.terrain === "stepped") {
+      for (let i = 1; i < out.panels.length; i++) if (Math.abs(out.panels[i].a.z - out.panels[i - 1].b.z) > 1e-6) steps++;
+    }
+    const kinds = {};
+    nodes.forEach((n, i) => {
+      if (i === closedLast) return;
+      const p = at(n.s), kind = kindOf(n.s);
+      const t2 = fin27(top[i]) ? top[i] : ground2[i] + r.height;
+      out.posts.push({ id: r.id + "-p" + (out.posts.length + 1), kind, x: p.x, y: p.y, ground: ground2[i], base: ground2[i] - r.embed, top: t2, size: r.postSize });
+      kinds[kind] = (kinds[kind] || 0) + 1;
+    });
+    if (r.closed && out.posts.length && fin27(top[closedLast])) out.posts[0].top = Math.max(out.posts[0].top, top[closedLast]);
+    out.stats = { length: L, spans: spans.length, steps, postsByKind: kinds, panelArea: area5, railLength: railLen, pickets: pickets2, maxGap: out.panels.length ? maxGap : 0, minGap: out.panels.length ? minGap : 0 };
+    void nz3;
+    return out;
+  }
+  function schedule(layout3, units = "ft") {
+    const m = units === "m", rows = [];
+    for (const k of KINDS3) {
+      const ps = layout3.posts.filter((p) => p.kind === k);
+      if (ps.length) rows.push({ item: "post", kind: k, qty: ps.length, length: ps.reduce((s, p) => s + (p.top - p.base), 0), size: ps[0].size });
+    }
+    if (layout3.panels.length) rows.push({ item: "panel", kind: "", qty: layout3.panels.length, length: layout3.panels.reduce((s, p) => s + p.len, 0), size: layout3.panels[0].height, area: layout3.stats.panelArea });
+    if (layout3.rails.length) rows.push({ item: "rail", kind: "", qty: layout3.rails.length, length: layout3.stats.railLength, size: layout3.rails[0].size });
+    if (layout3.stats.pickets) rows.push({ item: "picket", kind: "", qty: layout3.stats.pickets, length: layout3.panels[0] ? layout3.panels[0].height * layout3.stats.pickets : 0, size: 0 });
+    for (const g of layout3.gates) rows.push({ item: "gate", kind: g.leaves === 2 ? "double" : "single", qty: 1, length: g.width, size: g.height, name: g.name });
+    return { rows, totals: { length: layout3.stats.length, posts: layout3.posts.length, panels: layout3.panels.length, gates: layout3.gates.length, unit: m ? "m" : "ft" } };
+  }
+  function pickets(layout3, rec) {
+    const r = clean(rec, (rec == null ? void 0 : rec.units) || "ft");
+    if (!r || r.style !== "pickets") return [];
+    const out = [];
+    for (const p of layout3.panels) {
+      const cv = p.curve && p.curve.length > 2 ? p.curve : null;
+      let L = Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y), cum = null;
+      if (cv) {
+        cum = [0];
+        for (let i = 1; i < cv.length; i++) cum.push(cum[i - 1] + Math.hypot(cv[i].x - cv[i - 1].x, cv[i].y - cv[i - 1].y));
+        L = cum[cum.length - 1];
+      }
+      const n = Math.max(0, Math.floor((L + r.picketGap) / (r.picketW + r.picketGap) + 1e-9));
+      if (!n || out.length + n > 2e4) continue;
+      const used = n * r.picketW + (n - 1) * r.picketGap, lead = (L - used) / 2;
+      for (let i = 0; i < n; i++) {
+        const t2 = (lead + r.picketW / 2 + i * (r.picketW + r.picketGap)) / L;
+        if (cv) {
+          const d = t2 * L;
+          let j = 1;
+          while (j < cum.length - 1 && cum[j] < d) j++;
+          const A = cv[j - 1], B2 = cv[j], u4 = cum[j] > cum[j - 1] ? (d - cum[j - 1]) / (cum[j] - cum[j - 1]) : 0, sl = Math.hypot(B2.x - A.x, B2.y - A.y) || 1, f = A.f + (B2.f - A.f) * u4;
+          out.push({ id: p.id + "-k" + (i + 1), x: r6(A.x + (B2.x - A.x) * u4), y: r6(A.y + (B2.y - A.y) * u4), w: r.picketW, z: r6(p.a.z + (p.b.z - p.a.z) * f), height: p.height, panel: p.id, dx: (B2.x - A.x) / sl, dy: (B2.y - A.y) / sl });
+          continue;
+        }
+        out.push({ id: p.id + "-k" + (i + 1), x: r6(p.a.x + (p.b.x - p.a.x) * t2), y: r6(p.a.y + (p.b.y - p.a.y) * t2), w: r.picketW, z: r6(p.a.z + (p.b.z - p.a.z) * t2), height: p.height, panel: p.id, dx: (p.b.x - p.a.x) / L, dy: (p.b.y - p.a.y) / L });
+      }
+    }
+    return out;
+  }
+  function parts(layout3, rec) {
+    const pk = pickets(layout3, rec), list2 = [];
+    for (const p of layout3.posts) list2.push(__spreadProps(__spreadValues({}, p), { part: "post", ifc: "IfcMember", name: "Post " + p.id }));
+    for (const p of layout3.panels) list2.push(__spreadProps(__spreadValues({}, p), { part: "panel", ifc: "IfcRailing", name: "Panel " + p.id, virtual: pk.some((k) => k.panel === p.id) }));
+    for (const p of layout3.rails) list2.push(__spreadProps(__spreadValues({}, p), { part: "rail", ifc: "IfcMember", name: "Rail " + p.id }));
+    for (const k of pk) list2.push(__spreadProps(__spreadValues({}, k), { part: "picket", ifc: "IfcMember", name: "Picket " + k.id }));
+    for (const g of layout3.gates) list2.push(__spreadProps(__spreadValues({}, g), { part: "gate", ifc: "IfcDoor", name: g.name || "Gate " + g.id }));
+    return list2;
+  }
+  var BARRIER_CATEGORY = "types/barriers";
+  var LIBRARY_QUERY = "kind=type&category=" + encodeURIComponent(BARRIER_CATEGORY);
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/plants.js
+  var LIMITS2 = { species: 2e4, text: 200, notes: 1e3, spec: 2e3, height: 150, spread: 60, spacing: 50, density: 400, girth: 500, volume: 1e4, cultivars: 50, supplies: 20, bytes: 16 * 1024 * 1024 };
+  var fin28 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var r32 = (v2) => Math.round(v2 * 1e3) / 1e3;
+  function defaultsFor(type, form, mature) {
+    const M = mature && fin28(mature.h) && fin28(mature.s) ? mature : { h: 1, s: 1 };
+    const cap2 = (h, s) => ({ h: r32(Math.min(h, M.h)), s: r32(Math.min(s, M.s)) });
+    const step = (v2, q) => Math.max(q, Math.round(v2 / q) * q);
+    let plant, container, spacing;
+    switch (type) {
+      case "tree":
+        if (form === "palm") {
+          plant = cap2(2, 1.5);
+          container = "100 L";
+        } else if (form === "conifer" || form === "columnar") {
+          plant = cap2(1.75, 0.6);
+          container = "45 L";
+        } else {
+          plant = cap2(2.75, 1);
+          container = "45 L";
+        }
+        spacing = step(M.s, 0.5);
+        break;
+      case "hedge":
+        plant = cap2(0.6, 0.3);
+        container = "5 L";
+        spacing = M.s >= 1.5 ? 0.6 : M.s >= 0.8 ? 0.4 : 0.3;
+        break;
+      case "shrub":
+        plant = cap2(0.5, 0.4);
+        container = "10 L";
+        spacing = step(M.s * 0.75, 0.05);
+        break;
+      case "grass":
+        if (form === "turf") {
+          plant = cap2(0.05, 0.05);
+          container = "seed or turf";
+          spacing = 0;
+        } else {
+          plant = cap2(0.3, 0.3);
+          container = "3 L";
+          spacing = step(M.s * 0.7, 0.05);
+        }
+        break;
+      case "perennial":
+        plant = cap2(0.25, 0.25);
+        container = "2 L";
+        spacing = step(M.s * 0.6, 0.05);
+        break;
+      case "groundcover":
+        plant = cap2(0.1, 0.15);
+        container = "9 cm pot";
+        spacing = step(M.s * 0.5, 0.05);
+        break;
+      case "climber":
+        plant = cap2(1, 0.3);
+        container = "5 L";
+        spacing = step(Math.min(M.s, 3) * 0.6, 0.1);
+        break;
+      default:
+        plant = cap2(0.3, 0.3);
+        container = "";
+        spacing = step(M.s * 0.7, 0.05);
+    }
+    return { plant, container, spacing: r32(spacing) };
+  }
+  function densityToSpacing(d, pattern = "triangular") {
+    return fin28(d) && d > 0 ? r32(pattern === "square" ? 1 / Math.sqrt(d) : Math.sqrt(2 / (Math.sqrt(3) * d))) : null;
+  }
+  function spacingOf(sp, pattern = "triangular") {
+    return sp.spacing != null ? sp.spacing : sp.density ? densityToSpacing(sp.density, pattern) : defaultsFor(sp.type, sp.form, sp.size.mature).spacing;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/plant-labels.js
+  var DIRS = [[1, 1], [-1, 1], [1, -1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => {
+    const n = Math.hypot(x, y);
+    return [x / n, y / n];
+  });
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/irrigation.js
+  var G7 = 9.80665;
+  var GENERIC_HEADS = [
+    { key: "spray-3", kind: "spray", name: "Generic fixed spray, 3 m", radius: 3, pr: 40, pressure: { min: 140, nominal: 205, max: 310 }, arcs: [90, 180, 270, 360] },
+    { key: "spray-4.5", kind: "spray", name: "Generic fixed spray, 4.5 m", radius: 4.5, pr: 40, pressure: { min: 140, nominal: 205, max: 310 }, arcs: [90, 180, 270, 360] },
+    { key: "rotary-5", kind: "rotary", name: "Generic rotary nozzle, 5 m", radius: 5, pr: 10, pressure: { min: 205, nominal: 275, max: 380 }, arcs: [90, 180, 270, 360], adjustable: true },
+    { key: "rotor-9", kind: "rotor", name: "Generic gear rotor, 9 m", radius: 9, pr: 13, pressure: { min: 240, nominal: 310, max: 450 }, arcs: [90, 180, 270, 360], adjustable: true },
+    { key: "rotor-14", kind: "rotor", name: "Generic gear rotor, 14 m", radius: 14, pr: 13, pressure: { min: 280, nominal: 380, max: 520 }, arcs: [90, 180, 270, 360], adjustable: true },
+    { key: "bubbler", kind: "bubbler", name: "Generic bubbler", radius: 0.5, flow: 1.9, pressure: { min: 100, nominal: 205, max: 410 }, arcs: [360] },
+    { key: "microspray", kind: "microspray", name: "Generic micro-spray", radius: 1.5, flow: 0.5, pressure: { min: 100, nominal: 140, max: 250 }, arcs: [90, 180, 360] },
+    { key: "emitter-4", kind: "emitter", name: "Generic point emitter, 4 L/h", radius: 0.2, flow: 4 / 60, pressure: { min: 70, nominal: 140, max: 350 }, arcs: [360] }
+  ].map((h) => __spreadProps(__spreadValues({}, h), { source: { kind: "generic", note: "CadCraft generic head (CC0)" } }));
+  var IPS_OD = [["1/2", 0.84], ["3/4", 1.05], ["1", 1.315], ["1-1/4", 1.66], ["1-1/2", 1.9], ["2", 2.375], ["2-1/2", 2.875], ["3", 3.5], ["4", 4.5]];
+  var METRIC_OD = [16, 20, 25, 32, 40, 50, 63, 75, 90, 110];
+  var PIPE_SIZES2 = [
+    ...IPS_OD.map(([n, od]) => {
+      const sdr = n === "1/2" ? 13.5 : 21;
+      return { key: "ips-" + n, label: n + '" PVC SDR ' + sdr, id: (od - 2 * od / sdr) * 0.0254, system: "ft" };
+    }),
+    ...METRIC_OD.map((od) => ({ key: "pe-" + od, label: od + " mm PE SDR 11", id: (od - 2 * od / 11) / 1e3, system: "m" }))
+  ];
+  var sizeOf = (key) => PIPE_SIZES2.find((s) => s.key === key) || null;
+  var DEFAULT_SETTINGS = { C: 150, vMax: 1.5, valveLoss: 20, weekly: 25, joinTol: 0.05 };
+  var fin29 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var str5 = (v2, n = 120) => String(v2 != null ? v2 : "").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, n);
+  var XY = (q) => q && fin29(q.x) && fin29(q.y) && Math.abs(q.x) < 1e9 && Math.abs(q.y) < 1e9 ? { x: q.x, y: q.y } : null;
+  var ID = (v2, p) => new RegExp("^" + p + "\\d{1,16}$").test(String(v2)) ? String(v2) : null;
+  function hazenWilliams({ Q, d, L, C = 150 }) {
+    const q = Q / 6e4;
+    if (!(q > 0) || !(d > 0)) return { hf: 0, kPa: 0, v: 0 };
+    const hf = 10.67 * L * __pow(q, 1.852) / (__pow(C, 1.852) * __pow(d, 4.8704));
+    return { hf, kPa: hf * G7, v: q / (Math.PI * d * d / 4) };
+  }
+  var precipRate = (flowLmin, areaM2) => areaM2 > 0 ? 60 * flowLmin / areaM2 : 0;
+  function readHeads(list2) {
+    const out = [], notes = [];
+    for (const h of Array.isArray(list2) ? list2.slice(0, 500) : []) {
+      if (!h || typeof h !== "object" || !/^[a-z0-9-]{1,40}$/.test(h.key)) {
+        notes.push("shape");
+        continue;
+      }
+      const src = h.source && typeof h.source === "object" ? h.source : { kind: "own" };
+      if (src.kind === "maker" && !(typeof src.grant === "string" && /^\d{4}-\d{2}-\d{2}$/.test(src.grant) && src.maker && src.licence)) {
+        notes.push("no-grant");
+        continue;
+      }
+      if (src.kind === "open" && !(typeof src.basis === "string" && src.basis && typeof src.licence === "string" && src.licence)) {
+        notes.push("no-source");
+        continue;
+      }
+      const p = h.pressure || {};
+      const pressure = { min: fin29(p.min) && p.min > 0 ? p.min : 100, nominal: fin29(p.nominal) && p.nominal > 0 ? p.nominal : 200, max: fin29(p.max) && p.max > 0 ? p.max : 400 };
+      if (!(pressure.min <= pressure.nominal && pressure.nominal <= pressure.max)) {
+        notes.push("pressure");
+        continue;
+      }
+      const radius = fin29(h.radius) && h.radius > 0 && h.radius < 100 ? h.radius : null;
+      const flow = fin29(h.flow) && h.flow > 0 && h.flow < 1e3 ? h.flow : null, pr = fin29(h.pr) && h.pr > 0 && h.pr < 500 ? h.pr : null;
+      if (!radius || !flow && !pr) {
+        notes.push("size");
+        continue;
+      }
+      out.push(__spreadProps(__spreadValues(__spreadProps(__spreadValues(__spreadValues({
+        key: h.key,
+        kind: ["spray", "rotary", "rotor", "bubbler", "microspray", "emitter"].includes(h.kind) ? h.kind : "spray",
+        name: str5(h.name) || h.key,
+        radius
+      }, flow ? { flow } : {}), pr ? { pr } : {}), {
+        pressure,
+        arcs: Array.isArray(h.arcs) ? h.arcs.filter((a) => fin29(a) && a > 0 && a <= 360).slice(0, 12) : [360],
+        adjustable: h.adjustable === true
+      }), src.kind === "open" && fin29(h.nozzleMm) && h.nozzleMm > 0 && h.nozzleMm < 100 ? { nozzleMm: h.nozzleMm } : {}), {
+        source: src.kind === "maker" ? { kind: "maker", maker: str5(src.maker), grant: src.grant, licence: str5(src.licence, 40), url: str5(src.url, 300), attribution: str5(src.attribution, 300) } : src.kind === "open" ? { kind: "open", basis: str5(src.basis, 600), licence: str5(src.licence, 40), holder: str5(src.holder, 80), label: "typical values", refs: (Array.isArray(src.refs) ? src.refs : []).slice(0, 6).map((x) => str5(x, 200)) } : { kind: "own", note: str5(src.note, 200) }
+      }));
+    }
+    return { heads: out, notes };
+  }
+  var catalogOf = (irr) => new Map([...GENERIC_HEADS, ...(irr == null ? void 0 : irr.catalog) || []].map((h) => [h.key, h]));
+  var headRadius = (h, type) => {
+    var _a, _b;
+    return (_b = (_a = h.radius) != null ? _a : type == null ? void 0 : type.radius) != null ? _b : 0;
+  };
+  function headFlow(h, type) {
+    if (!type) return 0;
+    if (type.flow && !type.pr) return type.flow * (type.kind === "microspray" ? h.arc / 360 : 1);
+    const r = headRadius(h, type);
+    return type.pr * r * r * (h.arc || 360) / 360 / 60;
+  }
+  var headCell = (h, type) => {
+    const r = headRadius(h, type);
+    return r * r * (h.arc || 360) / 360;
+  };
+  function cleanIrrigation(obj) {
+    const s = { supply: null, heads: [], pipes: [], valves: [], drips: [], catalog: [], settings: __spreadValues({}, DEFAULT_SETTINGS) };
+    if (!obj || typeof obj !== "object") return s;
+    const sp = obj.supply;
+    if (sp && XY(sp) && fin29(sp.pressure) && sp.pressure > 0 && sp.pressure < 5e3) s.supply = __spreadProps(__spreadValues({}, XY(sp)), { pressure: sp.pressure, flow: fin29(sp.flow) && sp.flow > 0 && sp.flow < 1e5 ? sp.flow : 0, loss: fin29(sp.loss) && sp.loss >= 0 && sp.loss < 1e3 ? sp.loss : 0 });
+    s.catalog = readHeads(obj.catalog).heads;
+    const keys = catalogOf(s);
+    for (const h of Array.isArray(obj.heads) ? obj.heads.slice(0, 2e4) : []) {
+      const q = XY(h), id = ID(h == null ? void 0 : h.id, "i");
+      if (!q || !id || !keys.has(h.type)) continue;
+      s.heads.push(__spreadProps(__spreadValues({ id }, q), { type: h.type, arc: fin29(h.arc) && h.arc > 0 && h.arc <= 360 ? h.arc : 360, rot: fin29(h.rot) ? (h.rot % 360 + 360) % 360 : 0, radius: fin29(h.radius) && h.radius > 0 && h.radius < 100 ? h.radius : null }));
+    }
+    for (const p of Array.isArray(obj.pipes) ? obj.pipes.slice(0, 2e4) : []) {
+      const a = XY(p == null ? void 0 : p.a), b = XY(p == null ? void 0 : p.b), id = ID(p == null ? void 0 : p.id, "i");
+      if (!a || !b || !id || !sizeOf(p.size)) continue;
+      s.pipes.push({ id, kind: p.kind === "main" ? "main" : "lateral", a, b, size: p.size });
+    }
+    for (const v2 of Array.isArray(obj.valves) ? obj.valves.slice(0, 500) : []) {
+      const q = XY(v2), id = ID(v2 == null ? void 0 : v2.id, "i");
+      if (q && id) s.valves.push(__spreadProps(__spreadValues({ id }, q), { name: str5(v2.name) || id }));
+    }
+    for (const d of Array.isArray(obj.drips) ? obj.drips.slice(0, 2e3) : []) {
+      const pts = (Array.isArray(d == null ? void 0 : d.pts) ? d.pts.slice(0, 5e3) : []).map(XY).filter(Boolean), id = ID(d == null ? void 0 : d.id, "i");
+      if (pts.length < 2 || !id || !sizeOf(d.size)) continue;
+      s.drips.push({ id, pts, q: fin29(d.q) && d.q > 0 && d.q < 100 ? d.q : 2, spacing: fin29(d.spacing) && d.spacing >= 0.05 && d.spacing <= 5 ? d.spacing : 0.3, size: d.size });
+    }
+    const st = obj.settings || {};
+    s.settings = {
+      C: fin29(st.C) && st.C >= 60 && st.C <= 160 ? st.C : 150,
+      vMax: fin29(st.vMax) && st.vMax > 0 && st.vMax <= 5 ? st.vMax : 1.5,
+      valveLoss: fin29(st.valveLoss) && st.valveLoss >= 0 && st.valveLoss < 500 ? st.valveLoss : 20,
+      weekly: fin29(st.weekly) && st.weekly > 0 && st.weekly < 500 ? st.weekly : 25,
+      joinTol: fin29(st.joinTol) && st.joinTol > 0 && st.joinTol < 5 ? st.joinTol : 0.05
+    };
+    return s;
+  }
+  function network(irr, units) {
+    const k = unitM(units), tol = irr.settings.joinTol / k, nodes = [], at = (p) => {
+      for (const n2 of nodes) if (Math.hypot(n2.x - p.x, n2.y - p.y) <= tol) return n2;
+      const n = { i: nodes.length, x: p.x, y: p.y, edges: [], heads: [], drips: [] };
+      nodes.push(n);
+      return n;
+    };
+    for (const p of irr.pipes) {
+      const a = at(p.a), b = at(p.b);
+      a.edges.push({ p, to: b });
+      b.edges.push({ p, to: a });
+    }
+    for (const h of irr.heads) {
+      const n = nodes.find((m) => Math.hypot(m.x - h.x, m.y - h.y) <= tol);
+      if (n) n.heads.push(h);
+    }
+    for (const d of irr.drips) {
+      const n = nodes.find((m) => Math.hypot(m.x - d.pts[0].x, m.y - d.pts[0].y) <= tol);
+      if (n) n.drips.push(d);
+    }
+    const nodeAt = (p) => nodes.find((m) => Math.hypot(m.x - p.x, m.y - p.y) <= tol) || null;
+    return { nodes, nodeAt, k };
+  }
+  var dripLen = (d, k) => {
+    let L = 0;
+    for (let i = 0; i + 1 < d.pts.length; i++) L += Math.hypot(d.pts[i + 1].x - d.pts[i].x, d.pts[i + 1].y - d.pts[i].y);
+    return L * k;
+  };
+  var dripFlow = (d, k) => (Math.floor(dripLen(d, k) / d.spacing) + 1) * (d.q / 60);
+  function analyse(irr, units, zAt2 = null) {
+    var _a, _b, _c;
+    const { nodes, nodeAt, k } = network(irr, units), cat3 = catalogOf(irr), S = irr.settings, problems = [];
+    const elev = (p) => {
+      const z = zAt2 ? zAt2(p.x, p.y) : null;
+      return fin29(z) ? z * k : 0;
+    };
+    const zones = [];
+    const inZone = /* @__PURE__ */ new Set();
+    for (const v2 of irr.valves) {
+      const root = nodeAt(v2);
+      const zone = { id: v2.id, name: v2.name, valve: v2, heads: [], drips: [], flow: 0, pipes: [], problems: [], pressureNeed: 0, worst: null, pr: 0, minutes: 0, length: 0 };
+      zones.push(zone);
+      if (!root) {
+        zone.problems.push({ key: "novalve" });
+        continue;
+      }
+      const parent = /* @__PURE__ */ new Map([[root.i, null]]), order2 = [root];
+      for (let q = 0; q < order2.length; q++) {
+        const n = order2[q];
+        for (const e of n.edges) {
+          if (e.p.kind !== "lateral") continue;
+          if (parent.has(e.to.i)) {
+            if (e.p !== ((_a = parent.get(n.i)) == null ? void 0 : _a.p) && e.p !== ((_b = parent.get(e.to.i)) == null ? void 0 : _b.p) && !zone.problems.some((x) => x.key === "loop")) zone.problems.push({ key: "loop" });
+            continue;
+          }
+          parent.set(e.to.i, { from: n, p: e.p, to: e.to });
+          order2.push(e.to);
+        }
+      }
+      for (const n of order2) {
+        for (const h of n.heads) {
+          zone.heads.push(h);
+          inZone.add(h.id);
+        }
+        zone.drips.push(...n.drips);
+      }
+      const own = new Map(order2.map((n) => [n.i, n.heads.reduce((a, h) => a + headFlow(h, cat3.get(h.type)), 0) + n.drips.reduce((a, d) => a + dripFlow(d, k), 0)]));
+      const down = new Map(order2.map((n) => [n.i, own.get(n.i)]));
+      for (let q = order2.length - 1; q > 0; q--) {
+        const n = order2[q], par = parent.get(n.i);
+        down.set(par.from.i, down.get(par.from.i) + down.get(n.i));
+      }
+      zone.flow = down.get(root.i);
+      const lossTo = /* @__PURE__ */ new Map([[root.i, 0]]);
+      for (const n of order2.slice(1)) {
+        const par = parent.get(n.i), L = Math.hypot(n.x - par.from.x, n.y - par.from.y) * k, sz = sizeOf(par.p.size);
+        const hw = hazenWilliams({ Q: down.get(n.i), d: sz.id, L, C: S.C });
+        lossTo.set(n.i, lossTo.get(par.from.i) + hw.kPa + (elev(n) - elev(par.from)) * G7);
+        zone.pipes.push({ id: par.p.id, size: par.p.size, L, Q: down.get(n.i), v: hw.v, kPa: hw.kPa });
+        zone.length += L;
+        if (hw.v > S.vMax + 1e-9) zone.problems.push({ key: "velocity", id: par.p.id, v: hw.v, max: S.vMax });
+      }
+      for (const n of order2) for (const h of n.heads) {
+        const ty = cat3.get(h.type), need2 = ((_c = ty == null ? void 0 : ty.pressure.nominal) != null ? _c : 200) + lossTo.get(n.i);
+        if (!zone.worst || need2 > zone.worst.need) zone.worst = { head: h.id, need: need2, loss: lossTo.get(n.i), x: h.x, y: h.y };
+      }
+      for (const n of order2) for (const d of n.drips) {
+        const need2 = 140 + lossTo.get(n.i);
+        if (!zone.worst || need2 > zone.worst.need) zone.worst = { drip: d.id, need: need2, loss: lossTo.get(n.i), x: d.pts[0].x, y: d.pts[0].y };
+      }
+      zone.pressureNeed = zone.worst ? zone.worst.need + S.valveLoss : 0;
+      for (const n of order2) for (const h of n.heads) {
+        const ty = cat3.get(h.type), p = zone.pressureNeed - S.valveLoss - lossTo.get(n.i);
+        if (ty && p > ty.pressure.max + 1e-9) zone.problems.push({ key: "overpressure", id: h.id, p, max: ty.pressure.max });
+      }
+      const kinds = new Set(zone.heads.map((h) => {
+        var _a2;
+        return (_a2 = cat3.get(h.type)) == null ? void 0 : _a2.kind;
+      }));
+      if (kinds.size > 1 && [...kinds].some((x) => x === "spray") && [...kinds].some((x) => x === "rotor" || x === "rotary")) zone.problems.push({ key: "mixed" });
+      const cells = zone.heads.reduce((a, h) => a + headCell(h, cat3.get(h.type)), 0);
+      zone.pr = cells > 0 ? precipRate(zone.heads.reduce((a, h) => a + headFlow(h, cat3.get(h.type)), 0), cells) : 0;
+      zone.minutes = zone.pr > 0 ? S.weekly / zone.pr * 60 : 0;
+      if (!zone.heads.length && !zone.drips.length) zone.problems.push({ key: "empty" });
+    }
+    for (const h of irr.heads) if (!inZone.has(h.id)) problems.push({ key: "orphan", id: h.id });
+    const main = { worstZone: null, need: 0, pipes: [] };
+    const sn = irr.supply ? nodeAt(irr.supply) : null;
+    if (irr.supply && !sn) problems.push({ key: "nosupply" });
+    if (sn) {
+      const parent = /* @__PURE__ */ new Map([[sn.i, null]]), order2 = [sn];
+      for (let q = 0; q < order2.length; q++) for (const e of order2[q].edges) if (e.p.kind === "main" && !parent.has(e.to.i)) {
+        parent.set(e.to.i, { from: order2[q], p: e.p });
+        order2.push(e.to);
+      }
+      for (const z of zones) {
+        const vn = nodeAt(z.valve);
+        if (!vn || !parent.has(vn.i)) {
+          if (vn) z.problems.push({ key: "nomain" });
+          continue;
+        }
+        let loss2 = 0;
+        for (let n = vn; parent.get(n.i); n = parent.get(n.i).from) {
+          const par = parent.get(n.i), L = Math.hypot(n.x - par.from.x, n.y - par.from.y) * k, sz = sizeOf(par.p.size);
+          const hw = hazenWilliams({ Q: z.flow, d: sz.id, L, C: S.C });
+          loss2 += hw.kPa + (elev(n) - elev(par.from)) * G7;
+          if (hw.v > S.vMax + 1e-9 && !z.problems.some((x) => x.key === "mainvel")) z.problems.push({ key: "mainvel", id: par.p.id, v: hw.v, max: S.vMax });
+        }
+        z.atSupply = z.pressureNeed + loss2 + (irr.supply.loss || 0);
+        if (z.atSupply > main.need) {
+          main.need = z.atSupply;
+          main.worstZone = z.id;
+        }
+        if (z.atSupply > irr.supply.pressure + 1e-9) z.problems.push({ key: "pressure", need: z.atSupply, have: irr.supply.pressure });
+        if (irr.supply.flow > 0 && z.flow > irr.supply.flow + 1e-9) z.problems.push({ key: "flow", need: z.flow, have: irr.supply.flow });
+      }
+    }
+    return { zones, main, problems, bom: billOfMaterials(irr, units) };
+  }
+  function billOfMaterials(irr, units) {
+    var _a, _b;
+    const k = unitM(units), cat3 = catalogOf(irr), heads = /* @__PURE__ */ new Map(), pipes = /* @__PURE__ */ new Map();
+    for (const h of irr.heads) {
+      const key = h.type + "|" + h.arc;
+      const r = heads.get(key) || { type: h.type, name: ((_a = cat3.get(h.type)) == null ? void 0 : _a.name) || h.type, arc: h.arc, n: 0 };
+      r.n++;
+      heads.set(key, r);
+    }
+    for (const p of irr.pipes) {
+      const L = Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y) * k, r = pipes.get(p.size) || { size: p.size, label: ((_b = sizeOf(p.size)) == null ? void 0 : _b.label) || p.size, m: 0 };
+      r.m += L;
+      pipes.set(p.size, r);
+    }
+    let drip = 0, emitters = 0;
+    for (const d of irr.drips) {
+      const L = dripLen(d, k);
+      drip += L;
+      emitters += Math.floor(L / d.spacing) + 1;
+    }
+    return { heads: [...heads.values()].sort((a, b) => a.name.localeCompare(b.name) || a.arc - b.arc), pipes: [...pipes.values()], drip, emitters, valves: irr.valves.length, stations: irr.valves.length };
+  }
+  function coverage(irr, units, area5 = null, { cell = null, max = 2e5 } = {}) {
+    const k = unitM(units), cat3 = catalogOf(irr), heads = irr.heads.map((h) => __spreadProps(__spreadValues({}, h), { r: headRadius(h, cat3.get(h.type)) / k }));
+    if (!heads.length) return { cells: 0, dry: 0, single: 0, double: 0, far: [] };
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const pts = area5 || heads.flatMap((h) => [{ x: h.x - h.r, y: h.y - h.r }, { x: h.x + h.r, y: h.y + h.r }]);
+    for (const p of pts) {
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+    }
+    let c = cell || Math.max((x1 - x0) / 200, (y1 - y0) / 200);
+    while ((x1 - x0) / c * ((y1 - y0) / c) > max) c *= 1.5;
+    const inArc = (h, x, y) => {
+      const dx = x - h.x, dy = y - h.y, d = Math.hypot(dx, dy);
+      if (d > h.r) return false;
+      if (h.arc >= 360 || d < 1e-9) return true;
+      const a = ((Math.atan2(dy, dx) * 180 / Math.PI - h.rot) % 360 + 360) % 360;
+      return a <= h.arc + 1e-9;
+    };
+    const inside4 = (x, y) => {
+      if (!area5) return true;
+      let w = false;
+      for (let i = 0, j = area5.length - 1; i < area5.length; j = i++) {
+        const a = area5[i], b = area5[j];
+        if (a.y > y !== b.y > y && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) w = !w;
+      }
+      return w;
+    };
+    let cells = 0, dry = 0, single = 0, dbl = 0;
+    for (let x = x0 + c / 2; x < x1; x += c) for (let y = y0 + c / 2; y < y1; y += c) {
+      if (!inside4(x, y)) continue;
+      cells++;
+      let n = 0;
+      for (const h of heads) if (inArc(h, x, y) && ++n >= 2) break;
+      if (n === 0) dry++;
+      else if (n === 1) single++;
+      else dbl++;
+    }
+    const far = [];
+    for (const h of heads) {
+      let nd = Infinity;
+      for (const o of heads) if (o !== h) nd = Math.min(nd, Math.hypot(o.x - h.x, o.y - h.y));
+      if (heads.length > 1 && nd > h.r * 1.0001) far.push({ id: h.id, gap: nd * k, r: h.r * k });
+    }
+    return { cells, dry, single, double: dbl, cell: c, far };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/planted.js
+  function areaGradeItems(ls) {
+    const out = [];
+    for (const a of (ls == null ? void 0 : ls.areas) || []) {
+      if (a.level == null) continue;
+      out.push({ id: a.id, kind: "ls-planted", name: a.name, patch: () => ({
+        problems: [],
+        region: a.pts.map((q) => ({ x: q.x, y: q.y })),
+        points: [],
+        breaklines: [{ name: a.name, pts: [...a.pts, a.pts[0]].map((q) => ({ x: q.x, y: q.y, z: a.level })) }],
+        info: { kind: "planted", z0: a.level }
+      }) });
+    }
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/stack.js
+  var ID2 = /^[a-z]{1,8}\d{1,16}$/;
+  function cleanOrder(order2) {
+    return Array.isArray(order2) ? [...new Set(order2.filter((x) => typeof x === "string" && ID2.test(x)))].slice(0, 5e3) : [];
+  }
+  function orderItems(items, order2) {
+    const pos3 = new Map(cleanOrder(order2).map((id, i) => [id, i]));
+    const known = items.filter((x) => pos3.has(String(x.id))).sort((a, b) => pos3.get(String(a.id)) - pos3.get(String(b.id)));
+    return [...known, ...items.filter((x) => !pos3.has(String(x.id)))];
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/symbols.js
+  var SYMBOL_LIMITS = { bytes: 512 * 1024, entities: 2e3, points: 2e4, tris: 5e4 };
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/layers.js
+  var LS_LAYERS = [
+    { name: "L-PLNT-TREE", token: "green", aci: 3, key: "tree" },
+    { name: "L-PLNT-SHRB", token: "green", aci: 94, key: "shrb" },
+    { name: "L-PLNT-HDGE", token: "green", aci: 92, key: "hdge" },
+    { name: "L-PLNT-BEDS", token: "ochre", aci: 42, key: "beds" },
+    { name: "L-PLNT-TEXT", token: "green", aci: 3, key: "ptext" },
+    { name: "L-GRAD-SPOT", token: "magenta", aci: 6, key: "spot" },
+    { name: "L-GRAD-SLOP", token: "red", aci: 1, key: "slop" },
+    { name: "L-GRAD-EXST", token: "ink2", aci: 8, key: "exst" },
+    // 0.8 LA.4: existing-ground level labels
+    { name: "L-GRAD-FLOW", token: "cyan", aci: 4, key: "flow" },
+    { name: "L-HARD-PAVE", token: "ink2", aci: 8, key: "pave" },
+    { name: "L-HARD-WALL", token: "major", aci: 7, key: "wall" },
+    { name: "L-HARD-STEP", token: "major", aci: 7, key: "step" },
+    { name: "L-HARD-TEXT", token: "ink2", aci: 8, key: "htext" },
+    { name: "L-IRRG-HEAD", token: "blue", aci: 5, key: "head" },
+    { name: "L-IRRG-COVR", token: "cyan", aci: 4, key: "covr" },
+    { name: "L-IRRG-PIPE", token: "blue", aci: 5, key: "pipe" },
+    { name: "L-IRRG-VALV", token: "blue", aci: 5, key: "valv" },
+    { name: "L-IRRG-TEXT", token: "blue", aci: 5, key: "itext" },
+    { name: "L-SECT-MARK", token: "major", aci: 7, key: "smark" }
+    // 0.8 LA.9: section lines on the plan (the section drawings use L-SECT-* in their own DWG)
+  ];
+  for (const l of LS_LAYERS) {
+    if (LAYERS.some((x) => x.name === l.name)) continue;
+    LAYERS.push({ name: l.name, token: l.token, aci: l.aci, get label() {
+      return t("ls.layer." + l.key);
+    } });
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/planting.js
+  var MAX_FILL = 5e4;
+  var FT_M = 1200 / 3937;
+  var unitM = (units) => units === "m" ? 1 : FT_M;
+  function area3(pts) {
+    let a = 0;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j].x + pts[i].x) * (pts[j].y - pts[i].y);
+    return Math.abs(a) / 2;
+  }
+  function inside2(x, y, pts) {
+    return pointInPolygon(x, y, pts);
+  }
+  function segDist3(x, y, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+    const t0 = L ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L)) : 0;
+    return Math.hypot(x - (a.x + t0 * dx), y - (a.y + t0 * dy));
+  }
+  function edgeDist(x, y, pts, closed = true) {
+    let d = Infinity;
+    const n = pts.length;
+    for (let i = 0; i < (closed ? n : n - 1); i++) d = Math.min(d, segDist3(x, y, pts[i], pts[(i + 1) % n]));
+    return d;
+  }
+  function rng(seed) {
+    let a = seed >>> 0 || 1;
+    return () => {
+      a = a + 1831565813 >>> 0;
+      let x = a;
+      x = Math.imul(x ^ x >>> 15, x | 1);
+      x ^= x + Math.imul(x ^ x >>> 7, x | 61);
+      return ((x ^ x >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  function shares(mix, n) {
+    const tot = mix.reduce((a, m) => a + m.pct, 0) || 1;
+    const raw = mix.map((m) => m.pct / tot * n), out = raw.map(Math.floor);
+    let left = n - out.reduce((a, b) => a + b, 0);
+    const order2 = raw.map((r, i) => [r - Math.floor(r), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+    for (let k = 0; left > 0; k = (k + 1) % order2.length, left--) out[order2[k][1]]++;
+    return out;
+  }
+  var PLANT_LIST = 2;
+  var LIST_CHANGES = { 1: { "populus-nigra": 6 } };
+  var spacingSig = (it) => it.mix ? it.mix.map((m) => m.key + ":" + m.pct).join(",") : it.key;
+  var keptFor = (it) => it.spacingFor === spacingSig(it);
+  function listSpacingM(it, index, edition = PLANT_LIST) {
+    var _a;
+    const old = edition < PLANT_LIST ? LIST_CHANGES[edition] || {} : {};
+    const of = (key) => {
+      if (old[key] != null) return old[key];
+      const sp = index.get(key);
+      return sp ? spacingOf(sp, it.pattern) : null;
+    };
+    if (!it.mix) return (_a = of(it.key)) != null ? _a : 0.4;
+    let w = 0, s = 0;
+    for (const m of it.mix) {
+      const v2 = of(m.key);
+      if (v2 != null) {
+        w += m.pct;
+        s += m.pct * v2;
+      }
+    }
+    return w > 0 && s > 0 ? s / w : 0.5;
+  }
+  function usedSpacingM(it, index) {
+    if (it.spacing) return it.spacing;
+    if (!keptFor(it)) return listSpacingM(it, index);
+    if (it.spacingUsed) return it.spacingUsed;
+    return listSpacingM(it, index, it.oldList || PLANT_LIST);
+  }
+  function bedSpacingM(bed, index) {
+    return usedSpacingM(bed, index);
+  }
+  function bedFill(bed, index, units, keep = null) {
+    const um = unitM(units), sM = bedSpacingM(bed, index), s = sM / um;
+    const pts = bed.pts, A = area3(pts);
+    const out = [];
+    let capped = false;
+    if (s > 0 && pts.length >= 3) {
+      const a = bed.angle * Math.PI / 180, ca3 = Math.cos(a), sa = Math.sin(a);
+      const o = pts[0];
+      const loc = pts.map((p) => ({ x: (p.x - o.x) * ca3 + (p.y - o.y) * sa, y: -(p.x - o.x) * sa + (p.y - o.y) * ca3 }));
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const p of loc) {
+        x0 = Math.min(x0, p.x);
+        y0 = Math.min(y0, p.y);
+        x1 = Math.max(x1, p.x);
+        y1 = Math.max(y1, p.y);
+      }
+      const tri = bed.pattern !== "square", dy = tri ? s * Math.sqrt(3) / 2 : s, edge = s / 2 - 1e-9;
+      let row = 0;
+      for (let y = y0 + s / 2; y <= y1 && !capped; y += dy, row++) {
+        const shift = tri && row % 2 ? s / 2 : 0;
+        for (let x = x0 + s / 2 + shift; x <= x1; x += s) {
+          if (!inside2(x, y, loc) || edgeDist(x, y, loc) < edge) continue;
+          const wx = o.x + x * ca3 - y * sa, wy = o.y + x * sa + y * ca3;
+          if (keep && !keep(wx, wy, s)) continue;
+          if (out.length >= MAX_FILL) {
+            capped = true;
+            break;
+          }
+          out.push({ x: wx, y: wy });
+        }
+      }
+      if (!out.length) {
+        const cx = pts.reduce((v2, p) => v2 + p.x, 0) / pts.length, cy = pts.reduce((v2, p) => v2 + p.y, 0) / pts.length;
+        if (inside2(cx, cy, pts) && (!keep || keep(cx, cy, 0))) out.push({ x: cx, y: cy });
+      }
+    }
+    const n = out.length, counts = {}, cnt = shares(bed.mix, n), order2 = out.map((_, i) => i), r = rng(bed.seed);
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(r() * (i + 1));
+      [order2[i], order2[j]] = [order2[j], order2[i]];
+    }
+    let k = 0;
+    bed.mix.forEach((m, mi) => {
+      for (let c = 0; c < cnt[mi]; c++) {
+        const q = out[order2[k++]];
+        q.key = m.key;
+        q.mi = mi;
+      }
+      counts[m.key] = (counts[m.key] || 0) + cnt[mi];
+    });
+    return { pts: out, counts, mixCounts: cnt, spacing: s, area: A, capped };
+  }
+  function hedgeFill(hedge, index, units) {
+    const sp = index.get(hedge.key), um = unitM(units);
+    const s = usedSpacingM(hedge, index) / um, gap = hedge.rowGap / um;
+    const P4 = hedge.pts, out = [];
+    let length = 0, capped = false;
+    for (let i = 0; i + 1 < P4.length; i++) length += Math.hypot(P4[i + 1].x - P4[i].x, P4[i + 1].y - P4[i].y);
+    if (!(s > 0) || length <= 0) return { pts: out, length, spacing: s, capped };
+    const along = (d) => {
+      let acc = 0;
+      for (let i = 0; i + 1 < P4.length; i++) {
+        const L = Math.hypot(P4[i + 1].x - P4[i].x, P4[i + 1].y - P4[i].y);
+        if (d <= acc + L || i === P4.length - 2) {
+          const f = L ? (d - acc) / L : 0, ux = L ? (P4[i + 1].x - P4[i].x) / L : 1, uy = L ? (P4[i + 1].y - P4[i].y) / L : 0;
+          return { x: P4[i].x + f * (P4[i + 1].x - P4[i].x), y: P4[i].y + f * (P4[i + 1].y - P4[i].y), ux, uy };
+        }
+        acc += L;
+      }
+      return null;
+    };
+    const n = Math.min(MAX_FILL, Math.max(1, Math.floor(length / s + 1e-9) + 1)), start = (length - (n - 1) * s) / 2;
+    if (n === MAX_FILL) capped = true;
+    const rows = hedge.rows === 2 ? [[-gap / 2, 0, n], [gap / 2, s / 2, Math.min(n - 1, MAX_FILL - n)]] : [[0, 0, n]];
+    for (const [off, shift, count2] of rows) {
+      for (let k = 0; k < count2; k++) {
+        const q = along(start + shift + k * s);
+        out.push({ x: q.x - q.uy * off, y: q.y + q.ux * off, key: hedge.key });
+      }
+    }
+    return { pts: out, length, spacing: s, capped };
+  }
+  function offsetLine(pts, d) {
+    const n = pts.length, out = [];
+    const nrm = (a, b) => {
+      const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      return { x: -(b.y - a.y) / L, y: (b.x - a.x) / L };
+    };
+    for (let i = 0; i < n; i++) {
+      const n0 = i > 0 ? nrm(pts[i - 1], pts[i]) : null, n1 = i < n - 1 ? nrm(pts[i], pts[i + 1]) : null;
+      let m = n0 && n1 ? { x: n0.x + n1.x, y: n0.y + n1.y } : n0 || n1;
+      const L = Math.hypot(m.x, m.y) || 1;
+      m = { x: m.x / L, y: m.y / L };
+      const cos = n0 && n1 ? Math.max(0.25, m.x * n1.x + m.y * n1.y) : 1;
+      out.push({ x: pts[i].x + m.x * d / cos, y: pts[i].y + m.y * d / cos });
+    }
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/freeform.js
+  var planPoints = (mesh) => {
+    const out = [];
+    for (let i = 0; i < mesh.positions.length; i += 3) out.push({ x: mesh.positions[i], y: mesh.positions[i + 1] });
+    return out;
+  };
+  function convexHull2(pts) {
+    const p = [...pts].sort((a, b) => a.x - b.x || a.y - b.y), cross3 = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    if (p.length < 3) return p;
+    const lo = [], hi = [];
+    for (const q of p) {
+      while (lo.length >= 2 && cross3(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop();
+      lo.push(q);
+    }
+    for (let i = p.length - 1; i >= 0; i--) {
+      const q = p[i];
+      while (hi.length >= 2 && cross3(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop();
+      hi.push(q);
+    }
+    return [...lo.slice(0, -1), ...hi.slice(0, -1)];
+  }
+  function toWorld(rec, units) {
+    const k = 1 / (1e3 * unitM(units)), a = rec.at.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    return (x, y) => ({ x: rec.at.x + (x * c - y * s) * k, y: rec.at.y + (x * s + y * c) * k });
+  }
+  function footprint(rec, units) {
+    const w = toWorld(rec, units);
+    return convexHull2(planPoints(rec.mesh)).map((p) => w(p.x, p.y));
+  }
+  function placed2(rec, surface, units) {
+    var _a;
+    const fp = footprint(rec, units), um = unitM(units);
+    const zs = [];
+    if (surface) {
+      for (let i = 0; i < fp.length; i++) {
+        const p = fp[i], q = fp[(i + 1) % fp.length];
+        for (const r of [p, { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }]) {
+          const z = surface.elevationAt(r.x, r.y, 1e-6);
+          if (z !== null) zs.push(z);
+        }
+      }
+      const cz = surface.elevationAt(rec.at.x, rec.at.y, 1e-6);
+      if (cz !== null) zs.push(cz);
+    }
+    const ground2 = zs.length ? { min: Math.min(...zs), mean: zs.reduce((a, b) => a + b, 0) / zs.length } : { min: 0, mean: 0 };
+    const zmin = Math.min(...rec.mesh.positions.filter((_, i) => i % 3 === 2)) / 1e3 / um;
+    const base = rec.base === "cut" ? (_a = rec.baseZ) != null ? _a : ground2.mean : ground2.min;
+    const w = toWorld(rec, units), P4 = rec.mesh.positions, positions = [];
+    for (let i = 0; i < P4.length; i += 3) {
+      const q = w(P4[i], P4[i + 1]);
+      positions.push(q.x, q.y, base + P4[i + 2] / 1e3 / um - zmin);
+    }
+    let below = 0;
+    if (surface && rec.base === "follow") {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const p of fp) {
+        x0 = Math.min(x0, p.x);
+        y0 = Math.min(y0, p.y);
+        x1 = Math.max(x1, p.x);
+        y1 = Math.max(y1, p.y);
+      }
+      const cell = Math.max((x1 - x0) / 40, (y1 - y0) / 40, 1e-6);
+      for (let x = x0 + cell / 2; x < x1; x += cell) for (let y = y0 + cell / 2; y < y1; y += cell) {
+        if (!inside2(x, y, fp)) continue;
+        const g = surface.elevationAt(x, y, 1e-6);
+        if (g !== null && g > base) below += (g - base) * cell * cell;
+      }
+      below *= __pow(um, 3);
+    }
+    return { base, positions, footprint: fp, belowGround: below };
+  }
+  function freeformGradeItems(ls, units) {
+    return ((ls == null ? void 0 : ls.freeform) || []).filter((f) => f.base === "cut").map((f) => ({ id: f.id, kind: "ls-freeform", name: f.name, patch: (surf) => {
+      const pl = placed2(f, surf, units), z = pl.base;
+      const dl = daylightPad(surf, { pts: pl.footprint, z, cut: f.cut, fill: f.fill });
+      if (dl.problems.length || !dl.rays.length) return { problems: dl.problems, region: null, points: [], breaklines: [], info: dl };
+      const bl = [{ name: f.name, pts: [...dl.poly, dl.poly[0]].map((p) => ({ x: p.x, y: p.y, z })) }, { name: f.name + " daylight", pts: [...dl.daylight, dl.daylight[0]] }];
+      for (const r of dl.rays) if (r.d > 1e-6) bl.push({ name: "slope", pts: [{ x: r.x0, y: r.y0, z }, { x: r.x, y: r.y, z: r.z }] });
+      return { problems: [], region: dl.daylight, points: [], breaklines: bl, info: { kind: "freeform", z } };
+    } }));
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/grade.js
+  var fin30 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  function planeZ(pts, z0, fall) {
+    const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length, cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+    if (!fall) return pts.map((p) => ({ x: p.x, y: p.y, z: z0 }));
+    const a = fall.dir * Math.PI / 180, g = fall.pct / 100;
+    return pts.map((p) => ({ x: p.x, y: p.y, z: z0 - g * ((p.x - cx) * Math.cos(a) + (p.y - cy) * Math.sin(a)) }));
+  }
+  function meanGround(surface, pts) {
+    if (!surface) return null;
+    let s = 0, n = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      for (const q of [a, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }]) {
+        const z = surface.elevationAt(q.x, q.y, 1e-6);
+        if (z !== null) {
+          s += z;
+          n++;
+        }
+      }
+    }
+    return n ? s / n : null;
+  }
+  function swalePatch(surface, sw, units) {
+    const P4 = sw.pts, problems = [];
+    let L = 0;
+    const segs = [];
+    for (let i = 0; i + 1 < P4.length; i++) {
+      const l = Math.hypot(P4[i + 1].x - P4[i].x, P4[i + 1].y - P4[i].y);
+      if (l > 1e-9) segs.push({ a: P4[i], b: P4[i + 1], l, s0: L });
+      L += l;
+    }
+    if (!segs.length) return { problems: [t("ls.g.err.short")], region: null, points: [], breaklines: [], info: null };
+    const step = Math.max(units === "m" ? 0.5 : 1.5, Math.min(L / 200, Math.max(sw.bottom, units === "m" ? 1 : 3)));
+    const stations2 = [];
+    for (let s = 0; s < L; s += step) stations2.push(s);
+    stations2.push(L);
+    for (const g of segs) if (g.s0 > 0) stations2.push(g.s0);
+    stations2.sort((a, b) => a - b);
+    const at = (s) => {
+      const g = segs.find((q) => s <= q.s0 + q.l + 1e-9) || segs[segs.length - 1];
+      const f = (s - g.s0) / g.l;
+      return { x: g.a.x + f * (g.b.x - g.a.x), y: g.a.y + f * (g.b.y - g.a.y), ux: (g.b.x - g.a.x) / g.l, uy: (g.b.y - g.a.y) / g.l };
+    };
+    const g0 = surface.elevationAt(P4[0].x, P4[0].y, 1e-6);
+    if (g0 === null) return { problems: [t("ls.g.err.off")], region: null, points: [], breaklines: [], info: null };
+    const left = [], right = [], bl = [], br = [], cl = [], rays = [];
+    let last = Infinity;
+    for (const s of stations2) {
+      const q = at(s), gz = surface.elevationAt(q.x, q.y, 1e-6);
+      if (gz === null) {
+        problems.push(t("ls.g.err.offat", { s: s.toFixed(1) }));
+        continue;
+      }
+      let zb = sw.fall ? g0 - sw.depth - sw.fall / 100 * s : gz - sw.depth;
+      if (!sw.fall) zb = Math.min(zb, last);
+      last = zb;
+      const nx = -q.uy, ny = q.ux, h = sw.bottom / 2;
+      const pl = { x: q.x + nx * h, y: q.y + ny * h, z: zb }, pr = { x: q.x - nx * h, y: q.y - ny * h, z: zb };
+      const rl = castSlope(surface, pl, nx, ny, zb, sw.side, sw.side), rr = castSlope(surface, pr, -nx, -ny, zb, sw.side, sw.side);
+      left.push({ x: rl.x, y: rl.y, z: rl.z });
+      right.push({ x: rr.x, y: rr.y, z: rr.z });
+      bl.push(pl);
+      br.push(pr);
+      cl.push({ x: q.x, y: q.y, z: zb });
+      rays.push(rl, rr);
+    }
+    if (left.length < 2) return { problems: problems.length ? problems : [t("ls.g.err.off")], region: null, points: [], breaklines: [], info: null };
+    const region = [...left, ...right.slice().reverse()];
+    if (Math.abs(polyArea(region)) < 1e-9) return { problems: [t("ls.g.err.flat")], region: null, points: [], breaklines: [], info: null };
+    const breaklines = [{ name: "swale-left", pts: left }, { name: "swale-right", pts: right }];
+    if (sw.bottom > 1e-6) breaklines.push({ name: "swale-bottom-left", pts: bl }, { name: "swale-bottom-right", pts: br });
+    else breaklines.push({ name: "swale-bottom", pts: cl });
+    breaklines.push({ name: "swale-end", pts: [left[0], ...sw.bottom > 1e-6 ? [bl[0], br[0]] : [cl[0]], right[0]] });
+    breaklines.push({ name: "swale-end", pts: [left.at(-1), ...sw.bottom > 1e-6 ? [bl.at(-1), br.at(-1)] : [cl.at(-1)], right.at(-1)] });
+    return { problems: [], region, points: [], breaklines, info: { kind: "swale", bottom: cl, left, right, rays, length: L, fallAt: cl.length > 1 ? (cl[0].z - cl.at(-1).z) / L : 0, offNotes: problems } };
+  }
+  function areaPatch(surface, a) {
+    const edge = [];
+    for (let i = 0; i < a.pts.length; i++) {
+      const p = a.pts[i], q = a.pts[(i + 1) % a.pts.length];
+      const n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / Math.max(1e-6, Math.sqrt(Math.abs(polyArea(a.pts))) / 20)));
+      for (let k = 0; k < n; k++) {
+        const x = p.x + (q.x - p.x) * k / n, y = p.y + (q.y - p.y) * k / n;
+        const z = surface.elevationAt(x, y, 1e-6);
+        if (z === null) return { problems: [t("ls.g.err.off")], region: null, points: [], breaklines: [], info: null };
+        edge.push({ x, y, z });
+      }
+    }
+    const inside4 = (p) => pointInPoly(p.x, p.y, a.pts);
+    const spots = a.spots.filter(inside4).map((s) => ({ x: s.x, y: s.y, z: s.z }));
+    const contours = a.contours.map((c) => ({ name: "contour " + c.z, pts: c.pts.filter(inside4).map((p) => ({ x: p.x, y: p.y, z: c.z })) })).filter((c) => c.pts.length >= 2);
+    return { problems: [], region: a.pts.map((p) => ({ x: p.x, y: p.y })), points: spots, breaklines: [{ name: a.name, pts: [...edge, edge[0]] }, ...contours], info: { kind: "area", spots: spots.length, contours: contours.length } };
+  }
+  function gradeItems(ls, units, opts = {}) {
+    const out = [];
+    for (const g of (ls == null ? void 0 : ls.grading) || []) {
+      if (g.kind === "swale") {
+        out.push({ id: g.id, kind: "ls-swale", name: g.name, patch: (surf) => swalePatch(surf, g, units) });
+        continue;
+      }
+      if (g.kind === "area") {
+        out.push({ id: g.id, kind: "ls-area", name: g.name, patch: (surf) => areaPatch(surf, g) });
+        continue;
+      }
+      out.push({ id: g.id, kind: "ls-" + g.kind, name: g.name, patch: (surf) => {
+        var _a, _b;
+        const mg = meanGround(surf, g.pts);
+        if (mg === null) return { problems: [t("ls.g.err.off")], region: null, points: [], breaklines: [], info: null };
+        const z0 = g.kind === "berm" ? mg + g.height : (_a = g.z) != null ? _a : mg;
+        const pts = g.kind === "platform" ? planeZ(g.pts, z0, g.fall) : g.pts.map((p) => ({ x: p.x, y: p.y, z: z0 }));
+        const dl = daylightPad(surf, { pts, z: z0, cut: g.cut, fill: g.fill, sides: g.sides || null, id: g.id, name: g.name, about: { kind: "ls-grade", id: g.id } });
+        if (dl.problems.length || !dl.rays.length) return { problems: dl.problems.length ? dl.problems : [t("grade.none")], region: null, points: [], breaklines: [], info: dl };
+        const zv = (p) => fin30(p.z) ? p.z : z0;
+        const bl = [{ name: g.name, pts: [...dl.poly, dl.poly[0]].map((p) => ({ x: p.x, y: p.y, z: zv(p) })) }, { name: g.name + " daylight", pts: [...dl.daylight, dl.daylight[0]] }];
+        for (const r of dl.rays) if (r.d > 1e-6) bl.push({ name: "slope", pts: [{ x: r.x0, y: r.y0, z: (_b = r.z0) != null ? _b : z0 }, { x: r.x, y: r.y, z: r.z }] });
+        return { problems: [], region: dl.daylight, points: [], breaklines: bl, info: __spreadProps(__spreadValues({}, dl), { z: z0, kind: g.kind }) };
+      } });
+    }
+    out.push(...hardGradeItems(ls, units, opts), ...areaGradeItems(ls), ...freeformGradeItems(ls, units));
+    return orderItems(out, ls == null ? void 0 : ls.stack);
+  }
+  function slopeClasses(surface, limits = [0.05, 1 / 3]) {
+    const { X, Y, tris, nT, ox, oy } = surface, counts = new Array(limits.length + 1).fill(0), out = [], area5 = new Array(limits.length + 1).fill(0);
+    for (let k = 0; k < nT; k++) {
+      const s = surface.slopeOf(k).slope;
+      let c = 0;
+      while (c < limits.length && s > limits[c] + 1e-12) c++;
+      const a = tris[3 * k], b = tris[3 * k + 1], d = tris[3 * k + 2];
+      const ar = Math.abs((X[b] - X[a]) * (Y[d] - Y[a]) - (Y[b] - Y[a]) * (X[d] - X[a])) / 2;
+      counts[c]++;
+      area5[c] += ar;
+      out.push({ cls: c, slope: s, pts: [{ x: X[a] + ox, y: Y[a] + oy }, { x: X[b] + ox, y: Y[b] + oy }, { x: X[d] + ox, y: Y[d] + oy }] });
+    }
+    return { counts, area: area5, tris: out };
+  }
+  function flowArrows(surface, spacing, { max = 2e4, minSlope = 1e-4 } = {}) {
+    const b = surface.stats().bounds, out = [];
+    if (!(spacing > 0)) return out;
+    const nx = Math.floor((b.maxX - b.minX) / spacing), ny = Math.floor((b.maxY - b.minY) / spacing);
+    if (nx * ny > max) return flowArrows(surface, spacing * Math.sqrt(nx * ny / max), { max, minSlope });
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) {
+      const x = b.minX + (i + 0.5) * spacing, y = b.minY + (j + 0.5) * spacing;
+      const hit = surface.locate(x - surface.ox, y - surface.oy);
+      if (!hit) continue;
+      const s = surface.slopeOf(hit.t);
+      if (s.slope < minSlope) continue;
+      out.push({ x, y, ux: -s.gx / s.slope, uy: -s.gy / s.slope, slope: s.slope });
+    }
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/paving-patterns.js
+  var NEW_KINDS = ["bond3", "basketweave", "ashlar", "flagstone", "setts", "hexagon"];
+  function seeded(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = s + 1831565813 >>> 0;
+      let t2 = s;
+      t2 = Math.imul(t2 ^ t2 >>> 15, t2 | 1);
+      t2 ^= t2 + Math.imul(t2 ^ t2 >>> 7, t2 | 61);
+      return ((t2 ^ t2 >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  var hash2 = (i, j) => {
+    let h = Math.imul(i | 0, 374761393) + Math.imul(j | 0, 668265263) >>> 0;
+    h = Math.imul(h ^ h >>> 13, 1274126177) >>> 0;
+    return ((h ^ h >>> 16) >>> 0) / 4294967296;
+  };
+  var P = (x, y) => ({ x, y });
+  var line2 = (add, x1, y1, x2, y2) => add(P(x1, y1), P(x2, y2));
+  function pavingSegments(kind, { x0, y0, x1, y1, w, l, joint }, add) {
+    const W = w + joint, Lg = l + joint;
+    const eps = 1e-9 * Math.max(1, x1 - x0, y1 - y0);
+    if (kind === "bond3") {
+      for (let k = 1; y0 + k * W < y1 - eps; k++) if (!line2(add, x0, y0 + k * W, x1, y0 + k * W)) return false;
+      for (let row = 0; y0 + row * W < y1 - eps; row++) {
+        const y = y0 + row * W, shift = row % 3 * Lg / 3;
+        for (let k = 0; x0 + shift + k * Lg < x1 - eps; k++) {
+          const x = x0 + shift + k * Lg;
+          if (x > x0 + eps && !line2(add, x, y, x, y + W)) return false;
+        }
+      }
+      return true;
+    }
+    if (kind === "basketweave") {
+      const S = Lg;
+      for (let k = 1; y0 + k * S < y1 - eps; k++) if (!line2(add, x0, y0 + k * S, x1, y0 + k * S)) return false;
+      for (let k = 1; x0 + k * S < x1 - eps; k++) if (!line2(add, x0 + k * S, y0, x0 + k * S, y1)) return false;
+      for (let j = 0; y0 + j * S < y1 - eps; j++) for (let i = 0; x0 + i * S < x1 - eps; i++) {
+        const bx = x0 + i * S, by = y0 + j * S;
+        const ok = (i + j) % 2 === 0 ? line2(add, bx, by + S / 2, bx + S, by + S / 2) : line2(add, bx + S / 2, by, bx + S / 2, by + S);
+        if (!ok) return false;
+      }
+      return true;
+    }
+    if (kind === "ashlar") {
+      const heights2 = [W, W * 1.5, W * 2];
+      let y = y0;
+      for (let row = 0; y < y1 - eps; row++) {
+        const h = heights2[row % 3];
+        if (row > 0 && !line2(add, x0, y, x1, y)) return false;
+        const rnd = seeded(row * 7919 + 11), lens = Array.from({ length: 7 }, () => Lg * (0.6 + rnd() * 0.9)), period = lens.reduce((a, b) => a + b, 0);
+        let x = (Math.floor(x0 / period) - 1) * period, k = 0;
+        for (; x < x1 + period; k++) {
+          x += lens[k % 7];
+          if (x > x0 + eps && x < x1 - eps && !line2(add, x, y, x, Math.min(y + h, y1))) return false;
+        }
+        y += h;
+      }
+      return true;
+    }
+    if (kind === "setts") {
+      const s = Math.max(w, joint * 2), step = s + joint;
+      for (let row = Math.floor(y0 / step) - 1; row * step < y1; row++) {
+        const off = row % 2 ? step / 2 : 0;
+        for (let col = Math.floor((x0 - off) / step) - 1; col * step + off < x1; col++) {
+          const x = col * step + off, y = row * step;
+          if (x + s < x0 || x > x1 || y + s < y0 || y > y1) continue;
+          const c = [P(x, y), P(x + s, y), P(x + s, y + s), P(x, y + s)];
+          for (let e = 0; e < 4; e++) if (!add(c[e], c[(e + 1) % 4])) return false;
+        }
+      }
+      return true;
+    }
+    if (kind === "hexagon") {
+      const r = Lg / 2, hh = Math.sqrt(3) / 2 * r;
+      for (let i = Math.floor((x0 - r * 2) / (1.5 * r)); i * 1.5 * r < x1 + r; i++) {
+        for (let j = Math.floor((y0 - 2 * hh) / (2 * hh)) - 1; j * 2 * hh < y1 + hh; j++) {
+          const cx = i * 1.5 * r, cy = (j + (i % 2 + 2) % 2 * 0.5) * 2 * hh;
+          const v2 = [P(cx + r, cy), P(cx + r / 2, cy + hh), P(cx - r / 2, cy + hh), P(cx - r, cy), P(cx - r / 2, cy - hh), P(cx + r / 2, cy - hh)];
+          if (cx + r < x0 || cx - r > x1 || cy + hh < y0 || cy - hh > y1) continue;
+          for (const e of [[1, 2], [2, 3], [3, 4]]) if (!add(v2[e[0]], v2[e[1]])) return false;
+        }
+      }
+      return true;
+    }
+    if (kind === "flagstone") {
+      const S = Lg * 1.2, J = 0.32 * S;
+      const pt = (i, j) => P(i * S + (hash2(i, j) - 0.5) * 2 * J, j * S + (hash2(j + 977, i - 313) - 0.5) * 2 * J);
+      for (let j = Math.floor(y0 / S) - 1; j * S < y1 + S; j++) for (let i = Math.floor(x0 / S) - 1; i * S < x1 + S; i++) {
+        const a = pt(i, j);
+        if (a.x < x0 - S || a.x > x1 + S || a.y < y0 - S || a.y > y1 + S) continue;
+        if (!add(a, pt(i + 1, j))) return false;
+        if (!add(a, pt(i, j + 1))) return false;
+      }
+      return true;
+    }
+    return true;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landscape/hardscape.js
+  var HARD_KINDS = ["paving", "path", "wall", "kerb", "ramp", "steps"];
+  var PATTERNS = ["none", "grid", "stretcher", "herringbone", ...NEW_KINDS];
+  var fin31 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var str6 = (v2, n = 120) => String(v2 != null ? v2 : "").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, n);
+  var XY2 = (q) => q && fin31(q.x) && fin31(q.y) && Math.abs(q.x) < 1e9 && Math.abs(q.y) < 1e9 ? { x: q.x, y: q.y } : null;
+  var pos2 = (v2, d, max = 1e4, min = 0) => fin31(v2) && v2 > min && v2 <= max ? v2 : d;
+  var nz = (v2) => fin31(v2) && Math.abs(v2) < 1e6 ? v2 : null;
+  function hardDefaults(units) {
+    const m = units === "m", L = (mv, fv) => m ? mv : fv;
+    return {
+      paving: { edge: L(0.15, 0.5), pattern: { kind: "stretcher", w: L(0.1, 0.33), l: L(0.2, 0.66), joint: L(5e-3, 0.016), angle: 0 }, layers: [{ name: t("ls.h.l.pavers"), thickness: L(0.06, 0.2) }, { name: t("ls.h.l.bedding"), thickness: L(0.03, 0.1) }, { name: t("ls.h.l.base"), thickness: L(0.15, 0.5) }] },
+      path: { width: L(1.2, 4), crossfall: 2, edge: L(0.05, 0.17), maxGrade: 5, layers: [{ name: t("ls.h.l.gravel"), thickness: L(0.05, 0.17) }, { name: t("ls.h.l.base"), thickness: L(0.1, 0.33) }] },
+      wall: { thickness: L(0.3, 1), height: L(0.9, 3), batter: 0, footing: { width: L(0.6, 2), depth: L(0.45, 1.5), step: L(0.15, 0.5) }, coping: { overhang: L(0.03, 0.1), thickness: L(0.05, 0.17) }, drain: L(0.3, 1), engineerFrom: L(1.2, 4) },
+      kerb: { width: L(0.125, 0.5), upstand: L(0.1, 0.33), depth: L(0.25, 0.83) },
+      ramp: { width: L(1.2, 4), maxGrade: 8.33, landingEvery: L(0.75, 2.5), landing: L(1.5, 5), widthMin: L(0.9, 3) },
+      steps: { width: L(1.2, 4), riserMax: L(0.17, 0.583), goingMin: L(0.3, 1), maxRisers: 12, landing: L(1.2, 4), comfort: L(0.63, 2.083) }
+    };
+  }
+  function cleanLayers(a, d) {
+    if (!Array.isArray(a)) return d;
+    const out = a.slice(0, 8).filter((l) => l && fin31(l.thickness) && l.thickness > 0 && l.thickness < 100).map((l) => ({ name: str6(l.name, 60) || "\u2014", thickness: l.thickness }));
+    return out.length ? out : d;
+  }
+  function cleanHardscape(list2, units) {
+    const D3 = hardDefaults(units), out = [];
+    if (!Array.isArray(list2)) return out;
+    for (const h of list2.slice(0, 2e3)) {
+      if (!h || typeof h !== "object" || !HARD_KINDS.includes(h.kind) || !/^l\d{1,16}$/.test(String(h.id))) continue;
+      const pts = (Array.isArray(h.pts) ? h.pts.slice(0, 5e3) : []).map(XY2).filter(Boolean);
+      const closed = h.kind === "paving";
+      if (pts.length < (closed ? 3 : 2)) continue;
+      const lk = cleanLink(h.link);
+      const base = __spreadValues({ id: h.id, kind: h.kind, name: str6(h.name) || t("ls.h.k." + h.kind), pts }, lk ? { link: lk } : {});
+      if (h.kind === "paving") {
+        const f = h.falls && typeof h.falls === "object" ? h.falls : {};
+        const mode = ["none", "cross", "drain"].includes(f.mode) ? f.mode : "none";
+        const falls = { mode, pct: pos2(f.pct, 1.5, 50), dir: fin31(f.dir) ? (f.dir % 360 + 360) % 360 : 0, drain: XY2(f.drain) };
+        if (mode === "drain" && !falls.drain) falls.mode = "none";
+        const p = h.pattern && typeof h.pattern === "object" ? h.pattern : {};
+        out.push(__spreadProps(__spreadValues({}, base), {
+          level: nz(h.level),
+          falls,
+          edge: fin31(h.edge) && h.edge >= 0 && h.edge < 100 ? h.edge : D3.paving.edge,
+          pattern: { kind: PATTERNS.includes(p.kind) ? p.kind : D3.paving.pattern.kind, w: pos2(p.w, D3.paving.pattern.w, 100), l: pos2(p.l, D3.paving.pattern.l, 100), joint: fin31(p.joint) && p.joint >= 0 && p.joint < 10 ? p.joint : D3.paving.pattern.joint, angle: fin31(p.angle) ? p.angle % 360 : 0 },
+          layers: cleanLayers(h.layers, D3.paving.layers),
+          grade: h.grade !== false
+        }));
+      } else if (h.kind === "path") {
+        out.push(__spreadProps(__spreadValues({}, base), {
+          width: pos2(h.width, D3.path.width, 1e3),
+          crossfall: fin31(h.crossfall) && h.crossfall >= 0 && h.crossfall <= 50 ? h.crossfall : D3.path.crossfall,
+          edge: fin31(h.edge) && h.edge >= 0 && h.edge < 100 ? h.edge : D3.path.edge,
+          layers: cleanLayers(h.layers, D3.path.layers),
+          maxGrade: pos2(h.maxGrade, D3.path.maxGrade, 100),
+          grade: h.grade !== false
+        }));
+      } else if (h.kind === "wall") {
+        const fo = h.footing || {}, co = h.coping || {};
+        out.push(__spreadProps(__spreadValues(__spreadValues(__spreadProps(__spreadValues({}, base), {
+          wall: h.wall === "freestanding" ? "freestanding" : "retaining",
+          thickness: pos2(h.thickness, D3.wall.thickness, 100),
+          top: nz(h.top),
+          height: pos2(h.height, D3.wall.height, 1e3),
+          batter: fin31(h.batter) && h.batter >= 0 && h.batter < 45 ? h.batter : 0,
+          footing: { width: pos2(fo.width, D3.wall.footing.width, 100), depth: pos2(fo.depth, D3.wall.footing.depth, 100), step: pos2(fo.step, D3.wall.footing.step, 100) },
+          coping: { overhang: fin31(co.overhang) && co.overhang >= 0 && co.overhang < 10 ? co.overhang : D3.wall.coping.overhang, thickness: fin31(co.thickness) && co.thickness >= 0 && co.thickness < 10 ? co.thickness : D3.wall.coping.thickness },
+          drain: fin31(h.drain) && h.drain >= 0 && h.drain < 100 ? h.drain : D3.wall.drain,
+          material: str6(h.material, 60) || t("ls.h.m.wall")
+        }), h.retain === true ? { retain: true } : {}), h.wall !== "freestanding" && h.grade === true ? { grade: true } : {}), {
+          foot: nz(h.foot)
+        }));
+      } else if (h.kind === "kerb") {
+        out.push(__spreadProps(__spreadValues({}, base), { width: pos2(h.width, D3.kerb.width, 10), upstand: fin31(h.upstand) && h.upstand >= 0 && h.upstand < 10 ? h.upstand : D3.kerb.upstand, depth: pos2(h.depth, D3.kerb.depth, 10) }));
+      } else if (h.kind === "ramp") {
+        out.push(__spreadProps(__spreadValues(__spreadValues({}, base), h.grade === true ? { grade: true } : {}), { width: pos2(h.width, D3.ramp.width, 100), zStart: nz(h.zStart), zEnd: nz(h.zEnd), maxGrade: pos2(h.maxGrade, D3.ramp.maxGrade, 100), landingEvery: pos2(h.landingEvery, D3.ramp.landingEvery, 100), landing: pos2(h.landing, D3.ramp.landing, 100) }));
+      } else {
+        out.push(__spreadProps(__spreadValues(__spreadValues({}, base), h.grade === true ? { grade: true } : {}), {
+          pts: pts.slice(0, 2),
+          width: pos2(h.width, D3.steps.width, 100),
+          zBottom: nz(h.zBottom),
+          zTop: nz(h.zTop),
+          riserMax: pos2(h.riserMax, D3.steps.riserMax, 10),
+          goingMin: pos2(h.goingMin, D3.steps.goingMin, 10),
+          maxRisers: Number.isInteger(h.maxRisers) && h.maxRisers >= 2 && h.maxRisers <= 50 ? h.maxRisers : D3.steps.maxRisers,
+          landing: pos2(h.landing, D3.steps.landing, 100)
+        }));
+      }
+    }
+    return out;
+  }
+  function walk(P4) {
+    const segs = [];
+    let L = 0;
+    for (let i = 0; i + 1 < P4.length; i++) {
+      const l = Math.hypot(P4[i + 1].x - P4[i].x, P4[i + 1].y - P4[i].y);
+      if (l > 1e-9) segs.push({ a: P4[i], b: P4[i + 1], l, s0: L });
+      L += l;
+    }
+    const at = (s) => {
+      const g = segs.find((q) => s <= q.s0 + q.l + 1e-9) || segs[segs.length - 1];
+      const f = (s - g.s0) / g.l;
+      return { x: g.a.x + f * (g.b.x - g.a.x), y: g.a.y + f * (g.b.y - g.a.y), ux: (g.b.x - g.a.x) / g.l, uy: (g.b.y - g.a.y) / g.l };
+    };
+    return { segs, L, at };
+  }
+  function stations(w, step) {
+    const out = [];
+    for (let s = 0; s < w.L; s += step) out.push(s);
+    out.push(w.L);
+    for (const g of w.segs) if (g.s0 > 0) out.push(g.s0);
+    return [...new Set(out.map((v2) => Math.round(v2 * 1e6) / 1e6))].sort((a, b) => a - b);
+  }
+  var ground = (sf, x, y) => sf ? sf.elevationAt(x, y, 1e-6) : null;
+  function pavingSurface(p, surface) {
+    var _a, _b;
+    const z0 = (_b = (_a = p.level) != null ? _a : meanGround(surface, p.pts)) != null ? _b : 0;
+    const f = p.falls;
+    if (f.mode === "cross") return { corners: planeZ(p.pts, z0, { pct: f.pct, dir: f.dir }), drain: null, z0 };
+    if (f.mode === "drain" && f.drain) {
+      const d = f.drain;
+      return { corners: p.pts.map((q) => ({ x: q.x, y: q.y, z: z0 + f.pct / 100 * Math.hypot(q.x - d.x, q.y - d.y) })), drain: { x: d.x, y: d.y, z: z0 }, z0 };
+    }
+    return { corners: p.pts.map((q) => ({ x: q.x, y: q.y, z: z0 })), drain: null, z0 };
+  }
+  function clipSeg(a, b, poly) {
+    const ts = [0, 1];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const p = poly[j], q = poly[i], ex = q.x - p.x, ey = q.y - p.y, den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-15) continue;
+      const t1 = ((p.x - a.x) * ey - (p.y - a.y) * ex) / den, u4 = ((p.x - a.x) * dy - (p.y - a.y) * dx) / den;
+      if (t1 > 0 && t1 < 1 && u4 >= 0 && u4 <= 1) ts.push(t1);
+    }
+    ts.sort((x, y) => x - y);
+    const out = [];
+    for (let k = 0; k + 1 < ts.length; k++) {
+      const m = (ts[k] + ts[k + 1]) / 2;
+      if (ts[k + 1] - ts[k] > 1e-9 && inside2(a.x + dx * m, a.y + dy * m, poly)) out.push([{ x: a.x + dx * ts[k], y: a.y + dy * ts[k] }, { x: a.x + dx * ts[k + 1], y: a.y + dy * ts[k + 1] }]);
+    }
+    return out;
+  }
+  function patternLines(p, { max = 2e4 } = {}) {
+    const pat = p.pattern;
+    if (!pat || pat.kind === "none") return [];
+    const a = pat.angle * Math.PI / 180, ca3 = Math.cos(a), sa = Math.sin(a), o = p.pts[0];
+    const loc = p.pts.map((q) => ({ x: (q.x - o.x) * ca3 + (q.y - o.y) * sa, y: -(q.x - o.x) * sa + (q.y - o.y) * ca3 }));
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const q of loc) {
+      x0 = Math.min(x0, q.x);
+      y0 = Math.min(y0, q.y);
+      x1 = Math.max(x1, q.x);
+      y1 = Math.max(y1, q.y);
+    }
+    const W = pat.w + pat.joint, Lg = pat.l + pat.joint, out = [];
+    const back = (q) => ({ x: o.x + q.x * ca3 - q.y * sa, y: o.y + q.x * sa + q.y * ca3 });
+    const add = (u4, v2) => {
+      if (out.length >= max) return false;
+      for (const s of clipSeg(u4, v2, loc)) out.push([back(s[0]), back(s[1])]);
+      return true;
+    };
+    if (pat.kind === "grid" || pat.kind === "stretcher") {
+      if ((y1 - y0) / W + (x1 - x0) / Lg * ((y1 - y0) / W) > max * 2) return [];
+      const eps = 1e-9 * Math.max(1, x1 - x0, y1 - y0);
+      for (let k = 1; y0 + k * W < y1 - eps; k++) if (!add({ x: x0, y: y0 + k * W }, { x: x1, y: y0 + k * W })) break;
+      for (let row = 0; y0 + row * W < y1 - eps; row++) {
+        const y = y0 + row * W, shift = pat.kind === "stretcher" && row % 2 ? Lg / 2 : 0;
+        for (let k = 0; x0 + shift + k * Lg < x1 - eps; k++) {
+          const x = x0 + shift + k * Lg;
+          if (x > x0 + eps && !add({ x, y }, { x, y: y + W })) return out;
+        }
+      }
+      return out;
+    }
+    if (NEW_KINDS.includes(pat.kind)) {
+      const area5 = (x1 - x0) * (y1 - y0), unit3 = Math.max(1e-9, pat.w * pat.l);
+      if (area5 / unit3 > max / 2) return [];
+      pavingSegments(pat.kind, { x0, y0, x1, y1, w: pat.w, l: pat.l, joint: pat.joint }, (u4, v2) => add(u4, v2));
+      return out;
+    }
+    const units = (x1 - x0) * (y1 - y0) / (pat.w * pat.l);
+    if (units > max / 2) return [];
+    const step = Lg + W;
+    for (let k = Math.floor((x0 - (y1 - y0)) / step) - 1; k * step < x1 + (y1 - y0); k++) {
+      for (let j = Math.floor(y0 / W) - 1; j * W < y1 + Lg; j++) {
+        const bx = k * step + j * W, by = j * W;
+        const rects = [[bx, by, Lg, W], [bx + Lg, by - Lg + W, W, Lg]];
+        for (const [rx, ry, rw, rh] of rects) {
+          if (rx > x1 || rx + rw < x0 || ry > y1 || ry + rh < y0) continue;
+          const c = [{ x: rx, y: ry }, { x: rx + rw, y: ry }, { x: rx + rw, y: ry + rh }, { x: rx, y: ry + rh }];
+          for (let e = 0; e < 4; e++) if (!add(c[e], c[(e + 1) % 4])) return out;
+        }
+      }
+    }
+    return out;
+  }
+  function pathStrip(path, surface, { roads = null } = {}) {
+    const bodies = (roads || []).filter((r) => {
+      var _a;
+      return ((_a = r == null ? void 0 : r.poly) == null ? void 0 : _a.length) >= 3;
+    });
+    let P4 = path.pts;
+    if (bodies.length && P4.length >= 2) {
+      const inRoad = (q) => bodies.some((r) => inPoly2(q.x, q.y, r.poly)), reach = 2 * path.width;
+      const carry = (end, from) => {
+        const L = Math.hypot(end.x - from.x, end.y - from.y);
+        if (!(L > 1e-9) || inRoad(end)) return null;
+        const far = { x: end.x + (end.x - from.x) / L * reach, y: end.y + (end.y - from.y) / L * reach };
+        let best = null;
+        for (const r of bodies) {
+          const u4 = polyCuts(end, far, r.poly)[0];
+          if (u4 !== void 0 && (best === null || u4 < best)) best = u4;
+        }
+        return best === null ? null : { x: end.x + (far.x - end.x) * best, y: end.y + (far.y - end.y) * best };
+      };
+      const head = carry(P4[0], P4[1]), tail = carry(P4[P4.length - 1], P4[P4.length - 2]);
+      if (head || tail) P4 = [...head ? [head] : [], ...P4, ...tail ? [tail] : []];
+    }
+    const w = walk(P4), out = { center: [], left: [], right: [], length: w.L, steepest: 0, steep: [], runs: [] };
+    if (!w.segs.length) return out;
+    const step = Math.max(path.width / 2, w.L / 400);
+    let sts = stations(w, step);
+    const cuts = [];
+    if (bodies.length) {
+      for (const g of w.segs) for (const r of bodies) for (const u4 of polyCuts(g.a, g.b, r.poly)) cuts.push(Math.round((g.s0 + u4 * g.l) * 1e6) / 1e6);
+      sts = [.../* @__PURE__ */ new Set([...sts, ...cuts])].sort((a, b) => a - b);
+    }
+    const isCut = (s) => cuts.some((c) => Math.abs(c - s) < 1e-6);
+    const within = (s) => {
+      const q = w.at(s);
+      return bodies.some((r) => inPoly2(q.x, q.y, r.poly));
+    };
+    let prev2 = null, run = null, last = null;
+    for (const s of sts) {
+      if (bodies.length) {
+        if (!isCut(s) && within(s)) {
+          run = null;
+          prev2 = null;
+          last = s;
+          continue;
+        }
+        if (run && last !== null && within((last + s) / 2)) {
+          run = null;
+          prev2 = null;
+        }
+      }
+      last = s;
+      const q = w.at(s), z = ground(surface, q.x, q.y);
+      if (z === null) continue;
+      const nx = -q.uy, ny = q.ux, h = path.width / 2, dz = path.crossfall / 100 * path.width;
+      const c = { x: q.x, y: q.y, z, s }, l = { x: q.x + nx * h, y: q.y + ny * h, z: z + dz / 2 }, r = { x: q.x - nx * h, y: q.y - ny * h, z: z - dz / 2 };
+      out.center.push(c);
+      out.left.push(l);
+      out.right.push(r);
+      if (!run) {
+        run = { center: [], left: [], right: [] };
+        out.runs.push(run);
+      }
+      run.center.push(c);
+      run.left.push(l);
+      run.right.push(r);
+      if (prev2) {
+        const g = Math.abs(z - prev2.z) / Math.max(1e-9, s - prev2.s) * 100;
+        if (g > out.steepest) out.steepest = g;
+        if (g > path.maxGrade + 1e-9) out.steep.push({ s: prev2.s, s1: s, grade: g });
+      }
+      prev2 = { z, s };
+    }
+    out.runs = out.runs.filter((r) => r.left.length >= 2);
+    return out;
+  }
+  function inPoly2(x, y, pts) {
+    let inside4 = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const a = pts[i], b = pts[j];
+      if (a.y > y !== b.y > y && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside4 = !inside4;
+    }
+    return inside4;
+  }
+  function polyCuts(a, b, poly) {
+    const out = [], dx = b.x - a.x, dy = b.y - a.y;
+    for (let i = 0; i < poly.length; i++) {
+      const c = poly[i], d = poly[(i + 1) % poly.length], ex = d.x - c.x, ey = d.y - c.y, den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-15) continue;
+      const u4 = ((c.x - a.x) * ey - (c.y - a.y) * ex) / den, v2 = ((c.x - a.x) * dy - (c.y - a.y) * dx) / den;
+      if (u4 >= 0 && u4 <= 1 && v2 >= 0 && v2 <= 1) out.push(u4);
+    }
+    return out.sort((m, n) => m - n);
+  }
+  function wallLayout(wl, surface, units) {
+    var _a, _b;
+    const D3 = hardDefaults(units), w = walk(wl.pts), out = { stations: [], maxHeight: 0, minHeight: Infinity, length: w.L, faceArea: 0, volume: 0, steps: 0, engineer: false, off: 0 };
+    if (!w.segs.length) return out;
+    const step = Math.max(units === "m" ? 0.25 : 0.75, w.L / 400);
+    let lastFoot = null;
+    for (const s of stations(w, step)) {
+      const q = w.at(s);
+      let g = ground(surface, q.x, q.y);
+      if (g === null) {
+        out.off++;
+        continue;
+      }
+      let top = (_a = wl.top) != null ? _a : g + wl.height;
+      if (wl.grade) {
+        const off = wl.thickness / 2 + (units === "m" ? 0.05 : 0.15), gl = ground(surface, q.x - q.uy * off, q.y + q.ux * off), gr = ground(surface, q.x + q.uy * off, q.y - q.ux * off);
+        if (gl !== null && gr !== null) {
+          top = (_b = wl.top) != null ? _b : Math.max(gl, gr) + wl.coping.thickness;
+          g = Math.min(gl, gr);
+        }
+      } else if (wl.retain && wl.top == null) {
+        const off = wl.thickness / 2 + (units === "m" ? 0.05 : 0.15), gl = ground(surface, q.x - q.uy * off, q.y + q.ux * off), gr = ground(surface, q.x + q.uy * off, q.y - q.ux * off);
+        if (gl !== null && gr !== null) {
+          top = Math.max(gl, gr) + wl.coping.thickness;
+          g = Math.min(gl, gr);
+        }
+      }
+      const height = top - g;
+      const foot = Math.floor((g - wl.footing.depth) / wl.footing.step) * wl.footing.step;
+      if (lastFoot !== null && Math.abs(foot - lastFoot) > 1e-9) out.steps++;
+      lastFoot = foot;
+      out.stations.push({ s, x: q.x, y: q.y, ux: q.ux, uy: q.uy, ground: g, top, height, footing: foot });
+      out.maxHeight = Math.max(out.maxHeight, height);
+      out.minHeight = Math.min(out.minHeight, height);
+    }
+    for (let i = 1; i < out.stations.length; i++) {
+      const a = out.stations[i - 1], b = out.stations[i], ds = b.s - a.s;
+      out.faceArea += ds * (Math.max(0, a.height) + Math.max(0, b.height)) / 2;
+      out.volume += ds * wl.thickness * (a.top - a.footing + (b.top - b.footing)) / 2;
+    }
+    out.engineer = wl.wall === "retaining" && out.maxHeight > D3.wall.engineerFrom;
+    if (!out.stations.length) out.minHeight = 0;
+    return out;
+  }
+  function rampLayout(r, surface, units) {
+    var _a, _b, _c, _d;
+    const D3 = hardDefaults(units), w = walk(r.pts);
+    const a = r.pts[0], b = r.pts[r.pts.length - 1];
+    const zs = (_b = (_a = r.zStart) != null ? _a : ground(surface, a.x, a.y)) != null ? _b : 0, ze = (_d = (_c = r.zEnd) != null ? _c : ground(surface, b.x, b.y)) != null ? _d : 0;
+    const rise = Math.abs(ze - zs), runs = Math.max(1, Math.ceil(rise / r.landingEvery - 1e-9)), landings = runs - 1;
+    const sloped = w.L - landings * r.landing;
+    const grade = sloped > 0 ? rise / sloped * 100 : Infinity;
+    const need2 = rise / (r.maxGrade / 100) + landings * r.landing;
+    const checks = [
+      { key: "grade", ok: grade <= r.maxGrade + 1e-9, value: grade, limit: r.maxGrade },
+      { key: "width", ok: r.width >= D3.ramp.widthMin - 1e-9, value: r.width, limit: D3.ramp.widthMin }
+    ];
+    return { zs, ze, rise, length: w.L, grade, runs, landings, need: need2, ok: checks.every((c) => c.ok), checks };
+  }
+  function stepsLayout(st, surface, units) {
+    var _a, _b, _c, _d;
+    const D3 = hardDefaults(units);
+    const [a, b] = st.pts, L = Math.hypot(b.x - a.x, b.y - a.y);
+    const zB = (_b = (_a = st.zBottom) != null ? _a : ground(surface, a.x, a.y)) != null ? _b : 0, zT = (_d = (_c = st.zTop) != null ? _c : ground(surface, b.x, b.y)) != null ? _d : 0;
+    const H = zT - zB;
+    if (!(H > 1e-6)) return { H, n: 0, riser: 0, going: 0, treads: 0, flights: 0, run: 0, length: L, fits: false, need: 0, checks: [{ key: "height", ok: false, value: H }], treadLines: [], zB, zT };
+    const n = Math.ceil(H / st.riserMax - 1e-9), riser = H / n;
+    const going = Math.max(st.goingMin, D3.steps.comfort - 2 * riser);
+    const flights = Math.ceil(n / st.maxRisers), landings = flights - 1, treads = n - 1;
+    const run = treads * going + landings * (st.landing - going);
+    const ux = (b.x - a.x) / (L || 1), uy = (b.y - a.y) / (L || 1), nx = -uy, ny = ux, hw = st.width / 2;
+    const lines = [];
+    let s = 0;
+    for (let k = 1; k <= treads; k++) {
+      s += going;
+      if (landings && k % st.maxRisers === 0 && k < treads) s += st.landing - going;
+      lines.push([{ x: a.x + ux * s + nx * hw, y: a.y + uy * s + ny * hw }, { x: a.x + ux * s - nx * hw, y: a.y + uy * s - ny * hw }]);
+    }
+    const checks = [
+      { key: "riser", ok: riser <= st.riserMax + 1e-9, value: riser, limit: st.riserMax },
+      { key: "going", ok: going >= st.goingMin - 1e-9, value: going, limit: st.goingMin },
+      { key: "fits", ok: run <= L + 1e-9, value: run, limit: L }
+    ];
+    return { H, n, riser, going, treads, flights, landings, run, length: L, fits: run <= L + 1e-9, need: Math.max(0, run - L), checks, treadLines: lines, zB, zT, ux, uy };
+  }
+  function wallPatch(h, surf, units) {
+    const fail = (key) => ({ problems: [t(key)], region: null, points: [], breaklines: [], info: null });
+    const w = walk(h.pts);
+    if (!w.segs.length) return fail("ls.h.err.wallshort");
+    const hw = h.thickness / 2, off = hw + (units === "m" ? 0.05 : 0.15), rows = [];
+    let offCount = 0;
+    for (const s of stations(w, Math.max(units === "m" ? 0.25 : 0.75, w.L / 400))) {
+      const q = w.at(s), nx = -q.uy, ny = q.ux, gl = ground(surf, q.x + nx * off, q.y + ny * off), gr = ground(surf, q.x - nx * off, q.y - ny * off);
+      if (gl === null || gr === null) {
+        offCount++;
+        continue;
+      }
+      rows.push({ q, nx, ny, gl, gr });
+    }
+    if (rows.length < 2) return fail("ls.g.err.off");
+    const hiLeft = rows.reduce((v2, r) => v2 + (r.gl - r.gr), 0) >= 0;
+    const left = [], right = [];
+    for (const r of rows) {
+      const hi = h.top != null ? h.top - h.coping.thickness : hiLeft ? r.gl : r.gr, lo = h.foot != null ? h.foot : hiLeft ? r.gr : r.gl;
+      left.push({ x: r.q.x + r.nx * hw, y: r.q.y + r.ny * hw, z: hiLeft ? hi : lo });
+      right.push({ x: r.q.x - r.nx * hw, y: r.q.y - r.ny * hw, z: hiLeft ? lo : hi });
+    }
+    const region = [...left, ...right.slice().reverse()].map((q) => ({ x: q.x, y: q.y }));
+    let a = 0;
+    for (let i = 0; i < region.length; i++) {
+      const p = region[i], q = region[(i + 1) % region.length];
+      a += p.x * q.y - q.x * p.y;
+    }
+    if (Math.abs(a) / 2 < 1e-9) return fail("ls.g.err.flat");
+    const mean = (arr) => arr.reduce((v2, q) => v2 + q.z, 0) / arr.length;
+    return {
+      problems: [],
+      region,
+      points: [],
+      breaklines: [{ name: h.name + " L", pts: left }, { name: h.name + " R", pts: right }, { name: h.name + " start", pts: [left[0], right[0]] }, { name: h.name + " end", pts: [left.at(-1), right.at(-1)] }],
+      info: { kind: "wall", hiLeft, high: mean(hiLeft ? left : right), low: mean(hiLeft ? right : left), off: offCount }
+    };
+  }
+  function hardGradeItems(ls, units, { roads = null } = {}) {
+    const out = [], late = [];
+    for (const h of (ls == null ? void 0 : ls.hardscape) || []) {
+      if (h.kind === "paving" && h.grade) out.push({ id: h.id, kind: "ls-paving", name: h.name, patch: (surf) => {
+        const ps = pavingSurface(h, surf);
+        if (ps.corners.some((c) => !fin31(c.z))) return { problems: [t("ls.g.err.off")], region: null, points: [], breaklines: [], info: null };
+        return { problems: [], region: h.pts.map((q) => ({ x: q.x, y: q.y })), points: ps.drain ? [ps.drain] : [], breaklines: [{ name: h.name, pts: [...ps.corners, ps.corners[0]] }], info: { kind: "paving", z0: ps.z0 } };
+      } });
+      if (h.kind === "steps" && h.grade && (h.zBottom != null || h.zTop != null)) late.push({
+        // 0.8 LA.4: only when "Shapes the ground" is on (older files keep the ground as it was)
+        id: h.id,
+        kind: "ls-steps",
+        name: h.name,
+        patch: (surf) => {
+          var _a, _b;
+          const [a, b] = h.pts, zB = (_a = h.zBottom) != null ? _a : ground(surf, a.x, a.y), zT = (_b = h.zTop) != null ? _b : ground(surf, b.x, b.y);
+          if (zB === null || zT === null) return { problems: [t("ls.g.err.off")], region: null, points: [], breaklines: [], info: null };
+          const L = offsetLine([a, b], h.width / 2), R2 = offsetLine([a, b], -h.width / 2);
+          return { problems: [], region: [L[0], L[1], R2[1], R2[0]], points: [], breaklines: [
+            { name: h.name + " bottom", pts: [__spreadProps(__spreadValues({}, L[0]), { z: zB }), __spreadProps(__spreadValues({}, R2[0]), { z: zB })] },
+            { name: h.name + " top", pts: [__spreadProps(__spreadValues({}, L[1]), { z: zT }), __spreadProps(__spreadValues({}, R2[1]), { z: zT })] },
+            { name: h.name + " L", pts: [__spreadProps(__spreadValues({}, L[0]), { z: zB }), __spreadProps(__spreadValues({}, L[1]), { z: zT })] },
+            { name: h.name + " R", pts: [__spreadProps(__spreadValues({}, R2[0]), { z: zB }), __spreadProps(__spreadValues({}, R2[1]), { z: zT })] }
+          ], info: { kind: "steps", zB, zT } };
+        }
+      });
+      if (h.kind === "ramp" && h.grade && (h.zStart != null || h.zEnd != null)) late.push({ id: h.id, kind: "ls-ramp", name: h.name, patch: (surf) => {
+        var _a, _b;
+        const w = walk(h.pts), a = h.pts[0], b = h.pts[h.pts.length - 1], zs = (_a = h.zStart) != null ? _a : ground(surf, a.x, a.y), ze = (_b = h.zEnd) != null ? _b : ground(surf, b.x, b.y);
+        if (zs === null || ze === null || !w.segs.length) return { problems: [t("ls.g.err.off")], region: null, points: [], breaklines: [], info: null };
+        const zAt2 = (i) => {
+          let s0 = 0;
+          for (let k = 0; k < i; k++) s0 += Math.hypot(h.pts[k + 1].x - h.pts[k].x, h.pts[k + 1].y - h.pts[k].y);
+          return zs + (ze - zs) * s0 / w.L;
+        };
+        const L = offsetLine(h.pts, h.width / 2).map((p, i) => __spreadProps(__spreadValues({}, p), { z: zAt2(i) })), R2 = offsetLine(h.pts, -h.width / 2).map((p, i) => __spreadProps(__spreadValues({}, p), { z: zAt2(i) }));
+        return { problems: [], region: [...L, ...R2.slice().reverse()].map((q) => ({ x: q.x, y: q.y })), points: [], breaklines: [{ name: h.name + " L", pts: L }, { name: h.name + " R", pts: R2 }, { name: h.name + " start", pts: [L[0], R2[0]] }, { name: h.name + " end", pts: [L.at(-1), R2.at(-1)] }], info: { kind: "ramp", zs, ze } };
+      } });
+      if (h.kind === "wall" && h.grade && h.wall === "retaining") late.push({ id: h.id, kind: "ls-wall", name: h.name, patch: (surf) => wallPatch(h, surf, units) });
+      if (h.kind === "path" && h.grade) out.push({ id: h.id, kind: "ls-path", name: h.name, patch: (surf) => {
+        const bodies = roads ? roads() : null, st = pathStrip(h, surf, { roads: bodies });
+        if (st.left.length < 2) return { problems: (bodies == null ? void 0 : bodies.length) ? [] : [t("ls.g.err.off")], region: null, points: [], breaklines: [], info: null };
+        const piece = (r) => ({ region: [...r.left, ...r.right.slice().reverse()].map((q) => ({ x: q.x, y: q.y })), points: [], breaklines: [{ name: h.name + " L", pts: r.left }, { name: h.name + " R", pts: r.right }] });
+        const [first, ...rest] = st.runs.map(piece);
+        if (!first) return { problems: [], region: null, points: [], breaklines: [], info: null };
+        return __spreadProps(__spreadValues(__spreadValues({ problems: [] }, first), rest.length ? { more: rest } : {}), { info: { kind: "path", steepest: st.steepest, pieces: st.runs.length } });
+      } });
+    }
+    return [...out, ...late];
+  }
+  function hardElements(ls, surface, units) {
+    var _a;
+    const out = [];
+    const rel = (pts, o) => pts.map((q) => ({ x: q.x - o.x, y: q.y - o.y }));
+    for (const h of (ls == null ? void 0 : ls.hardscape) || []) {
+      const tag = h.id;
+      if (h.kind === "paving") {
+        const ps = pavingSurface(h, surface), o = h.pts[0], th = h.layers.reduce((a, l) => a + l.thickness, 0);
+        out.push({
+          cls: "IfcPavement",
+          predefined: "FLEXIBLE",
+          name: h.name,
+          tag,
+          at: { x: o.x, y: o.y, z: ps.z0 },
+          body: { kind: "prism", pts: rel(h.pts, o), z0: -th, z1: 0 },
+          material: h.layers.map((l) => ({ name: l.name, thickness: l.thickness })),
+          psets: { CadCraft_Paving: { Area: Math.abs(area4(h.pts)), Level: ps.z0, Falls: h.falls.mode, FallPercent: h.falls.mode === "none" ? "" : h.falls.pct, Pattern: h.pattern.kind, UnitWidth: h.pattern.w, UnitLength: h.pattern.l, Joint: h.pattern.joint, Edging: h.edge } }
+        });
+      } else if (h.kind === "path") {
+        const st = pathStrip(h, surface);
+        if (st.left.length < 2) continue;
+        const o = st.center[0], th = h.layers.reduce((a, l) => a + l.thickness, 0);
+        out.push({
+          cls: "IfcPavement",
+          predefined: "FLEXIBLE",
+          name: h.name,
+          objectType: "Path",
+          tag,
+          at: { x: o.x, y: o.y, z: o.z },
+          body: { kind: "prism", pts: rel([...st.left, ...st.right.slice().reverse()], o), z0: -th, z1: 0 },
+          material: h.layers.map((l) => ({ name: l.name, thickness: l.thickness })),
+          psets: { CadCraft_Path: { Length: st.length, Width: h.width, Crossfall: h.crossfall, SteepestGrade: st.steepest, MaxGrade: h.maxGrade } }
+        });
+      } else if (h.kind === "wall") {
+        const lay2 = wallLayout(h, surface, units);
+        if (lay2.stations.length < 2) continue;
+        const o = lay2.stations[0], half = h.thickness / 2, list2 = [];
+        for (let i = 1; i < lay2.stations.length; i++) {
+          const a = lay2.stations[i - 1], b = lay2.stations[i];
+          const quad = [{ x: a.x - a.uy * half, y: a.y + a.ux * half }, { x: b.x - a.uy * half, y: b.y + a.ux * half }, { x: b.x + a.uy * half, y: b.y - a.ux * half }, { x: a.x + a.uy * half, y: a.y - a.ux * half }];
+          list2.push({ pts: rel(quad, o), z0: Math.min(a.footing, b.footing) - o.ground, z1: Math.max(a.top, b.top) - o.ground });
+        }
+        const layers = [{ name: h.material, thickness: h.thickness }];
+        if (h.wall === "retaining" && h.drain > 0) layers.push({ name: t("ls.h.m.drain"), thickness: h.drain });
+        out.push({
+          cls: "IfcWall",
+          predefined: h.wall === "retaining" ? "RETAININGWALL" : "STANDARD",
+          name: h.name,
+          tag,
+          at: { x: o.x, y: o.y, z: o.ground },
+          body: { kind: "prisms", list: list2 },
+          material: layers,
+          psets: { Pset_WallCommon: { IsExternal: true, LoadBearing: h.wall === "retaining" }, CadCraft_Wall: { Length: lay2.length, MaxHeight: lay2.maxHeight, MinHeight: lay2.minHeight, FaceArea: lay2.faceArea, Volume: lay2.volume, FootingSteps: lay2.steps, FootingWidth: h.footing.width, Batter: h.batter, CopingOverhang: h.coping.overhang, CopingThickness: h.coping.thickness } }
+        });
+      } else if (h.kind === "kerb") {
+        const o = h.pts[0], z = (_a = ground(surface, o.x, o.y)) != null ? _a : 0, hw = h.width / 2;
+        out.push({
+          cls: "IfcKerb",
+          predefined: "NOTDEFINED",
+          name: h.name,
+          tag,
+          at: { x: o.x, y: o.y, z },
+          body: { kind: "prism", pts: rel([...offsetLine(h.pts, hw), ...offsetLine(h.pts, -hw).reverse()], o), z0: h.upstand - h.depth, z1: h.upstand },
+          psets: { CadCraft_Kerb: { Length: walk(h.pts).L, Upstand: h.upstand, Width: h.width } }
+        });
+      } else if (h.kind === "ramp") {
+        const r = rampLayout(h, surface, units), o = h.pts[0], hw = h.width / 2;
+        out.push({
+          cls: "IfcRamp",
+          predefined: "STRAIGHT_RUN_RAMP",
+          name: h.name,
+          tag,
+          at: { x: o.x, y: o.y, z: Math.min(r.zs, r.ze) },
+          body: { kind: "prism", pts: rel([...offsetLine(h.pts, hw), ...offsetLine(h.pts, -hw).reverse()], o), z0: 0, z1: Math.max(0.01, r.rise) },
+          psets: { Pset_RampCommon: { IsExternal: true }, CadCraft_Ramp: { Rise: r.rise, Length: r.length, Grade: r.grade, MaxGrade: h.maxGrade, Landings: r.landings, MeetsGrade: r.checks[0].ok } }
+        });
+      } else if (h.kind === "steps") {
+        const s = stepsLayout(h, surface, units);
+        if (!s.n) continue;
+        const [a] = h.pts, hw = h.width / 2, list2 = [];
+        const q = (d, side) => ({ x: s.ux * d - s.uy * side, y: s.uy * d + s.ux * side });
+        for (let k = 1; k <= s.treads; k++) list2.push({ pts: [q((k - 1) * s.going, hw), q(k * s.going, hw), q(k * s.going, -hw), q((k - 1) * s.going, -hw)], z0: 0, z1: s.riser * k });
+        out.push({
+          cls: "IfcStair",
+          predefined: "STRAIGHT_RUN_STAIR",
+          name: h.name,
+          tag,
+          at: { x: a.x, y: a.y, z: s.zB },
+          body: { kind: "prisms", list: list2 },
+          psets: { Pset_StairCommon: { NumberOfRiser: s.n, NumberOfTreads: s.treads, RiserHeight: s.riser, TreadLength: s.going, IsExternal: true }, CadCraft_Steps: { Height: s.H, Run: s.run, Flights: s.flights, Fits: s.fits } }
+        });
+      }
+    }
+    return out;
+  }
+  function area4(pts) {
+    let a = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      a += p.x * q.y - q.x * p.y;
+    }
+    return a / 2;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/erosion.js
+  var PHASES = Object.freeze(["before", "during", "after"]);
+  var TYPES2 = Object.freeze(["line", "point", "area"]);
+  var PATTERNS2 = Object.freeze({ line: ["solid", "dash", "ticks", "circles", "thick", "longdash"], point: ["circle", "box"], area: ["dots", "dashes", "lines", "cross"] });
+  var K2 = (id, type, color, aci, pattern, extra = {}) => Object.freeze(__spreadValues({ id, type, color, aci, pattern }, extra));
+  var KINDS4 = Object.freeze([
+    K2("silt-fence", "line", "#d9540a", 30, "ticks", { letters: true }),
+    K2("fibre-roll", "line", "#8a6d1d", 34, "circles"),
+    K2("berm", "line", "#9a3fb0", 6, "thick"),
+    K2("limit", "line", "#c4213a", 1, "longdash", { letters: true }),
+    K2("inlet", "point", "#1668c7", 5, "box"),
+    K2("entrance", "point", "#6b6f76", 8, "box", { long: true }),
+    K2("check-dam", "point", "#0b7f88", 4, "circle"),
+    K2("trap", "point", "#1668c7", 5, "circle"),
+    K2("washout", "point", "#6b6f76", 8, "box"),
+    K2("matting", "area", "#8a6d1d", 34, "cross"),
+    K2("seeding", "area", "#2e8b3e", 3, "dots"),
+    K2("mulch", "area", "#a5622a", 34, "dashes"),
+    K2("stockpile", "area", "#6b6f76", 8, "lines")
+  ]);
+  var fin32 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var dist4 = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+  function planLength(pts, closed) {
+    let L = 0;
+    for (let i = 1; i < pts.length; i++) L += dist4(pts[i - 1], pts[i]);
+    if (closed && pts.length > 2) L += dist4(pts[pts.length - 1], pts[0]);
+    return L;
+  }
+  function planArea(pts) {
+    if (pts.length < 3) return 0;
+    const o = pts[0];
+    let a = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      a += (p.x - o.x) * (q.y - o.y) - (q.x - o.x) * (p.y - o.y);
+    }
+    return Math.abs(a) / 2;
+  }
+  var MAX_SAMPLES = 2e5;
+  function drapedLength(pts, closed, zAt2, step) {
+    if (!zAt2 || pts.length < 2) return null;
+    const P4 = closed ? [...pts, pts[0]] : pts;
+    const s = Math.max(step, planLength(pts, closed) / MAX_SAMPLES);
+    let total = 0, z0 = zAt2(P4[0].x, P4[0].y);
+    if (!fin32(z0)) return null;
+    for (let i = 1; i < P4.length; i++) {
+      const a = P4[i - 1], b = P4[i], L = dist4(a, b), n = Math.max(1, Math.ceil(L / s));
+      for (let k = 1; k <= n; k++) {
+        const z = zAt2(a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n);
+        if (!fin32(z)) return null;
+        total += Math.hypot(L / n, z - z0);
+        z0 = z;
+      }
+    }
+    return total;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/sitelines/sitelines.js
+  function mitreInset(ring, per) {
+    const n = ring.length, E = [];
+    for (let i = 0; i < n; i++) {
+      const a = ring[i], b = ring[(i + 1) % n], L = Math.hypot(b.x - a.x, b.y - a.y);
+      if (L < 1e-12) return { poly: null, problem: "repeat" };
+      const ux = (b.x - a.x) / L, uy = (b.y - a.y) / L, nx = -uy, ny = ux;
+      E.push({ px: a.x + nx * per[i], py: a.y + ny * per[i], ux, uy, nx, ny });
+    }
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const p = E[(i + n - 1) % n], q = E[i], cr = p.ux * q.uy - p.uy * q.ux;
+      if (Math.abs(cr) < 1e-9) {
+        if (Math.abs((q.px - p.px) * p.nx + (q.py - p.py) * p.ny) > 1e-9) return { poly: null, problem: "step" };
+        out.push({ x: q.px, y: q.py });
+        continue;
+      }
+      const dx = q.px - p.px, dy = q.py - p.py, s = (dx * q.uy - dy * q.ux) / cr;
+      if (Math.abs(s) > 1e7) return { poly: null, problem: "sharp" };
+      out.push({ x: p.px + s * p.ux, y: p.py + s * p.uy });
+    }
+    for (let i = 0; i < n; i++) {
+      const a = out[i], b = out[(i + 1) % n];
+      if ((b.x - a.x) * E[i].ux + (b.y - a.y) * E[i].uy <= 1e-12) return { poly: null, problem: "fold" };
+    }
+    return { poly: out, problem: null };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/massing.js
+  var fin33 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var BASES = ["stepped", "podium", "cut"];
+  var GROUNDS = ["eg", "fg"];
+  var MAX_FLOORS = 200;
+  var FLOOR_HEIGHT = { ft: 12, m: 3.6 };
+  var clean2 = (s, n) => String(s != null ? s : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n);
+  function cleanMass(o, units = "ft") {
+    if (!o || typeof o !== "object" || !Array.isArray(o.pts)) return null;
+    const pts = o.pts.filter((p) => p && fin33(p.x) && fin33(p.y) && Math.abs(p.x) < 1e9 && Math.abs(p.y) < 1e9).slice(0, 1e3).map((p) => ({ x: p.x, y: p.y }));
+    if (pts.length < 3 || Math.abs(signedArea(pts)) < 1e-9) return null;
+    const fh = fin33(o.floorHeight) && o.floorHeight > 0 && o.floorHeight < 1e3 ? o.floorHeight : FLOOR_HEIGHT[units] || 12;
+    const floors = fin33(o.floors) ? Math.max(1, Math.min(MAX_FLOORS, Math.round(o.floors))) : 3;
+    return {
+      id: /^m\d{1,16}$/.test(String(o.id)) ? String(o.id) : null,
+      name: clean2(o.name, 120) || "Mass",
+      pts,
+      floors,
+      floorHeight: fh,
+      base: BASES.includes(o.base) ? o.base : "stepped",
+      ground: GROUNDS.includes(o.ground) ? o.ground : "eg",
+      use: clean2(o.use, 60),
+      parcel: /^r\d{1,16}$/.test(String(o.parcel)) ? String(o.parcel) : null
+    };
+  }
+  var massArea = (m) => Math.abs(signedArea(m.pts));
+  var massGfa = (m) => massArea(m) * m.floors;
+  var massHeight = (m) => m.floors * m.floorHeight;
+  function groundUnder(m, elevAt, { cells = 40 } = {}) {
+    const P4 = m.pts;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of P4) {
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+    }
+    const nx = cells, ny = cells, dx = (x1 - x0) / nx, dy = (y1 - y0) / ny;
+    const samples = [];
+    let missing2 = 0;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const x = x0 + (i + 0.5) * dx, y = y0 + (j + 0.5) * dy;
+      if (!pointInPoly(x, y, P4)) continue;
+      const z = elevAt(x, y);
+      if (fin33(z)) samples.push({ x, y, z });
+      else missing2++;
+    }
+    const A = massArea(m), n = samples.length + missing2;
+    const cellArea = n ? A / n : 0;
+    for (const s of samples) s.dA = cellArea;
+    let min = Infinity, max = -Infinity, sum2 = 0, w = 0;
+    const corners = P4.map((p) => ({ x: p.x, y: p.y, z: elevAt(p.x, p.y) })).filter((c) => fin33(c.z));
+    for (const s of samples) {
+      min = Math.min(min, s.z);
+      max = Math.max(max, s.z);
+      sum2 += s.z;
+      w++;
+    }
+    for (const c of corners) {
+      min = Math.min(min, c.z);
+      max = Math.max(max, c.z);
+    }
+    if (!w) return corners.length ? { min, max, mean: corners.reduce((s, c) => s + c.z, 0) / corners.length, n: corners.length, missing: P4.length - corners.length, cellArea, samples: [] } : null;
+    return { min, max, mean: sum2 / w, n: w, missing: missing2, cellArea, samples };
+  }
+  function baseLevel(m, ground2) {
+    if (!ground2) return 0;
+    return m.base === "podium" ? ground2.max : m.base === "cut" ? ground2.min : ground2.mean;
+  }
+  function baseVolumes(m, ground2, z0) {
+    let fill2 = 0, cut = 0;
+    for (const s of (ground2 == null ? void 0 : ground2.samples) || []) {
+      if (s.z < z0) fill2 += (z0 - s.z) * s.dA;
+      else cut += (s.z - z0) * s.dA;
+    }
+    return { fill: fill2, cut };
+  }
+  function measureMass(m, elevAt) {
+    const g = elevAt ? groundUnder(m, elevAt) : null;
+    const z0 = g ? baseLevel(m, g) : 0;
+    const vol = g ? baseVolumes(m, g, z0) : { fill: 0, cut: 0 };
+    return __spreadProps(__spreadValues({ ground: g, z0, zBottom: g ? Math.min(g.min, z0) : z0 }, vol), { levels: levels(m, z0) });
+  }
+  function levels(m, z0) {
+    return Array.from({ length: m.floors }, (_, i) => ({ n: i + 1, name: t("ms.level", { n: i + 1 }), z: z0 + i * m.floorHeight, top: z0 + (i + 1) * m.floorHeight, h: m.floorHeight }));
+  }
+  function triangulate2(pts) {
+    const n = pts.length;
+    const idx = pts.map((_, i) => i);
+    if (signedArea(pts) < 0) idx.reverse();
+    const out = [];
+    const cross3 = (a, b, c) => (pts[b].x - pts[a].x) * (pts[c].y - pts[a].y) - (pts[b].y - pts[a].y) * (pts[c].x - pts[a].x);
+    const inTri = (p, a, b, c) => cross3(a, b, p) >= -1e-12 && cross3(b, c, p) >= -1e-12 && cross3(c, a, p) >= -1e-12;
+    let guard = 0;
+    while (idx.length > 3 && guard++ < n * n) {
+      let clipped = false;
+      for (let k = 0; k < idx.length; k++) {
+        const a = idx[(k + idx.length - 1) % idx.length], b = idx[k], c = idx[(k + 1) % idx.length];
+        if (cross3(a, b, c) <= 1e-12) continue;
+        let ear = true;
+        for (const p of idx) {
+          if (p === a || p === b || p === c) continue;
+          if (inTri(p, a, b, c)) {
+            ear = false;
+            break;
+          }
+        }
+        if (!ear) continue;
+        out.push(a, b, c);
+        idx.splice(k, 1);
+        clipped = true;
+        break;
+      }
+      if (!clipped) {
+        let best = 0, bv = Infinity;
+        for (let k = 0; k < idx.length; k++) {
+          const v2 = Math.abs(cross3(idx[(k + idx.length - 1) % idx.length], idx[k], idx[(k + 1) % idx.length]));
+          if (v2 < bv) {
+            bv = v2;
+            best = k;
+          }
+        }
+        idx.splice(best, 1);
+      }
+    }
+    if (idx.length === 3 && cross3(idx[0], idx[1], idx[2]) > 1e-12) out.push(idx[0], idx[1], idx[2]);
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/zoning.js
+  var fin34 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var nz2 = (v2, max) => fin34(v2) && v2 > 0 && v2 < max ? v2 : 0;
+  function cleanZone(o, units = "ft") {
+    var _a;
+    if (!o || typeof o !== "object" || !/^r\d{1,16}$/.test(String(o.parcel))) return null;
+    const big2 = units === "m" ? 1e3 : 3e3, idx = (v2) => Number.isInteger(v2) && v2 >= 0 && v2 < 5e3 ? v2 : null;
+    const setbacks = {};
+    if (o.setbacks && typeof o.setbacks === "object") {
+      for (const [k, v2] of Object.entries(o.setbacks).slice(0, 5e3)) if (/^\d{1,4}$/.test(k) && fin34(v2) && v2 >= 0 && v2 < big2) setbacks[k] = v2;
+    }
+    const sky = o.sky && typeof o.sky === "object" && nz2(o.sky.rise, 100) ? { h0: nz2(o.sky.h0, big2), rise: nz2(o.sky.rise, 100), from: o.sky.from === "all" ? "all" : "front" } : null;
+    return {
+      parcel: String(o.parcel),
+      front: nz2(o.front, big2),
+      side: nz2(o.side, big2),
+      rear: nz2(o.rear, big2),
+      frontCourse: (_a = idx(o.frontCourse)) != null ? _a : 0,
+      rearCourse: idx(o.rearCourse),
+      setbacks,
+      show: o.show === true,
+      heightCap: nz2(o.heightCap, 1e4),
+      sky,
+      far: nz2(o.far, 1e3),
+      coverage: fin34(o.coverage) && o.coverage > 0 && o.coverage <= 1 ? o.coverage : 0
+    };
+  }
+  function lotRing(parcel) {
+    const cs = courses(parcel.pts), ring = [];
+    cs.forEach((c, i) => {
+      ring.push({ x: c.from.x, y: c.from.y, course: i });
+      if (c.kind === "curve") {
+        const a0 = Math.atan2(c.from.y - c.c.y, c.from.x - c.c.x), step = 2 * Math.acos(Math.max(0, Math.min(1, 1 - 0.01 / Math.max(c.R, 0.02)))) || Math.PI / 8;
+        const n = Math.max(2, Math.min(400, Math.ceil(c.delta / step)));
+        for (let k = 1; k < n; k++) {
+          const a = a0 + c.turn * c.delta * (k / n);
+          ring.push({ x: c.c.x + c.R * Math.cos(a), y: c.c.y + c.R * Math.sin(a), course: i });
+        }
+      }
+    });
+    if (signedArea(ring) < 0) {
+      const r = ring.slice().reverse();
+      return r.map((p, k) => ({ x: p.x, y: p.y, course: r[(k + 1) % r.length].course }));
+    }
+    return ring;
+  }
+  function ringEdges(ring) {
+    return ring.map((p, i) => ({ a: p, b: ring[(i + 1) % ring.length], course: p.course }));
+  }
+  function courseSetbacks(parcel, zone) {
+    var _a, _b;
+    const cs = courses(parcel.pts), n = cs.length;
+    const mid = (c) => c.kind === "line" ? { x: (c.from.x + c.to.x) / 2, y: (c.from.y + c.to.y) / 2 } : { x: (c.from.x + c.to.x) / 2, y: (c.from.y + c.to.y) / 2 };
+    const f = Math.min(Math.max(0, zone.frontCourse | 0), n - 1);
+    let rear = zone.rearCourse;
+    if (!(Number.isInteger(rear) && rear >= 0 && rear < n && rear !== f)) {
+      const fm = mid(cs[f]), fd = (_b = (_a = cs[f].dir) != null ? _a : cs[f].chordDir) != null ? _b : 0;
+      let best = -Infinity;
+      rear = null;
+      cs.forEach((c, i) => {
+        var _a2, _b2;
+        if (i === f) return;
+        const d = (_b2 = (_a2 = c.dir) != null ? _a2 : c.chordDir) != null ? _b2 : 0, anti = -Math.cos(d - fd), m = mid(c), far = Math.hypot(m.x - fm.x, m.y - fm.y);
+        const score = anti > 0.5 ? far : -Infinity;
+        if (score > best) {
+          best = score;
+          rear = i;
+        }
+      });
+    }
+    return cs.map((_, i) => {
+      var _a2;
+      const typed = (_a2 = zone.setbacks) == null ? void 0 : _a2[String(i)];
+      if (fin34(typed)) return typed;
+      return i === f ? zone.front : i === rear ? zone.rear : zone.side;
+    });
+  }
+  function envelope2(parcel, zone) {
+    const ring = lotRing(parcel), lotArea = Math.abs(signedArea(ring));
+    const dist5 = courseSetbacks(parcel, zone);
+    const per = ring.map((p) => dist5[p.course] || 0);
+    const base = { ring, courses: dist5.length, distances: dist5, lotArea };
+    if (per.every((d) => d === 0)) return __spreadProps(__spreadValues({}, base), { poly: ring.map((p) => ({ x: p.x, y: p.y })), area: lotArea, problem: null, uniform: true });
+    const uniform = per.every((d) => Math.abs(d - per[0]) < 1e-12);
+    let poly = null, problem = null;
+    if (uniform) {
+      const r = offsetFeature({ pts: ring.map((p) => ({ x: p.x, y: p.y, z: 0 })), closed: true }, -per[0]);
+      if (r.f) poly = r.f.pts.map((p) => ({ x: p.x, y: p.y }));
+      else problem = r.problem || "fold";
+    } else {
+      const r = mitreInset(ring, per);
+      if (r.poly) poly = r.poly;
+      else problem = r.problem;
+    }
+    if (poly && !(simple(poly) && Math.abs(signedArea(poly)) > 1e-9 && signedArea(poly) > 0 && poly.every((p) => inside3(p, ring) || onEdge(p, ring)))) {
+      poly = null;
+      problem = "fold";
+    }
+    return __spreadProps(__spreadValues({}, base), { poly, area: poly ? Math.abs(signedArea(poly)) : 0, problem, uniform });
+  }
+  function inside3(p, poly) {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i], b = poly[j];
+      if (a.y > p.y !== b.y > p.y && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c;
+    }
+    return c;
+  }
+  function onEdge(p, poly, tol = 1e-7) {
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], L = Math.hypot(b.x - a.x, b.y - a.y);
+      if (L < 1e-12) continue;
+      const u4 = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (L * L)));
+      if (Math.hypot(p.x - a.x - u4 * (b.x - a.x), p.y - a.y - u4 * (b.y - a.y)) < tol) return true;
+    }
+    return false;
+  }
+  function simple(poly) {
+    const n = poly.length;
+    const cross3 = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      if (j === i + 1 || i === 0 && j === n - 1) continue;
+      const a = poly[i], b = poly[(i + 1) % n], c = poly[j], d = poly[(j + 1) % n];
+      const d1 = cross3(a, b, c), d2 = cross3(a, b, d), d3 = cross3(c, d, a), d4 = cross3(c, d, b);
+      if ((d1 > 1e-12 && d2 < -1e-12 || d1 < -1e-12 && d2 > 1e-12) && (d3 > 1e-12 && d4 < -1e-12 || d3 < -1e-12 && d4 > 1e-12)) return false;
+    }
+    return true;
+  }
+  function allowedHeight(parcel, zone, pts) {
+    let height = zone.heightCap > 0 ? zone.heightCap : Infinity, by = zone.heightCap > 0 ? "cap" : null, at = null;
+    if (zone.sky) {
+      const ring = lotRing(parcel), cs = courses(parcel.pts);
+      const f = Math.min(Math.max(0, zone.frontCourse | 0), cs.length - 1);
+      const lines = ringEdges(ring).filter((e) => zone.sky.from === "all" || e.course === f);
+      for (const p of pts) for (const e of lines) {
+        const L = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y);
+        if (L < 1e-12) continue;
+        const s = ((p.x - e.a.x) * -(e.b.y - e.a.y) + (p.y - e.a.y) * (e.b.x - e.a.x)) / L;
+        const h = zone.sky.h0 + zone.sky.rise * Math.max(0, s);
+        if (h < height) {
+          height = h;
+          by = "sky";
+          at = { x: p.x, y: p.y, course: e.course };
+        }
+      }
+    }
+    return { height, by, at };
+  }
+  function insideArea(poly, pts) {
+    if (!poly || poly.length < 3) return 0;
+    const tri = triangulate2(poly);
+    let sum2 = 0;
+    for (let i = 0; i < tri.length; i += 3) {
+      const T = [poly[tri[i]], poly[tri[i + 1]], poly[tri[i + 2]]];
+      sum2 += Math.abs(signedArea(clipConvex2(pts, T)));
+    }
+    return sum2;
+  }
+  function clipConvex2(subject, clip) {
+    let out = subject.map((p) => ({ x: p.x, y: p.y }));
+    for (let i = 0; i < clip.length && out.length; i++) {
+      const a = clip[i], b = clip[(i + 1) % clip.length], inn = [];
+      const side = (p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+      for (let k = 0; k < out.length; k++) {
+        const p = out[k], q = out[(k + 1) % out.length], sp = side(p), sq = side(q);
+        if (sp >= 0) inn.push(p);
+        if (sp >= 0 !== sq >= 0) {
+          const u4 = sp / (sp - sq);
+          inn.push({ x: p.x + (q.x - p.x) * u4, y: p.y + (q.y - p.y) * u4 });
+        }
+      }
+      out = inn;
+    }
+    return out;
+  }
+  function checkMasses(parcel, zone, masses) {
+    const env = envelope2(parcel, zone), lotArea = env.lotArea, items = [];
+    const footprint2 = masses.reduce((s, m) => s + massArea(m), 0), gfa = masses.reduce((s, m) => s + massGfa(m), 0);
+    const coverage2 = lotArea ? footprint2 / lotArea : 0, far = lotArea ? gfa / lotArea : 0;
+    const any = zone.front || zone.side || zone.rear || Object.keys(zone.setbacks || {}).length;
+    if (any) {
+      for (const m of masses) {
+        if (!env.poly) {
+          items.push({ key: "setback", ok: false, limit: 0, value: massArea(m), mass: m.id, problem: env.problem });
+          continue;
+        }
+        const out = massArea(m) - insideArea(env.poly, m.pts);
+        items.push({ key: "setback", ok: out <= 1e-6 * Math.max(1, massArea(m)), limit: 0, value: Math.max(0, out), mass: m.id });
+      }
+    }
+    if (zone.heightCap > 0 || zone.sky) {
+      for (const m of masses) {
+        const a = allowedHeight(parcel, zone, m.pts), h = massHeight(m);
+        items.push({ key: "height", ok: h <= a.height + 1e-9, limit: a.height, value: h, mass: m.id, by: a.by });
+      }
+    }
+    if (zone.far > 0) items.push({ key: "far", ok: far <= zone.far + 1e-9, limit: zone.far, value: far });
+    if (zone.coverage > 0) items.push({ key: "coverage", ok: coverage2 <= zone.coverage + 1e-9, limit: zone.coverage, value: coverage2 });
+    return { envelope: env, lotArea, coverage: coverage2, far, items, ok: items.every((i) => i.ok) };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/drive.js
+  var DRIVE_SPEEDS = {
+    ft: [10, 25, 45, 65].map((mph) => ({ label: mph + " mph", perSec: mph * 5280 / 3600 })),
+    m: [15, 40, 70, 100].map((kmh) => ({ label: kmh + " km/h", perSec: kmh * 1e3 / 3600 }))
+  };
+  var R = Math.PI / 180;
+  function sunPosition(date, lat, lon) {
+    const ms = date instanceof Date ? date.getTime() : Number(date);
+    const jd = ms / 864e5 + 24405875e-1, T = (jd - 2451545) / 36525;
+    const L0 = ((280.46646 + T * (36000.76983 + T * 3032e-7)) % 360 + 360) % 360;
+    const M = 357.52911 + T * (35999.05029 - 1537e-7 * T);
+    const e = 0.016708634 - T * (42037e-9 + 1267e-10 * T);
+    const C = Math.sin(M * R) * (1.914602 - T * (4817e-6 + 14e-6 * T)) + Math.sin(2 * M * R) * (0.019993 - 101e-6 * T) + Math.sin(3 * M * R) * 289e-6;
+    const omega = 125.04 - 1934.136 * T, lambda = L0 + C - 569e-5 - 478e-5 * Math.sin(omega * R);
+    const eps0 = 23 + (26 + (21.448 - T * (46.815 + T * (59e-5 - T * 1813e-6))) / 60) / 60, eps = eps0 + 256e-5 * Math.cos(omega * R);
+    const decl = Math.asin(Math.sin(eps * R) * Math.sin(lambda * R)) / R;
+    const y = __pow(Math.tan(eps / 2 * R), 2);
+    const eot = 4 / R * (y * Math.sin(2 * L0 * R) - 2 * e * Math.sin(M * R) + 4 * e * y * Math.sin(M * R) * Math.cos(2 * L0 * R) - 0.5 * y * y * Math.sin(4 * L0 * R) - 1.25 * e * e * Math.sin(2 * M * R));
+    const d = new Date(ms), minutes = d.getUTCHours() * 60 + d.getUTCMinutes() + d.getUTCSeconds() / 60 + d.getUTCMilliseconds() / 6e4;
+    let tst = (minutes + eot + 4 * lon) % 1440;
+    if (tst < 0) tst += 1440;
+    const ha = tst / 4 < 0 ? tst / 4 + 180 : tst / 4 - 180;
+    const cosZ = Math.sin(lat * R) * Math.sin(decl * R) + Math.cos(lat * R) * Math.cos(decl * R) * Math.cos(ha * R);
+    const zen = Math.acos(Math.max(-1, Math.min(1, cosZ))) / R, elev = 90 - zen;
+    const sz = Math.sin(zen * R);
+    let az;
+    if (Math.abs(sz) < 1e-9) az = lat > decl ? 180 : 0;
+    else {
+      const c = (Math.sin(lat * R) * Math.cos(zen * R) - Math.sin(decl * R)) / (Math.cos(lat * R) * sz);
+      const a = Math.acos(Math.max(-1, Math.min(1, c))) / R;
+      az = ha > 0 ? (a + 180) % 360 : (540 - a) % 360;
+    }
+    return { azimuth: az, altitude: elev + refraction(elev), declination: decl, eot };
+  }
+  function refraction(h) {
+    if (h > 85) return 0;
+    const te = Math.tan(h * R);
+    let r;
+    if (h > 5) r = 58.1 / te - 0.07 / __pow(te, 3) + 86e-6 / __pow(te, 5);
+    else if (h > -0.575) r = 1735 + h * (-518.2 + h * (103.4 + h * (-12.79 + h * 0.711)));
+    else r = -20.774 / te;
+    return r / 3600;
+  }
+  function sunVector({ azimuth, altitude }) {
+    const a = azimuth * R, h = altitude * R;
+    return [Math.cos(h) * Math.sin(a), Math.cos(h) * Math.cos(a), Math.sin(h)];
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/sunhours.js
+  var fin35 = Number.isFinite;
+  function utcOffsetFor(date, zone) {
+    var _a;
+    if (typeof zone === "number") return fin35(zone) && Math.abs(zone) <= 14 ? zone : null;
+    const s = String(zone != null ? zone : "").trim();
+    if (/^[+-]?\d+(\.\d+)?$/.test(s)) {
+      const n = Number(s);
+      return Math.abs(n) <= 14 ? n : null;
+    }
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date));
+    if (!m || !s) return null;
+    try {
+      const noon = Date.UTC(+m[1], +m[2] - 1, +m[3], 12, 0, 0);
+      const parts2 = new Intl.DateTimeFormat("en-US", { timeZone: s, timeZoneName: "longOffset" }).formatToParts(new Date(noon));
+      const tz = ((_a = parts2.find((p) => p.type === "timeZoneName")) == null ? void 0 : _a.value) || "";
+      if (tz === "GMT") return 0;
+      const g = /^GMT([+-])(\d{1,2})(?::(\d{2}))?$/.exec(tz);
+      return g ? (g[1] === "-" ? -1 : 1) * (Number(g[2]) + Number(g[3] || 0) / 60) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function sunSamples({ date, utcOffset, lat, lon, stepMin = 15 }) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date));
+    if (!m) throw new Error("bad_date");
+    const day0 = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+    const n = Math.round(1440 / stepMin), dirs = [], alt = [], az = [];
+    for (let k = 0; k < n; k++) {
+      const minute = (k + 0.5) * stepMin;
+      const p = sunPosition(new Date(day0 + (minute - utcOffset * 60) * 6e4), lat, lon);
+      if (p.altitude > 0) {
+        const v2 = sunVector(p);
+        dirs.push(v2[0], v2[1], v2[2]);
+        alt.push(p.altitude);
+        az.push(p.azimuth);
+      }
+    }
+    return { dirs: Float64Array.from(dirs), alt, az, hours: stepMin / 60, day: dirs.length / 3 * (stepMin / 60) };
+  }
+  function sampleRaster(r, x, y) {
+    const fx = (x - r.x0) / r.cell, fy = (y - r.y0) / r.cell;
+    if (fx < 0 || fy < 0 || fx > r.nx - 1 || fy > r.ny - 1) return NaN;
+    const i = Math.min(r.nx - 2, Math.floor(fx)), j = Math.min(r.ny - 2, Math.floor(fy)), u4 = fx - i, v2 = fy - j;
+    const a = r.z[j * r.nx + i], b = r.z[j * r.nx + i + 1], c = r.z[(j + 1) * r.nx + i], d = r.z[(j + 1) * r.nx + i + 1];
+    return (a * (1 - u4) + b * u4) * (1 - v2) + (c * (1 - u4) + d * u4) * v2;
+  }
+  function prismOf2(m, ox, oy) {
+    const P4 = m.pts, n = P4.length;
+    let area5 = 0;
+    for (let i = 0; i < n; i++) {
+      const p = P4[i], q = P4[(i + 1) % n];
+      area5 += p.x * q.y - q.x * p.y;
+    }
+    const pts = area5 < 0 ? P4.slice().reverse() : P4;
+    const xs = Float64Array.from(pts, (p) => p.x - ox), ys = Float64Array.from(pts, (p) => p.y - oy);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < n; i++) {
+      x0 = Math.min(x0, xs[i]);
+      y0 = Math.min(y0, ys[i]);
+      x1 = Math.max(x1, xs[i]);
+      y1 = Math.max(y1, ys[i]);
+    }
+    return { id: m.id, name: m.name, n, xs, ys, x0, y0, x1, y1, zlo: m.zBottom, zhi: m.z0 + m.floors * m.floorHeight, z0: m.z0, floors: m.floors, floorHeight: m.floorHeight };
+  }
+  function makeWorld(masses, terrain, origin) {
+    const prisms = masses.map((m) => prismOf2(m, origin.x, origin.y));
+    let zmax = -Infinity;
+    if (terrain) {
+      for (let i = 0; i < terrain.z.length; i++) if (terrain.z[i] > zmax) zmax = terrain.z[i];
+    }
+    return { prisms, terrain: terrain ? __spreadProps(__spreadValues({}, terrain), { x0: terrain.x0 - origin.x, y0: terrain.y0 - origin.y }) : null, zmax, origin };
+  }
+  function hitsPrism(px, py, pz, sx, sy, sz, P4) {
+    if (sz <= 1e-9) return false;
+    let lo = Math.max((P4.zlo - pz) / sz, 1e-9), hi = (P4.zhi - pz) / sz;
+    if (hi <= lo) return false;
+    const h2 = sx * sx + sy * sy;
+    if (h2 < 1e-18) {
+      if (px < P4.x0 || px > P4.x1 || py < P4.y0 || py > P4.y1) return false;
+      return inPoly3(px, py, P4);
+    }
+    for (const [p, s, a, b] of [[px, sx, P4.x0, P4.x1], [py, sy, P4.y0, P4.y1]]) {
+      if (Math.abs(s) < 1e-12) {
+        if (p < a || p > b) return false;
+        continue;
+      }
+      let t1 = (a - p) / s, t2 = (b - p) / s;
+      if (t1 > t2) {
+        const q = t1;
+        t1 = t2;
+        t2 = q;
+      }
+      if (t1 > lo) lo = t1;
+      if (t2 < hi) hi = t2;
+      if (hi <= lo) return false;
+    }
+    const L = Math.sqrt(h2), ux = sx / L, uy = sy / L, n = P4.n;
+    const ts = [];
+    for (let i = 0; i < n; i++) {
+      const j = i + 1 === n ? 0 : i + 1;
+      const da2 = ux * (P4.ys[i] - py) - uy * (P4.xs[i] - px), db = ux * (P4.ys[j] - py) - uy * (P4.xs[j] - px);
+      if (da2 > 0 === db > 0) continue;
+      const f = da2 / (da2 - db), qx = P4.xs[i] + (P4.xs[j] - P4.xs[i]) * f - px, qy = P4.ys[i] + (P4.ys[j] - P4.ys[i]) * f - py;
+      ts.push((qx * ux + qy * uy) / L);
+    }
+    if (ts.length < 2) return false;
+    ts.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < ts.length; k += 2) if (ts[k] < hi && ts[k + 1] > lo && Math.min(ts[k + 1], hi) - Math.max(ts[k], lo) > 1e-9) return true;
+    return false;
+  }
+  function inPoly3(x, y, P4) {
+    let c = false;
+    for (let i = 0, j = P4.n - 1; i < P4.n; j = i++) if (P4.ys[i] > y !== P4.ys[j] > y && x < (P4.xs[j] - P4.xs[i]) * (y - P4.ys[i]) / (P4.ys[j] - P4.ys[i]) + P4.xs[i]) c = !c;
+    return c;
+  }
+  function litLocal(world, px, py, pz, sx, sy, sz) {
+    if (sz <= 1e-9) return false;
+    for (const P4 of world.prisms) if (hitsPrism(px, py, pz, sx, sy, sz, P4)) return false;
+    const T = world.terrain;
+    if (T && pz < world.zmax) {
+      const h = Math.hypot(sx, sy);
+      if (h > 1e-9) {
+        const ds = T.cell, rise = sz / h * ds, dx = sx / h * ds, dy = sy / h * ds, kmax = Math.min(600, Math.ceil((world.zmax - pz) / rise));
+        let x = px, y = py, zz = pz;
+        for (let k = 1; k <= kmax; k++) {
+          x += dx;
+          y += dy;
+          zz += rise;
+          const g = sampleRaster(T, x, y);
+          if (g > zz + 1e-3) return false;
+        }
+      }
+    }
+    return true;
+  }
+  function sunHours(input) {
+    var _a, _b, _c;
+    const { masses, terrain = null, lat, lon, days, stepMin = 15 } = input;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, hmax = 0;
+    for (const m of masses) {
+      for (const p of m.pts) {
+        x0 = Math.min(x0, p.x);
+        y0 = Math.min(y0, p.y);
+        x1 = Math.max(x1, p.x);
+        y1 = Math.max(y1, p.y);
+      }
+      hmax = Math.max(hmax, m.z0 + m.floors * m.floorHeight - m.zBottom);
+    }
+    if (!masses.length) throw new Error("no_masses");
+    const origin = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    const world = makeWorld(masses, terrain, origin);
+    const margin = (_a = input.margin) != null ? _a : Math.max(hmax * 1.5, 10);
+    const cell = (_b = input.cell) != null ? _b : Math.max((x1 - x0 + y1 - y0 + 4 * margin) / 120, 1);
+    const gx0 = x0 - margin, gy0 = y0 - margin, nx = Math.ceil((x1 - x0 + 2 * margin) / cell), ny = Math.ceil((y1 - y0 + 2 * margin) / cell);
+    const hours = new Float32Array(nx * ny), masked = new Uint8Array(nx * ny), gz = new Float32Array(nx * ny);
+    const T = world.terrain;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const x = gx0 + (i + 0.5) * cell, y = gy0 + (j + 0.5) * cell, k = j * nx + i;
+      const lx = x - origin.x, ly = y - origin.y;
+      let under = false;
+      for (const P4 of world.prisms) if (lx >= P4.x0 && lx <= P4.x1 && ly >= P4.y0 && ly <= P4.y1 && inPoly3(lx, ly, P4)) {
+        under = true;
+        break;
+      }
+      const g = T ? sampleRaster(T, lx, ly) : 0;
+      if (under || !fin35(g)) {
+        masked[k] = 1;
+        continue;
+      }
+      gz[k] = g + 0.01;
+    }
+    const wallStep = (_c = input.wallStep) != null ? _c : Math.max(cell, 3);
+    const facades = [];
+    for (const P4 of world.prisms) {
+      const m = masses.find((q) => q.id === P4.id);
+      for (let e = 0; e < P4.n; e++) {
+        const a = e, b = (e + 1) % P4.n, dx = P4.xs[b] - P4.xs[a], dy = P4.ys[b] - P4.ys[a], len2 = Math.hypot(dx, dy);
+        if (len2 < 1e-9) continue;
+        const nxv = dy / len2, nyv = -dx / len2, cnt = Math.max(1, Math.ceil(len2 / wallStep)), pts = [];
+        for (let f = 0; f < P4.floors; f++) for (let c = 0; c < cnt; c++) {
+          const u4 = (c + 0.5) / cnt;
+          pts.push({ x: P4.xs[a] + dx * u4, y: P4.ys[a] + dy * u4, z: P4.z0 + (f + 0.5) * P4.floorHeight, floor: f, hours: 0 });
+        }
+        facades.push({ mass: P4.id, name: m.name, edge: e, normal: Math.atan2(nyv, nxv), nx: nxv, ny: nyv, length: len2, pts });
+      }
+    }
+    let daylight = 0;
+    for (const day of days) {
+      const sun = sunSamples({ date: day.date, utcOffset: day.utcOffset, lat, lon, stepMin });
+      daylight += sun.day;
+      const D3 = sun.dirs, ns = D3.length / 3;
+      for (let s = 0; s < ns; s++) {
+        const sx = D3[3 * s], sy = D3[3 * s + 1], sz = D3[3 * s + 2];
+        for (let k = 0; k < hours.length; k++) {
+          if (masked[k]) continue;
+          const i = k % nx, j = (k - i) / nx;
+          if (litLocal(world, gx0 + (i + 0.5) * cell - origin.x, gy0 + (j + 0.5) * cell - origin.y, gz[k], sx, sy, sz)) hours[k] += sun.hours;
+        }
+        for (const F of facades) {
+          if (F.nx * sx + F.ny * sy <= 1e-9) continue;
+          const eps = 0.02 * Math.max(1, F.length / 50);
+          for (const p of F.pts) if (litLocal(world, p.x + F.nx * eps, p.y + F.ny * eps, p.z, sx, sy, sz)) p.hours += sun.hours;
+        }
+      }
+    }
+    const nd = days.length;
+    let max = 0;
+    for (let k = 0; k < hours.length; k++) {
+      if (masked[k]) hours[k] = -1;
+      else {
+        hours[k] /= nd;
+        if (hours[k] > max) max = hours[k];
+      }
+    }
+    const facadeOut = facades.map((F) => {
+      const floors = Array.from({ length: world.prisms.find((P4) => P4.id === F.mass).floors }, () => ({ s: 0, n: 0 }));
+      for (const p of F.pts) {
+        p.hours /= nd;
+        floors[p.floor].s += p.hours;
+        floors[p.floor].n++;
+      }
+      const fl = floors.map((q) => q.n ? q.s / q.n : 0);
+      return {
+        mass: F.mass,
+        name: F.name,
+        edge: F.edge,
+        normal: F.normal,
+        length: F.length,
+        floors: fl,
+        mean: fl.reduce((s, v2) => s + v2, 0) / fl.length,
+        points: F.pts.map((p) => ({ x: p.x + origin.x, y: p.y + origin.y, z: p.z, floor: p.floor, hours: p.hours }))
+      };
+    });
+    return { origin, days: nd, daylight: daylight / nd, stepMin, ground: { x0: gx0, y0: gy0, cell, nx, ny, hours, masked, max }, facades: facadeOut };
+  }
+  function facadeSummary(r) {
+    const by = /* @__PURE__ */ new Map();
+    for (const f of r.facades) {
+      const s = by.get(f.mass) || { mass: f.mass, name: f.name, min: Infinity, max: -Infinity, sum: 0, n: 0 };
+      s.min = Math.min(s.min, f.mean);
+      s.max = Math.max(s.max, f.mean);
+      s.sum += f.mean;
+      s.n++;
+      by.set(f.mass, s);
+    }
+    return [...by.values()].map((s) => ({ mass: s.mass, name: s.name, min: s.min, mean: s.sum / s.n, max: s.max }));
+  }
+
+  // vendor/civilcraft/host-urban.js
+  var P2 = (p) => [p.x, p.y];
+  var solidsOf = (els) => els.flatMap((e) => (e.body.kind === "prisms" ? e.body.list : [e.body]).map((b) => ({ pts: b.pts.map((q) => [q.x + e.at.x, q.y + e.at.y]), z0: b.z0 + e.at.z, z1: b.z1 + e.at.z })));
+  var patch = (r) => ({ problems: r.problems || [], region: r.region ? r.region.map((p) => [p.x, p.y]) : null, points: (r.points || []).map(xyz), breaklines: (r.breaklines || []).map((b) => b.pts.map(xyz)) });
+  var host_urban_default = {
+    /** The stalls and the aisles that fit an outline. */
+    parking({ key, pts, opts, streets = [], holes = [], drains = 0, fall = 1.5 }) {
+      var _a;
+      const B2 = pts.map(xy2), r = layout2(B2, __spreadProps(__spreadValues(__spreadValues({}, defaults2(U, { angle: opts.angle, traffic: opts.traffic })), opts), { region: "custom", holes: holes.map((h) => h.map(xy2)), units: U })), at = r.stalls.length && streets.length ? streetAccess(r, streets.map((s) => s.map(xy2))) : null;
+      let dish = null, spots = [];
+      if (drains > 0) {
+        const s = grounds.get(key);
+        spots = pickDrains(r, B2, drains);
+        dish = dishGrade(B2, spots, { zAt: (x, y) => s.elevationAt(x, y, 1e-6), fallPct: fall, units: U });
+      }
+      return {
+        stalls: r.stalls.map((s) => ({ kind: s.kind, poly: s.poly.map(P2) })),
+        aisles: r.aisles.map((a) => a.poly.map(P2)),
+        access: r.accessAisles.map((a) => a.poly.map(P2)),
+        islands: r.islands.map((a) => a.poly.map(P2)),
+        counts: r.counts,
+        area: r.area,
+        unreached: at ? (_a = at.unreachableStalls.length) != null ? _a : at.unreachableStalls : null,
+        drains: spots.map(P2),
+        dish: dish && { spots: dish.spots.map(xyz), cut: dish.cut, fill: dish.fill }
+      };
+    },
+    parkingDefaults({ angle: angle2, traffic }) {
+      return defaults2(U, { angle: angle2, traffic });
+    },
+    /** A fence along a line, piece by piece. */
+    fence({ key, rec }) {
+      const s = grounds.get(key), d = clean(__spreadProps(__spreadValues(__spreadValues({}, defaults3(U)), rec), { id: "fc1", name: "", pts: rec.pts.map(xy2) }), U);
+      if (!d) return { ok: false };
+      const L = build(d, { zAt: (x, y) => s.elevationAt(x, y, 1e-6), units: U });
+      return { ok: true, parts: parts(L, __spreadProps(__spreadValues({}, d), { units: U })), stats: L.stats, problems: L.problems.map((p) => p.code), schedule: schedule(L, U).rows, panelThk: d.panelThk };
+    },
+    /** Paving, a path, a wall, a curb, a ramp or steps on the ground. */
+    hard({ key, item }) {
+      const s = grounds.get(key), base = hardDefaults(U)[item.kind], h = cleanHardscape([__spreadProps(__spreadValues(__spreadValues({ id: "l1", name: "" }, base), item), { pts: item.pts.map(xy2) })], U)[0];
+      if (!h) return { ok: false };
+      const out = { ok: true, solids: solidsOf(hardElements({ hardscape: [h] }, s, U)) };
+      if (h.kind === "paving") Object.assign(out, { joints: patternLines(h, { max: 6e3 }).map((l) => l.map(P2)), z0: pavingSurface(h, s).z0 });
+      if (h.kind === "path") {
+        const p = pathStrip(h, s);
+        Object.assign(out, { left: p.left.map(xyz), right: p.right.map(xyz), length: p.length, steepest: p.steepest, steep: p.steep.length });
+      }
+      if (h.kind === "wall") {
+        const w = wallLayout(h, s, U);
+        Object.assign(out, { length: w.length, maxHeight: w.maxHeight, faceArea: w.faceArea, volume: w.volume, engineer: !!w.engineer, steps: w.steps, stations: w.stations.map((q) => [q.s, q.ground, q.top, q.footing]) });
+      }
+      if (h.kind === "ramp") {
+        const r = rampLayout(h, s, U);
+        Object.assign(out, { rise: r.rise, length: r.length, grade: r.grade, landings: r.landings, need: r.need, good: r.ok, zs: r.zs, ze: r.ze });
+      }
+      if (h.kind === "steps") {
+        const q = stepsLayout(h, s, U);
+        Object.assign(out, { risers: q.n, riser: q.riser, going: q.going, rise: q.H, run: q.run, fits: q.fits, flights: q.flights });
+      }
+      return out;
+    },
+    /** A mound, a ditch or the strip a retaining wall holds, as what is laid in the ground. */
+    shaped({ key, item }) {
+      const s = grounds.get(key), g = __spreadProps(__spreadValues({ id: "l1", name: "" }, item), { pts: item.pts.map(xy2) });
+      if (g.kind === "swale") return patch(swalePatch(s, __spreadValues({ fall: null }, g), U));
+      if (g.kind === "wall") return patch(wallPatch(cleanHardscape([__spreadValues(__spreadValues({}, hardDefaults(U).wall), g)], U)[0], s, U));
+      return patch(gradeItems({ grading: [g] }, U)[0].patch(s));
+    },
+    slopes({ key, limits, spacing }) {
+      const s = grounds.get(key), c = slopeClasses(s, limits);
+      return { counts: c.counts, tris: c.tris.map((q) => ({ cls: q.cls, pts: q.pts.map((p) => {
+        var _a;
+        return [p.x, p.y, (_a = p.z) != null ? _a : null];
+      }) })), arrows: flowArrows(s, spacing).map((a) => [a.x, a.y, a.ux, a.uy, a.slope]) };
+    },
+    /** Plants over an area or along a line. */
+    plants({ pts, line: line3 = false, mix, spacing = null, pattern = "triangular", angle: angle2 = 0, rows = 1, gap = 0.5, species }) {
+      const index = new Map(species.map((s) => [s.key, s])), P4 = pts.map(xy2);
+      const r = line3 ? hedgeFill({ id: "h", name: "", pts: P4, key: mix[0].key, spacing, rows, rowGap: gap }, index, U) : bedFill({ id: "b", name: "", pts: P4, mix, spacing, pattern, angle: angle2, seed: 1 }, index, U);
+      return { pts: r.pts.map((p) => [p.x, p.y, p.key]), spacing: r.spacing, capped: !!r.capped };
+    },
+    heads() {
+      return { heads: GENERIC_HEADS, sizes: PIPE_SIZES2.filter((s) => s.system === "m") };
+    },
+    /** The watering of a garden: pressure, flow and minutes of each zone, and what gets wet. */
+    watering({ key, irr, area: area5 }) {
+      const s = grounds.get(key), I = cleanIrrigation(irr), a = analyse(I, U, (x, y) => s.elevationAt(x, y, 1e-6)), c = coverage(I, U, area5.map(xy2), {});
+      return { zones: a.zones.map((z) => {
+        var _a;
+        return { id: z.id, name: z.name, heads: z.heads.length, flow: z.flow, need: (_a = z.atSupply) != null ? _a : z.pressureNeed, pr: z.pr, minutes: z.minutes, problems: z.problems.map((p) => p.key) };
+      }), problems: a.problems.map((p) => p.key), bom: a.bom, covered: c.covered, double: c.double, dry: c.dry };
+    },
+    measured({ key, pts, closed }) {
+      var _a;
+      const s = grounds.get(key), P4 = pts.map(P2S), z = (x, y) => s.elevationAt(x, y, 1e-6);
+      return { length: (_a = drapedLength(P4, closed, z, 0.25)) != null ? _a : planLength(P4, closed), area: closed ? planArea(P4) : 0 };
+    },
+    /** What a lot allows, and the buildings on it against that. */
+    zoning({ lot, zone, masses = [] }) {
+      const parcel = { id: "r1", name: "", pts: lot.map(xy2) }, z = cleanZone(__spreadValues({ parcel: "r1" }, zone), U), e = envelope2(parcel, z), M = masses.map((m) => cleanMass(__spreadProps(__spreadValues({}, m), { pts: m.pts.map(xy2) }), U)).filter(Boolean);
+      const got = checkMasses(parcel, z, M);
+      return {
+        poly: e.poly ? e.poly.map(P2) : null,
+        problem: e.problem,
+        lotArea: e.lotArea,
+        area: e.area,
+        distances: e.distances,
+        heights: e.poly ? e.poly.map((p) => {
+          const h = allowedHeight(parcel, z, [p]);
+          return Number.isFinite(h.height) ? h.height : null;
+        }) : [],
+        coverage: got.coverage,
+        far: got.far,
+        items: got.items.map((i) => ({ key: i.key, ok: i.ok, limit: i.limit, value: i.value, mass: i.mass || null }))
+      };
+    },
+    mass({ key, mass }) {
+      const s = grounds.get(key), m = cleanMass(__spreadProps(__spreadValues({ id: "m1", name: "" }, mass), { pts: mass.pts.map(xy2) }), U);
+      if (!m) return { ok: false };
+      const r = measureMass(m, (x, y) => s.elevationAt(x, y, 1e-6));
+      return r.ground ? { ok: true, z0: r.z0, zBottom: r.zBottom, fill: r.fill, cut: r.cut, levels: levels(m, r.z0) } : { ok: false };
+    },
+    /** Hours of sun on the ground round some buildings, and on their walls. */
+    sun({ key, masses, lat, lon, days, zone, step = 30, cell = null, margin = null }) {
+      const s = grounds.get(key), r = sunHours(__spreadValues(__spreadValues({ masses: masses.map((m) => __spreadProps(__spreadValues({}, m), { pts: m.pts.map(xy2) })), terrain: null, lat, lon, days: days.map((date) => {
+        var _a;
+        return { date, utcOffset: typeof zone === "number" ? zone : (_a = utcOffsetFor(date, zone)) != null ? _a : 0 };
+      }), stepMin: step }, cell ? { cell } : {}), margin ? { margin } : {})), g = r.ground;
+      void s;
+      return { daylight: r.daylight, x0: g.x0, y0: g.y0, cell: g.cell, nx: g.nx, ny: g.ny, hours: Array.from(g.hours, (v2) => Number(v2.toFixed(2))), walls: facadeSummary(r), facades: r.facades.map((f) => ({ mass: f.mass, name: f.name, normal: f.normal, length: f.length, mean: f.mean, floors: f.floors })) };
+    },
+    inside({ pts, at }) {
+      const P4 = pts.map(xy2);
+      return at.map((p) => pointInPoly(p[0], p[1], P4));
+    }
+  };
+  var P2S = (p) => ({ x: p[0], y: p[1] });
+
   // vendor/civilcraft/host.js
-  var EPS4 = 3e-3;
+  var EPS6 = 3e-3;
   var count = 0;
   var Laid = class {
     constructor(base) {
@@ -16487,7 +20029,7 @@ var civil = (() => {
       info: __spreadProps(__spreadValues({}, whole[0].info), { sections: whole.flatMap((t2) => t2.info.sections), ties: whole.flatMap((t2) => t2.info.ties || []), courses: whole.flatMap((t2) => t2.info.courses || []), pieces: whole.map((t2) => t2.info) })
     };
   }
-  function network(roads) {
+  function network2(roads) {
     const recs = [], byKey = /* @__PURE__ */ new Map();
     for (const r of roads) {
       const al = alignmentOf(r);
@@ -16605,11 +20147,11 @@ var civil = (() => {
       };
     },
     /** The ground along any line. */
-    along({ key, line: line2 }) {
+    along({ key, line: line3 }) {
       const s = grounds.get(key), out = [];
       let d = 0;
-      for (let i = 1; i < line2.length; i++) {
-        const a = { x: line2[i - 1][0], y: line2[i - 1][1] }, b = { x: line2[i][0], y: line2[i][1] }, L = Math.hypot(b.x - a.x, b.y - a.y);
+      for (let i = 1; i < line3.length; i++) {
+        const a = { x: line3[i - 1][0], y: line3[i - 1][1] }, b = { x: line3[i][0], y: line3[i][1] }, L = Math.hypot(b.x - a.x, b.y - a.y);
         for (const run of surfaceSection(s, a, b, d, d + L)) out.push(run.map((q) => [q.o, q.z]));
         d += L;
       }
@@ -16617,27 +20159,27 @@ var civil = (() => {
     },
     /** The levels of each road where it meets one laid before it: there it is at the other's. { road: [[station, level, curve, the other or null]] } */
     levels({ roads }) {
-      const { byKey, jn, order: order2 } = network(roads), done = /* @__PURE__ */ new Map(), out = {};
+      const { byKey, jn, order: order2 } = network2(roads), done = /* @__PURE__ */ new Map(), out = {};
       for (const id of order2) {
-        const { r, al } = byKey.get(id), P = (r.pvis || []).map((p) => [p.sta, p.z, p.L || 0, null]), last = P.length - 1;
-        if (al.ok && P.length > 1) {
+        const { r, al } = byKey.get(id), P4 = (r.pvis || []).map((p) => [p.sta, p.z, p.L || 0, null]), last = P4.length - 1;
+        if (al.ok && P4.length > 1) {
           for (const j of jn) {
             const other = j.minor === id && done.get(j.major), z = other ? other.elevationAt(j.staMajor) : null;
             if (z === null) continue;
-            const sta = Math.min(Math.max(j.staMinor, P[0][0]), P[last][0] > P[0][0] ? P[P.length - 1][0] : j.staMinor);
-            const near = P.findIndex((p) => Math.abs(p[0] - sta) < 4);
-            if (near === 0 || near === P.length - 1) {
-              P[near][1] = z;
-              P[near][3] = j.major;
-            } else if (near > 0) P[near] = [sta, z, 0, j.major];
+            const sta = Math.min(Math.max(j.staMinor, P4[0][0]), P4[last][0] > P4[0][0] ? P4[P4.length - 1][0] : j.staMinor);
+            const near = P4.findIndex((p) => Math.abs(p[0] - sta) < 4);
+            if (near === 0 || near === P4.length - 1) {
+              P4[near][1] = z;
+              P4[near][3] = j.major;
+            } else if (near > 0) P4[near] = [sta, z, 0, j.major];
             else {
-              P.push([sta, z, 0, j.major]);
-              P.sort((a, b) => a[0] - b[0]);
+              P4.push([sta, z, 0, j.major]);
+              P4.sort((a, b) => a[0] - b[0]);
             }
           }
         }
-        out[id] = P;
-        done.set(id, buildProfile(P.map((p) => ({ sta: p[0], z: p[1], L: p[2] }))));
+        out[id] = P4;
+        done.set(id, buildProfile(P4.map((p) => ({ sta: p[0], z: p[1], L: p[2] }))));
       }
       return out;
     },
@@ -16645,7 +20187,7 @@ var civil = (() => {
     site({ key, stamp = "", roads = [], pads = [] }) {
       var _a, _b, _c, _d;
       const surf = new Laid(grounds.get(key)), out = [];
-      const { recs, byKey, jn, order: order2 } = network(roads), done = /* @__PURE__ */ new Map();
+      const { recs, byKey, jn, order: order2 } = network2(roads), done = /* @__PURE__ */ new Map();
       const padHits = recs.flatMap((q) => padEnds(q, pads.filter((p) => p.pts.length >= 3), { units: U }).map((h) => __spreadValues({ road: q.key }, h)));
       for (const p of pads) {
         const t2 = padPatch(surf, __spreadProps(__spreadValues({}, p), { pts: p.pts.map((q) => __spreadValues({}, q)) }));
@@ -16732,7 +20274,7 @@ var civil = (() => {
         }
         const body = bodyOf(t2.info), dir = (i) => {
           const p = al.pointAt(S[i].sta), k = i ? 1 : -1;
-          return [Math.cos(p.dir) * EPS4 * k, Math.sin(p.dir) * EPS4 * k];
+          return [Math.cos(p.dir) * EPS6 * k, Math.sin(p.dir) * EPS6 * k];
         };
         Object.assign(item, {
           region: t2.region && t2.region.map(xyz),
@@ -16771,12 +20313,12 @@ var civil = (() => {
     },
     /** The level of a pad, tilted (gx, gy round cx, cy) or not, at which the cut, less what it loses, makes the fill: its own and that of its slopes. */
     balance({ key, pad, gx = 0, gy = 0, cx = 0, cy = 0, factor = 1 }) {
-      const s = grounds.get(key), P = pad.pts, plan = planeOf2({ cx, cy, gx, gy }), whole = Math.abs(polyArea(P));
-      const cells = cellsInside(s, P, { cell: Math.sqrt(whole / 1200) });
+      const s = grounds.get(key), P4 = pad.pts, plan = planeOf2({ cx, cy, gx, gy }), whole = Math.abs(polyArea(P4));
+      const cells = cellsInside(s, P4, { cell: Math.sqrt(whole / 1200) });
       if (!cells.length) return { ok: false };
       const first = balanceLevel([...cells], plan, { area: whole / cells.length, factor });
       const net = (z) => {
-        const q = __spreadProps(__spreadValues({}, pad), { z, pts: P.map((p) => __spreadProps(__spreadValues({}, p), { z: plan(p.x, p.y, z) })) }), t2 = padPatch(s, q);
+        const q = __spreadProps(__spreadValues({}, pad), { z, pts: P4.map((p) => __spreadProps(__spreadValues({}, p), { z: plan(p.x, p.y, z) })) }), t2 = padPatch(s, q);
         if (t2.problems.length) return null;
         const m = buildSurface({ points: [], breaklines: t2.breaklines });
         if (!m.surface) return null;
@@ -16842,8 +20384,8 @@ var civil = (() => {
       return { length: L, ground: g.map((r) => r.map((q) => [q.o, q.z])), design: d.map((r) => r.map((q) => [q.o, q.z])), cut: c.cut, fill: c.fill };
     },
     parcel({ pts }) {
-      const P = pts.map((p) => __spreadValues({ x: p[0], y: p[1] }, p[2] ? { b: p[2] } : {}));
-      return { area: parcelArea(P), perimeter: perimeter(P), courses: courses(P).map((c) => {
+      const P4 = pts.map((p) => __spreadValues({ x: p[0], y: p[1] }, p[2] ? { b: p[2] } : {}));
+      return { area: parcelArea(P4), perimeter: perimeter(P4), courses: courses(P4).map((c) => {
         var _a, _b;
         return { kind: c.kind, length: c.kind === "line" ? c.dist : c.L, dir: (_b = (_a = c.dir) != null ? _a : c.chordDir) != null ? _b : 0, R: c.R || 0 };
       }) };
@@ -16872,7 +20414,7 @@ var civil = (() => {
       return { pts: f ? f.pts.map(xyz) : [], tris: f ? f.faces : [], issues: r.issues };
     }
   };
-  Object.assign(API, host_road_default, host_water_default, host_survey_default);
+  Object.assign(API, host_road_default, host_water_default, host_survey_default, host_urban_default);
   function call(name, args) {
     return JSON.stringify(API[name](JSON.parse(args)));
   }

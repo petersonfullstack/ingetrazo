@@ -1,0 +1,9645 @@
+{
+"format":"cadcraft-plants",
+"version":1,
+"name":"CadCraft plants (seed list)",
+"description":"About 400 common temperate and Mediterranean trees, shrubs, hedges, grasses, lawns, perennials, groundcovers and climbers, written by CadCraft.",
+"license":{
+"id":"CC0-1.0",
+"holder":"CadCraft",
+"attribution":"CadCraft plants seed list, CC0 1.0",
+"url":"https://creativecommons.org/publicdomain/zero/1.0/"
+},
+"sources":[
+{
+"id":"cc",
+"text":"Written by CadCraft (2026) from general horticultural knowledge: typical sizes of the plant grown in a garden or a street, rounded; not copied from any nursery, commercial or other database. Hardiness zones are USDA zones. Planting size, container and spacing are CadCraft defaults for the type. Check sizes and hardiness with a local nursery.",
+"url":""
+}
+],
+"species":[
+{
+"key":"acer-campestre",
+"botanical":"Acer campestre",
+"names":{
+"en":"Field maple",
+"es":"Arce campestre",
+"pt":"Bordo-comum"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":10,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"acer-platanoides",
+"botanical":"Acer platanoides",
+"names":{
+"en":"Norway maple",
+"es":"Arce real",
+"pt":"Ácer-da-noruega"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":14
+}
+},
+"spacing":14,
+"container":"45 L"
+},
+{
+"key":"acer-pseudoplatanus",
+"botanical":"Acer pseudoplatanus",
+"names":{
+"en":"Sycamore maple",
+"es":"Arce blanco",
+"pt":"Bordo"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":25,
+"s":18
+}
+},
+"spacing":18,
+"container":"45 L"
+},
+{
+"key":"acer-rubrum",
+"botanical":"Acer rubrum",
+"names":{
+"en":"Red maple",
+"es":"Arce rojo",
+"pt":"Ácer-vermelho"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":15,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"acer-saccharum",
+"botanical":"Acer saccharum",
+"names":{
+"en":"Sugar maple",
+"es":"Arce de azúcar",
+"pt":"Ácer-sacarino"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"acer-palmatum",
+"botanical":"Acer palmatum",
+"names":{
+"en":"Japanese maple",
+"es":"Arce japonés",
+"pt":"Ácer-japonês"
+},
+"type":"tree",
+"form":"multistem",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":5,
+"s":5
+}
+},
+"spacing":5,
+"container":"45 L"
+},
+{
+"key":"acer-negundo",
+"botanical":"Acer negundo",
+"names":{
+"en":"Box elder",
+"es":"Arce negundo",
+"pt":"Bordo-negundo"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"acer-monspessulanum",
+"botanical":"Acer monspessulanum",
+"names":{
+"en":"Montpellier maple",
+"es":"Arce de Montpellier",
+"pt":"Zelha"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":9,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"aesculus-hippocastanum",
+"botanical":"Aesculus hippocastanum",
+"names":{
+"en":"Horse chestnut",
+"es":"Castaño de Indias",
+"pt":"Castanheiro-da-índia"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":25,
+"s":15
+}
+},
+"spacing":15,
+"container":"45 L"
+},
+{
+"key":"aesculus-x-carnea",
+"botanical":"Aesculus × carnea",
+"names":{
+"en":"Red horse chestnut",
+"es":"Castaño de Indias rojo",
+"pt":"Castanheiro-da-índia-vermelho"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":15,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"alnus-glutinosa",
+"botanical":"Alnus glutinosa",
+"names":{
+"en":"Common alder",
+"es":"Aliso",
+"pt":"Amieiro"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":18,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"alnus-cordata",
+"botanical":"Alnus cordata",
+"names":{
+"en":"Italian alder",
+"es":"Aliso de Italia",
+"pt":"Amieiro-italiano"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":18,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"amelanchier-lamarckii",
+"botanical":"Amelanchier lamarckii",
+"names":{
+"en":"Juneberry",
+"es":"Guillomo",
+"pt":"Amelanquier"
+},
+"type":"tree",
+"form":"multistem",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":8,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"arbutus-unedo",
+"botanical":"Arbutus unedo",
+"names":{
+"en":"Strawberry tree",
+"es":"Madroño",
+"pt":"Medronheiro"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":6,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"betula-pendula",
+"botanical":"Betula pendula",
+"names":{
+"en":"Silver birch",
+"es":"Abedul",
+"pt":"Bétula"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":18,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"betula-utilis",
+"botanical":"Betula utilis",
+"names":{
+"en":"Himalayan birch",
+"es":"Abedul del Himalaya"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":7
+}
+},
+"spacing":7,
+"container":"45 L"
+},
+{
+"key":"betula-nigra",
+"botanical":"Betula nigra",
+"names":{
+"en":"River birch",
+"es":"Abedul de río"
+},
+"type":"tree",
+"form":"multistem",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":15,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"brachychiton-populneus",
+"botanical":"Brachychiton populneus",
+"names":{
+"en":"Kurrajong",
+"es":"Braquiquito",
+"pt":"Braquiquito"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":7
+}
+},
+"spacing":7,
+"container":"45 L"
+},
+{
+"key":"carpinus-betulus",
+"botanical":"Carpinus betulus",
+"names":{
+"en":"Hornbeam",
+"es":"Carpe",
+"pt":"Carpino"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":18,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"castanea-sativa",
+"botanical":"Castanea sativa",
+"names":{
+"en":"Sweet chestnut",
+"es":"Castaño",
+"pt":"Castanheiro"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":25,
+"s":15
+}
+},
+"spacing":15,
+"container":"45 L"
+},
+{
+"key":"catalpa-bignonioides",
+"botanical":"Catalpa bignonioides",
+"names":{
+"en":"Indian bean tree",
+"es":"Catalpa",
+"pt":"Catalpa"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"cedrus-atlantica",
+"botanical":"Cedrus atlantica",
+"names":{
+"en":"Atlas cedar",
+"es":"Cedro del Atlas",
+"pt":"Cedro-do-atlas"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":25,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"cedrus-deodara",
+"botanical":"Cedrus deodara",
+"names":{
+"en":"Deodar cedar",
+"es":"Cedro del Himalaya",
+"pt":"Cedro-do-himalaia"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":25,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"cedrus-libani",
+"botanical":"Cedrus libani",
+"names":{
+"en":"Cedar of Lebanon",
+"es":"Cedro del Líbano",
+"pt":"Cedro-do-líbano"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":25,
+"s":18
+}
+},
+"spacing":18,
+"container":"45 L"
+},
+{
+"key":"celtis-australis",
+"botanical":"Celtis australis",
+"names":{
+"en":"European nettle tree",
+"es":"Almez",
+"pt":"Lódão-bastardo"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":15
+}
+},
+"spacing":15,
+"container":"45 L"
+},
+{
+"key":"ceratonia-siliqua",
+"botanical":"Ceratonia siliqua",
+"names":{
+"en":"Carob",
+"es":"Algarrobo",
+"pt":"Alfarrobeira"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":10,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"cercidiphyllum-japonicum",
+"botanical":"Cercidiphyllum japonicum",
+"names":{
+"en":"Katsura tree",
+"es":"Árbol de Katsura"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":15,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"cercis-siliquastrum",
+"botanical":"Cercis siliquastrum",
+"names":{
+"en":"Judas tree",
+"es":"Árbol del amor",
+"pt":"Olaia"
+},
+"type":"tree",
+"form":"multistem",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":8,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"cercis-canadensis",
+"botanical":"Cercis canadensis",
+"names":{
+"en":"Eastern redbud",
+"es":"Ciclamor americano"
+},
+"type":"tree",
+"form":"multistem",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":8,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"citrus-x-sinensis",
+"botanical":"Citrus × sinensis",
+"names":{
+"en":"Sweet orange",
+"es":"Naranjo",
+"pt":"Laranjeira"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":6,
+"s":5
+}
+},
+"spacing":5,
+"container":"45 L"
+},
+{
+"key":"citrus-x-limon",
+"botanical":"Citrus × limon",
+"names":{
+"en":"Lemon",
+"es":"Limonero",
+"pt":"Limoeiro"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":5,
+"s":4
+}
+},
+"spacing":4,
+"container":"45 L"
+},
+{
+"key":"cornus-florida",
+"botanical":"Cornus florida",
+"names":{
+"en":"Flowering dogwood",
+"es":"Cornejo florido"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":7,
+"s":7
+}
+},
+"spacing":7,
+"container":"45 L"
+},
+{
+"key":"cornus-kousa",
+"botanical":"Cornus kousa",
+"names":{
+"en":"Kousa dogwood",
+"es":"Cornejo kousa"
+},
+"type":"tree",
+"form":"multistem",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":7,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"corylus-colurna",
+"botanical":"Corylus colurna",
+"names":{
+"en":"Turkish hazel",
+"es":"Avellano turco"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":18,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"crataegus-monogyna",
+"botanical":"Crataegus monogyna",
+"names":{
+"en":"Hawthorn",
+"es":"Majuelo",
+"pt":"Pilriteiro"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":8,
+"s":7
+}
+},
+"spacing":7,
+"container":"45 L"
+},
+{
+"key":"crataegus-laevigata",
+"botanical":"Crataegus laevigata",
+"names":{
+"en":"Midland hawthorn",
+"es":"Espino navarro",
+"pt":"Escalheiro"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":7,
+"s":7
+}
+},
+"spacing":7,
+"container":"45 L"
+},
+{
+"key":"cryptomeria-japonica",
+"botanical":"Cryptomeria japonica",
+"names":{
+"en":"Japanese cedar",
+"es":"Cedro japonés",
+"pt":"Criptoméria"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":20,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"cupressus-sempervirens",
+"botanical":"Cupressus sempervirens",
+"names":{
+"en":"Italian cypress",
+"es":"Ciprés",
+"pt":"Cipreste-comum"
+},
+"type":"tree",
+"form":"columnar",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":18,
+"s":2
+}
+},
+"spacing":2,
+"container":"45 L"
+},
+{
+"key":"cupressus-arizonica",
+"botanical":"Cupressus arizonica",
+"names":{
+"en":"Arizona cypress",
+"es":"Ciprés de Arizona",
+"pt":"Cipreste-do-arizona"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":15,
+"s":5
+}
+},
+"spacing":5,
+"container":"45 L"
+},
+{
+"key":"cupressus-macrocarpa",
+"botanical":"Cupressus macrocarpa",
+"names":{
+"en":"Monterey cypress",
+"es":"Ciprés de Monterrey",
+"pt":"Cipreste-de-monterey"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":20,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"davidia-involucrata",
+"botanical":"Davidia involucrata",
+"names":{
+"en":"Handkerchief tree",
+"es":"Árbol de los pañuelos"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"eriobotrya-japonica",
+"botanical":"Eriobotrya japonica",
+"names":{
+"en":"Loquat",
+"es":"Níspero",
+"pt":"Nespereira"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":6,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"fagus-sylvatica",
+"botanical":"Fagus sylvatica",
+"names":{
+"en":"European beech",
+"es":"Haya",
+"pt":"Faia"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":25,
+"s":18
+}
+},
+"spacing":18,
+"container":"45 L"
+},
+{
+"key":"ficus-carica",
+"botanical":"Ficus carica",
+"names":{
+"en":"Fig",
+"es":"Higuera",
+"pt":"Figueira"
+},
+"type":"tree",
+"form":"spreading",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":6,
+"s":7
+}
+},
+"spacing":7,
+"container":"45 L"
+},
+{
+"key":"fraxinus-excelsior",
+"botanical":"Fraxinus excelsior",
+"names":{
+"en":"European ash",
+"es":"Fresno común",
+"pt":"Freixo-europeu"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":25,
+"s":15
+}
+},
+"spacing":15,
+"container":"45 L"
+},
+{
+"key":"fraxinus-angustifolia",
+"botanical":"Fraxinus angustifolia",
+"names":{
+"en":"Narrow-leaved ash",
+"es":"Fresno de hoja estrecha",
+"pt":"Freixo"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":18,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"fraxinus-ornus",
+"botanical":"Fraxinus ornus",
+"names":{
+"en":"Manna ash",
+"es":"Fresno florido",
+"pt":"Freixo-florido"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"ginkgo-biloba",
+"botanical":"Ginkgo biloba",
+"names":{
+"en":"Ginkgo",
+"es":"Ginkgo",
+"pt":"Ginkgo"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"gleditsia-triacanthos",
+"botanical":"Gleditsia triacanthos",
+"names":{
+"en":"Honey locust",
+"es":"Acacia de tres espinas",
+"pt":"Espinheiro-da-virgínia"
+},
+"type":"tree",
+"form":"spreading",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":15,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"jacaranda-mimosifolia",
+"botanical":"Jacaranda mimosifolia",
+"names":{
+"en":"Jacaranda",
+"es":"Jacarandá",
+"pt":"Jacarandá"
+},
+"type":"tree",
+"form":"spreading",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"juglans-regia",
+"botanical":"Juglans regia",
+"names":{
+"en":"Walnut",
+"es":"Nogal",
+"pt":"Nogueira"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":15
+}
+},
+"spacing":15,
+"container":"45 L"
+},
+{
+"key":"koelreuteria-paniculata",
+"botanical":"Koelreuteria paniculata",
+"names":{
+"en":"Golden rain tree",
+"es":"Jabonero de China",
+"pt":"Coreutéria"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":9,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"lagerstroemia-indica",
+"botanical":"Lagerstroemia indica",
+"names":{
+"en":"Crape myrtle",
+"es":"Árbol de Júpiter",
+"pt":"Árvore-de-júpiter"
+},
+"type":"tree",
+"form":"multistem",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":6,
+"s":5
+}
+},
+"spacing":5,
+"container":"45 L"
+},
+{
+"key":"laurus-nobilis",
+"botanical":"Laurus nobilis",
+"names":{
+"en":"Bay laurel",
+"es":"Laurel",
+"pt":"Loureiro"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":10,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"ligustrum-lucidum",
+"botanical":"Ligustrum lucidum",
+"names":{
+"en":"Glossy privet",
+"es":"Aligustre del Japón",
+"pt":"Alfeneiro-do-japão"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":10,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"liquidambar-styraciflua",
+"botanical":"Liquidambar styraciflua",
+"names":{
+"en":"Sweetgum",
+"es":"Liquidámbar",
+"pt":"Liquidâmbar"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"liriodendron-tulipifera",
+"botanical":"Liriodendron tulipifera",
+"names":{
+"en":"Tulip tree",
+"es":"Tulipero",
+"pt":"Tulipeiro"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":30,
+"s":15
+}
+},
+"spacing":15,
+"container":"45 L"
+},
+{
+"key":"magnolia-grandiflora",
+"botanical":"Magnolia grandiflora",
+"names":{
+"en":"Southern magnolia",
+"es":"Magnolio",
+"pt":"Magnólia"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":15,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"magnolia-x-soulangeana",
+"botanical":"Magnolia × soulangeana",
+"names":{
+"en":"Saucer magnolia",
+"es":"Magnolio de flor rosa",
+"pt":"Magnólia"
+},
+"type":"tree",
+"form":"multistem",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":7,
+"s":7
+}
+},
+"spacing":7,
+"container":"45 L"
+},
+{
+"key":"malus-domestica",
+"botanical":"Malus domestica",
+"names":{
+"en":"Apple",
+"es":"Manzano",
+"pt":"Macieira"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":5,
+"s":5
+}
+},
+"spacing":5,
+"container":"45 L"
+},
+{
+"key":"malus-sylvestris",
+"botanical":"Malus sylvestris",
+"names":{
+"en":"Crab apple",
+"es":"Manzano silvestre",
+"pt":"Macieira-brava"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":8,
+"s":7
+}
+},
+"spacing":7,
+"container":"45 L"
+},
+{
+"key":"melia-azedarach",
+"botanical":"Melia azedarach",
+"names":{
+"en":"Chinaberry",
+"es":"Cinamomo",
+"pt":"Amargoseira"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"metasequoia-glyptostroboides",
+"botanical":"Metasequoia glyptostroboides",
+"names":{
+"en":"Dawn redwood",
+"es":"Metasecuoya",
+"pt":"Metasequóia"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":25,
+"s":7
+}
+},
+"spacing":7,
+"container":"45 L"
+},
+{
+"key":"morus-alba",
+"botanical":"Morus alba",
+"names":{
+"en":"White mulberry",
+"es":"Morera",
+"pt":"Amoreira-branca"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":10,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"morus-nigra",
+"botanical":"Morus nigra",
+"names":{
+"en":"Black mulberry",
+"es":"Moral",
+"pt":"Amoreira-negra"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":8,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"nyssa-sylvatica",
+"botanical":"Nyssa sylvatica",
+"names":{
+"en":"Black gum",
+"es":"Tupelo"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":15,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"olea-europaea",
+"botanical":"Olea europaea",
+"names":{
+"en":"Olive",
+"es":"Olivo",
+"pt":"Oliveira"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":8,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"ostrya-carpinifolia",
+"botanical":"Ostrya carpinifolia",
+"names":{
+"en":"Hop hornbeam",
+"es":"Carpe negro",
+"pt":"Carpino-negro"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":15,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"parrotia-persica",
+"botanical":"Parrotia persica",
+"names":{
+"en":"Persian ironwood",
+"es":"Parrotia"
+},
+"type":"tree",
+"form":"multistem",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":8,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"paulownia-tomentosa",
+"botanical":"Paulownia tomentosa",
+"names":{
+"en":"Foxglove tree",
+"es":"Paulownia",
+"pt":"Paulównia"
+},
+"type":"tree",
+"form":"spreading",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":15,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"phoenix-canariensis",
+"botanical":"Phoenix canariensis",
+"names":{
+"en":"Canary Island date palm",
+"es":"Palmera canaria",
+"pt":"Palmeira-das-canárias"
+},
+"type":"tree",
+"form":"palm",
+"size":{
+"plant":{
+"h":2,
+"s":1.5
+},
+"mature":{
+"h":15,
+"s":10
+}
+},
+"spacing":10,
+"container":"100 L"
+},
+{
+"key":"phoenix-dactylifera",
+"botanical":"Phoenix dactylifera",
+"names":{
+"en":"Date palm",
+"es":"Palmera datilera",
+"pt":"Tamareira"
+},
+"type":"tree",
+"form":"palm",
+"size":{
+"plant":{
+"h":2,
+"s":1.5
+},
+"mature":{
+"h":20,
+"s":7
+}
+},
+"spacing":7,
+"container":"100 L"
+},
+{
+"key":"washingtonia-robusta",
+"botanical":"Washingtonia robusta",
+"names":{
+"en":"Mexican fan palm",
+"es":"Washingtonia",
+"pt":"Washingtónia"
+},
+"type":"tree",
+"form":"palm",
+"size":{
+"plant":{
+"h":2,
+"s":1.5
+},
+"mature":{
+"h":20,
+"s":4
+}
+},
+"spacing":4,
+"container":"100 L"
+},
+{
+"key":"washingtonia-filifera",
+"botanical":"Washingtonia filifera",
+"names":{
+"en":"California fan palm",
+"es":"Palmera de abanico",
+"pt":"Washingtónia"
+},
+"type":"tree",
+"form":"palm",
+"size":{
+"plant":{
+"h":2,
+"s":1.5
+},
+"mature":{
+"h":15,
+"s":5
+}
+},
+"spacing":5,
+"container":"100 L"
+},
+{
+"key":"trachycarpus-fortunei",
+"botanical":"Trachycarpus fortunei",
+"names":{
+"en":"Chinese windmill palm",
+"es":"Palmito elevado",
+"pt":"Palmeira-moinho"
+},
+"type":"tree",
+"form":"palm",
+"size":{
+"plant":{
+"h":2,
+"s":1.5
+},
+"mature":{
+"h":8,
+"s":2.5
+}
+},
+"spacing":2.5,
+"container":"100 L"
+},
+{
+"key":"pinus-pinea",
+"botanical":"Pinus pinea",
+"names":{
+"en":"Stone pine",
+"es":"Pino piñonero",
+"pt":"Pinheiro-manso"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":18,
+"s":14
+}
+},
+"spacing":14,
+"container":"45 L"
+},
+{
+"key":"pinus-halepensis",
+"botanical":"Pinus halepensis",
+"names":{
+"en":"Aleppo pine",
+"es":"Pino carrasco",
+"pt":"Pinheiro-de-alepo"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":15,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"pinus-pinaster",
+"botanical":"Pinus pinaster",
+"names":{
+"en":"Maritime pine",
+"es":"Pino resinero",
+"pt":"Pinheiro-bravo"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":25,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"pinus-sylvestris",
+"botanical":"Pinus sylvestris",
+"names":{
+"en":"Scots pine",
+"es":"Pino silvestre",
+"pt":"Pinheiro-silvestre"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":20,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"pinus-nigra",
+"botanical":"Pinus nigra",
+"names":{
+"en":"Black pine",
+"es":"Pino negro",
+"pt":"Pinheiro-negro"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":25,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"pinus-strobus",
+"botanical":"Pinus strobus",
+"names":{
+"en":"Eastern white pine",
+"es":"Pino blanco",
+"pt":"Pinheiro-branco"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":25,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"pinus-mugo",
+"botanical":"Pinus mugo",
+"names":{
+"en":"Mountain pine",
+"es":"Pino negro de montaña",
+"pt":"Pinheiro-anão"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"picea-abies",
+"botanical":"Picea abies",
+"names":{
+"en":"Norway spruce",
+"es":"Abeto rojo",
+"pt":"Espruce-europeu"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":30,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"picea-pungens",
+"botanical":"Picea pungens",
+"names":{
+"en":"Blue spruce",
+"es":"Pícea azul",
+"pt":"Espruce-azul"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":15,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"abies-alba",
+"botanical":"Abies alba",
+"names":{
+"en":"Silver fir",
+"es":"Abeto blanco",
+"pt":"Abeto-branco"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":30,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"taxodium-distichum",
+"botanical":"Taxodium distichum",
+"names":{
+"en":"Swamp cypress",
+"es":"Ciprés calvo",
+"pt":"Cipreste-calvo"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":25,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"sequoiadendron-giganteum",
+"botanical":"Sequoiadendron giganteum",
+"names":{
+"en":"Giant sequoia",
+"es":"Secuoya gigante",
+"pt":"Sequóia-gigante"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":30,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"thuja-plicata",
+"botanical":"Thuja plicata",
+"names":{
+"en":"Western red cedar",
+"es":"Tuya gigante",
+"pt":"Tuia-gigante"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":25,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"chamaecyparis-lawsoniana",
+"botanical":"Chamaecyparis lawsoniana",
+"names":{
+"en":"Lawson cypress",
+"es":"Ciprés de Lawson",
+"pt":"Cipreste-de-lawson"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":20,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"juniperus-virginiana",
+"botanical":"Juniperus virginiana",
+"names":{
+"en":"Eastern red cedar",
+"es":"Enebro de Virginia",
+"pt":"Junípero-da-virgínia"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":12,
+"s":4
+}
+},
+"spacing":4,
+"container":"45 L"
+},
+{
+"key":"ilex-aquifolium",
+"botanical":"Ilex aquifolium",
+"names":{
+"en":"Holly",
+"es":"Acebo",
+"pt":"Azevinho"
+},
+"type":"tree",
+"form":"conifer",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":10,
+"s":5
+}
+},
+"spacing":5,
+"container":"45 L"
+},
+{
+"key":"platanus-x-hispanica",
+"botanical":"Platanus × hispanica",
+"names":{
+"en":"London plane",
+"es":"Plátano de sombra",
+"pt":"Plátano"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":30,
+"s":20
+}
+},
+"spacing":20,
+"container":"45 L"
+},
+{
+"key":"populus-alba",
+"botanical":"Populus alba",
+"names":{
+"en":"White poplar",
+"es":"Álamo blanco",
+"pt":"Choupo-branco"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":15
+}
+},
+"spacing":15,
+"container":"45 L"
+},
+{
+"key":"populus-nigra",
+"botanical":"Populus nigra",
+"names":{
+"en":"Black poplar",
+"es":"Chopo",
+"pt":"Choupo-negro"
+},
+"type":"tree",
+"form":"spreading",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":25,
+"s":18
+}
+},
+"spacing":18,
+"container":"45 L"
+},
+{
+"key":"populus-nigra-italica",
+"botanical":"Populus nigra 'Italica'",
+"names":{
+"en":"Lombardy poplar",
+"es":"Chopo lombardo",
+"pt":"Choupo-de-Itália"
+},
+"type":"tree",
+"form":"columnar",
+"size":{
+"plant":{
+"h":1.75,
+"s":0.6
+},
+"mature":{
+"h":25,
+"s":4
+}
+},
+"spacing":4,
+"container":"45 L"
+},
+{
+"key":"populus-tremula",
+"botanical":"Populus tremula",
+"names":{
+"en":"Aspen",
+"es":"Álamo temblón",
+"pt":"Choupo-tremedor"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":18,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"prunus-avium",
+"botanical":"Prunus avium",
+"names":{
+"en":"Wild cherry",
+"es":"Cerezo",
+"pt":"Cerejeira"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":18,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"prunus-cerasifera",
+"botanical":"Prunus cerasifera",
+"names":{
+"en":"Cherry plum",
+"es":"Ciruelo mirobolán",
+"pt":"Abrunheiro-de-jardim"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":8,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"prunus-dulcis",
+"botanical":"Prunus dulcis",
+"names":{
+"en":"Almond",
+"es":"Almendro",
+"pt":"Amendoeira"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":7,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"prunus-serrulata",
+"botanical":"Prunus serrulata",
+"names":{
+"en":"Japanese cherry",
+"es":"Cerezo japonés",
+"pt":"Cerejeira-do-japão"
+},
+"type":"tree",
+"form":"spreading",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":8,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"prunus-padus",
+"botanical":"Prunus padus",
+"names":{
+"en":"Bird cherry",
+"es":"Cerezo aliso",
+"pt":"Azereiro-dos-danados"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"prunus-lusitanica",
+"botanical":"Prunus lusitanica",
+"names":{
+"en":"Portugal laurel",
+"es":"Loro de Portugal",
+"pt":"Azereiro"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":8,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"pyrus-calleryana",
+"botanical":"Pyrus calleryana",
+"names":{
+"en":"Callery pear",
+"es":"Peral de Callery",
+"pt":"Pereira-de-callery"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"pyrus-communis",
+"botanical":"Pyrus communis",
+"names":{
+"en":"Pear",
+"es":"Peral",
+"pt":"Pereira"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":10,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"quercus-robur",
+"botanical":"Quercus robur",
+"names":{
+"en":"English oak",
+"es":"Roble común",
+"pt":"Carvalho-roble"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":25,
+"s":20
+}
+},
+"spacing":20,
+"container":"45 L"
+},
+{
+"key":"quercus-petraea",
+"botanical":"Quercus petraea",
+"names":{
+"en":"Sessile oak",
+"es":"Roble albar",
+"pt":"Carvalho-branco"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":25,
+"s":18
+}
+},
+"spacing":18,
+"container":"45 L"
+},
+{
+"key":"quercus-ilex",
+"botanical":"Quercus ilex",
+"names":{
+"en":"Holm oak",
+"es":"Encina",
+"pt":"Azinheira"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":15
+}
+},
+"spacing":15,
+"container":"45 L"
+},
+{
+"key":"quercus-suber",
+"botanical":"Quercus suber",
+"names":{
+"en":"Cork oak",
+"es":"Alcornoque",
+"pt":"Sobreiro"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":15,
+"s":15
+}
+},
+"spacing":15,
+"container":"45 L"
+},
+{
+"key":"quercus-rubra",
+"botanical":"Quercus rubra",
+"names":{
+"en":"Red oak",
+"es":"Roble americano",
+"pt":"Carvalho-americano"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":25,
+"s":18
+}
+},
+"spacing":18,
+"container":"45 L"
+},
+{
+"key":"quercus-palustris",
+"botanical":"Quercus palustris",
+"names":{
+"en":"Pin oak",
+"es":"Roble de los pantanos",
+"pt":"Carvalho-dos-pântanos"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"quercus-faginea",
+"botanical":"Quercus faginea",
+"names":{
+"en":"Portuguese oak",
+"es":"Quejigo",
+"pt":"Carvalho-cerquinho"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":15,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"quercus-pyrenaica",
+"botanical":"Quercus pyrenaica",
+"names":{
+"en":"Pyrenean oak",
+"es":"Rebollo",
+"pt":"Carvalho-negral"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"quercus-coccifera",
+"botanical":"Quercus coccifera",
+"names":{
+"en":"Kermes oak",
+"es":"Coscoja",
+"pt":"Carrasco"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"robinia-pseudoacacia",
+"botanical":"Robinia pseudoacacia",
+"names":{
+"en":"Black locust",
+"es":"Falsa acacia",
+"pt":"Robínia"
+},
+"type":"tree",
+"form":"spreading",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"salix-alba",
+"botanical":"Salix alba",
+"names":{
+"en":"White willow",
+"es":"Sauce blanco",
+"pt":"Salgueiro-branco"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"salix-babylonica",
+"botanical":"Salix babylonica",
+"names":{
+"en":"Weeping willow",
+"es":"Sauce llorón",
+"pt":"Chorão"
+},
+"type":"tree",
+"form":"weeping",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"styphnolobium-japonicum",
+"botanical":"Styphnolobium japonicum",
+"names":{
+"en":"Japanese pagoda tree",
+"es":"Sófora",
+"pt":"Sófora"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":18,
+"s":15
+}
+},
+"spacing":15,
+"container":"45 L"
+},
+{
+"key":"schinus-molle",
+"botanical":"Schinus molle",
+"names":{
+"en":"Peruvian pepper tree",
+"es":"Falso pimentero",
+"pt":"Aroeira-mole"
+},
+"type":"tree",
+"form":"weeping",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"sorbus-aucuparia",
+"botanical":"Sorbus aucuparia",
+"names":{
+"en":"Rowan",
+"es":"Serbal de cazadores",
+"pt":"Tramazeira"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":10,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"sorbus-aria",
+"botanical":"Sorbus aria",
+"names":{
+"en":"Whitebeam",
+"es":"Mostajo",
+"pt":"Mostajeiro"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":8
+}
+},
+"spacing":8,
+"container":"45 L"
+},
+{
+"key":"sorbus-domestica",
+"botanical":"Sorbus domestica",
+"names":{
+"en":"Service tree",
+"es":"Serbal común",
+"pt":"Sorveira"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":15,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"tilia-cordata",
+"botanical":"Tilia cordata",
+"names":{
+"en":"Small-leaved lime",
+"es":"Tilo de hoja pequeña",
+"pt":"Tília-de-folhas-pequenas"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"tilia-platyphyllos",
+"botanical":"Tilia platyphyllos",
+"names":{
+"en":"Large-leaved lime",
+"es":"Tilo de hoja grande",
+"pt":"Tília-de-folhas-grandes"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":25,
+"s":15
+}
+},
+"spacing":15,
+"container":"45 L"
+},
+{
+"key":"tilia-tomentosa",
+"botanical":"Tilia tomentosa",
+"names":{
+"en":"Silver lime",
+"es":"Tilo plateado",
+"pt":"Tília-prateada"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"tipuana-tipu",
+"botanical":"Tipuana tipu",
+"names":{
+"en":"Tipu tree",
+"es":"Tipuana",
+"pt":"Tipuana"
+},
+"type":"tree",
+"form":"spreading",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":15,
+"s":15
+}
+},
+"spacing":15,
+"container":"45 L"
+},
+{
+"key":"ulmus-minor",
+"botanical":"Ulmus minor",
+"names":{
+"en":"Field elm",
+"es":"Olmo común",
+"pt":"Ulmeiro"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"zelkova-serrata",
+"botanical":"Zelkova serrata",
+"names":{
+"en":"Japanese zelkova",
+"es":"Zelkova",
+"pt":"Zelkova"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":20,
+"s":15
+}
+},
+"spacing":15,
+"container":"45 L"
+},
+{
+"key":"pistacia-chinensis",
+"botanical":"Pistacia chinensis",
+"names":{
+"en":"Chinese pistache",
+"es":"Pistachero chino"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":10
+}
+},
+"spacing":10,
+"container":"45 L"
+},
+{
+"key":"albizia-julibrissin",
+"botanical":"Albizia julibrissin",
+"names":{
+"en":"Silk tree",
+"es":"Acacia de Constantinopla",
+"pt":"Acácia-de-constantinopla"
+},
+"type":"tree",
+"form":"spreading",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":8,
+"s":9
+}
+},
+"spacing":9,
+"container":"45 L"
+},
+{
+"key":"gymnocladus-dioicus",
+"botanical":"Gymnocladus dioicus",
+"names":{
+"en":"Kentucky coffee tree",
+"es":"Árbol del café de Kentucky"
+},
+"type":"tree",
+"form":"broadleaf",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":18,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"cladrastis-kentukea",
+"botanical":"Cladrastis kentukea",
+"names":{
+"en":"Yellowwood",
+"es":"Palo amarillo"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":12,
+"s":12
+}
+},
+"spacing":12,
+"container":"45 L"
+},
+{
+"key":"amelanchier-canadensis",
+"botanical":"Amelanchier canadensis",
+"names":{
+"en":"Shadbush",
+"es":"Guillomo de Canadá"
+},
+"type":"tree",
+"form":"multistem",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":7,
+"s":5
+}
+},
+"spacing":5,
+"container":"45 L"
+},
+{
+"key":"cornus-mas",
+"botanical":"Cornus mas",
+"names":{
+"en":"Cornelian cherry",
+"es":"Cornejo macho",
+"pt":"Corniso"
+},
+"type":"tree",
+"form":"multistem",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":6,
+"s":5
+}
+},
+"spacing":5,
+"container":"45 L"
+},
+{
+"key":"tamarix-gallica",
+"botanical":"Tamarix gallica",
+"names":{
+"en":"French tamarisk",
+"es":"Taray",
+"pt":"Tamargueira"
+},
+"type":"tree",
+"form":"multistem",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":5,
+"s":5
+}
+},
+"spacing":5,
+"container":"45 L"
+},
+{
+"key":"arbutus-x-andrachnoides",
+"botanical":"Arbutus × andrachnoides",
+"names":{
+"en":"Hybrid strawberry tree",
+"es":"Madroño híbrido"
+},
+"type":"tree",
+"form":"multistem",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":7,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"laburnum-x-watereri",
+"botanical":"Laburnum × watereri",
+"names":{
+"en":"Golden chain tree",
+"es":"Lluvia de oro",
+"pt":"Chuva-de-ouro"
+},
+"type":"tree",
+"form":"upright",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":7,
+"s":5
+}
+},
+"spacing":5,
+"container":"45 L"
+},
+{
+"key":"malus-x-purpurea",
+"botanical":"Malus × purpurea",
+"names":{
+"en":"Purple crab apple",
+"es":"Manzano rojo"
+},
+"type":"tree",
+"form":"rounded",
+"size":{
+"plant":{
+"h":2.75,
+"s":1
+},
+"mature":{
+"h":6,
+"s":6
+}
+},
+"spacing":6,
+"container":"45 L"
+},
+{
+"key":"abelia-x-grandiflora",
+"botanical":"Abelia × grandiflora",
+"names":{
+"en":"Glossy abelia",
+"es":"Abelia",
+"pt":"Abélia"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.8,
+"s":1.8
+}
+},
+"spacing":1.35,
+"container":"10 L"
+},
+{
+"key":"berberis-thunbergii",
+"botanical":"Berberis thunbergii",
+"names":{
+"en":"Japanese barberry",
+"es":"Agracejo japonés",
+"pt":"Bérberis"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.2,
+"s":1.2
+}
+},
+"spacing":0.9,
+"container":"10 L"
+},
+{
+"key":"buddleja-davidii",
+"botanical":"Buddleja davidii",
+"names":{
+"en":"Butterfly bush",
+"es":"Arbusto de las mariposas",
+"pt":"Budleia"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"callistemon-citrinus",
+"botanical":"Callistemon citrinus",
+"names":{
+"en":"Bottlebrush",
+"es":"Limpiatubos",
+"pt":"Escovinha"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"callicarpa-bodinieri",
+"botanical":"Callicarpa bodinieri",
+"names":{
+"en":"Beautyberry",
+"es":"Calicarpa"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"camellia-japonica",
+"botanical":"Camellia japonica",
+"names":{
+"en":"Camellia",
+"es":"Camelia",
+"pt":"Camélia"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"camellia-sasanqua",
+"botanical":"Camellia sasanqua",
+"names":{
+"en":"Sasanqua camellia",
+"es":"Camelia sasanqua",
+"pt":"Camélia"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"ceanothus-thyrsiflorus",
+"botanical":"Ceanothus thyrsiflorus",
+"names":{
+"en":"Californian lilac",
+"es":"Ceanoto",
+"pt":"Ceanoto"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"choisya-ternata",
+"botanical":"Choisya ternata",
+"names":{
+"en":"Mexican orange blossom",
+"es":"Naranjo de México",
+"pt":"Laranjeira-do-méxico"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"cistus-albidus",
+"botanical":"Cistus albidus",
+"names":{
+"en":"Grey-leaved rockrose",
+"es":"Jara blanca",
+"pt":"Roselha-grande"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1,
+"s":1
+}
+},
+"spacing":0.75,
+"container":"10 L"
+},
+{
+"key":"cistus-ladanifer",
+"botanical":"Cistus ladanifer",
+"names":{
+"en":"Gum rockrose",
+"es":"Jara pringosa",
+"pt":"Esteva"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"cistus-salviifolius",
+"botanical":"Cistus salviifolius",
+"names":{
+"en":"Sage-leaved rockrose",
+"es":"Jaguarzo morisco",
+"pt":"Saganho-mouro"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":0.6,
+"s":1
+}
+},
+"spacing":0.75,
+"container":"10 L"
+},
+{
+"key":"cistus-x-purpureus",
+"botanical":"Cistus × purpureus",
+"names":{
+"en":"Purple rockrose",
+"es":"Jara púrpura"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1,
+"s":1.2
+}
+},
+"spacing":0.9,
+"container":"10 L"
+},
+{
+"key":"cornus-alba",
+"botanical":"Cornus alba",
+"names":{
+"en":"Red-barked dogwood",
+"es":"Cornejo blanco",
+"pt":"Corniso-branco"
+},
+"type":"shrub",
+"form":"multistem",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"cornus-sanguinea",
+"botanical":"Cornus sanguinea",
+"names":{
+"en":"Common dogwood",
+"es":"Cornejo",
+"pt":"Sanguinho"
+},
+"type":"shrub",
+"form":"multistem",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"corylus-avellana",
+"botanical":"Corylus avellana",
+"names":{
+"en":"Hazel",
+"es":"Avellano",
+"pt":"Aveleira"
+},
+"type":"shrub",
+"form":"multistem",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":5,
+"s":4
+}
+},
+"spacing":3,
+"container":"10 L"
+},
+{
+"key":"cotinus-coggygria",
+"botanical":"Cotinus coggygria",
+"names":{
+"en":"Smoke bush",
+"es":"Árbol de las pelucas",
+"pt":"Árvore-da-peruca"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":4,
+"s":4
+}
+},
+"spacing":3,
+"container":"10 L"
+},
+{
+"key":"cotoneaster-franchetii",
+"botanical":"Cotoneaster franchetii",
+"names":{
+"en":"Franchet cotoneaster",
+"es":"Cotoneaster",
+"pt":"Cotoneaster"
+},
+"type":"shrub",
+"form":"spreading",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"cytisus-scoparius",
+"botanical":"Cytisus scoparius",
+"names":{
+"en":"Common broom",
+"es":"Retama negra",
+"pt":"Giesta"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"spartium-junceum",
+"botanical":"Spartium junceum",
+"names":{
+"en":"Spanish broom",
+"es":"Retama de olor",
+"pt":"Giesta"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"daphne-odora",
+"botanical":"Daphne odora",
+"names":{
+"en":"Winter daphne",
+"es":"Dafne",
+"pt":"Dafne"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1,
+"s":1.2
+}
+},
+"spacing":0.9,
+"container":"10 L"
+},
+{
+"key":"elaeagnus-x-ebbingei",
+"botanical":"Elaeagnus × ebbingei",
+"names":{
+"en":"Ebbinge's silverberry",
+"es":"Eleagno",
+"pt":"Eleagno"
+},
+"type":"hedge",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.6,
+"s":0.3
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":0.6,
+"container":"5 L"
+},
+{
+"key":"erica-arborea",
+"botanical":"Erica arborea",
+"names":{
+"en":"Tree heath",
+"es":"Brezo blanco",
+"pt":"Urze-branca"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"erica-carnea",
+"botanical":"Erica carnea",
+"names":{
+"en":"Winter heath",
+"es":"Brezo de invierno",
+"pt":"Urze"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.25,
+"s":0.5
+}
+},
+"spacing":0.25,
+"container":"9 cm pot"
+},
+{
+"key":"escallonia-rubra",
+"botanical":"Escallonia rubra",
+"names":{
+"en":"Escallonia",
+"es":"Escalonia",
+"pt":"Escalónia"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"euonymus-japonicus",
+"botanical":"Euonymus japonicus",
+"names":{
+"en":"Japanese spindle",
+"es":"Bonetero del Japón",
+"pt":"Evónimo"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"euonymus-alatus",
+"botanical":"Euonymus alatus",
+"names":{
+"en":"Winged spindle",
+"es":"Evónimo alado"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"euonymus-europaeus",
+"botanical":"Euonymus europaeus",
+"names":{
+"en":"Spindle",
+"es":"Bonetero",
+"pt":"Evónimo-europeu"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":4,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"fatsia-japonica",
+"botanical":"Fatsia japonica",
+"names":{
+"en":"Japanese aralia",
+"es":"Aralia japonesa",
+"pt":"Fátsia"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"forsythia-x-intermedia",
+"botanical":"Forsythia × intermedia",
+"names":{
+"en":"Forsythia",
+"es":"Forsitia",
+"pt":"Forsítia"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"hibiscus-syriacus",
+"botanical":"Hibiscus syriacus",
+"names":{
+"en":"Rose of Sharon",
+"es":"Rosa de Siria",
+"pt":"Hibisco-da-síria"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"hydrangea-macrophylla",
+"botanical":"Hydrangea macrophylla",
+"names":{
+"en":"Bigleaf hydrangea",
+"es":"Hortensia",
+"pt":"Hortênsia"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.5,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"hydrangea-paniculata",
+"botanical":"Hydrangea paniculata",
+"names":{
+"en":"Panicle hydrangea",
+"es":"Hortensia paniculata",
+"pt":"Hortênsia-paniculada"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"hydrangea-quercifolia",
+"botanical":"Hydrangea quercifolia",
+"names":{
+"en":"Oakleaf hydrangea",
+"es":"Hortensia de hoja de roble"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"ilex-crenata",
+"botanical":"Ilex crenata",
+"names":{
+"en":"Japanese holly",
+"es":"Acebo japonés",
+"pt":"Azevinho-japonês"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.5,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"lavandula-angustifolia",
+"botanical":"Lavandula angustifolia",
+"names":{
+"en":"English lavender",
+"es":"Lavanda",
+"pt":"Alfazema"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":0.6,
+"s":0.8
+}
+},
+"spacing":0.6,
+"container":"10 L"
+},
+{
+"key":"lavandula-stoechas",
+"botanical":"Lavandula stoechas",
+"names":{
+"en":"French lavender",
+"es":"Cantueso",
+"pt":"Rosmaninho"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":0.6,
+"s":0.6
+}
+},
+"spacing":0.45,
+"container":"10 L"
+},
+{
+"key":"lavandula-dentata",
+"botanical":"Lavandula dentata",
+"names":{
+"en":"Fringed lavender",
+"es":"Lavanda dentada",
+"pt":"Alfazema-de-folha-recortada"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":0.8,
+"s":1
+}
+},
+"spacing":0.75,
+"container":"10 L"
+},
+{
+"key":"lavandula-x-intermedia",
+"botanical":"Lavandula × intermedia",
+"names":{
+"en":"Lavandin",
+"es":"Lavandín",
+"pt":"Lavandim"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":0.8,
+"s":1
+}
+},
+"spacing":0.75,
+"container":"10 L"
+},
+{
+"key":"ligustrum-ovalifolium",
+"botanical":"Ligustrum ovalifolium",
+"names":{
+"en":"Oval-leaf privet",
+"es":"Aligustre",
+"pt":"Alfenheiro"
+},
+"type":"hedge",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.6,
+"s":0.3
+},
+"mature":{
+"h":3,
+"s":2
+}
+},
+"spacing":0.6,
+"container":"5 L"
+},
+{
+"key":"ligustrum-vulgare",
+"botanical":"Ligustrum vulgare",
+"names":{
+"en":"Common privet",
+"es":"Aligustre común",
+"pt":"Alfenheiro-comum"
+},
+"type":"hedge",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.6,
+"s":0.3
+},
+"mature":{
+"h":3,
+"s":2
+}
+},
+"spacing":0.6,
+"container":"5 L"
+},
+{
+"key":"lonicera-nitida",
+"botanical":"Lonicera nitida",
+"names":{
+"en":"Box honeysuckle",
+"es":"Madreselva de hoja pequeña",
+"pt":"Lonicera"
+},
+"type":"hedge",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.6,
+"s":0.3
+},
+"mature":{
+"h":1.5,
+"s":1.5
+}
+},
+"spacing":0.6,
+"container":"5 L"
+},
+{
+"key":"mahonia-aquifolium",
+"botanical":"Mahonia aquifolium",
+"names":{
+"en":"Oregon grape",
+"es":"Mahonia",
+"pt":"Mahónia"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.2,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"myrtus-communis",
+"botanical":"Myrtus communis",
+"names":{
+"en":"Myrtle",
+"es":"Mirto",
+"pt":"Murta"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"nandina-domestica",
+"botanical":"Nandina domestica",
+"names":{
+"en":"Heavenly bamboo",
+"es":"Bambú sagrado",
+"pt":"Nandina"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.5,
+"s":1
+}
+},
+"spacing":0.75,
+"container":"10 L"
+},
+{
+"key":"nerium-oleander",
+"botanical":"Nerium oleander",
+"names":{
+"en":"Oleander",
+"es":"Adelfa",
+"pt":"Loendro"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"osmanthus-x-burkwoodii",
+"botanical":"Osmanthus × burkwoodii",
+"names":{
+"en":"Burkwood osmanthus",
+"es":"Osmanto",
+"pt":"Osmanto"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"osmanthus-heterophyllus",
+"botanical":"Osmanthus heterophyllus",
+"names":{
+"en":"Holly olive",
+"es":"Osmanto de hoja de acebo",
+"pt":"Osmanto"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"philadelphus-coronarius",
+"botanical":"Philadelphus coronarius",
+"names":{
+"en":"Mock orange",
+"es":"Celinda",
+"pt":"Filadelfo"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"phillyrea-angustifolia",
+"botanical":"Phillyrea angustifolia",
+"names":{
+"en":"Narrow-leaved mock privet",
+"es":"Labiérnago",
+"pt":"Lentisco-bastardo"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"phlomis-fruticosa",
+"botanical":"Phlomis fruticosa",
+"names":{
+"en":"Jerusalem sage",
+"es":"Salvia de Jerusalén",
+"pt":"Salva-de-jerusalém"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1,
+"s":1.2
+}
+},
+"spacing":0.9,
+"container":"10 L"
+},
+{
+"key":"photinia-x-fraseri",
+"botanical":"Photinia × fraseri",
+"names":{
+"en":"Red tip photinia",
+"es":"Fotinia",
+"pt":"Fotínia"
+},
+"type":"hedge",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.6,
+"s":0.3
+},
+"mature":{
+"h":4,
+"s":3
+}
+},
+"spacing":0.6,
+"container":"5 L"
+},
+{
+"key":"pittosporum-tobira",
+"botanical":"Pittosporum tobira",
+"names":{
+"en":"Japanese pittosporum",
+"es":"Pitosporo",
+"pt":"Pitósporo"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"pittosporum-tenuifolium",
+"botanical":"Pittosporum tenuifolium",
+"names":{
+"en":"Kohuhu",
+"es":"Pitosporo de hoja fina"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":4,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"prunus-laurocerasus",
+"botanical":"Prunus laurocerasus",
+"names":{
+"en":"Cherry laurel",
+"es":"Laurel cerezo",
+"pt":"Louro-cerejo"
+},
+"type":"hedge",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.6,
+"s":0.3
+},
+"mature":{
+"h":5,
+"s":5
+}
+},
+"spacing":0.6,
+"container":"5 L"
+},
+{
+"key":"pyracantha-coccinea",
+"botanical":"Pyracantha coccinea",
+"names":{
+"en":"Firethorn",
+"es":"Espino de fuego",
+"pt":"Piracanta"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"rhamnus-alaternus",
+"botanical":"Rhamnus alaternus",
+"names":{
+"en":"Italian buckthorn",
+"es":"Aladierno",
+"pt":"Sanguinho-das-sebes"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"rhododendron-catawbiense",
+"botanical":"Rhododendron catawbiense",
+"names":{
+"en":"Catawba rhododendron",
+"es":"Rododendro",
+"pt":"Rododendro"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"ribes-sanguineum",
+"botanical":"Ribes sanguineum",
+"names":{
+"en":"Flowering currant",
+"es":"Grosellero de flor",
+"pt":"Groselheira-ornamental"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"rosa-rugosa",
+"botanical":"Rosa rugosa",
+"names":{
+"en":"Japanese rose",
+"es":"Rosa rugosa",
+"pt":"Roseira-rugosa"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.5,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"rosa-canina",
+"botanical":"Rosa canina",
+"names":{
+"en":"Dog rose",
+"es":"Rosal silvestre",
+"pt":"Roseira-brava"
+},
+"type":"shrub",
+"form":"spreading",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"salvia-rosmarinus",
+"botanical":"Salvia rosmarinus",
+"names":{
+"en":"Rosemary",
+"es":"Romero",
+"pt":"Alecrim"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.2,
+"s":1.2
+}
+},
+"spacing":0.9,
+"container":"10 L"
+},
+{
+"key":"ruscus-aculeatus",
+"botanical":"Ruscus aculeatus",
+"names":{
+"en":"Butcher's broom",
+"es":"Rusco",
+"pt":"Gilbardeira"
+},
+"type":"shrub",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":0.8,
+"s":0.8
+}
+},
+"spacing":0.6,
+"container":"10 L"
+},
+{
+"key":"salvia-officinalis",
+"botanical":"Salvia officinalis",
+"names":{
+"en":"Sage",
+"es":"Salvia",
+"pt":"Salva"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":0.6,
+"s":0.8
+}
+},
+"spacing":0.6,
+"container":"10 L"
+},
+{
+"key":"salvia-greggii",
+"botanical":"Salvia greggii",
+"names":{
+"en":"Autumn sage",
+"es":"Salvia de otoño"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":0.8,
+"s":0.8
+}
+},
+"spacing":0.6,
+"container":"10 L"
+},
+{
+"key":"santolina-chamaecyparissus",
+"botanical":"Santolina chamaecyparissus",
+"names":{
+"en":"Cotton lavender",
+"es":"Santolina",
+"pt":"Santolina"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":0.5,
+"s":0.8
+}
+},
+"spacing":0.6,
+"container":"10 L"
+},
+{
+"key":"sambucus-nigra",
+"botanical":"Sambucus nigra",
+"names":{
+"en":"Elder",
+"es":"Saúco",
+"pt":"Sabugueiro"
+},
+"type":"shrub",
+"form":"multistem",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":5,
+"s":4
+}
+},
+"spacing":3,
+"container":"10 L"
+},
+{
+"key":"skimmia-japonica",
+"botanical":"Skimmia japonica",
+"names":{
+"en":"Skimmia",
+"es":"Skimmia",
+"pt":"Skímia"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1,
+"s":1.2
+}
+},
+"spacing":0.9,
+"container":"10 L"
+},
+{
+"key":"spiraea-japonica",
+"botanical":"Spiraea japonica",
+"names":{
+"en":"Japanese spiraea",
+"es":"Espirea japonesa",
+"pt":"Espireia"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1,
+"s":1.2
+}
+},
+"spacing":0.9,
+"container":"10 L"
+},
+{
+"key":"spiraea-x-vanhouttei",
+"botanical":"Spiraea × vanhouttei",
+"names":{
+"en":"Bridal wreath",
+"es":"Corona de novia",
+"pt":"Grinalda-de-noiva"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"syringa-vulgaris",
+"botanical":"Syringa vulgaris",
+"names":{
+"en":"Lilac",
+"es":"Lilo",
+"pt":"Lilás"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":4,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"teucrium-fruticans",
+"botanical":"Teucrium fruticans",
+"names":{
+"en":"Shrubby germander",
+"es":"Olivilla",
+"pt":"Teucrio"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.5,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"viburnum-tinus",
+"botanical":"Viburnum tinus",
+"names":{
+"en":"Laurustinus",
+"es":"Durillo",
+"pt":"Folhado"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"viburnum-opulus",
+"botanical":"Viburnum opulus",
+"names":{
+"en":"Guelder rose",
+"es":"Mundillo",
+"pt":"Novelo"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":4,
+"s":4
+}
+},
+"spacing":3,
+"container":"10 L"
+},
+{
+"key":"viburnum-lantana",
+"botanical":"Viburnum lantana",
+"names":{
+"en":"Wayfaring tree",
+"es":"Barbadejo",
+"pt":"Viburno"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":4,
+"s":4
+}
+},
+"spacing":3,
+"container":"10 L"
+},
+{
+"key":"viburnum-plicatum",
+"botanical":"Viburnum plicatum",
+"names":{
+"en":"Japanese snowball",
+"es":"Viburno japonés"
+},
+"type":"shrub",
+"form":"spreading",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":3.5
+}
+},
+"spacing":2.65,
+"container":"10 L"
+},
+{
+"key":"viburnum-davidii",
+"botanical":"Viburnum davidii",
+"names":{
+"en":"David viburnum",
+"es":"Viburno de David"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"weigela-florida",
+"botanical":"Weigela florida",
+"names":{
+"en":"Weigela",
+"es":"Weigela",
+"pt":"Weigela"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"westringia-fruticosa",
+"botanical":"Westringia fruticosa",
+"names":{
+"en":"Coastal rosemary",
+"es":"Westringia"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.5,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"polygala-myrtifolia",
+"botanical":"Polygala myrtifolia",
+"names":{
+"en":"Myrtle-leaf milkwort",
+"es":"Polígala",
+"pt":"Polígala"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"coronilla-valentina",
+"botanical":"Coronilla valentina",
+"names":{
+"en":"Shrubby scorpion vetch",
+"es":"Coronilla",
+"pt":"Pascoinhas"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1,
+"s":1
+}
+},
+"spacing":0.75,
+"container":"10 L"
+},
+{
+"key":"grevillea-rosmarinifolia",
+"botanical":"Grevillea rosmarinifolia",
+"names":{
+"en":"Rosemary grevillea",
+"es":"Grevillea",
+"pt":"Grevílea"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.5,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"atriplex-halimus",
+"botanical":"Atriplex halimus",
+"names":{
+"en":"Sea orache",
+"es":"Orgaza",
+"pt":"Salgadeira"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"dodonaea-viscosa",
+"botanical":"Dodonaea viscosa",
+"names":{
+"en":"Hopbush",
+"es":"Dodonea",
+"pt":"Dodoneia"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"leptospermum-scoparium",
+"botanical":"Leptospermum scoparium",
+"names":{
+"en":"Manuka",
+"es":"Árbol del té",
+"pt":"Leptospermo"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"juniperus-communis",
+"botanical":"Juniperus communis",
+"names":{
+"en":"Common juniper",
+"es":"Enebro común",
+"pt":"Zimbro"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"juniperus-chinensis",
+"botanical":"Juniperus chinensis",
+"names":{
+"en":"Chinese juniper",
+"es":"Enebro chino",
+"pt":"Zimbro-chinês"
+},
+"type":"shrub",
+"form":"spreading",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.5,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"taxus-baccata",
+"botanical":"Taxus baccata",
+"names":{
+"en":"Yew",
+"es":"Tejo",
+"pt":"Teixo"
+},
+"type":"hedge",
+"form":"conifer",
+"size":{
+"plant":{
+"h":0.6,
+"s":0.3
+},
+"mature":{
+"h":10,
+"s":6
+}
+},
+"spacing":0.6,
+"container":"5 L"
+},
+{
+"key":"thuja-occidentalis",
+"botanical":"Thuja occidentalis",
+"names":{
+"en":"Eastern white cedar",
+"es":"Tuya",
+"pt":"Tuia"
+},
+"type":"hedge",
+"form":"conifer",
+"size":{
+"plant":{
+"h":0.6,
+"s":0.3
+},
+"mature":{
+"h":8,
+"s":3
+}
+},
+"spacing":0.6,
+"container":"5 L"
+},
+{
+"key":"x-cuprocyparis-leylandii",
+"botanical":"× Cuprocyparis leylandii",
+"names":{
+"en":"Leyland cypress",
+"es":"Ciprés de Leyland",
+"pt":"Cipreste-de-leyland"
+},
+"type":"hedge",
+"form":"conifer",
+"size":{
+"plant":{
+"h":0.6,
+"s":0.3
+},
+"mature":{
+"h":20,
+"s":6
+}
+},
+"spacing":0.6,
+"container":"5 L"
+},
+{
+"key":"buxus-sempervirens",
+"botanical":"Buxus sempervirens",
+"names":{
+"en":"Box",
+"es":"Boj",
+"pt":"Buxo"
+},
+"type":"hedge",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.6,
+"s":0.3
+},
+"mature":{
+"h":2,
+"s":1.5
+}
+},
+"spacing":0.6,
+"container":"5 L"
+},
+{
+"key":"griselinia-littoralis",
+"botanical":"Griselinia littoralis",
+"names":{
+"en":"New Zealand broadleaf",
+"es":"Griselinia"
+},
+"type":"hedge",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.6,
+"s":0.3
+},
+"mature":{
+"h":4,
+"s":2.5
+}
+},
+"spacing":0.6,
+"container":"5 L"
+},
+{
+"key":"sarcococca-confusa",
+"botanical":"Sarcococca confusa",
+"names":{
+"en":"Sweet box",
+"es":"Sarcococa"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.5,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"pieris-japonica",
+"botanical":"Pieris japonica",
+"names":{
+"en":"Japanese andromeda",
+"es":"Pieris",
+"pt":"Píeris"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"kalmia-latifolia",
+"botanical":"Kalmia latifolia",
+"names":{
+"en":"Mountain laurel",
+"es":"Kalmia",
+"pt":"Kálmia"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"aucuba-japonica",
+"botanical":"Aucuba japonica",
+"names":{
+"en":"Japanese laurel",
+"es":"Aucuba",
+"pt":"Aucuba"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"hamamelis-x-intermedia",
+"botanical":"Hamamelis × intermedia",
+"names":{
+"en":"Witch hazel",
+"es":"Hamamelis",
+"pt":"Hamamélis"
+},
+"type":"shrub",
+"form":"spreading",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"chaenomeles-speciosa",
+"botanical":"Chaenomeles speciosa",
+"names":{
+"en":"Flowering quince",
+"es":"Membrillero japonés",
+"pt":"Marmeleiro-do-japão"
+},
+"type":"shrub",
+"form":"spreading",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"kerria-japonica",
+"botanical":"Kerria japonica",
+"names":{
+"en":"Kerria",
+"es":"Kerria",
+"pt":"Kérria"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"deutzia-scabra",
+"botanical":"Deutzia scabra",
+"names":{
+"en":"Deutzia",
+"es":"Deutzia",
+"pt":"Deutzia"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"dasiphora-fruticosa",
+"botanical":"Dasiphora fruticosa",
+"names":{
+"en":"Shrubby cinquefoil",
+"es":"Potentilla arbustiva",
+"pt":"Potentila"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1,
+"s":1.2
+}
+},
+"spacing":0.9,
+"container":"10 L"
+},
+{
+"key":"caryopteris-x-clandonensis",
+"botanical":"Caryopteris × clandonensis",
+"names":{
+"en":"Bluebeard",
+"es":"Barba azul",
+"pt":"Cariópteris"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1,
+"s":1
+}
+},
+"spacing":0.75,
+"container":"10 L"
+},
+{
+"key":"salvia-yangii",
+"botanical":"Salvia yangii",
+"names":{
+"en":"Russian sage",
+"es":"Salvia rusa",
+"pt":"Pérovskia"
+},
+"type":"shrub",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.2,
+"s":1
+}
+},
+"spacing":0.75,
+"container":"10 L"
+},
+{
+"key":"helichrysum-italicum",
+"botanical":"Helichrysum italicum",
+"names":{
+"en":"Curry plant",
+"es":"Siempreviva",
+"pt":"Perpétua-das-areias"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":0.5,
+"s":0.6
+}
+},
+"spacing":0.45,
+"container":"10 L"
+},
+{
+"key":"artemisia-arborescens",
+"botanical":"Artemisia arborescens",
+"names":{
+"en":"Tree wormwood",
+"es":"Ajenjo arbustivo",
+"pt":"Losna-arbórea"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1.5,
+"s":1.5
+}
+},
+"spacing":1.15,
+"container":"10 L"
+},
+{
+"key":"bupleurum-fruticosum",
+"botanical":"Bupleurum fruticosum",
+"names":{
+"en":"Shrubby hare's ear",
+"es":"Adelfilla",
+"pt":"Beleza"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"vitex-agnus-castus",
+"botanical":"Vitex agnus-castus",
+"names":{
+"en":"Chaste tree",
+"es":"Sauzgatillo",
+"pt":"Agnocasto"
+},
+"type":"shrub",
+"form":"multistem",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":4,
+"s":4
+}
+},
+"spacing":3,
+"container":"10 L"
+},
+{
+"key":"punica-granatum",
+"botanical":"Punica granatum",
+"names":{
+"en":"Pomegranate",
+"es":"Granado",
+"pt":"Romãzeira"
+},
+"type":"shrub",
+"form":"multistem",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":4,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"acca-sellowiana",
+"botanical":"Acca sellowiana",
+"names":{
+"en":"Pineapple guava",
+"es":"Feijoa",
+"pt":"Goiabeira-serrana"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":4,
+"s":4
+}
+},
+"spacing":3,
+"container":"10 L"
+},
+{
+"key":"pistacia-lentiscus",
+"botanical":"Pistacia lentiscus",
+"names":{
+"en":"Mastic tree",
+"es":"Lentisco",
+"pt":"Aroeira"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"pistacia-terebinthus",
+"botanical":"Pistacia terebinthus",
+"names":{
+"en":"Terebinth",
+"es":"Cornicabra",
+"pt":"Cornalheira"
+},
+"type":"shrub",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":4,
+"s":3
+}
+},
+"spacing":2.25,
+"container":"10 L"
+},
+{
+"key":"chamaerops-humilis",
+"botanical":"Chamaerops humilis",
+"names":{
+"en":"European fan palm",
+"es":"Palmito",
+"pt":"Palmeira-anã"
+},
+"type":"shrub",
+"form":"palm",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2.5,
+"s":2.5
+}
+},
+"spacing":1.9,
+"container":"10 L"
+},
+{
+"key":"hebe-x-franciscana",
+"botanical":"Hebe × franciscana",
+"names":{
+"en":"Hebe",
+"es":"Verónica arbustiva",
+"pt":"Hebe"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1,
+"s":1
+}
+},
+"spacing":0.75,
+"container":"10 L"
+},
+{
+"key":"abutilon-megapotamicum",
+"botanical":"Abutilon megapotamicum",
+"names":{
+"en":"Trailing abutilon",
+"es":"Farolillo",
+"pt":"Lanterna-japonesa"
+},
+"type":"shrub",
+"form":"spreading",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"ceratostigma-willmottianum",
+"botanical":"Ceratostigma willmottianum",
+"names":{
+"en":"Chinese plumbago",
+"es":"Ceratostigma"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1,
+"s":1
+}
+},
+"spacing":0.75,
+"container":"10 L"
+},
+{
+"key":"cotoneaster-lacteus",
+"botanical":"Cotoneaster lacteus",
+"names":{
+"en":"Late cotoneaster",
+"es":"Cotoneaster"
+},
+"type":"hedge",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.6,
+"s":0.3
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":0.6,
+"container":"5 L"
+},
+{
+"key":"calamagrostis-x-acutiflora",
+"botanical":"Calamagrostis × acutiflora",
+"names":{
+"en":"Feather reed grass",
+"es":"Calamagrostis",
+"pt":"Calamagróstis"
+},
+"type":"grass",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":1.5,
+"s":0.6
+}
+},
+"spacing":0.4,
+"container":"3 L"
+},
+{
+"key":"carex-testacea",
+"botanical":"Carex testacea",
+"names":{
+"en":"Orange sedge",
+"es":"Carex naranja"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.4,
+"s":0.5
+}
+},
+"spacing":0.35,
+"container":"3 L"
+},
+{
+"key":"carex-morrowii",
+"botanical":"Carex morrowii",
+"names":{
+"en":"Japanese sedge",
+"es":"Carex japonés"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.4,
+"s":0.5
+}
+},
+"spacing":0.35,
+"container":"3 L"
+},
+{
+"key":"carex-pendula",
+"botanical":"Carex pendula",
+"names":{
+"en":"Pendulous sedge",
+"es":"Carex péndulo",
+"pt":"Carriço"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":1.2,
+"s":1.2
+}
+},
+"spacing":0.85,
+"container":"3 L"
+},
+{
+"key":"festuca-glauca",
+"botanical":"Festuca glauca",
+"names":{
+"en":"Blue fescue",
+"es":"Festuca azul",
+"pt":"Festuca-azul"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.3,
+"s":0.3
+}
+},
+"spacing":0.2,
+"container":"3 L"
+},
+{
+"key":"helictotrichon-sempervirens",
+"botanical":"Helictotrichon sempervirens",
+"names":{
+"en":"Blue oat grass",
+"es":"Avena azul"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.6,
+"s":0.6
+}
+},
+"spacing":0.4,
+"container":"3 L"
+},
+{
+"key":"miscanthus-sinensis",
+"botanical":"Miscanthus sinensis",
+"names":{
+"en":"Chinese silver grass",
+"es":"Miscanto",
+"pt":"Miscanto"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":1.8,
+"s":1.2
+}
+},
+"spacing":0.85,
+"container":"3 L"
+},
+{
+"key":"molinia-caerulea",
+"botanical":"Molinia caerulea",
+"names":{
+"en":"Purple moor grass",
+"es":"Molinia"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":1,
+"s":0.6
+}
+},
+"spacing":0.4,
+"container":"3 L"
+},
+{
+"key":"nassella-tenuissima",
+"botanical":"Nassella tenuissima",
+"names":{
+"en":"Mexican feather grass",
+"es":"Estipa",
+"pt":"Estipa"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.6,
+"s":0.4
+}
+},
+"spacing":0.3,
+"container":"3 L"
+},
+{
+"key":"panicum-virgatum",
+"botanical":"Panicum virgatum",
+"names":{
+"en":"Switchgrass",
+"es":"Panizo",
+"pt":"Pânico"
+},
+"type":"grass",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":1.5,
+"s":0.8
+}
+},
+"spacing":0.55,
+"container":"3 L"
+},
+{
+"key":"cenchrus-alopecuroides",
+"botanical":"Cenchrus alopecuroides",
+"names":{
+"en":"Fountain grass",
+"es":"Pennisetum",
+"pt":"Penisetum"
+},
+"type":"grass",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.9,
+"s":0.9
+}
+},
+"spacing":0.65,
+"container":"3 L"
+},
+{
+"key":"celtica-gigantea",
+"botanical":"Celtica gigantea",
+"names":{
+"en":"Giant feather grass",
+"es":"Estipa gigante",
+"pt":"Estipa-gigante"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":2,
+"s":1
+}
+},
+"spacing":0.7,
+"container":"3 L"
+},
+{
+"key":"sesleria-autumnalis",
+"botanical":"Sesleria autumnalis",
+"names":{
+"en":"Autumn moor grass",
+"es":"Sesleria"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.5,
+"s":0.4
+}
+},
+"spacing":0.3,
+"container":"3 L"
+},
+{
+"key":"deschampsia-cespitosa",
+"botanical":"Deschampsia cespitosa",
+"names":{
+"en":"Tufted hair grass",
+"es":"Deschampsia"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.8,
+"s":0.6
+}
+},
+"spacing":0.4,
+"container":"3 L"
+},
+{
+"key":"hakonechloa-macra",
+"botanical":"Hakonechloa macra",
+"names":{
+"en":"Japanese forest grass",
+"es":"Hakonechloa"
+},
+"type":"grass",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.4,
+"s":0.6
+}
+},
+"spacing":0.4,
+"container":"3 L"
+},
+{
+"key":"briza-media",
+"botanical":"Briza media",
+"names":{
+"en":"Quaking grass",
+"es":"Tembladera",
+"pt":"Bole-bole"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.5,
+"s":0.3
+}
+},
+"spacing":0.2,
+"container":"3 L"
+},
+{
+"key":"lomandra-longifolia",
+"botanical":"Lomandra longifolia",
+"names":{
+"en":"Spiny-head mat rush",
+"es":"Lomandra",
+"pt":"Lomandra"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.8,
+"s":0.8
+}
+},
+"spacing":0.55,
+"container":"3 L"
+},
+{
+"key":"schizachyrium-scoparium",
+"botanical":"Schizachyrium scoparium",
+"names":{
+"en":"Little bluestem",
+"es":"Schizachyrium"
+},
+"type":"grass",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.9,
+"s":0.5
+}
+},
+"spacing":0.35,
+"container":"3 L"
+},
+{
+"key":"sporobolus-heterolepis",
+"botanical":"Sporobolus heterolepis",
+"names":{
+"en":"Prairie dropseed",
+"es":"Sporobolus"
+},
+"type":"grass",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.6,
+"s":0.6
+}
+},
+"spacing":0.4,
+"container":"3 L"
+},
+{
+"key":"bouteloua-gracilis",
+"botanical":"Bouteloua gracilis",
+"names":{
+"en":"Blue grama",
+"es":"Navajita azul"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.4,
+"s":0.3
+}
+},
+"spacing":0.2,
+"container":"3 L"
+},
+{
+"key":"chasmanthium-latifolium",
+"botanical":"Chasmanthium latifolium",
+"names":{
+"en":"Northern sea oats",
+"es":"Avena de mar"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.9,
+"s":0.6
+}
+},
+"spacing":0.4,
+"container":"3 L"
+},
+{
+"key":"ampelodesmos-mauritanicus",
+"botanical":"Ampelodesmos mauritanicus",
+"names":{
+"en":"Diss grass",
+"es":"Carrizo",
+"pt":"Albardina"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":2,
+"s":1.5
+}
+},
+"spacing":1.05,
+"container":"3 L"
+},
+{
+"key":"luzula-sylvatica",
+"botanical":"Luzula sylvatica",
+"names":{
+"en":"Great wood-rush",
+"es":"Lúzula",
+"pt":"Luzula"
+},
+"type":"grass",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":0.6,
+"s":0.6
+}
+},
+"spacing":0.4,
+"container":"3 L"
+},
+{
+"key":"juncus-effusus",
+"botanical":"Juncus effusus",
+"names":{
+"en":"Soft rush",
+"es":"Junco",
+"pt":"Junco"
+},
+"type":"grass",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.3
+},
+"mature":{
+"h":1,
+"s":0.6
+}
+},
+"spacing":0.4,
+"container":"3 L"
+},
+{
+"key":"festuca-arundinacea",
+"botanical":"Festuca arundinacea",
+"names":{
+"en":"Tall fescue lawn",
+"es":"Festuca alta",
+"pt":"Festuca-alta"
+},
+"type":"grass",
+"form":"turf",
+"size":{
+"plant":{
+"h":0.05,
+"s":0.05
+},
+"mature":{
+"h":0.08,
+"s":0.08
+}
+},
+"spacing":0,
+"container":"seed or turf"
+},
+{
+"key":"lolium-perenne",
+"botanical":"Lolium perenne",
+"names":{
+"en":"Perennial ryegrass lawn",
+"es":"Raigrás inglés",
+"pt":"Azevém-perene"
+},
+"type":"grass",
+"form":"turf",
+"size":{
+"plant":{
+"h":0.05,
+"s":0.05
+},
+"mature":{
+"h":0.06,
+"s":0.06
+}
+},
+"spacing":0,
+"container":"seed or turf"
+},
+{
+"key":"poa-pratensis",
+"botanical":"Poa pratensis",
+"names":{
+"en":"Kentucky bluegrass lawn",
+"es":"Poa de los prados",
+"pt":"Poa"
+},
+"type":"grass",
+"form":"turf",
+"size":{
+"plant":{
+"h":0.05,
+"s":0.05
+},
+"mature":{
+"h":0.06,
+"s":0.06
+}
+},
+"spacing":0,
+"container":"seed or turf"
+},
+{
+"key":"festuca-rubra",
+"botanical":"Festuca rubra",
+"names":{
+"en":"Red fescue lawn",
+"es":"Festuca roja",
+"pt":"Festuca-vermelha"
+},
+"type":"grass",
+"form":"turf",
+"size":{
+"plant":{
+"h":0.05,
+"s":0.05
+},
+"mature":{
+"h":0.05,
+"s":0.05
+}
+},
+"spacing":0,
+"container":"seed or turf"
+},
+{
+"key":"cynodon-dactylon",
+"botanical":"Cynodon dactylon",
+"names":{
+"en":"Bermuda grass lawn",
+"es":"Grama",
+"pt":"Grama"
+},
+"type":"grass",
+"form":"turf",
+"size":{
+"plant":{
+"h":0.04,
+"s":0.04
+},
+"mature":{
+"h":0.04,
+"s":0.04
+}
+},
+"spacing":0,
+"container":"seed or turf"
+},
+{
+"key":"zoysia-japonica",
+"botanical":"Zoysia japonica",
+"names":{
+"en":"Zoysia lawn",
+"es":"Zoysia",
+"pt":"Zóisia"
+},
+"type":"grass",
+"form":"turf",
+"size":{
+"plant":{
+"h":0.04,
+"s":0.04
+},
+"mature":{
+"h":0.04,
+"s":0.04
+}
+},
+"spacing":0,
+"container":"seed or turf"
+},
+{
+"key":"paspalum-vaginatum",
+"botanical":"Paspalum vaginatum",
+"names":{
+"en":"Seashore paspalum lawn",
+"es":"Paspalum",
+"pt":"Paspalum"
+},
+"type":"grass",
+"form":"turf",
+"size":{
+"plant":{
+"h":0.03,
+"s":0.03
+},
+"mature":{
+"h":0.03,
+"s":0.03
+}
+},
+"spacing":0,
+"container":"seed or turf"
+},
+{
+"key":"achillea-millefolium",
+"botanical":"Achillea millefolium",
+"names":{
+"en":"Yarrow",
+"es":"Milenrama",
+"pt":"Milefólio"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.6,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"agapanthus-praecox",
+"botanical":"Agapanthus praecox",
+"names":{
+"en":"African lily",
+"es":"Agapanto",
+"pt":"Agapanto"
+},
+"type":"perennial",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.8,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"alchemilla-mollis",
+"botanical":"Alchemilla mollis",
+"names":{
+"en":"Lady's mantle",
+"es":"Alquemila",
+"pt":"Alquemila"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.4,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"anemone-x-hybrida",
+"botanical":"Anemone × hybrida",
+"names":{
+"en":"Japanese anemone",
+"es":"Anémona japonesa",
+"pt":"Anémona-do-japão"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.2,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"symphyotrichum-novae-angliae",
+"botanical":"Symphyotrichum novae-angliae",
+"names":{
+"en":"New England aster",
+"es":"Áster",
+"pt":"Áster"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.5,
+"s":0.8
+}
+},
+"spacing":0.5,
+"container":"2 L"
+},
+{
+"key":"astilbe-x-arendsii",
+"botanical":"Astilbe × arendsii",
+"names":{
+"en":"Astilbe",
+"es":"Astilbe",
+"pt":"Astilbe"
+},
+"type":"perennial",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.8,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"bergenia-cordifolia",
+"botanical":"Bergenia cordifolia",
+"names":{
+"en":"Elephant's ears",
+"es":"Bergenia",
+"pt":"Bergénia"
+},
+"type":"perennial",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.4,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"brunnera-macrophylla",
+"botanical":"Brunnera macrophylla",
+"names":{
+"en":"Siberian bugloss",
+"es":"Brunnera"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.4,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"campanula-portenschlagiana",
+"botanical":"Campanula portenschlagiana",
+"names":{
+"en":"Dalmatian bellflower",
+"es":"Campanilla",
+"pt":"Campainha"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.15,
+"s":0.5
+}
+},
+"spacing":0.25,
+"container":"9 cm pot"
+},
+{
+"key":"centranthus-ruber",
+"botanical":"Centranthus ruber",
+"names":{
+"en":"Red valerian",
+"es":"Valeriana roja",
+"pt":"Alfinetes"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.7,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"coreopsis-verticillata",
+"botanical":"Coreopsis verticillata",
+"names":{
+"en":"Threadleaf coreopsis",
+"es":"Coreopsis",
+"pt":"Coreópsis"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.6,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"digitalis-purpurea",
+"botanical":"Digitalis purpurea",
+"names":{
+"en":"Foxglove",
+"es":"Dedalera",
+"pt":"Dedaleira"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.5,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"echinacea-purpurea",
+"botanical":"Echinacea purpurea",
+"names":{
+"en":"Purple coneflower",
+"es":"Equinácea",
+"pt":"Equinácea"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"echinops-ritro",
+"botanical":"Echinops ritro",
+"names":{
+"en":"Globe thistle",
+"es":"Cardo yesquero",
+"pt":"Cardo-azul"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"erigeron-karvinskianus",
+"botanical":"Erigeron karvinskianus",
+"names":{
+"en":"Mexican fleabane",
+"es":"Erigeron",
+"pt":"Erígero"
+},
+"type":"groundcover",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.3,
+"s":0.6
+}
+},
+"spacing":0.3,
+"container":"9 cm pot"
+},
+{
+"key":"eryngium-planum",
+"botanical":"Eryngium planum",
+"names":{
+"en":"Flat sea holly",
+"es":"Cardo azul",
+"pt":"Cardo-azul"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.9,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"euphorbia-characias",
+"botanical":"Euphorbia characias",
+"names":{
+"en":"Mediterranean spurge",
+"es":"Lechetrezna",
+"pt":"Trovisco-macho"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.2,
+"s":1
+}
+},
+"spacing":0.6,
+"container":"2 L"
+},
+{
+"key":"oenothera-lindheimeri",
+"botanical":"Oenothera lindheimeri",
+"names":{
+"en":"Gaura",
+"es":"Gaura",
+"pt":"Gaura"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1,
+"s":0.8
+}
+},
+"spacing":0.5,
+"container":"2 L"
+},
+{
+"key":"geranium-sanguineum",
+"botanical":"Geranium sanguineum",
+"names":{
+"en":"Bloody cranesbill",
+"es":"Geranio sanguíneo",
+"pt":"Gerânio-sanguíneo"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.3,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"geranium-macrorrhizum",
+"botanical":"Geranium macrorrhizum",
+"names":{
+"en":"Bigroot geranium",
+"es":"Geranio de raíz grande"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.4,
+"s":0.6
+}
+},
+"spacing":0.3,
+"container":"9 cm pot"
+},
+{
+"key":"helleborus-orientalis",
+"botanical":"Helleborus orientalis",
+"names":{
+"en":"Lenten rose",
+"es":"Eléboro",
+"pt":"Heléboro"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.45,
+"s":0.45
+}
+},
+"spacing":0.25,
+"container":"2 L"
+},
+{
+"key":"hemerocallis-fulva",
+"botanical":"Hemerocallis fulva",
+"names":{
+"en":"Daylily",
+"es":"Lirio de día",
+"pt":"Hemerocale"
+},
+"type":"perennial",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.9,
+"s":0.8
+}
+},
+"spacing":0.5,
+"container":"2 L"
+},
+{
+"key":"heuchera-micrantha",
+"botanical":"Heuchera micrantha",
+"names":{
+"en":"Coral bells",
+"es":"Heuchera",
+"pt":"Heuchera"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.4,
+"s":0.4
+}
+},
+"spacing":0.25,
+"container":"2 L"
+},
+{
+"key":"hosta-sieboldiana",
+"botanical":"Hosta sieboldiana",
+"names":{
+"en":"Plantain lily",
+"es":"Hosta",
+"pt":"Hosta"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.8,
+"s":1
+}
+},
+"spacing":0.6,
+"container":"2 L"
+},
+{
+"key":"iris-germanica",
+"botanical":"Iris germanica",
+"names":{
+"en":"Bearded iris",
+"es":"Lirio",
+"pt":"Lírio"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.8,
+"s":0.4
+}
+},
+"spacing":0.25,
+"container":"2 L"
+},
+{
+"key":"iris-sibirica",
+"botanical":"Iris sibirica",
+"names":{
+"en":"Siberian iris",
+"es":"Lirio de Siberia"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.9,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"iris-pseudacorus",
+"botanical":"Iris pseudacorus",
+"names":{
+"en":"Yellow flag",
+"es":"Lirio amarillo",
+"pt":"Lírio-amarelo"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.2,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"kniphofia-uvaria",
+"botanical":"Kniphofia uvaria",
+"names":{
+"en":"Red hot poker",
+"es":"Tritoma",
+"pt":"Tritoma"
+},
+"type":"perennial",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.2,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"leucanthemum-x-superbum",
+"botanical":"Leucanthemum × superbum",
+"names":{
+"en":"Shasta daisy",
+"es":"Margarita",
+"pt":"Margarida"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.8,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"liatris-spicata",
+"botanical":"Liatris spicata",
+"names":{
+"en":"Blazing star",
+"es":"Liatris"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.9,
+"s":0.4
+}
+},
+"spacing":0.25,
+"container":"2 L"
+},
+{
+"key":"lupinus-polyphyllus",
+"botanical":"Lupinus polyphyllus",
+"names":{
+"en":"Lupin",
+"es":"Altramuz",
+"pt":"Tremoceiro"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"nepeta-x-faassenii",
+"botanical":"Nepeta × faassenii",
+"names":{
+"en":"Catmint",
+"es":"Nébeda",
+"pt":"Erva-dos-gatos"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.5,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"paeonia-lactiflora",
+"botanical":"Paeonia lactiflora",
+"names":{
+"en":"Peony",
+"es":"Peonía",
+"pt":"Peónia"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.8,
+"s":0.8
+}
+},
+"spacing":0.5,
+"container":"2 L"
+},
+{
+"key":"penstemon-digitalis",
+"botanical":"Penstemon digitalis",
+"names":{
+"en":"Foxglove beardtongue",
+"es":"Penstemon",
+"pt":"Penstémon"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.9,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"phlomis-russeliana",
+"botanical":"Phlomis russeliana",
+"names":{
+"en":"Turkish sage",
+"es":"Flomis",
+"pt":"Flómis"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.9,
+"s":0.8
+}
+},
+"spacing":0.5,
+"container":"2 L"
+},
+{
+"key":"phlox-paniculata",
+"botanical":"Phlox paniculata",
+"names":{
+"en":"Garden phlox",
+"es":"Flox",
+"pt":"Flox"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"rudbeckia-fulgida",
+"botanical":"Rudbeckia fulgida",
+"names":{
+"en":"Black-eyed Susan",
+"es":"Rudbeckia",
+"pt":"Rudbéquia"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.7,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"salvia-nemorosa",
+"botanical":"Salvia nemorosa",
+"names":{
+"en":"Woodland sage",
+"es":"Salvia de los bosques",
+"pt":"Salva"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.5,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"salvia-leucantha",
+"botanical":"Salvia leucantha",
+"names":{
+"en":"Mexican bush sage",
+"es":"Salvia mexicana",
+"pt":"Salva-mexicana"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.2,
+"s":1.2
+}
+},
+"spacing":0.7,
+"container":"2 L"
+},
+{
+"key":"hylotelephium-spectabile",
+"botanical":"Hylotelephium spectabile",
+"names":{
+"en":"Showy stonecrop",
+"es":"Sedum",
+"pt":"Sedum"
+},
+"type":"perennial",
+"form":"succulent",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.5,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"stachys-byzantina",
+"botanical":"Stachys byzantina",
+"names":{
+"en":"Lamb's ears",
+"es":"Oreja de oso",
+"pt":"Orelha-de-cordeiro"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.3,
+"s":0.6
+}
+},
+"spacing":0.3,
+"container":"9 cm pot"
+},
+{
+"key":"verbena-bonariensis",
+"botanical":"Verbena bonariensis",
+"names":{
+"en":"Purpletop vervain",
+"es":"Verbena",
+"pt":"Verbena"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.5,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"veronica-spicata",
+"botanical":"Veronica spicata",
+"names":{
+"en":"Spiked speedwell",
+"es":"Verónica",
+"pt":"Verónica"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.5,
+"s":0.4
+}
+},
+"spacing":0.25,
+"container":"2 L"
+},
+{
+"key":"acanthus-mollis",
+"botanical":"Acanthus mollis",
+"names":{
+"en":"Bear's breeches",
+"es":"Acanto",
+"pt":"Acanto"
+},
+"type":"perennial",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.2,
+"s":0.9
+}
+},
+"spacing":0.55,
+"container":"2 L"
+},
+{
+"key":"aquilegia-vulgaris",
+"botanical":"Aquilegia vulgaris",
+"names":{
+"en":"Columbine",
+"es":"Aguileña",
+"pt":"Aquilégia"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.7,
+"s":0.4
+}
+},
+"spacing":0.25,
+"container":"2 L"
+},
+{
+"key":"armeria-maritima",
+"botanical":"Armeria maritima",
+"names":{
+"en":"Sea thrift",
+"es":"Armeria",
+"pt":"Armeria"
+},
+"type":"groundcover",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.2,
+"s":0.3
+}
+},
+"spacing":0.15,
+"container":"9 cm pot"
+},
+{
+"key":"asclepias-tuberosa",
+"botanical":"Asclepias tuberosa",
+"names":{
+"en":"Butterfly weed",
+"es":"Algodoncillo"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.7,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"baptisia-australis",
+"botanical":"Baptisia australis",
+"names":{
+"en":"Blue false indigo",
+"es":"Índigo falso"
+},
+"type":"perennial",
+"form":"rounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.2,
+"s":1
+}
+},
+"spacing":0.6,
+"container":"2 L"
+},
+{
+"key":"canna-indica",
+"botanical":"Canna indica",
+"names":{
+"en":"Indian shot",
+"es":"Caña de las Indias",
+"pt":"Cana-da-índia"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.5,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"clivia-miniata",
+"botanical":"Clivia miniata",
+"names":{
+"en":"Bush lily",
+"es":"Clivia",
+"pt":"Clívia"
+},
+"type":"perennial",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.5,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"dietes-grandiflora",
+"botanical":"Dietes grandiflora",
+"names":{
+"en":"Fairy iris",
+"es":"Dietes",
+"pt":"Dietes"
+},
+"type":"perennial",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1,
+"s":0.8
+}
+},
+"spacing":0.5,
+"container":"2 L"
+},
+{
+"key":"euphorbia-myrsinites",
+"botanical":"Euphorbia myrsinites",
+"names":{
+"en":"Myrtle spurge",
+"es":"Euforbia"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.15,
+"s":0.4
+}
+},
+"spacing":0.2,
+"container":"9 cm pot"
+},
+{
+"key":"gaillardia-x-grandiflora",
+"botanical":"Gaillardia × grandiflora",
+"names":{
+"en":"Blanket flower",
+"es":"Gallardia",
+"pt":"Gailárdia"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.6,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"monarda-didyma",
+"botanical":"Monarda didyma",
+"names":{
+"en":"Bee balm",
+"es":"Monarda",
+"pt":"Monarda"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"origanum-vulgare",
+"botanical":"Origanum vulgare",
+"names":{
+"en":"Oregano",
+"es":"Orégano",
+"pt":"Orégão"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.5,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"thymus-vulgaris",
+"botanical":"Thymus vulgaris",
+"names":{
+"en":"Thyme",
+"es":"Tomillo",
+"pt":"Tomilho"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.4
+},
+"mature":{
+"h":0.3,
+"s":0.4
+}
+},
+"spacing":0.3,
+"container":"10 L"
+},
+{
+"key":"strelitzia-reginae",
+"botanical":"Strelitzia reginae",
+"names":{
+"en":"Bird of paradise",
+"es":"Ave del paraíso",
+"pt":"Estrelícia"
+},
+"type":"perennial",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.5,
+"s":1
+}
+},
+"spacing":0.6,
+"container":"2 L"
+},
+{
+"key":"aloe-arborescens",
+"botanical":"Aloe arborescens",
+"names":{
+"en":"Candelabra aloe",
+"es":"Áloe arborescente",
+"pt":"Babosa"
+},
+"type":"shrub",
+"form":"succulent",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":2,
+"s":2
+}
+},
+"spacing":1.5,
+"container":"10 L"
+},
+{
+"key":"polystichum-setiferum",
+"botanical":"Polystichum setiferum",
+"names":{
+"en":"Soft shield fern",
+"es":"Helecho",
+"pt":"Fentanha"
+},
+"type":"perennial",
+"form":"fern",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.7,
+"s":0.9
+}
+},
+"spacing":0.55,
+"container":"2 L"
+},
+{
+"key":"dryopteris-filix-mas",
+"botanical":"Dryopteris filix-mas",
+"names":{
+"en":"Male fern",
+"es":"Helecho macho",
+"pt":"Feto-macho"
+},
+"type":"perennial",
+"form":"fern",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1,
+"s":1
+}
+},
+"spacing":0.6,
+"container":"2 L"
+},
+{
+"key":"athyrium-filix-femina",
+"botanical":"Athyrium filix-femina",
+"names":{
+"en":"Lady fern",
+"es":"Helecho hembra",
+"pt":"Feto-fêmea"
+},
+"type":"perennial",
+"form":"fern",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.8,
+"s":0.8
+}
+},
+"spacing":0.5,
+"container":"2 L"
+},
+{
+"key":"matteuccia-struthiopteris",
+"botanical":"Matteuccia struthiopteris",
+"names":{
+"en":"Ostrich fern",
+"es":"Helecho avestruz"
+},
+"type":"perennial",
+"form":"fern",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.2,
+"s":0.9
+}
+},
+"spacing":0.55,
+"container":"2 L"
+},
+{
+"key":"osmunda-regalis",
+"botanical":"Osmunda regalis",
+"names":{
+"en":"Royal fern",
+"es":"Helecho real",
+"pt":"Feto-real"
+},
+"type":"perennial",
+"form":"fern",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.5,
+"s":1.5
+}
+},
+"spacing":0.9,
+"container":"2 L"
+},
+{
+"key":"euphorbia-amygdaloides",
+"botanical":"Euphorbia amygdaloides",
+"names":{
+"en":"Wood spurge",
+"es":"Lechetrezna de bosque"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.6,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"teucrium-chamaedrys",
+"botanical":"Teucrium chamaedrys",
+"names":{
+"en":"Wall germander",
+"es":"Camedrio",
+"pt":"Germandrina"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.3,
+"s":0.4
+},
+"mature":{
+"h":0.3,
+"s":0.4
+}
+},
+"spacing":0.3,
+"container":"10 L"
+},
+{
+"key":"lythrum-salicaria",
+"botanical":"Lythrum salicaria",
+"names":{
+"en":"Purple loosestrife",
+"es":"Salicaria",
+"pt":"Salgueirinha"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.2,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"filipendula-ulmaria",
+"botanical":"Filipendula ulmaria",
+"names":{
+"en":"Meadowsweet",
+"es":"Reina de los prados",
+"pt":"Ulmária"
+},
+"type":"perennial",
+"form":"upright",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":1.2,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"caltha-palustris",
+"botanical":"Caltha palustris",
+"names":{
+"en":"Marsh marigold",
+"es":"Calta",
+"pt":"Calta"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.4,
+"s":0.5
+}
+},
+"spacing":0.3,
+"container":"2 L"
+},
+{
+"key":"phormium-tenax",
+"botanical":"Phormium tenax",
+"names":{
+"en":"New Zealand flax",
+"es":"Formio",
+"pt":"Fórmio"
+},
+"type":"perennial",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":2,
+"s":1.5
+}
+},
+"spacing":0.9,
+"container":"2 L"
+},
+{
+"key":"salvia-microphylla",
+"botanical":"Salvia microphylla",
+"names":{
+"en":"Baby sage",
+"es":"Salvia microfila"
+},
+"type":"shrub",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.5,
+"s":0.4
+},
+"mature":{
+"h":1,
+"s":1
+}
+},
+"spacing":0.75,
+"container":"10 L"
+},
+{
+"key":"limonium-perezii",
+"botanical":"Limonium perezii",
+"names":{
+"en":"Sea lavender",
+"es":"Limonium",
+"pt":"Limónio"
+},
+"type":"perennial",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.25,
+"s":0.25
+},
+"mature":{
+"h":0.6,
+"s":0.6
+}
+},
+"spacing":0.35,
+"container":"2 L"
+},
+{
+"key":"osteospermum-fruticosum",
+"botanical":"Osteospermum fruticosum",
+"names":{
+"en":"Trailing African daisy",
+"es":"Margarita del Cabo",
+"pt":"Margarida-do-cabo"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.3,
+"s":0.9
+}
+},
+"spacing":0.45,
+"container":"9 cm pot"
+},
+{
+"key":"gazania-rigens",
+"botanical":"Gazania rigens",
+"names":{
+"en":"Treasure flower",
+"es":"Gazania",
+"pt":"Gazânia"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.25,
+"s":0.4
+}
+},
+"spacing":0.2,
+"container":"9 cm pot"
+},
+{
+"key":"ajuga-reptans",
+"botanical":"Ajuga reptans",
+"names":{
+"en":"Bugle",
+"es":"Búgula",
+"pt":"Erva-carpinteira"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.15,
+"s":0.6
+}
+},
+"spacing":0.3,
+"container":"9 cm pot"
+},
+{
+"key":"arctostaphylos-uva-ursi",
+"botanical":"Arctostaphylos uva-ursi",
+"names":{
+"en":"Bearberry",
+"es":"Gayuba",
+"pt":"Uva-de-urso"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.15,
+"s":1
+}
+},
+"spacing":0.5,
+"container":"9 cm pot"
+},
+{
+"key":"calluna-vulgaris",
+"botanical":"Calluna vulgaris",
+"names":{
+"en":"Heather",
+"es":"Brecina",
+"pt":"Torga"
+},
+"type":"groundcover",
+"form":"mounded",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.4,
+"s":0.5
+}
+},
+"spacing":0.25,
+"container":"9 cm pot"
+},
+{
+"key":"cerastium-tomentosum",
+"botanical":"Cerastium tomentosum",
+"names":{
+"en":"Snow-in-summer",
+"es":"Cerastio",
+"pt":"Orelha-de-rato"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.2,
+"s":0.6
+}
+},
+"spacing":0.3,
+"container":"9 cm pot"
+},
+{
+"key":"ceratostigma-plumbaginoides",
+"botanical":"Ceratostigma plumbaginoides",
+"names":{
+"en":"Leadwort",
+"es":"Plumbago rastrero"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.3,
+"s":0.5
+}
+},
+"spacing":0.25,
+"container":"9 cm pot"
+},
+{
+"key":"convolvulus-sabatius",
+"botanical":"Convolvulus sabatius",
+"names":{
+"en":"Ground morning glory",
+"es":"Campanilla azul",
+"pt":"Corriola-azul"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.2,
+"s":0.6
+}
+},
+"spacing":0.3,
+"container":"9 cm pot"
+},
+{
+"key":"cotoneaster-dammeri",
+"botanical":"Cotoneaster dammeri",
+"names":{
+"en":"Bearberry cotoneaster",
+"es":"Cotoneaster rastrero"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.2,
+"s":2
+}
+},
+"spacing":1,
+"container":"9 cm pot"
+},
+{
+"key":"cotoneaster-horizontalis",
+"botanical":"Cotoneaster horizontalis",
+"names":{
+"en":"Rockspray cotoneaster",
+"es":"Cotoneaster horizontal",
+"pt":"Cotoneaster"
+},
+"type":"groundcover",
+"form":"spreading",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.6,
+"s":1.5
+}
+},
+"spacing":0.75,
+"container":"9 cm pot"
+},
+{
+"key":"euonymus-fortunei",
+"botanical":"Euonymus fortunei",
+"names":{
+"en":"Wintercreeper",
+"es":"Evónimo rastrero",
+"pt":"Evónimo-rasteiro"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.5,
+"s":1.5
+}
+},
+"spacing":0.75,
+"container":"9 cm pot"
+},
+{
+"key":"hypericum-calycinum",
+"botanical":"Hypericum calycinum",
+"names":{
+"en":"Rose of Sharon",
+"es":"Hipérico",
+"pt":"Hipericão"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.4,
+"s":1
+}
+},
+"spacing":0.5,
+"container":"9 cm pot"
+},
+{
+"key":"juniperus-horizontalis",
+"botanical":"Juniperus horizontalis",
+"names":{
+"en":"Creeping juniper",
+"es":"Enebro rastrero",
+"pt":"Zimbro-rasteiro"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.3,
+"s":2
+}
+},
+"spacing":1,
+"container":"9 cm pot"
+},
+{
+"key":"lamium-maculatum",
+"botanical":"Lamium maculatum",
+"names":{
+"en":"Spotted dead-nettle",
+"es":"Lamio",
+"pt":"Lâmio"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.2,
+"s":0.6
+}
+},
+"spacing":0.3,
+"container":"9 cm pot"
+},
+{
+"key":"liriope-muscari",
+"botanical":"Liriope muscari",
+"names":{
+"en":"Lilyturf",
+"es":"Liriope",
+"pt":"Liríope"
+},
+"type":"groundcover",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.3,
+"s":0.4
+}
+},
+"spacing":0.2,
+"container":"9 cm pot"
+},
+{
+"key":"lysimachia-nummularia",
+"botanical":"Lysimachia nummularia",
+"names":{
+"en":"Creeping Jenny",
+"es":"Lisimaquia",
+"pt":"Lisimáquia"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.05,
+"s":0.15
+},
+"mature":{
+"h":0.05,
+"s":0.6
+}
+},
+"spacing":0.3,
+"container":"9 cm pot"
+},
+{
+"key":"ophiopogon-japonicus",
+"botanical":"Ophiopogon japonicus",
+"names":{
+"en":"Mondo grass",
+"es":"Ophiopogon",
+"pt":"Ofiopógon"
+},
+"type":"groundcover",
+"form":"clumping",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.2,
+"s":0.3
+}
+},
+"spacing":0.15,
+"container":"9 cm pot"
+},
+{
+"key":"pachysandra-terminalis",
+"botanical":"Pachysandra terminalis",
+"names":{
+"en":"Japanese spurge",
+"es":"Paquisandra"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.2,
+"s":0.4
+}
+},
+"spacing":0.2,
+"container":"9 cm pot"
+},
+{
+"key":"phlox-subulata",
+"botanical":"Phlox subulata",
+"names":{
+"en":"Moss phlox",
+"es":"Flox rastrero",
+"pt":"Flox-rasteiro"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.15,
+"s":0.5
+}
+},
+"spacing":0.25,
+"container":"9 cm pot"
+},
+{
+"key":"sagina-subulata",
+"botanical":"Sagina subulata",
+"names":{
+"en":"Irish moss",
+"es":"Sagina"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.03,
+"s":0.15
+},
+"mature":{
+"h":0.03,
+"s":0.3
+}
+},
+"spacing":0.15,
+"container":"9 cm pot"
+},
+{
+"key":"thymus-serpyllum",
+"botanical":"Thymus serpyllum",
+"names":{
+"en":"Creeping thyme",
+"es":"Serpol",
+"pt":"Serpão"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.08,
+"s":0.15
+},
+"mature":{
+"h":0.08,
+"s":0.5
+}
+},
+"spacing":0.25,
+"container":"9 cm pot"
+},
+{
+"key":"vinca-minor",
+"botanical":"Vinca minor",
+"names":{
+"en":"Lesser periwinkle",
+"es":"Vinca menor",
+"pt":"Pervinca"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.15,
+"s":1
+}
+},
+"spacing":0.5,
+"container":"9 cm pot"
+},
+{
+"key":"vinca-major",
+"botanical":"Vinca major",
+"names":{
+"en":"Greater periwinkle",
+"es":"Vinca mayor",
+"pt":"Pervinca-maior"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.4,
+"s":1.5
+}
+},
+"spacing":0.75,
+"container":"9 cm pot"
+},
+{
+"key":"waldsteinia-ternata",
+"botanical":"Waldsteinia ternata",
+"names":{
+"en":"Barren strawberry",
+"es":"Waldsteinia"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.1,
+"s":0.6
+}
+},
+"spacing":0.3,
+"container":"9 cm pot"
+},
+{
+"key":"dichondra-repens",
+"botanical":"Dichondra repens",
+"names":{
+"en":"Kidney weed",
+"es":"Oreja de ratón",
+"pt":"Dicondra"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.05,
+"s":0.15
+},
+"mature":{
+"h":0.05,
+"s":0.5
+}
+},
+"spacing":0.25,
+"container":"9 cm pot"
+},
+{
+"key":"frankenia-laevis",
+"botanical":"Frankenia laevis",
+"names":{
+"en":"Sea heath",
+"es":"Albohol",
+"pt":"Frankénia"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.1,
+"s":0.5
+}
+},
+"spacing":0.25,
+"container":"9 cm pot"
+},
+{
+"key":"delosperma-cooperi",
+"botanical":"Delosperma cooperi",
+"names":{
+"en":"Hardy ice plant",
+"es":"Delosperma",
+"pt":"Chorão-rasteiro"
+},
+"type":"groundcover",
+"form":"succulent",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.1,
+"s":0.6
+}
+},
+"spacing":0.3,
+"container":"9 cm pot"
+},
+{
+"key":"fragaria-vesca",
+"botanical":"Fragaria vesca",
+"names":{
+"en":"Wild strawberry",
+"es":"Fresa silvestre",
+"pt":"Morangueiro-silvestre"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.2,
+"s":0.4
+}
+},
+"spacing":0.2,
+"container":"9 cm pot"
+},
+{
+"key":"galium-odoratum",
+"botanical":"Galium odoratum",
+"names":{
+"en":"Sweet woodruff",
+"es":"Asperilla",
+"pt":"Aspérula"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.2,
+"s":0.5
+}
+},
+"spacing":0.25,
+"container":"9 cm pot"
+},
+{
+"key":"epimedium-x-versicolor",
+"botanical":"Epimedium × versicolor",
+"names":{
+"en":"Barrenwort",
+"es":"Epimedio"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.3,
+"s":0.6
+}
+},
+"spacing":0.3,
+"container":"9 cm pot"
+},
+{
+"key":"asarum-europaeum",
+"botanical":"Asarum europaeum",
+"names":{
+"en":"Asarabacca",
+"es":"Ásaro",
+"pt":"Ásaro"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.1,
+"s":0.3
+}
+},
+"spacing":0.15,
+"container":"9 cm pot"
+},
+{
+"key":"sedum-album",
+"botanical":"Sedum album",
+"names":{
+"en":"White stonecrop",
+"es":"Uña de gato",
+"pt":"Arroz-dos-telhados"
+},
+"type":"groundcover",
+"form":"succulent",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.1,
+"s":0.4
+}
+},
+"spacing":0.2,
+"container":"9 cm pot"
+},
+{
+"key":"phedimus-spurius",
+"botanical":"Phedimus spurius",
+"names":{
+"en":"Two-row stonecrop",
+"es":"Sedum rastrero"
+},
+"type":"groundcover",
+"form":"succulent",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.1,
+"s":0.5
+}
+},
+"spacing":0.25,
+"container":"9 cm pot"
+},
+{
+"key":"achillea-tomentosa",
+"botanical":"Achillea tomentosa",
+"names":{
+"en":"Woolly yarrow",
+"es":"Milenrama lanuda"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.15,
+"s":0.4
+}
+},
+"spacing":0.2,
+"container":"9 cm pot"
+},
+{
+"key":"dymondia-margaretae",
+"botanical":"Dymondia margaretae",
+"names":{
+"en":"Silver carpet",
+"es":"Dymondia",
+"pt":"Dimondia"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.05,
+"s":0.15
+},
+"mature":{
+"h":0.05,
+"s":0.4
+}
+},
+"spacing":0.2,
+"container":"9 cm pot"
+},
+{
+"key":"trifolium-repens",
+"botanical":"Trifolium repens",
+"names":{
+"en":"White clover",
+"es":"Trébol blanco",
+"pt":"Trevo-branco"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.1,
+"s":0.15
+},
+"mature":{
+"h":0.1,
+"s":0.4
+}
+},
+"spacing":0.2,
+"container":"9 cm pot"
+},
+{
+"key":"thymus-pseudolanuginosus",
+"botanical":"Thymus pseudolanuginosus",
+"names":{
+"en":"Woolly thyme",
+"es":"Tomillo lanudo"
+},
+"type":"groundcover",
+"form":"mat",
+"size":{
+"plant":{
+"h":0.05,
+"s":0.15
+},
+"mature":{
+"h":0.05,
+"s":0.4
+}
+},
+"spacing":0.2,
+"container":"9 cm pot"
+},
+{
+"key":"bougainvillea-glabra",
+"botanical":"Bougainvillea glabra",
+"names":{
+"en":"Bougainvillea",
+"es":"Buganvilla",
+"pt":"Buganvília"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":6,
+"s":4
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"campsis-radicans",
+"botanical":"Campsis radicans",
+"names":{
+"en":"Trumpet vine",
+"es":"Bignonia",
+"pt":"Bignónia"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":10,
+"s":5
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"clematis-armandii",
+"botanical":"Clematis armandii",
+"names":{
+"en":"Evergreen clematis",
+"es":"Clemátide perenne",
+"pt":"Clematite"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":6,
+"s":3
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"clematis-montana",
+"botanical":"Clematis montana",
+"names":{
+"en":"Anemone clematis",
+"es":"Clemátide montana",
+"pt":"Clematite"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":8,
+"s":4
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"clematis-vitalba",
+"botanical":"Clematis vitalba",
+"names":{
+"en":"Old man's beard",
+"es":"Hierba de los pordioseros",
+"pt":"Vide-branca"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":10,
+"s":5
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"hedera-helix",
+"botanical":"Hedera helix",
+"names":{
+"en":"English ivy",
+"es":"Hiedra",
+"pt":"Hera"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":15,
+"s":5
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"hedera-hibernica",
+"botanical":"Hedera hibernica",
+"names":{
+"en":"Irish ivy",
+"es":"Hiedra irlandesa",
+"pt":"Hera-irlandesa"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":12,
+"s":5
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"hydrangea-anomala-subsp-petiolaris",
+"botanical":"Hydrangea anomala subsp. petiolaris",
+"names":{
+"en":"Climbing hydrangea",
+"es":"Hortensia trepadora",
+"pt":"Hortênsia-trepadeira"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":10,
+"s":4
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"jasminum-officinale",
+"botanical":"Jasminum officinale",
+"names":{
+"en":"Common jasmine",
+"es":"Jazmín",
+"pt":"Jasmim"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":8,
+"s":3
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"jasminum-polyanthum",
+"botanical":"Jasminum polyanthum",
+"names":{
+"en":"Pink jasmine",
+"es":"Jazmín chino",
+"pt":"Jasmim-dos-poetas"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":6,
+"s":3
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"lonicera-periclymenum",
+"botanical":"Lonicera periclymenum",
+"names":{
+"en":"Honeysuckle",
+"es":"Madreselva",
+"pt":"Madressilva"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":6,
+"s":3
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"lonicera-japonica",
+"botanical":"Lonicera japonica",
+"names":{
+"en":"Japanese honeysuckle",
+"es":"Madreselva japonesa",
+"pt":"Madressilva-do-japão"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":8,
+"s":4
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"parthenocissus-quinquefolia",
+"botanical":"Parthenocissus quinquefolia",
+"names":{
+"en":"Virginia creeper",
+"es":"Parra virgen",
+"pt":"Vinha-virgem"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":15,
+"s":8
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"parthenocissus-tricuspidata",
+"botanical":"Parthenocissus tricuspidata",
+"names":{
+"en":"Boston ivy",
+"es":"Parra virgen japonesa",
+"pt":"Hera-japonesa"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":15,
+"s":8
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"passiflora-caerulea",
+"botanical":"Passiflora caerulea",
+"names":{
+"en":"Blue passion flower",
+"es":"Pasionaria",
+"pt":"Maracujá-azul"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":8,
+"s":4
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"rosa-banksiae",
+"botanical":"Rosa banksiae",
+"names":{
+"en":"Lady Banks' rose",
+"es":"Rosal de Banks",
+"pt":"Roseira-de-banks"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":8,
+"s":5
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"solanum-laxum",
+"botanical":"Solanum laxum",
+"names":{
+"en":"Potato vine",
+"es":"Solano",
+"pt":"Jasmim-de-batateira"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":6,
+"s":3
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"trachelospermum-jasminoides",
+"botanical":"Trachelospermum jasminoides",
+"names":{
+"en":"Star jasmine",
+"es":"Falso jazmín",
+"pt":"Jasmim-estrela"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":6,
+"s":3
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"vitis-vinifera",
+"botanical":"Vitis vinifera",
+"names":{
+"en":"Grape vine",
+"es":"Vid",
+"pt":"Videira"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":8,
+"s":5
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"wisteria-sinensis",
+"botanical":"Wisteria sinensis",
+"names":{
+"en":"Chinese wisteria",
+"es":"Glicinia",
+"pt":"Glicínia"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":15,
+"s":8
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"wisteria-floribunda",
+"botanical":"Wisteria floribunda",
+"names":{
+"en":"Japanese wisteria",
+"es":"Glicinia japonesa",
+"pt":"Glicínia-japonesa"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":12,
+"s":6
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"plumbago-auriculata",
+"botanical":"Plumbago auriculata",
+"names":{
+"en":"Cape leadwort",
+"es":"Celestina",
+"pt":"Bela-emília"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":3,
+"s":3
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"podranea-ricasoliana",
+"botanical":"Podranea ricasoliana",
+"names":{
+"en":"Pink trumpet vine",
+"es":"Bignonia rosa",
+"pt":"Bignónia-rosa"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":6,
+"s":4
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"pandorea-jasminoides",
+"botanical":"Pandorea jasminoides",
+"names":{
+"en":"Bower vine",
+"es":"Pandorea",
+"pt":"Pandorea"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":5,
+"s":3
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"akebia-quinata",
+"botanical":"Akebia quinata",
+"names":{
+"en":"Chocolate vine",
+"es":"Akebia",
+"pt":"Aquébia"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":8,
+"s":3
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"humulus-lupulus",
+"botanical":"Humulus lupulus",
+"names":{
+"en":"Hop",
+"es":"Lúpulo",
+"pt":"Lúpulo"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":6,
+"s":2
+}
+},
+"spacing":1.2,
+"container":"5 L"
+},
+{
+"key":"ficus-pumila",
+"botanical":"Ficus pumila",
+"names":{
+"en":"Creeping fig",
+"es":"Ficus trepador",
+"pt":"Hera-de-parede"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":8,
+"s":4
+}
+},
+"spacing":1.8,
+"container":"5 L"
+},
+{
+"key":"mandevilla-laxa",
+"botanical":"Mandevilla laxa",
+"names":{
+"en":"Chilean jasmine",
+"es":"Jazmín de Chile",
+"pt":"Mandevila"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":5,
+"s":2
+}
+},
+"spacing":1.2,
+"container":"5 L"
+},
+{
+"key":"lathyrus-latifolius",
+"botanical":"Lathyrus latifolius",
+"names":{
+"en":"Everlasting pea",
+"es":"Guija",
+"pt":"Chícharo"
+},
+"type":"climber",
+"form":"vine",
+"size":{
+"plant":{
+"h":1,
+"s":0.3
+},
+"mature":{
+"h":2,
+"s":1
+}
+},
+"spacing":0.6,
+"container":"5 L"
+}
+]
+}

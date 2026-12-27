@@ -258,7 +258,9 @@ def placed(group, tris):
 def diggers(terrain) -> list:
     """The studies of the terrain that change its ground (a pit, a basin)."""
     from core import site_studies as studies
-    return [g for g in studies.studies_of(terrain) if studies.kind_of(g).digs]
+    return [g for g in studies.studies_of(terrain)
+            if studies.kind_of(g).digs
+            and studies.kind_of(g).digs_now(studies.data(g))]
 
 
 def dug_in(group, made=False):

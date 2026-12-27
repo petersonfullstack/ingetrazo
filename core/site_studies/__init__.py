@@ -84,9 +84,9 @@ class Made:
 class Ground:
     """The terrain a study is on, as the calculations take it."""
 
-    def __init__(self, terrain) -> None:
+    def __init__(self, terrain, scene=None) -> None:
         from core import roads
-        self.terrain = terrain
+        self.terrain, self.scene = terrain, scene
         self.key = roads.ground_key(terrain, works=True)
         self.bare = roads.ground_key(terrain)
 
@@ -153,6 +153,13 @@ class Study:
     @property
     def digs(self) -> bool:
         return type(self).dig is not Study.dig
+
+    def digs_now(self, d: dict) -> bool:
+        """Whether it changes the ground with those values."""
+        return self.digs
+
+    #: Whether it looks at the other studies of the terrain.
+    sees = False
 
     #: ``((words, extension, method), ...)``: files it writes; the method
     #: takes ``(terrain, group)`` and gives the text.
@@ -222,7 +229,10 @@ def made(terrain, group) -> Made:
              json.dumps(roads._KNOWN.get(on.key), default=str),
              json.dumps(roads._KNOWN.get(on.bare), default=str),
              [json.dumps(r.ext[roads.KEY], sort_keys=True, default=str)
-              for r in roads.roads_of(terrain)])
+              for r in roads.roads_of(terrain)],
+             kind_of(group).sees and [
+                 json.dumps(g.ext[KEY], sort_keys=True)
+                 for g in studies_of(terrain)])
     known = _MADE.get(group.uid)
     if known is None or known[0] != stamp:
         if len(_MADE) > 60:
@@ -277,8 +287,9 @@ def mesh_of(out: Made):
     return mesh
 
 
-def redraw(terrain) -> None:
-    """Every study of the terrain as it is on the ground now."""
-    for group in studies_of(terrain):
+def redraw(terrain, only=None) -> None:
+    """Every study of the terrain (or ``only`` some) as it is on the ground
+    now."""
+    for group in studies_of(terrain) if only is None else only:
         group.mesh.restore_state(mesh_of(made(
             terrain, group)).capture_state())
