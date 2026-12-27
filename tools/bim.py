@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QVector3D
+from PySide6.QtGui import QMatrix4x4, QVector3D
 from PySide6.QtWidgets import QApplication
 
-from core import bim_link, bim_make, bim_types, levels
+from core import bim_link, bim_make, bim_types, bim_walls, levels
 from core.i18n import tr
 from tools.base import Tool
 
@@ -42,10 +42,10 @@ class _Maker(Tool):
 
     def make(self, viewport, command) -> bool:
         done = viewport.window().run_bim(command)
-        if done and command.result:
+        result = getattr(command, "commands", [command])[0].result
+        if done and result:
             link = viewport.scene.bim
-            made = (command.result if isinstance(command.result, list)
-                    else [command.result])
+            made = result if isinstance(result, list) else [result]
             viewport.scene.selection.clear()
             viewport.scene.selection.update(
                 link.shown[i].group for i in made if i in link.shown)
@@ -54,6 +54,12 @@ class _Maker(Tool):
 
     def rubber_band_lines(self):
         return self._lines
+
+
+def _apart(one, other) -> float:
+    """How unlike two matrices are (None: the identity)."""
+    a, b = (np.array((m or QMatrix4x4()).data()) for m in (one, other))
+    return float(np.abs(a - b).max())
 
 
 def _ring(points) -> list:
@@ -286,51 +292,81 @@ class ByFaceTool(_Maker):
         self._last = None
 
     def _face(self, ctx):
-        """``(ring, its placement)`` of the face under the cursor, when it
-        will do."""
+        """``(face, its mesh, its blocks)`` under the cursor, when it will
+        do: the one clicked first and then the other copies of its component;
+        a loose face has none."""
         viewport = ctx.viewport
         spot = (ctx.screen.x(), ctx.screen.y())
         face, placed = viewport.pick_face_placement(*spot) or (None, None)
         if face is None:
             return None
-        owner = viewport.pick_group(*spot)
-        if owner is not None and bim_link.element_id(owner) is not None:
-            return None
-        matrix = placed.xform if placed is not None else None
-        ring = bim_make.ring_of(face, matrix)
-        return (ring, placed) if self.category in bim_make.kinds_for(
-            ring) else None
+        if placed is None:
+            blocks, mesh = [], viewport.scene.mesh
+        else:
+            mesh = placed.mesh
+            blocks = sorted(
+                (b for b in bim_walls.pieces_in(viewport.scene.groups)
+                 if b.group.mesh is mesh),
+                key=lambda b: _apart(b.matrix, placed.xform))
+            if not blocks:                # an element, already
+                return None
+        return ((face, mesh, blocks) if self.category in bim_make.kinds_for(
+            self._ring(face, blocks)) else None)
+
+    @staticmethod
+    def _ring(face, blocks):
+        return bim_make.ring_of(face, blocks[0].matrix if blocks else None)
 
     def on_hover(self, ctx) -> None:
         found = self._face(ctx)
-        self._lines = _ring([QVector3D(*p) for p in found[0].tolist()]
-                            ) if found else []
+        self._lines = []
+        if found:
+            self._lines = _ring([QVector3D(*p) for p in self._ring(
+                found[0], found[2]).tolist()])
         ctx.viewport.update()
 
+    @staticmethod
+    def _step_out(viewport) -> None:
+        """Out of the component open for editing: its other copies are to
+        get their elements too."""
+        if any(level["share"] is not None
+               for level in viewport.scene._edit_stack):
+            viewport.end_group_edit()
+            viewport.notify_scene_changed()
+
     def on_click(self, ctx) -> None:
+        self._step_out(ctx.viewport)
         found = self._face(ctx)
+        self._last = None
         if found is None:
             ctx.viewport.flash_status(self.refusal())
             return
         self._lines = []
-        self._last = found
-        self.make(ctx.viewport, bim_make.by_face(self.category, [found[0]]))
+        face, mesh, blocks = found
+        ring = self._ring(face, blocks)
+        command = bim_make.by_face(self.category, face, mesh, blocks)
+        if self.make(ctx.viewport, command):
+            self._last = command, ring, mesh, blocks
+            if len(blocks) > 1:
+                ctx.viewport.flash_status(tr(
+                    "Made in the {n} copies of the component",
+                    n=len(blocks)), 6000)
 
     def on_double_click(self, ctx) -> None:
-        """The first click made one: now the others of the same object."""
-        if self._last is None:
+        """The first click made one: that is taken back, and all those of the
+        same object are made in one step."""
+        history = ctx.viewport.history
+        if self._last is None or history.undo_stack[-1:] != [self._last[0]]:
             return
-        ring, placed = self._last
+        _command, ring, mesh, blocks = self._last
         self._last = None
-        mesh = (placed.mesh if placed is not None
-                else ctx.viewport.scene.loose_mesh)
-        matrix = placed.xform if placed is not None else None
-        rings = [bim_make.ring_of(f, matrix) for f in mesh.faces]
-        others = [r for r in rings
-                  if bim_make.kinds_for(r)[0] == bim_make.kinds_for(ring)[0]
-                  and not (len(r) == len(ring) and np.allclose(r, ring))]
-        if others:
-            self.make(ctx.viewport, bim_make.by_face(self.category, others))
+        history.undo()
+        face = next((f for f in mesh.faces if len(f.loop) == len(ring)
+                     and np.allclose(self._ring(f, blocks), ring, atol=1e-4)),
+                    None)
+        if face is not None:
+            self.make(ctx.viewport, bim_make.by_face(
+                self.category, face, mesh, blocks, every=True))
 
     def refusal(self) -> str:
         return {"wall": tr("Click a vertical face"),

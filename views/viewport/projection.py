@@ -129,7 +129,11 @@ class ProjectionMixin:
             from core.snap import face_plane_world
             fpoint, fnormal = face_plane_world(face, getattr(group, "xform", None))
             if fnormal is not None:
-                return self._ray_plane(origin, direction, fpoint, fnormal)
+                # Seen almost edge-on or not, the cursor is on it: the point
+                # is within the face. From above no click on a wall's side
+                # was heard.
+                return self._ray_plane(origin, direction, fpoint, fnormal,
+                                       allow_grazing=True)
         return None
 
     #: A ray meeting the work plane below this angle gives a point nobody

@@ -21,6 +21,7 @@ pytestmark = pytest.mark.skipif(bim_engine.find_engine() is None,
 
 POINTS = {"point": [(20, 1)], "host": [(2, 0)], "line": [(20, 0), (28, 0)],
           "chain": [(20, 0), (24, 0)], "way": [(20, 5), (22, 5)],
+          "measure": [(0, 0), (5, 0), (2, -1)],
           "path": [(20, 0), (24, 0), (24, 3)],
           "outline": [(1, 1), (3, 1), (3, 3), (1, 3)]}
 
@@ -37,6 +38,11 @@ def house():
     bim_link.close(scene)
 
 
+def _plan(scene):
+    return next(v["id"] for v in scene.bim.query("views_list")
+                if v["category"] == "floor_plan")
+
+
 def _put(house, key, points=None, **values):
     scene, history = house
     what = bim_place.PLACES[key]
@@ -46,8 +52,11 @@ def _put(house, key, points=None, **values):
         link = scene.bim
         host = next(i for i in link.shown
                     if link.row(i)["category"] == what.host)
+    if key == "note":
+        given["text"] = "A note"
+    view = _plan(scene) if what.drawn else None
     command = bim_place.place(what, points or POINTS[what.gesture], 0.0,
-                              given, host=host)
+                              given, host=host, view=view)
     assert history.execute(command), (key, history.last_rejected)
     return command.result
 
@@ -72,9 +81,14 @@ def test_each_thing_is_placed_and_undone(house, key):
     if key == "valve":
         _put(house, "pipe", [(0, 0), (4, 0)])
     before = set(scene.bim.project["elements"])
-    made = _put(house, key)
-    assert made and all(str(bim_link.number(i)) in scene.bim.project[
-        "elements"] for i in made)
+    views = len(scene.bim.query("views_list"))
+    made = _put(house, key, {"interior": [(2, 2)],
+                             "callout": [(0, 0), (3, 2)]}.get(key))
+    if key in ("callout", "interior"):    # what they make is a view
+        assert len(scene.bim.query("views_list")) > views
+    else:
+        assert made and all(str(bim_link.number(i)) in scene.bim.project[
+            "elements"] for i in made)
     history.undo()
     assert set(scene.bim.project["elements"]) == before
 

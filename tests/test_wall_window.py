@@ -220,6 +220,24 @@ def test_what_is_no_block_of_walls_says_why(stage):
         stage.viewport.scene.groups.remove(house)
 
 
+def test_from_above_a_click_on_the_side_of_a_wall_is_heard(stage):
+    """A steep view sees the side almost edge-on: no tool got the click."""
+    viewport = stage.viewport
+    camera = viewport.camera
+    was = camera.yaw, camera.pitch
+    camera.pitch = 1.3
+    camera.fit_box(QVector3D(0, -2, 0), QVector3D(8, 9, 3))
+    viewport.update()
+    QApplication.processEvents()
+    stage._activate_tool("bim_grid")
+    try:
+        for at in ((0, 0, 0), (2.5, -0.075, 1.5), (5, 0, 0)):
+            x, y = viewport._world_to_pixel(QVector3D(*at))[:2]
+            assert viewport._snap_at(x, y, Qt.NoModifier) is not None, at
+    finally:
+        camera.yaw, camera.pitch = was
+
+
 def test_a_click_splits_the_wall_under_it(stage, monkeypatch):
     from tools.base import ToolContext
     wall, _block = _groups(stage)

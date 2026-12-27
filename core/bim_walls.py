@@ -169,12 +169,13 @@ class _RetireCommand(Command):
         scene.version += 1
 
 
-def convert(blocks) -> CompoundCommand:
+def convert(blocks, instead=None) -> CompoundCommand:
     """Walls in the place of modelled blocks. ``blocks``: ``[(block, [(wall,
     type or None)], left)]`` — the :class:`core.wall_trace.Wall` taken
     from each :class:`Block`, their types (None: a masonry type of that
     thickness), and the group of what stays modelled, or None. The blocks
-    themselves go to a hidden layer: nothing that was modelled is lost."""
+    themselves go to a hidden layer, so nothing that was modelled is lost, unless
+    ``instead``, a list of commands, does something else with them."""
     made: list = []
     taken = {id(wall) for _b, walls, _l in blocks for wall, _k in walls}
 
@@ -187,7 +188,7 @@ def convert(blocks) -> CompoundCommand:
                 thick = nominal(wall.thickness)
                 kind = kind or kinds.get(thick)
                 if kind is None:
-                    kind = kinds[thick] = _type_for(link, scene, thick)
+                    kind = kinds[thick] = type_for(link, scene, thick)
                 try:
                     i = _place(link, scene, wall, kind, taken)
                 except EngineRefused as exc:
@@ -212,9 +213,12 @@ def convert(blocks) -> CompoundCommand:
                         reach=abs(thick - wall.thickness) / 2 + 1e-3)
     hidden = tr("Original model")
     groups = [b.group for b, _w, _l in blocks]
+    first = [BimCommand(work, then),
+             *(InsertGroupCommand(left) for _b, _w, left in blocks if left)]
+    if instead is not None:
+        return CompoundCommand([*first, *instead])
     return CompoundCommand([
-        BimCommand(work, then),
-        *(InsertGroupCommand(left) for _b, _w, left in blocks if left),
+        *first,
         _RetireCommand(groups),
         AssignLayerCommand(groups, hidden),
         SetLayersVisibleCommand([hidden], False)])
@@ -240,32 +244,33 @@ def _core(kind: dict) -> dict:
     return max(kind["layers"], key=lambda lay: lay["thickness"])
 
 
-def _model_type(link) -> tuple:
-    """``(the next wall's type, all of them)``, of those made of layers."""
-    first = bim_types.next_type(link, "wall")
+def _model_type(link, category: str) -> tuple:
+    """``(the next one's type, all of them)``, of those made of layers."""
+    first = bim_types.next_type(link, category)
     kinds = [k for k in (bim_types.read(link, t["id"])
-                         for t in link.types("wall")) if k["layers"]]
+                         for t in link.types(category)) if k["layers"]]
     return next((k for k in kinds if k["id"] == first), None) or min(
         kinds, key=lambda k: k["id"]), kinds
 
 
-def fitting_type(link, thickness: float) -> int | None:
+def fitting_type(link, thickness: float,
+                 category: str = "wall") -> int | None:
     """The project's type of that thickness with the core of the next
-    wall's."""
-    like, kinds = _model_type(link)
+    one's."""
+    like, kinds = _model_type(link, category)
     same = [k["id"] for k in kinds
             if _core(k)["material"] == _core(like)["material"]
             and abs(thickness_of(k) - thickness) < 5e-4]
     return like["id"] if like["id"] in same else min(same, default=None)
 
 
-def _type_for(link, scene, thickness: float) -> int:
-    """:func:`fitting_type`, else a copy of the next wall's type with its
+def type_for(link, scene, thickness: float, category: str = "wall") -> int:
+    """:func:`fitting_type`, else a copy of the next one's type with its
     finishes and another core."""
-    found = fitting_type(link, thickness)
+    found = fitting_type(link, thickness, category)
     if found is not None:
         return found
-    like, _kinds = _model_type(link)
+    like, _kinds = _model_type(link, category)
     layers = [dict(lay) for lay in like["layers"]]
     core = _core({"layers": layers})
     rest = thickness_of(like) - core["thickness"]
@@ -297,11 +302,54 @@ def _place(link, scene, wall, kind: int, taken) -> str:
     return i
 
 
-def leftover(block: Block, trace, walls):
-    """What the ``walls`` taken from a block do not cover, with the groups
-    it holds, as a group with its paint; None when that is nothing."""
-    from core.group import Group, copy_group
+def sheets_of(faces, mesh) -> list:
+    """The faces that close no solid: every one of their edges has others
+    enough without them, or none."""
+    return [f for f in faces if all(
+        (e := mesh.find_edge(a, b)) is None or len(e.faces) % 2
+        for loop in (f.loop, *f.hole_loops)
+        for a, b in zip(loop, loop[1:] + loop[:1]))]
+
+
+def pieces_in(groups) -> list:
+    """A :class:`Block` for every group with faces of its own, at any depth;
+    the elements are none."""
+    out = []
+
+    def walk(group, base, layer, paint):
+        m = group.xform if base is None else (
+            base if group.xform is None else base * group.xform)
+        layer, paint = group.layer or layer, group.material or paint
+        if group.mesh.faces and element_id(group) is None:
+            out.append(Block(group, m, layer, paint))
+        for child in group.children or ():
+            walk(child, m, layer, paint)
+    for group in groups:
+        walk(group, None, None, None)
+    return out
+
+
+def remains(block: Block, trace, walls):
+    """What the ``walls`` taken from a block do not cover of its own faces, in
+    the world, as a group; None when that is nothing."""
+    from core.group import Group
     left = _uncovered(block, trace, walls)
+    for f in sheets_of(block.group.mesh.faces, block.group.mesh):
+        # A floor drawn between the walls bounds no solid: it stays.
+        left = left or Group()
+        kept = left.mesh.add_face(
+            [p if block.matrix is None else block.matrix.map(p)
+             for p in f.vertices],
+            [[p if block.matrix is None else block.matrix.map(p) for p in h]
+             for h in f.holes])
+        kept.attrs = {**(block.paint or {}), **f.attrs}
+    return left
+
+
+def leftover(block: Block, trace, walls):
+    """:func:`remains` with the groups the block holds, as a group."""
+    from core.group import Group, copy_group
+    left = remains(block, trace, walls)
     kids = [copy_group(c) for c in block.group.children or ()]
     if left is None and not kids:
         return None

@@ -17,8 +17,26 @@ from views import ribbon_icons, theme
 from views.property_table import PropertyTable
 
 #: The icon of each category, where it is not called as it.
-ICONS = {"wallopening": "wall_opening", "foundation": "footing",
-         "cabletray": "cable-tray", "roomseparator": "room-separator"}
+ICONS = {
+    "wallopening": "wall_opening", "foundation": "footing",
+    "cabletray": "cable-tray", "roomseparator": "room-separator",
+    "pile": "rebar-pile", "lightningconductor": "lightning-conductor",
+    "areaboundary": "area-boundary", "propertyline": "property-line",
+    "level": "levels", "detailline": "detail-line",
+    "filledregion": "filled-region", "maskingregion": "masking-region",
+    "revisioncloud": "revision-cloud", "detailcomponent": "detail-component",
+    "levelmark": "level-mark-plan", "bartag": "structure-tags",
+    "sectionmark": "section", "elevationmark": "elevation",
+    "calloutmark": "callout", "cadimport": "cad-import",
+    "interiormarker": "elevation", "steelbuilding": "steel-building",
+    "bracing": "brace", "wallframing": "wall-framing",
+    "titleblock": "title-block", "tag": "tag-types", "viewmark": "section"}
+
+
+def icon_of(category: str) -> str:
+    """The icon of a category, or of a ``category:sort``."""
+    category = category.partition(":")[0]
+    return ICONS.get(category, category)
 
 
 class _Emblem(QWidget):
@@ -250,7 +268,7 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
         worn = {r["type"] for r in rows}
         kind = bim_types.read(link, rows[0]["type"])
         number = bim_link.number(ids[0])
-        self._head(ICONS.get(category, category), kind["name"] if
+        self._head(icon_of(category), kind["name"] if
                    len(worn) == 1 else tr("Several types"),
                    f"{link.names_of(category)}  ·  "
                    + (f"E{number}" if len(ids) == 1 else str(len(ids))))
@@ -268,7 +286,7 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
             self.table.show_sections([])
             return
         kind = bim_types.read(link, row["type"])
-        self._head(ICONS.get(row["category"], row["category"]), kind["name"],
+        self._head(icon_of(row["category"]), kind["name"],
                    f"{link.names_of(row['category'])}  ·  E{link.picked}")
         self._types(link, row["category"], row["type"])
         self.table.show_sections(bim_sheet.sections_of(
@@ -277,7 +295,7 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
     def _show_next(self, link, category: str) -> None:
         self._actions.hide()
         now = bim_types.next_type(link, category)
-        self._head(ICONS.get(category, category), link.name_of(category),
+        self._head(icon_of(category), link.name_of(category),
                    tr("The next one drawn"))
         self._types(link, category, now)
         kind = bim_types.read(link, now) if now else None

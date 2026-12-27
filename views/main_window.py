@@ -6625,7 +6625,13 @@ class MainWindow(QMainWindow):
                   if isinstance(g, Group) and g is not plane and is_solid(g)]
         return split_with_plane(self.viewport, plane, others or None)
 
+    #: What dimensions and writes in an open drawing, in place of the tools
+    #: of the model.
+    _IN_DRAWINGS = {"dimension": "bim_dimension", "text": "bim_note"}
+
     def _activate_tool(self, key: str) -> None:
+        if self._active_view().drawing_view is not None:
+            key = self._IN_DRAWINGS.get(key, key)
         if not self._tool_allowed(key, self._tools[key].name):
             return
         tool = self._tools[key]

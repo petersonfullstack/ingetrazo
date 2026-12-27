@@ -49,6 +49,9 @@ class Place:
     turns: bool = False
     #: Whether its command takes a type.
     typed: bool = True
+    #: Whether it is drawn in the open drawing (a plan, an elevation, a
+    #: section), whose own coordinates its points then have.
+    drawn: bool = False
 
 
 _TURN = Option("turn", "Turns", "choice", "left",
@@ -120,6 +123,23 @@ WORDS = {
                        "conductor goes down."),
     "air_terminal": ("air-terminal", "Air Terminal", "Click where each rod "
                      "goes on the roof."),
+    "dimension": ("dimension", "Dimension in the Drawing", "Click the two "
+                  "points and then where the dimension line goes."),
+    "note": ("text", "Note in the Drawing", "Click where the text goes."),
+    "detail_line": ("detail-line", "Detail Line", "Click the points of the "
+                    "line; Enter or a double click ends it."),
+    "region": ("filled-region", "Filled Region", "Draw the region corner by "
+               "corner; Enter closes it."),
+    "mask": ("masking-region", "Masking Region", "Draw what is to be hidden "
+             "corner by corner; Enter closes it."),
+    "cloud": ("revision-cloud", "Revision Cloud", "Draw round what changed "
+              "corner by corner; Enter closes it."),
+    "level_mark": ("level-mark-plan", "Level Mark", "Click the point whose "
+                   "level is written."),
+    "callout": ("callout", "Callout", "Click two opposite corners: that part "
+                "gets a view of its own, larger."),
+    "interior": ("elevation", "Interior Elevations", "Click inside a room: "
+                 "each of its sides gets an elevation."),
     "earth_electrode": ("earth-electrode", "Earth Electrode", "Click where "
                         "each rod is driven."),
 }
@@ -241,6 +261,38 @@ PLACES = {
     "air_terminal": Place("point", "air_terminal_place",
                           "component:DeviceAirTerminal", ("position",), (
                               Option("height", "Height", "length"),)),
+    # ---- In the open drawing
+    "dimension": Place("measure", "dimension_create", "dimension", ("a", "b"),
+                       (Option("kind", "Measure", "choice", "aligned", (
+                           ("aligned", "Aligned"),
+                           ("horizontal", "Horizontal"),
+                           ("vertical", "Vertical"), ("radial", "Radius"),
+                           ("diameter", "Diameter"))),), drawn=True),
+    "note": Place("point", "text_create", "text", ("position",),
+                  (Option("width", "Width on paper (mm)", "count"),),
+                  drawn=True),
+    "detail_line": Place("path", "detail_line_create", "detailline",
+                         ("curves",), (Option("style", "Line", "choice",
+                                              "thin", (
+                             ("thin", "Thin"), ("medium", "Medium"),
+                             ("wide", "Wide"), ("dashed", "Dashed"),
+                             ("center", "Center"), ("dotted", "Dotted"))),),
+                         typed=False, drawn=True),
+    "region": Place("outline", "filled_region_create", "filledregion",
+                    ("curves",), drawn=True),
+    "mask": Place("outline", "masking_region_create", "", ("curves",),
+                  drawn=True),
+    "cloud": Place("outline", "revision_cloud_create", "", ("curves",),
+                   drawn=True),
+    "level_mark": Place("point", "level_mark_create", "levelmark",
+                        ("position",), (Option(
+                            "spot", "Writes", "choice", "elevation", (
+                                ("elevation", "Elevation"),
+                                ("coordinates", "Coordinates"),
+                                ("slope", "Incline"))),), drawn=True),
+    "callout": Place("line", "callout_create", "", ("rect",), drawn=True),
+    "interior": Place("point", "interior_elevations_create", "",
+                      ("position",)),
     "earth_electrode": Place("point", "earth_electrode_place",
                              "component:DeviceEarthElectrode", ("position",),
                              (Option("length", "Length", "length"),)),
@@ -254,10 +306,10 @@ def category_of(place: Place, values: dict) -> str:
 
 
 def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
-          host: str | None = None) -> BimCommand:
+          host: str | None = None, view: int | None = None) -> BimCommand:
     """The command that makes it. ``points`` (x, y): as many as its gesture
     gives; ``values``: the fields of its line; ``host``: the element it goes
-    on."""
+    on; ``view``: the drawing it is in."""
     flat = [[round(float(x), 5), round(float(y), 5)] for x, y in points]
 
     def work(link, scene):
@@ -267,7 +319,10 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
         if given.get("circuits") is not None:
             given["circuits"] = [given["circuits"]]
         given.update(what.fixed)
-        if what.host:
+        if what.drawn:
+            given["parent" if what.command == "callout_create"
+                  else "view"] = view
+        elif what.host:
             given[what.host] = number(host)
         else:
             given["level"] = level["id"]
@@ -276,7 +331,14 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
             given["type"] = kind
         if what.category == "pipe" and "system" not in given:
             given["system"] = _system_for(link, kind)
-        if len(what.at) == 1 and what.gesture in ("path", "outline"):
+        if what.at == ("curves",):
+            ends = flat[1:] + (flat[:1] if what.gesture == "outline" else [])
+            given["curves"] = [{"kind": "line", "start": a, "end": b}
+                               for a, b in zip(flat, ends)]
+        elif what.gesture == "measure":
+            given.update(_measure(flat, given))
+        elif len(what.at) == 1 and what.gesture in ("path", "outline",
+                                                    "line"):
             given[what.at[0]] = flat
         else:
             given.update(zip(what.at, flat))
@@ -290,6 +352,25 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
             given["rotation"] = angle
         return made_by(link, link.run(what.command, **given))
     return BimCommand(work)
+
+
+def _measure(points, given: dict) -> dict:
+    """The dimension between the first two points, its line through the
+    third."""
+    a, b, at = (np.array(p) for p in points)
+    kind = given["kind"]
+    if kind in ("radial", "diameter"):
+        return {"a": points[0], "b": points[1]}
+    way = {"horizontal": np.array((1.0, 0.0)),
+           "vertical": np.array((0.0, 1.0))}.get(kind, b - a)
+    if (b - a) @ way < 0:
+        way = -way
+    way = way / (np.linalg.norm(way) or 1.0)
+    out = {"a": points[0], "b": points[1], "offset": round(float(
+        way[0] * (at - a)[1] - way[1] * (at - a)[0]), 5)}
+    if kind != "aligned":
+        out.update(kind="linear", direction=kind)
+    return out
 
 
 def _system_for(link, kind: int) -> int | None:

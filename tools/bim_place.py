@@ -6,6 +6,7 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QVector3D
+from PySide6.QtWidgets import QInputDialog
 
 from core import bim_link, bim_place, bim_types
 from core.i18n import tr
@@ -48,12 +49,18 @@ class PlaceTool(_Maker):
 
     # ---- the points -------------------------------------------------------------
     def _at(self, ctx) -> QVector3D:
+        if self.what.drawn:
+            return QVector3D(ctx.world)
         z = (self.points[0].z() if self.points
              else level_z(ctx.viewport.scene, ctx.world.z()))
         return QVector3D(ctx.world.x(), ctx.world.y(), z)
 
     def on_click(self, ctx) -> None:
         viewport, gesture = ctx.viewport, self.what.gesture
+        if self.what.drawn and viewport.drawing() is None:
+            viewport.flash_status(tr(
+                "Open a plan, an elevation or a section first"))
+            return
         if gesture == "host":
             host = self._host(ctx)
             if host is None:
@@ -75,8 +82,12 @@ class PlaceTool(_Maker):
             self._place(viewport, self.points)
             return
         self.points.append(at)
-        self.work_plane = (at, QVector3D(0, 0, 1))
-        if gesture in ("line", "chain", "way") and len(self.points) == 2:
+        if not self.what.drawn:
+            self.work_plane = (at, QVector3D(0, 0, 1))
+        if gesture == "measure" and len(self.points) == (
+                2 if self.values["kind"] in ("radial", "diameter") else 3):
+            self._place(viewport, self.points)
+        elif gesture in ("line", "chain", "way") and len(self.points) == 2:
             if self._place(viewport, self.points) and gesture == "chain":
                 self.points = [at]        # the next one goes on from there
         self._show(None)
@@ -105,10 +116,23 @@ class PlaceTool(_Maker):
 
     def _place(self, viewport, points, host=None) -> bool:
         flat = [(p.x(), p.y()) for p in points]
-        z = points[0].z()
+        z, view, values = points[0].z(), None, self.values
         self.points, self._lines = [], []
+        if self.what.drawn:
+            view = viewport.drawing_view
+            _drawing, frame, _scale = viewport.drawing()
+            flat = [tuple(float((np.array(p.toTuple()) - frame["origin"])
+                                @ frame[side]) for side in ("right", "up"))
+                    for p in points]
+        if self.key == "note":
+            text, ok = QInputDialog.getMultiLineText(
+                viewport.window(), tr("Note in the Drawing"), tr("Text"))
+            if not ok or not text.strip():
+                return False
+            values = {**values, "text": text.strip()}
         return self.make(viewport, bim_place.place(
-            self.what, flat, z, self.values, angle=self.angle, host=host))
+            self.what, flat, z, values, angle=self.angle, host=host,
+            view=view))
 
     def _host(self, ctx):
         """The wall or the pipe under the cursor."""
@@ -139,7 +163,12 @@ class PlaceTool(_Maker):
     def _show(self, hover, link=None) -> None:
         points = [*self.points, *([hover] if hover is not None else [])]
         if self.what.gesture in ("point", "host"):
-            self._lines = self._footprint(points[-1], link) if points else []
+            self._lines = (self._footprint(points[-1], link)
+                           if points and not self.what.drawn else [])
+        elif self.key == "callout" and len(points) == 2:
+            a, b = points
+            self._lines = _ring([a, QVector3D(b.x(), a.y(), a.z()), b,
+                                 QVector3D(a.x(), b.y(), b.z())])
         elif self.what.gesture == "outline" and len(points) > 2:
             self._lines = _ring(points)
         else:

@@ -1256,8 +1256,8 @@ def _with_file(data: bytes | None, use) -> bytes:
 
 
 def why(reason: str) -> str:
-    """The engine's refusal, for the user."""
-    return tr("BIM engine: {reason}", reason=reason)
+    """The engine's refusal, for the user: some are in English alone."""
+    return tr("BIM engine: {reason}", reason=tr(reason))
 
 
 def _from_source(i: str, group, matrix, but=None):

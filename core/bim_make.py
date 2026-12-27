@@ -6,10 +6,16 @@ one. Each function returns the command to execute; its ``result`` is the id of
 what it made, or a list of them."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
 from core import bim_types
-from core.bim_link import BimCommand, BimLink
+from core.bim_engine import EngineRefused
+from core.bim_link import BimCommand, BimLink, number
+from core.bim_walls import Block, convert, read, remains, type_for
+from core.history import (CompoundCommand, DeleteGroupCommand,
+                          ReplaceGroupMeshCommand, SnapshotMutation)
 from core.i18n import tr
 
 
@@ -31,11 +37,22 @@ def floor(points, z: float, category: str = "floor") -> BimCommand:
     return BimCommand(work)
 
 
+def _walled(link, scene, z: float) -> dict:
+    """The level at ``z``, or the first one under it that has walls: a click
+    on top of them is of the storey they stand on."""
+    here = link.level_at(scene, z)
+    with_walls = {row["level"] for row in link.project["elements"].values()
+                  if row["category"] == "wall"}
+    under = [lv for lv in link.levels()
+             if lv["id"] in with_walls and lv["z"] <= here["z"] + 1e-3]
+    return max(under, key=lambda lv: lv["z"], default=here)
+
+
 def floor_inside_walls(z: float, category: str = "floor") -> BimCommand:
     """A floor or a ceiling over the whole loop of walls of the level."""
     def work(link, scene):
         return link.id_of(link.run(
-            f"{category}_create", level=link.level_at(scene, z)["id"],
+            f"{category}_create", level=_walled(link, scene, z)["id"],
             type=bim_types.next_type(link, category), from_walls=True)["id"])
     return BimCommand(work)
 
@@ -62,7 +79,7 @@ def roof_over_walls(z: float, slope: float = 0.35) -> BimCommand:
     """A roof over the loop of walls of the level at ``z``, on top of the
     tallest."""
     def work(link, scene):
-        made = link.run("roof_create", level=link.level_at(scene, z)["id"],
+        made = link.run("roof_create", level=_walled(link, scene, z)["id"],
                         type=bim_types.next_type(link, "roof"),
                         from_walls=True)
         foot = np.array(made["params"]["footprint"])
@@ -117,18 +134,191 @@ def kinds_for(ring: np.ndarray) -> tuple:
     return ("roof",)
 
 
-def by_face(category: str, faces) -> BimCommand:
-    """An element behind each of ``faces`` (:func:`ring_of`): walls standing
-    behind them, their outside on the face; floors with their top on it;
-    roofs lying on it. All of them, or none."""
+#: A piece no thicker than this (metres) is a wall or a slab already.
+THIN = 0.6
+
+
+def by_face(category: str, face, mesh, blocks=(),
+            every: bool = False) -> CompoundCommand:
+    """An element in the place of ``face`` — with ``every``, of all those of
+    its kind in the same object — of the modelled ``mesh``
+    — loose, or that of ``blocks`` (:class:`core.bim_walls.Block`): every copy
+    of a component gets its own. Walls stand behind the face, their outside
+    on it; floors have their top on it; roofs lie on it. A face of a piece
+    that already is a wall or a slab takes the whole of it, with its
+    thickness and its openings. What was modelled there goes. All of them, or
+    none."""
+    piece = mesh.faces if blocks else _piece_of(mesh, face)
+    faces = [face]
+    if every:
+        matrix = blocks[0].matrix if blocks else None
+        kind = kinds_for(ring_of(face, matrix))[0]
+        faces = [f for f in piece if kinds_for(ring_of(f, matrix))[0] == kind]
+    if category == "wall":
+        found = _as_walls(face, mesh, piece, blocks, every)
+        if found is not None:
+            return found
+    todo, gone = [], []
+    for block in blocks or (None,):
+        matrix = block.matrix if block is not None else None
+        seen = []
+        for face in faces:
+            if face in seen:
+                continue
+            ring = ring_of(face, matrix)
+            thick, rest = _other_side(mesh, face, ring, matrix)
+            if rest and category != "wall":
+                ring = max((ring, ring_of(rest[0], matrix)),
+                           key=lambda r: r[:, 2].mean())
+            todo.append((ring, thick))
+            seen += [face, *(f for f in rest if f not in seen)]
+        gone = seen
+
     def work(link, scene):
         make = {"wall": _wall, "floor": _slab, "ceiling": _slab,
                 "roof": _roof}[category]
-        return [make(link, scene, ring, category) for ring in faces]
-    return BimCommand(work)
+        made = []
+        for ring, thick in todo:
+            kind = (type_for(link, scene, thick, category)
+                    if thick and category != "ceiling"
+                    else bim_types.next_type(link, category))
+            made.append(make(link, scene, ring, category, kind))
+            _join(link, made[-1], ring, category)
+        return made
+    return CompoundCommand([BimCommand(work), *_without(mesh, blocks, gone)])
 
 
-def _wall(link: BimLink, scene, ring, _category) -> str:
+def _without(mesh, blocks, gone, instead=()) -> list:
+    """The commands that take the faces ``gone`` out of what was modelled
+    (``instead`` in their place), and with its last one the object itself."""
+    if blocks and len(gone) == len(mesh.faces) and not any(
+            b.group.children for b in blocks):
+        return [DeleteGroupCommand(b.group) for b in blocks]
+
+    def take(_scene) -> None:
+        for f in gone:
+            edges = [mesh.find_edge(a, b) for loop in (f.loop, *f.hole_loops)
+                     for a, b in zip(loop, loop[1:] + loop[:1])]
+            mesh.remove_face(f)
+            for e in edges:
+                if e is not None and not e.faces and e in mesh.edges:
+                    mesh.remove_edge(e)
+        _copy_faces(instead, mesh)
+        mesh.prune_orphan_vertices()
+    return [SnapshotMutation(take, mesh)]
+
+
+def _piece_of(mesh, face) -> list:
+    """The faces that hang together with ``face`` by their edges."""
+    found, todo = {id(face): face}, [face]
+    while todo:
+        f = todo.pop()
+        for loop in (f.loop, *f.hole_loops):
+            for a, b in zip(loop, loop[1:] + loop[:1]):
+                edge = mesh.find_edge(a, b)
+                for other in edge.faces if edge is not None else ():
+                    if id(other) not in found:
+                        found[id(other)] = other
+                        todo.append(other)
+    return list(found.values())
+
+
+def _as_walls(face, mesh, piece, blocks, every) -> CompoundCommand | None:
+    """The modelled wall the ``face`` is a side of (``every``: all those of
+    its object), as a wall; None when there is none there."""
+    from core.group import Group, transformed_mesh
+    from core.mesh import Mesh
+    from core.wall_trace import NotAWall
+    loose = not blocks
+    if loose:                             # as a block of its own, for reading
+        apart = Mesh()
+        _copy_faces(piece, apart)
+        blocks = [Block(Group(apart), None, None, None)]
+    out, left = [], None
+    for k, block in enumerate(blocks):
+        try:
+            trace = read(replace(block, group=Group(block.group.mesh)))
+        except NotAWall:
+            return None
+        wall = _wall_at(trace.walls, ring_of(face, block.matrix))
+        if wall is None:
+            return None
+        walls = trace.walls if every else [wall]
+        out.append((block, [(w, None) for w in walls], None))
+        if k == 0:
+            left = remains(block, trace, walls)
+    if loose:                             # what stays modelled stays loose
+        return convert(out, _without(mesh, (), piece,
+                                     left.mesh.faces if left else ()))
+    # The object goes on being itself, with the rest: a component's copies go
+    # on sharing it.
+    if left is None:
+        rest = Mesh()
+    elif blocks[0].matrix is None:
+        rest = left.mesh
+    else:
+        rest = transformed_mesh(left.mesh, blocks[0].matrix.inverted()[0])
+    return convert(out, [
+        ReplaceGroupMeshCommand(b.group, rest) if left or b.group.children
+        else DeleteGroupCommand(b.group) for b in blocks])
+
+
+def _copy_faces(faces, mesh) -> None:
+    for f in faces:
+        made = mesh.add_face(f.vertices, f.holes)
+        if made is not None:
+            made.attrs = dict(f.attrs)
+
+
+def _wall_at(walls, ring):
+    """The traced wall that has the face ``ring`` for a side."""
+    n, middle = normal_of(ring)[:2], ring.mean(0)
+    return next((w for w in walls if abs(
+        abs(n @ (-w.along[1], w.along[0])) - 1) < 1e-3
+        and abs(abs((middle[:2] - w.a) @ n) - w.thickness / 2) < 5e-3
+        and -0.01 < (middle[:2] - w.a) @ w.along < w.length + 0.01
+        and w.base < middle[2] < w.top), None)
+
+
+def _join(link: BimLink, new: str, ring, category: str) -> None:
+    """Where a wall meets a slab or a roof the slab goes through: they do not
+    fill the same place twice."""
+    meets = ("floor", "roof") if category == "wall" else ("wall",)
+    low, high = ring.min(0) - THIN, ring.max(0) + THIN
+    for i, shown in link.shown.items():
+        if (link.row(i)["category"] not in meets or not len(shown.points)
+                or (shown.points.max(0) < low).any()
+                or (shown.points.min(0) > high).any()):
+            continue
+        try:
+            link.run("geometry_join", first=number(i), second=number(new))
+        except EngineRefused:             # they do not touch
+            pass
+
+
+def _other_side(mesh, face, ring, matrix) -> tuple:
+    """``(thickness, [the face at its back, those between them])`` of a
+    modelled piece with two equal sides; ``(None, [])`` for a face of a
+    volume."""
+    n = normal_of(ring)
+    area, middle = face.area(), ring.mean(0)
+    for other in mesh.faces:
+        if other is face or abs(other.area() - area) > 0.02 * area:
+            continue
+        back = ring_of(other, matrix)
+        gap = back.mean(0) - middle
+        deep = abs(float(gap @ n))
+        if (normal_of(back) @ n > -0.999 or not 0.02 < deep < THIN
+                or np.linalg.norm(gap - n * (gap @ n)) > 0.02):
+            continue
+        corners = {*face.loop, *other.loop}
+        return round(deep, 4), [other, *(
+            f for f in mesh.faces if f is not face and f is not other
+            and corners.issuperset(f.loop))]
+    return None, []
+
+
+def _wall(link: BimLink, scene, ring, _category, kind: int) -> str:
     """A wall whose finished outside is the vertical face ``ring``, up its
     height; one that is no upright rectangle keeps its outline."""
     n = normal_of(ring)
@@ -151,7 +341,7 @@ def _wall(link: BimLink, scene, ring, _category) -> str:
     return link.id_of(link.run(
         "wall_create", level=level["id"], start=a.round(5).tolist(),
         end=b.round(5).tolist(), location_line="FinishExterior",
-        type=bim_types.next_type(link, "wall"), profile=profile,
+        type=kind, profile=profile,
         base_offset=round(float(low) - level["z"], 5),
         top_level=top if square else None,
         height=None if top and square else round(float(high - low), 5))["id"])
@@ -162,16 +352,15 @@ def _sides(points) -> list:
     return list(zip(rows, rows[1:] + rows[:1]))
 
 
-def _slab(link: BimLink, scene, ring, category) -> str:
+def _slab(link: BimLink, scene, ring, category, kind: int) -> str:
     z = float(ring[:, 2].mean())
     level = link.level_at(scene, z)
     return link.id_of(link.run(
         f"{category}_create", level=level["id"], boundary=_points(ring[:, :2]),
-        type=bim_types.next_type(link, category),
-        offset=round(z - level["z"], 5))["id"])
+        type=kind, offset=round(z - level["z"], 5))["id"])
 
 
-def _roof(link: BimLink, scene, ring, _category) -> str:
+def _roof(link: BimLink, scene, ring, _category, kind: int) -> str:
     """A flat roof on a level face; on a sloped one, a roof with that one
     slope."""
     n = normal_of(ring)
@@ -179,8 +368,7 @@ def _roof(link: BimLink, scene, ring, _category) -> str:
     low = float(ring[:, 2].min())
     level = link.level_at(scene, low)
     made = link.run("roof_create", level=level["id"], overhang=0.0,
-                    boundary=_points(ring[:, :2]),
-                    type=bim_types.next_type(link, "roof"),
+                    boundary=_points(ring[:, :2]), type=kind,
                     offset=round(low - level["z"], 5))["id"]
     if n[2] < 0.999:
         rise = float(np.hypot(n[0], n[1]) / n[2])

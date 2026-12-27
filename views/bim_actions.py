@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from PySide6.QtGui import QAction
 
-from core import bim_link, bim_place, project_views
+from core import bim_link, bim_place, bim_types, project_views
 from core.i18n import tr
 from tools.bim import level_z
 from views import ribbon_icons
@@ -56,6 +56,16 @@ class BimActions:
         self._add("rebar_view", "rebar-view", "Reinforcement in the View",
                   "Shows or hides the bars in the open plan, elevation or "
                   "section.", self.rebar)
+        self._add("dimension_walls", "dim-segments", "Dimension the Walls",
+                  "The selected walls, or all those of the open plan, with "
+                  "their openings.", self.dimension_walls)
+        self._add("new_sheet", "sheet", "New Sheet", "", self.sheet)
+        self._add("area_plan", "area-plan", "Area Plan",
+                  "The gross area of the level, bounded by its walls.",
+                  self.area_plan)
+        self._add("room_colors", "legend", "Room Colours",
+                  "Colours the rooms of the open plan by their names, or "
+                  "takes the colours off.", self.room_colors)
         for key, (icon, name) in REPORTS.items():
             self._add(key, icon, name, "", self.report)
 
@@ -140,13 +150,59 @@ class BimActions:
             self._open(bim_link.BimCommand(lambda link, _s: link.run(
                 "bending_schedule_create")["id"]))
 
-    def rebar(self, _key: str) -> None:
-        link, view = self._link(), self._window._active_view().drawing_view
-        if link is None:
-            return
+    def _drawing(self) -> int | None:
+        """The view of the open drawing; None, and says so, without one."""
+        view = self._window._active_view().drawing_view
+        if self._link() is None:
+            return None
         if view is None:
             self._window.viewport.flash_status(
                 tr("Open a plan, an elevation or a section first"), 8000)
+        return view
+
+    def dimension_walls(self, _key: str) -> None:
+        view = self._drawing()
+        if view is None:
+            return
+        scene = self._window.viewport.scene
+        link = scene.bim
+        level = project_views.info(link, view)["params"].get("level")
+        ids = [bim_link.number(bim_link.element_id(g))
+               for g in bim_types.selected(scene, "wall")] or [
+            int(n) for n, row in link.project["elements"].items()
+            if row["category"] == "wall" and row["level"] == level]
+        if ids:
+            self._window.run_bim(bim_link.BimCommand(
+                lambda link, _s: link.run("dimension_auto", ids=ids,
+                                          segments=True, view=view)))
+
+    def sheet(self, _key: str) -> None:
+        if self._link() is not None:
+            self._open(bim_link.BimCommand(lambda link, _s: link.run(
+                "view_create", kind="sheet")["id"]))
+
+    def area_plan(self, _key: str) -> None:
+        link = self._link()
+        if link is not None:
+            level = link.level_at(self._window.viewport.scene,
+                                  self._z())["id"]
+            self._open(bim_link.BimCommand(lambda link, _s: link.run(
+                "area_plan_create", level=level, from_walls=True)["id"]))
+
+    def room_colors(self, _key: str) -> None:
+        view = self._drawing()
+        if view is None:
+            return
+        colored = self._window.viewport.scene.bim.query(
+            "room_colors_get", view=view)["room_colors"]
+        self._window.run_bim(bim_link.BimCommand(
+            lambda link, _s: link.run("room_colors_set", view=view,
+                                      remove=True) if colored
+            else link.run("room_colors_set", view=view, by="name")))
+
+    def rebar(self, _key: str) -> None:
+        link, view = self._window.viewport.scene.bim, self._drawing()
+        if view is None:
             return
         on = not project_views.info(link, view).get("rebar")
         self._window.run_bim(bim_link.BimCommand(lambda link, _s: link.run(

@@ -321,7 +321,17 @@ TABS = (
         ("Dimension", (
             ("tool:dimension", "dimension", "Dimension", BIG),
             ("tool:dimension_angular", "dim-angular", "Angular Dimension",
-             BIG))),
+             BIG),
+            ("do:dimension_walls", "dim-segments", "Dimension the Walls",
+             SMALL),
+            ("tool:bim_level_mark", "level-mark-plan", "Level Mark",
+             SMALL))),
+        ("In the drawing", (
+            ("tool:bim_detail_line", "detail-line", "Detail Line", BIG),
+            ("tool:bim_region", "filled-region", "Filled Region", SMALL),
+            ("tool:bim_mask", "masking-region", "Masking Region", SMALL),
+            ("tool:bim_cloud", "revision-cloud", "Revision Cloud",
+             SMALL))),
         ("Text", (
             ("tool:text", "text", "Text", BIG),
             ("menu:Tools>Annotations>3D Text…", "extrusion", "3D Text…",
@@ -347,6 +357,9 @@ TABS = (
              SMALL))),
         ("Sections", (
             ("tool:bim_section", "section", "Section View", BIG),
+            ("tool:bim_callout", "callout", "Callout", SMALL),
+            ("tool:bim_interior", "elevation", "Interior Elevations",
+             SMALL),
             ("tool:section", "ref-plane", "Section Plane", BIG),
             ("tool:section_box", "section_box", "Section Box", BIG),
             ("menu:Camera>Sections", "visibility", "Show", SMALL))),
@@ -366,6 +379,14 @@ TABS = (
              SMALL),
             ("menu:Camera>Navigation", "interact", "Navigation", SMALL),
             ("menu:Camera>Scenes", "render", "Scenes", SMALL))),
+        ("Tables and sheets", (
+            ("do:new_sheet", "sheet", "New Sheet", BIG),
+            ("do:area_plan", "area-plan", "Area Plan", SMALL),
+            ("do:room_colors", "legend", "Room Colours", SMALL),
+            ("do:table_walls", "schedule", "Wall Schedule", SMALL),
+            ("do:table_doors", "schedule", "Door Schedule", SMALL),
+            ("do:table_windows", "schedule", "Window Schedule", SMALL),
+            ("do:table_rooms", "schedule", "Room Schedule", SMALL))),
         ("Windows", (
             ("menu:Window>Panels", "interface", "Panels", BIG),
             ("call:classic", "interface", "Menus and toolbars", SMALL))))),
