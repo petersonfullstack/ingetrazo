@@ -582,6 +582,14 @@ ACTION_WORDS = {
 _WHOLE = ("grid_frame_create", "mep_size_apply")
 
 
+#: The actions that lay bars by the criteria of the project
+#: (:mod:`core.rebar_code`): those of the typical reinforcement, with the
+#: kinds of piece it is for.
+REBAR = {"rebar_typical": ("column", "beam"), "rebar_slabs": ("slab", "raft"),
+         "rebar_walls": (), "rebar_strips": (), "rebar_caps": (),
+         "rebar_piles": ()}
+
+
 def act(name: str, scene, z: float) -> BimCommand | str:
     """The command of an action, or why it cannot be done to what is
     selected."""
@@ -596,6 +604,15 @@ def act(name: str, scene, z: float) -> BimCommand | str:
             "elements") if what.of == ANY else ", ".join(
                 link.names_of(c) for c in what.of.split()).lower())
     ids = [number(element_id(g)) for g in groups]
+    if name in REBAR:
+        from core import rebar_code
+        level = link.level_at(scene, z)["id"]
+        try:
+            return rebar_code.typical(
+                scene, ids, REBAR[name], level) if REBAR[name] else \
+                rebar_code.others(scene, what.command, ids, level)
+        except rebar_code.Needed as why:
+            return str(why)
 
     def work(link, scene):
         given = dict(what.fixed)

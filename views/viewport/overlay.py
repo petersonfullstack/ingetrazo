@@ -158,6 +158,7 @@ class OverlayMixin:
             draw_photo(painter)
 
         self._draw_drawing(painter)
+        self._draw_failed(painter)
 
         # The camera's picture frame first: what lies outside it is
         # shaded, and everything below still draws over it.

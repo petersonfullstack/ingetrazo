@@ -9,12 +9,14 @@ import logging
 
 import numpy as np
 from PySide6.QtCore import QPointF
-from PySide6.QtGui import QImage, QPainter, QVector3D
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QVector3D
 
 log = logging.getLogger("ingetrazo.bim")
 
 #: The width of a pixel on a screen at 96 dots an inch (millimetres).
 PIXEL = 25.4 / 96
+#: What does not pass a check of the structure.
+FAILED = QColor("#d64545")
 
 
 class DrawingsMixin:
@@ -92,7 +94,32 @@ class DrawingsMixin:
             on_image.end()
             kept = self._drawing_image = (now, image)
         painter.drawImage(0, 0, kept[1])
+        if self.scene.calc_failed:
+            drawing.light(painter, metre, origin, self.scene.calc_failed,
+                          FAILED)
         self._draw_drawing_selection(painter, drawing, origin, metre)
+
+    def _draw_failed(self, painter: QPainter) -> None:
+        """The pieces that do not pass the check, boxed in red in the free
+        views; the drawings paint them themselves."""
+        failed, link = self.scene.calc_failed, self.scene.bim
+        if not failed or link is None or self.drawing_view is not None \
+                or self._export_size is not None:
+            return
+        from core.group import oriented_box_corners
+        painter.save()
+        painter.setPen(QPen(FAILED, 2))
+        for n in failed:
+            shown = link.shown.get(link.id_of(n))
+            if shown is None or shown.group.hidden:
+                continue
+            at = [self._world_to_pixel(p) for p in oriented_box_corners(
+                *self._group_obb(shown.group))]
+            for i in range(8):
+                for j in (i | 1, i | 2, i | 4):
+                    if j != i and at[i] is not None and at[j] is not None:
+                        painter.drawLine(QPointF(*at[i]), QPointF(*at[j]))
+        painter.restore()
 
     def _draw_drawing_selection(self, painter, drawing, origin,
                                 metre) -> None:

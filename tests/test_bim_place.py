@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from core import bim_engine, bim_link, bim_place, bim_types, bim_walls
+from core import (bim_engine, bim_link, bim_place, bim_types, bim_walls,
+                  calc_criteria)
 from core.history import History
 from core.scene import Scene
 from views import engine_report
@@ -125,6 +126,10 @@ def test_a_frame_on_grids_with_its_footings_bars_and_marks(house):
     columns = _do(house, "columns_at_grids")
     assert len(columns) == 6 and len(_do(house, "beams_on_grids")) == 7
     assert len(_do(house, "footings_under")) == 6
+    # Bars come by the criteria of the project: none before them.
+    scene, history = house
+    assert isinstance(bim_place.act("rebar_typical", scene, 0.0), str)
+    history.execute(calc_criteria.keep(scene, calc_criteria.Criteria()))
     assert len(_do(house, "rebar_typical")) > 12
     _do(house, "number_marks")
     assert {link.row(i)["mark"][:1] for i in columns} == {"P"} or {

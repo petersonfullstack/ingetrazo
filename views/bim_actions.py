@@ -7,7 +7,7 @@ from __future__ import annotations
 from PySide6.QtGui import QAction
 
 from core import (bim_blocks, bim_link, bim_phases, bim_place, bim_types,
-                  project_views)
+                  calc_criteria, project_views)
 from core.i18n import tr
 from tools.bim import level_z
 from views import ribbon_icons
@@ -86,6 +86,18 @@ DRAWN = {
                       "hidden in the open drawing, back.")}
 
 
+#: The windows of the Calculation tab.
+CALC = {
+    "criteria": ("settings", "Project Criteria", "Concrete, steel, bars of "
+                 "the work, cover, coefficients, soil and prices of the "
+                 "structure."),
+    "check_rebar": ("macro-check", "Check Reinforcement", "The bars drawn "
+                    "against the rules of NBR 6118: what does not pass, by "
+                    "how much and by which clause."),
+    "rebar_bars": ("rebar-view", "Bars of the Piece", "The bars of the "
+                   "selected piece: which, how many, how far apart.")}
+
+
 class BimActions:
     def __init__(self, window) -> None:
         self._window = window
@@ -117,6 +129,8 @@ class BimActions:
                   "how.", self.phases)
         for key, (icon, name, about) in WINDOWS.items():
             self._add(key, icon, name, about, self.open_window)
+        for key, (icon, name, about) in CALC.items():
+            self._add(key, icon, name, about, self.calculation)
         self._add("curtain", "curtain-grid", "Curtain Wall",
                   "The selected walls, or the next ones drawn, of glass "
                   "panels between bars.", self.curtain)
@@ -163,14 +177,32 @@ class BimActions:
         link, viewport = self._link(), self._window.viewport
         if link is None:
             return
+        if key in bim_place.REBAR and not calc_criteria.confirmed(
+                viewport.scene):
+            # The bars are laid by the criteria: they come first.
+            viewport.flash_status(tr("Confirm the project's criteria first"),
+                                  8000)
+            self.calculation("criteria")
+            return
         command = bim_place.act(key, viewport.scene, self._z())
         if isinstance(command, str):
             viewport.flash_status(command, 8000)
         elif self._window.run_bim(command):
-            viewport.flash_status(
-                tr("Made: {n}", n=len(command.result)) if command.result
-                else tr("Done") if command._stepped
-                else tr("There was nothing to do"), 6000)
+            texts = [tr("Made: {n}", n=len(command.result)) if command.result
+                     else tr("Done") if command._stepped
+                     else tr("There was nothing to do")]
+            left = getattr(command, "left", list)()
+            texts += [tr("Left without bars: {what}", what="; ".join(
+                left[:3]) + ("…" if len(left) > 3 else ""))] if left else []
+            viewport.flash_status("  ·  ".join(texts), 12000 if left
+                                  else 6000)
+
+    def calculation(self, key: str) -> None:
+        if self._link() is not None:
+            from views import calc_dialogs
+            {"criteria": calc_dialogs.CriteriaDialog,
+             "check_rebar": calc_dialogs.CheckDialog,
+             "rebar_bars": calc_dialogs.BarsDialog}[key](self._window).show()
 
     def phases(self, _key: str) -> None:
         if self._link() is not None:

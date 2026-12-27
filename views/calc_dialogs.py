@@ -1,0 +1,663 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The windows of the Calculation tab: the criteria of the project, the bars
+checked against the code, and the bars of one piece."""
+from __future__ import annotations
+
+import json
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (QHBoxLayout, QHeaderView, QLabel, QSplitter,
+                               QTableWidget, QTableWidgetItem, QVBoxLayout,
+                               QWidget)
+
+from core import calc_criteria, calc_store, rebar_check, rebar_code
+from core import nbr6118 as code
+from core.bim_bars import bar_sets
+from core.bim_members import GROUP
+from core.calc_checks import FAIL, FORCE, PASS, RESULTS, UNVERIFIED
+from core.i18n import tr
+from core.units import localized
+from views.engine_dialog import EngineDialog
+
+#: The colour each result is written in.
+COLORS = {FAIL: "#d64545", FORCE: "#c98a1b", UNVERIFIED: "#7d8794",
+          PASS: "#2e9d62"}
+CLASSES = {1: "I · rural or underwater", 2: "II · urban",
+           3: "III · by the sea or industrial",
+           4: "IV · splashed by the tide or industrial, harsh"}
+ROCKS = {"basalt": "Basalt or diabase", "granite": "Granite or gneiss",
+         "limestone": "Limestone", "sandstone": "Sandstone"}
+PILES = {"auger": "Continuous flight auger", "bored_dry": "Bored, dry",
+         "bored_fluid": "Bored in slurry", "strauss": "Strauss",
+         "franki": "Franki", "caisson": "Caisson", "root": "Root pile",
+         "micro": "Micropile", "hollow_auger": "Segmented hollow auger"}
+LAYOUTS = {"Longitudinal": "Main bars", "Stirrups": "Stirrups",
+           "Ties": "Ties", "Sides": "Skin bars",
+           "SlabStraight": "Mesh of the slab", "SlabTrim": "Bars round holes"}
+FACES = {"Top": "Top bars", "Bottom": "Bottom bars",
+         "Perimeter": "Main bars"}
+
+
+def number_text(value: float, places: int = 2) -> str:
+    return localized(f"{value:.{places}f}")
+
+
+def bar_text(steel: str, diameter: float) -> str:
+    size = f"{diameter * 1000:.1f}".rstrip("0").rstrip(".")
+    return f"ø {localized(size)} mm {steel}".strip()
+
+
+class CalcDialog(EngineDialog):
+    """A window that also reads what the document keeps of the design."""
+
+    def _now(self) -> tuple | None:
+        now = super()._now()
+        return now and (*now, json.dumps(
+            self._scene.plugin_data.get(calc_store.KEY), sort_keys=True))
+
+    def apply(self, command) -> bool:
+        """``command`` done as one step to undo."""
+        self.wrong.clear()
+        if self._window.viewport.scene is not self._scene:
+            self.wrong.setText(tr("This window is of another project: bring "
+                                  "it to the front first"))
+            return False
+        done = self._window.run_bim(command)
+        if not done:
+            history = self._window.viewport.history
+            self.wrong.setText(history.last_rejected or history.last_error)
+        self.later()
+        return done
+
+
+# ---- the criteria -----------------------------------------------------------------
+
+class CriteriaDialog(CalcDialog):
+    def __init__(self, window) -> None:
+        #: What is changed before it is confirmed.
+        self._draft: calc_criteria.Criteria | None = None
+        self._notes: list = []
+        super().__init__(window, tr("Project Criteria"), (1060, 780), [
+            (tr("Concrete"), "concrete"), (tr("Steel and bars"), "bars"),
+            (tr("Cover"), "cover"), (tr("Coefficients"), "coefficients"),
+            (tr("Foundation soil"), "soil"), (tr("Prices"), "prices")])
+
+    def read(self) -> None:
+        kept = calc_criteria.of(self._scene)
+        if kept is not None:
+            self._draft = None
+        self.criteria = calc_criteria.pruned(
+            kept or self._draft or calc_criteria.Criteria(),
+            self.link.project["elements"])
+
+    def refresh(self) -> None:
+        super().refresh()
+        if self._notes and not self.wrong.text():
+            self.wrong.setText("  ·  ".join(self._notes))
+
+    def change(self, **change) -> None:
+        """A field changed: kept at once, or in the draft until the criteria
+        are confirmed; what the code does not allow is told and not taken."""
+        try:
+            new, self._notes = calc_criteria.changed(self.criteria, **change)
+        except calc_criteria.Refused as why:
+            self._notes = []
+            self.wrong.setText(str(why))
+            self.later()
+            return
+        self.wrong.clear()
+        if calc_criteria.confirmed(self._scene):
+            self.apply(rebar_code.change(self._scene, new))
+        else:
+            self._draft = new
+            self.later()
+
+    def head(self, box) -> None:
+        """Said until they are confirmed: nothing uses them yet."""
+        if calc_criteria.confirmed(self._scene):
+            return
+        text = QLabel(tr("These are only proposed. Look them over: nothing "
+                         "uses them until you confirm them."))
+        text.setWordWrap(True)
+        use = self.button(tr("Use these criteria"), self.confirm)
+        use.setObjectName("main")
+        row = QHBoxLayout()
+        row.addWidget(text, 1)
+        row.addWidget(use)
+        box.addLayout(row)
+
+    def confirm(self) -> None:
+        self.apply(rebar_code.change(self._scene, self.criteria))
+
+    # ---- pages --------------------------------------------------------------------
+    def concrete(self, box) -> None:
+        c = self.criteria
+        self.head(box)
+        table = self.grid(box, [
+            tr("Piece"), tr("Concrete"), tr("Least"), "fcd (MPa)",
+            "fctd (MPa)", "Eci (GPa)", "Ecs (GPa)"])
+        for group, name in calc_criteria.GROUPS.items():
+            made = c.concrete(group)
+            self.line(
+                table, tr(name), self.choice(
+                    c.grade(group), [(g, f"C{g}") for g in code.GRADES],
+                    lambda g, group=group: self.change(grade={group: g}),
+                    f"{tr(name)} · {tr('Concrete')}"),
+                f"C{code.LEAST_GRADE[c.exposure(group)]}",
+                number_text(made.fcd / code.MPA), number_text(
+                    made.fctd / code.MPA), number_text(
+                        made.eci / code.MPA / 1000, 1),
+                number_text(made.ecs / code.MPA / 1000, 1))
+        table.setMinimumHeight(196)
+        rows = self.grid(box, [tr("Criterion"), tr("Value"), tr("Whose")],
+                         (0, 2))
+        yours = tr("Your choice")
+        self.line(rows, tr("Aggressiveness of the environment"), self.choice(
+            c["exposure"], [(k, tr(v)) for k, v in CLASSES.items()],
+            lambda k: self.change(exposure=k),
+            tr("Aggressiveness of the environment")),
+            f"{yours} · NBR 6118, {tr('Table')} 6.1")
+        self.line(rows, tr("Water to cement, at most"), number_text(
+            code.MOST_WATER[c["exposure"]]),
+            f"NBR 6118, {tr('Table')} 7.1")
+        self.line(rows, tr("Dry rooms take the milder class"), self.check(
+            c["dry_inside"], lambda on: self.change(dry_inside=on), "",
+            tr("Dry rooms take the milder class")),
+            f"{yours} · NBR 6118, {tr('Table')} 6.1, 1")
+        self.line(rows, tr("Rock of the aggregate"), self.choice(
+            c["rock"], [(k, tr(v)) for k, v in ROCKS.items()],
+            lambda k: self.change(rock=k), tr("Rock of the aggregate")),
+            f"{yours} · NBR 6118, 8.2.8")
+        self.line(rows, tr("Largest gravel"), self.choice(
+            c["aggregate"], [(a, localized(f"{a * 1000:g} mm"))
+                             for a in code.AGGREGATES],
+            lambda a: self.change(aggregate=a), tr("Largest gravel")),
+            f"{yours} · NBR 6118, 7.4.7.6")
+        self.line(rows, tr("Hard to cast well (by hand, crowded with bars)"),
+                  self.check(c["badly_cast"], lambda on: self.change(
+                      badly_cast=on), "", tr(
+                          "Hard to cast well (by hand, crowded with bars)")),
+                  f"{yours} · NBR 6118, 12.4.1 (γc × 1,1)")
+
+    def bars(self, box) -> None:
+        c = self.criteria
+        self.head(box)
+        self.hint(box, tr("Tick the bars the work uses, in millimetres: the "
+                          "program only chooses among them. With * they are "
+                          "of CA-60, the others of CA-50."))
+        known = [("CA-60", d) for d in code.DIAMETERS["CA-60"]] + [
+            ("CA-50", d) for d in code.DIAMETERS["CA-50"]
+            if d <= code.MOST_LAPPED]
+        table = self.grid(box, [tr("Use"), *(
+            localized(f"{d * 1000:g}") + ("*" if s == "CA-60" else "")
+            for s, d in known)])
+        for use, (_group, name) in calc_criteria.USES.items():
+            there = [tuple(b) for b in c["bars"][use]]
+
+            def tick(on, bar, use=use, there=there) -> None:
+                self.change(bars={use: [list(b) for b in there if b != bar]
+                                  + ([list(bar)] if on else [])})
+            self.line(table, tr(name), *(self.check(
+                bar in there, lambda on, bar=bar, tick=tick: tick(on, bar),
+                "", f"{tr(name)} · {bar_text(*bar)}") for bar in known))
+        table.setMinimumHeight(320)
+        rows = self.grid(box, [tr("Criterion"), tr("Value"), tr("Whose")],
+                         (0, 2))
+        yours = tr("Your choice")
+        self.line(rows, tr("Hooks of the stirrups"), self.choice(
+            c["hook"], [(135, "135°"), (90, "90°")],
+            lambda a: self.change(hook=a), tr("Hooks of the stirrups")),
+            f"{yours} · NBR 6118, 9.4.6.1")
+        self.line(rows, tr("Length of the bars bought"), self.number(
+            c["stock"], lambda v: self.change(stock=v), 6.0, 15.0, " m", 2,
+            tr("Length of the bars bought")), yours)
+        self.line(rows, tr("Steel lost in cutting"), self.number(
+            c["waste"] * 100, lambda v: self.change(waste=v / 100), 0.0,
+            30.0, " %", 1, tr("Steel lost in cutting")), yours)
+        self.line(rows, tr("Structural steel"), self.choice(
+            c["steel"], [(k, f"{k} · fy {fy} MPa") for k, (fy, _fu)
+                         in calc_criteria.STEELS.items()],
+            lambda k: self.change(steel=k), tr("Structural steel")),
+            f"{yours} · NBR 8800")
+
+    def cover(self, box) -> None:
+        c = self.criteria
+        self.head(box)
+        table = self.grid(box, [tr("Piece"), tr("Of the code"),
+                                tr("At least, by you"), tr("Used"),
+                                tr("Whose")], (0, 4))
+        for group, name in calc_criteria.GROUPS.items():
+            asked = c["cover"].get(group) or 0.0
+            self.line(
+                table, tr(name), number_text(c.least_cover(group) * 100, 1)
+                + " cm", self.number(asked * 100, lambda v, group=group:
+                                     self.change(cover={group: v / 100}),
+                                     0.0, 15.0, " cm", 1, tr(name),
+                                     tr("of the code")),
+                number_text(c.cover(group) * 100, 1) + " cm",
+                f"NBR 6118, {tr('Table')} 7.2")
+        self.line(table, tr("Columns in the soil, by the footing"),
+                  number_text(code.cover("column_soil", c["exposure"], 25)
+                              * 100, 1) + " cm", "—", number_text(
+                      code.cover("column_soil", c["exposure"], 25) * 100, 1)
+                  + " cm", f"NBR 6118, {tr('Table')} 7.2, d")
+        for key, text, where in (
+                ("reduced_cover", tr("5 mm less where the concrete is better "
+                                     "than the least one"), "7.4.7.6"),
+                ("screed", tr("Slabs under a screed: 1.5 cm on top"),
+                 "7.4.7.5")):
+            box.addWidget(self.row(self.check(
+                c[key], lambda on, key=key: self.change(**{key: on}),
+                f"{text} (NBR 6118, {where})"), None))
+        self.hint(box, tr("The bars whose cover was the one of the code "
+                          "follow what is changed here."))
+
+    def coefficients(self, box) -> None:
+        c = self.criteria
+        self.head(box)
+        table = self.grid(box, [tr("Coefficient"), tr("Value"), tr("Whose")],
+                          (0, 2))
+        given = "NBR 6118, "
+        for text, value, where in (
+                (tr("Concrete, γc"), number_text(c.gamma()),
+                 given + "12.4.1"),
+                (tr("Steel of the bars, γs"), number_text(code.GAMMA_S),
+                 given + "12.4.1"),
+                (tr("Permanent loads, γg"),
+                 f"{number_text(1.4, 1)} / {number_text(1.0, 1)}",
+                 given + f"{tr('Table')} 11.1"),
+                (tr("Loads of use and wind, γq"), number_text(1.4, 1),
+                 given + f"{tr('Table')} 11.1"),
+                (tr("Concrete over C40, ηc"), " · ".join(
+                    f"C{g} {number_text(code.Concrete(g).eta)}"
+                    for g in (45, 50)), given + "8.2.10.1")):
+            self.line(table, text, value, where)
+        yours = tr("Your choice")
+        self.line(table, tr("Stiffness of the beams in torsion"), self.choice(
+            c["torsion"], [(.15, "15 %"), (0.0, "0 %")],
+            lambda v: self.change(torsion=v),
+            tr("Stiffness of the beams in torsion")),
+            f"{yours} · {given}14.6.6.2")
+        self.line(table, tr("How much of the strength to use"), self.number(
+            c["target"] * 100, lambda v: self.change(target=v / 100), 70.0,
+            100.0, " %", 0, tr("How much of the strength to use")), yours)
+        self.line(table, tr("Lean concrete under the foundations"),
+                  self.number(c["blinding"] * 100, lambda v: self.change(
+                      blinding=v / 100), 5.0, 20.0, " cm", 0, tr(
+                          "Lean concrete under the foundations")),
+                  f"{yours} · NBR 6122, 7.7.3")
+        self.hint(box, tr("Piles cast in the ground and caissons have "
+                          "coefficients of their own (NBR 6122, Table 4):"))
+        piles = self.grid(box, [tr("Pile"), tr("Concrete"), "γc"])
+        for kind, both in code.PILES.items():
+            of = both[c["exposure"] > 2]
+            self.line(piles, tr(PILES[kind]), *(
+                (f"C{of[0]}", number_text(of[1], 1)) if of else (
+                    tr("not in this class"), "—")))
+
+    def soil(self, box) -> None:
+        known = calc_criteria.soil(self._scene)
+        self.hint(box, tr("From the report of the soundings, by its engineer. "
+                          "The program never supposes them: without them the "
+                          "foundations stay not verified."))
+        table = self.grid(box, [tr("Foundation soil"), tr("Value"), tr("What it is")],
+                          (0, 2))
+        for key, text, unit, most, what in (
+                ("pressure", tr("Admissible pressure"), " kN/m²", 5000.0,
+                 tr("what the soil takes under the footings")),
+                ("depth", tr("Depth of the bearing level"), " m", 50.0,
+                 tr("from the ground down to the bottom of the footings")),
+                ("spring", tr("Coefficient of the ground"), " kN/m³", 1e6,
+                 tr("vertical spring, for rafts and beams on the ground"))):
+            self.line(table, text, self.number(
+                known.get(key, 0.0), lambda v, key=key: self.apply(
+                    calc_criteria.keep_values(self._scene, "soil",
+                                              **{key: v})),
+                0.0, most, unit, 2 if key == "depth" else 0, text,
+                tr("not given")), what)
+        box.addStretch(1)
+
+    def prices(self, box) -> None:
+        known = calc_criteria.prices(self._scene)
+        self.hint(box, tr("Your prices, to compare solutions in money. "
+                          "Without them the program compares in kilos and "
+                          "hours."))
+        table = self.grid(box, [tr("Item"), tr("Price")])
+        for key, text, unit in (
+                ("steel", tr("Steel, cut and bent"), " /kg"),
+                ("concrete", tr("Concrete, in place"), " /m³"),
+                ("formwork", tr("Formwork"), " /m²"),
+                ("labour", tr("Steel fixer"), " /h")):
+            self.line(table, text, self.number(
+                known.get(key, 0.0), lambda v, key=key: self.apply(
+                    calc_criteria.keep_values(self._scene, "prices",
+                                              **{key: v})),
+                0.0, 1e5, unit, 2, text, tr("not given")))
+        box.addStretch(1)
+
+
+# ---- the check -------------------------------------------------------------------
+
+class CheckDialog(CalcDialog):
+    """Every piece on the left, the worst first; on the right what was
+    verified of the one picked, here or in the model."""
+
+    def __init__(self, window) -> None:
+        self.criteria = calc_criteria.of(window.viewport.scene)
+        self._reports: list = []
+        self._for = None
+        #: What was found of each piece, for those that do not change.
+        self._kept: dict = {}
+        self._picked: int | None = None
+        self._chosen: tuple = ()
+        self._only = None
+        super().__init__(window, tr("Check Reinforcement"), (1300, 700))
+        self.finished.connect(self._unmark)
+
+    # ---- what is shown ---------------------------------------------------------------
+    def read(self) -> None:
+        self.criteria = calc_criteria.of(self._scene)
+        state = (self.link.project["revision"], self.link.phase, json.dumps(
+            self._scene.plugin_data.get(calc_store.KEY), sort_keys=True))
+        if state != self._for:
+            self._for = state
+            self._reports = [] if self.criteria is None else \
+                rebar_check.check(self.link, self.criteria, self._kept)
+            self._mark()
+        there = {r.piece for r in self._reports}
+        chosen = tuple(n for n in self.selected() if n in there)
+        if chosen != self._chosen:
+            self._chosen = chosen
+            if len(chosen) == 1:
+                self._picked = chosen[0]
+                if self._only and self._report().result != self._only:
+                    self._only = None
+        if self._picked not in there:
+            self._picked = self._reports[0].piece if self._reports else None
+
+    def _report(self):
+        return next((r for r in self._reports if r.piece == self._picked),
+                    None)
+
+    def _mark(self) -> None:
+        """The pieces that do not pass, in red in the model and in the
+        plans."""
+        self._scene.calc_failed = frozenset(
+            r.piece for r in self._reports if r.result == FAIL)
+        for view in self._window.shown_viewports():
+            view.update()
+
+    def _unmark(self) -> None:
+        self._scene.calc_failed = frozenset()
+        for view in self._window.shown_viewports():
+            view.update()
+
+    def fill(self, box) -> None:
+        if self.criteria is None:
+            self.hint(box, tr("Confirm the project's criteria first: the "
+                              "check needs the concrete and the exposure."))
+            box.addWidget(self.row(self.button(
+                tr("Project Criteria"), lambda: CriteriaDialog(
+                    self._window).show()), None))
+            box.addStretch(1)
+            return
+        box.addWidget(self._summary())
+        if not self._reports:
+            self.hint(box, tr("There are no concrete pieces in the project."))
+            box.addStretch(1)
+            return
+        halves = QSplitter()
+        halves.setChildrenCollapsible(False)
+        left, right = QWidget(), QWidget()
+        side = QVBoxLayout(left)
+        side.setContentsMargins(0, 0, 6, 0)
+        side.addWidget(self._pieces())
+        self._one(QVBoxLayout(right))
+        right.layout().setContentsMargins(6, 0, 0, 0)
+        halves.addWidget(left)
+        halves.addWidget(right)
+        halves.setStretchFactor(1, 1)
+        halves.setSizes([330, 930])
+        box.addWidget(halves, 1)
+
+    def _summary(self) -> QWidget:
+        count = {r: sum(x.result == r for x in self._reports)
+                 for r in RESULTS}
+        parts = [self.choice(self._only, [
+            (None, tr("All the pieces") + f" ({len(self._reports)})"), *(
+                (r, f"{tr(RESULTS[r])} ({count[r]})") for r in RESULTS)],
+            self._filter, tr("Show")), None]
+        mending = [r for r in self._reports if any(
+            c.result == FAIL and c.fix for c in r.checks)]
+        parts.append(self.button(
+            tr("Put right all that can be ({n})", n=len(mending)),
+            lambda: self._mend(mending), tr(
+                "Cover, laps, anchorage, hooks and stirrups, where there is "
+                "a single way to; one step to undo."), bool(mending)))
+        return self.row(*parts)
+
+    def _filter(self, only) -> None:
+        self._only = only
+        self.refresh()
+
+    def _pieces(self) -> QTableWidget:
+        shown = [r for r in self._reports
+                 if self._only in (None, r.result)]
+        table = QTableWidget(len(shown), 2)
+        table.setHorizontalHeaderLabels([tr("Piece"), tr("Result")])
+        table.verticalHeader().hide()
+        table.setShowGrid(False)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.setSelectionMode(QTableWidget.SingleSelection)
+        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        table.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeToContents)
+        for k, r in enumerate(shown):
+            bad = r.count(FAIL)
+            table.setItem(k, 0, QTableWidgetItem(r.name))
+            item = QTableWidgetItem(tr(RESULTS[r.result]) + (
+                f" ({bad})" if bad else ""))
+            item.setForeground(QColor(COLORS[r.result]))
+            table.setItem(k, 1, item)
+            if r.piece == self._picked:
+                table.selectRow(k)
+                table.scrollToItem(item)
+        table.itemSelectionChanged.connect(lambda: self._pick(
+            shown[table.currentRow()].piece))
+        return table
+
+    def _pick(self, piece: int) -> None:
+        """The piece picked in the list, selected and looked at in the
+        model too."""
+        if piece == self._picked:
+            return
+        self._picked = piece
+        link, viewport = self.link, self._window.viewport
+        i = link.id_of(piece)
+        if viewport.scene is self._scene and i in link.shown:
+            self._chosen = (piece,)
+            self._scene.selection.clear()
+            self._scene.selection.add(link.shown[i].group)
+            viewport.notify_scene_changed()
+            self._window._on_zoom_selection()
+        self.later()
+
+    def _one(self, box) -> None:
+        report = self._report()
+        if report is None:
+            return
+        title = QLabel(f"<b>{report.name}</b>")
+        fixes = list(dict.fromkeys(c.fix for c in report.checks
+                                   if c.result == FAIL and c.fix))
+        row = [title, None]
+        row += [self.button(tr(rebar_code.FIXES[k]), lambda k=k: self.apply(
+            rebar_code.fix(self.criteria, {report.piece: (k,)})),
+            tr("Puts the bars of this piece right")) for k in fixes]
+        row.append(self.button(tr("Bars of the piece…"), lambda: BarsDialog(
+            self._window, report.piece).show()))
+        box.addWidget(self.row(*row))
+        checks = report.ordered()
+        table = QTableWidget(len(checks), 6)
+        table.setHorizontalHeaderLabels([
+            tr("Result"), tr("Verified"), tr("Value"), tr("Limit"),
+            "NBR 6118", tr("Note")])
+        table.verticalHeader().hide()
+        table.setShowGrid(False)
+        table.setWordWrap(True)
+        table.verticalHeader().setMinimumSectionSize(28)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        head = table.horizontalHeader()
+        head.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        for c in (0, 2, 3, 4):
+            head.setSectionResizeMode(c, QHeaderView.ResizeToContents)
+        for c in (1, 5):                  # the room there is, by halves
+            head.setSectionResizeMode(c, QHeaderView.Stretch)
+        for k, c in enumerate(checks):
+            clause = c.clause.replace("Table", tr("Table")) or tr(
+                "of the program")
+            for col, text in enumerate((
+                    tr(RESULTS[c.result]), c.title(), c.shown(c.value),
+                    c.limit_text(), clause, c.note)):
+                item = QTableWidgetItem(text)
+                item.setToolTip(text)
+                if col == 0:
+                    item.setForeground(QColor(COLORS[c.result]))
+                table.setItem(k, col, item)
+        table.resizeRowsToContents()
+        box.addWidget(table, 1)
+
+    def _mend(self, reports) -> None:
+        self.apply(rebar_code.fix(self.criteria, {
+            r.piece: {c.fix for c in r.checks if c.result == FAIL and c.fix}
+            for r in reports}))
+
+
+# ---- the bars of a piece --------------------------------------------------------------
+
+class BarsDialog(CalcDialog):
+    """The sets of bars of one piece, changed by hand: the lengths that were
+    the code's follow the bar."""
+
+    def __init__(self, window, piece: int | None = None) -> None:
+        self._piece = piece
+        super().__init__(window, tr("Bars of the Piece"), (980, 420))
+
+    def read(self) -> None:
+        self.criteria = calc_criteria.of(self._scene)
+        rows = self.link.project["elements"]
+        one = [n for n in self.selected() if str(n) in rows]
+        if len(one) == 1:
+            self._piece = one[0]
+        if str(self._piece) not in rows:
+            self._piece = None
+
+    def fill(self, box) -> None:
+        if self.criteria is None:
+            self.hint(box, tr("Confirm the project's criteria first: the "
+                              "lengths of the bars come from them."))
+            box.addWidget(self.row(self.button(
+                tr("Project Criteria"), lambda: CriteriaDialog(
+                    self._window).show()), None))
+            box.addStretch(1)
+            return
+        if self._piece is None:
+            self.hint(box, tr("Select a piece in the model."))
+            box.addStretch(1)
+            return
+        row = self.link.project["elements"][str(self._piece)]
+        kind = next(t["name"] for t in self.link.project["types"]
+                    if t["id"] == row["type"])
+        box.addWidget(QLabel(f"<b>{row['mark'] or kind} [{self._piece}]</b>"))
+        group = GROUP.get(row["category"])
+        if group in calc_criteria.GROUPS:
+            box.addWidget(self._own(group))
+        sets = bar_sets(self.link, [self._piece])
+        if not sets:
+            self.hint(box, tr("It has no bars yet: Structure › "
+                              "Reinforcement puts the typical ones."))
+            box.addStretch(1)
+            return
+        table = self.grid(box, [
+            tr("Bars"), tr("Bar"), tr("How many"), tr("Every"), tr("Cover"),
+            tr("Lap"), tr("Pieces"), tr("Weight"), ""])
+        for s in sets:
+            self._set(table, s)
+        total = sum(s.weight for s in sets)
+        self.hint(box, tr("{weight} kg of steel in the piece",
+                          weight=number_text(total, 1)))
+
+    def _own(self, group: str) -> QWidget:
+        """The concrete, the exposure and the cover of this piece alone."""
+        c, piece = self.criteria, self._piece
+        own = c.own(piece)
+
+        def put(**what) -> None:
+            try:
+                new = calc_criteria.with_piece(c, group, piece, **what)
+            except calc_criteria.Refused as why:
+                self.wrong.setText(str(why))
+                self.later()
+                return
+            self.apply(rebar_code.change(self._scene, new))
+        return self.row(
+            tr("Concrete"), self.choice(own.get("grade"), [
+                (None, tr("of the project (C{grade})",
+                          grade=c["grade"][group])),
+                *((g, f"C{g}") for g in code.GRADES)],
+                lambda g: put(grade=g), tr("Concrete")),
+            tr("Aggressiveness"), self.choice(own.get("exposure"), [
+                (None, tr("of the project ({k})", k=calc_criteria.class_name(
+                    c["exposure"]))),
+                *((k, calc_criteria.class_name(k)) for k in code.CLASSES)],
+                lambda k: put(exposure=k), tr("Aggressiveness")),
+            tr("Cover, at least"), self.number(
+                (own.get("cover") or 0.0) * 100, lambda v: put(
+                    cover=v / 100 or None), 0.0, 15.0, " cm", 1,
+                tr("Cover, at least"), tr("of the code")), None)
+
+    def _set(self, table, s) -> None:
+        kind = rebar_check.layout_of(s)
+        if not kind:
+            return
+        layout = s.set["layout"][kind]
+        name = tr(FACES[layout["face"]] if kind == "Longitudinal"
+                  else LAYOUTS.get(kind, "Bars"))
+        if kind == "SlabStraight":
+            name = tr("Top bars" if layout["top"] else "Bottom bars") + (
+                f" · {layout['angle_deg']:.0f}°")
+        now = (s.grade or "?", s.diameter)
+        known = sorted({now} | {(g, d) for g, all_ in code.DIAMETERS.items()
+                                if g != "CA-25" for d in all_},
+                       key=lambda b: (b[1], b[0]))
+        many = every = "—"
+        if s.set.get("faces"):
+            many = " · ".join(str(f["count"]) for f in s.set["faces"])
+        elif layout.get("count"):
+            many = self.number(
+                layout["count"], lambda v: self.apply(rebar_code.set_layout(
+                    self.criteria, s, count=int(v))), 1, 200, "", 0,
+                tr("How many"))
+        if layout.get("spacing"):
+            every = self.number(
+                layout["spacing"] * 100, lambda v: self.apply(
+                    rebar_code.set_layout(self.criteria, s, spacing=v / 100)),
+                2.0, 100.0, " cm", 1, tr("Every"))
+        splice = s.set.get("splice")
+        self.line(
+            table, name, self.choice(now, [(b, bar_text(*b)) for b in known],
+                                     lambda b: self.apply(rebar_code.set_bar(
+                                         self.criteria, s, *b)), tr("Bar")),
+            many, every, self.number(
+                s.set["cover"] * 100, lambda v: self.do(
+                    "element_set", id=int(s.id), params={"cover": v / 100}),
+                0.0, 30.0, " cm", 1, tr("Cover")),
+            self.number(splice["lap"] * 100, lambda v: self.do(
+                "element_set", id=int(s.id), params={"splice": {
+                    **splice, "lap": v / 100}}), 5.0, 600.0, " cm", 0,
+                tr("Lap")) if splice else "—",
+            str(len(s.bars)), number_text(s.weight, 1) + " kg",
+            self.small("delete", tr("Remove"), lambda: self.apply(
+                rebar_code.remove(s))))

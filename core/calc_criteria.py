@@ -1,0 +1,277 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The criteria of the structural design: concrete, steel and bars of the
+work, exposure, cover, coefficients, soil and prices, as the user decides them
+in Calculation › Project Criteria.
+
+They are document data (:mod:`core.calc_store`, sections ``criteria``,
+``soil`` and ``prices``). Until the user confirms them there are none: what
+:data:`SUGGESTED` proposes is shown, never used in silence. A value the code
+does not allow is refused (:class:`Refused`), naming the clause. A piece may
+have a concrete, an exposure or a cover of its own (``pieces``)."""
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+
+from core import calc_store
+from core import nbr6118 as code
+from core.i18n import tr
+from core.units import localized
+
+#: The groups of pieces that have a concrete, with what is written for them.
+GROUPS = {"foundation": "Foundations", "column": "Concrete columns", "beam": "Beams",
+          "slab": "Slabs"}
+#: What the bars are for: the piece, the use, and whether it is a stirrup.
+USES = {
+    "beam_main": ("beam", "Beams: main bars"),
+    "beam_hanger": ("beam", "Beams: hanger bars"),
+    "beam_skin": ("beam", "Beams: skin bars"),
+    "beam_stirrup": ("beam", "Beams: stirrups"),
+    "column_main": ("column", "Columns: main bars"),
+    "column_stirrup": ("column", "Columns: stirrups and ties"),
+    "slab_bottom": ("slab", "Slabs: bottom mesh"),
+    "slab_top": ("slab", "Slabs: top bars"),
+    "foundation_main": ("foundation", "Foundations: main bars"),
+    "foundation_stirrup": ("foundation", "Foundations: stirrups")}
+STIRRUPS = ("beam_stirrup", "column_stirrup", "foundation_stirrup")
+#: Structural steels (NBR 8800:2024, Annex A), by name: fy and fu, MPa.
+STEELS = {"MR250": (250, 400), "AR350": (350, 450), "A36": (250, 400),
+          "A572 Gr 50": (345, 450)}
+#: What stiffens a beam in torsion, as a part of its whole stiffness
+#: (14.6.6.2): 15 %, or none at the ultimate limit state.
+TORSION = (0.15, 0.0)
+
+SUGGESTED = {
+    "grade": {"foundation": 25, "column": 25, "beam": 25, "slab": 25},
+    "exposure": 2, "dry_inside": False, "reduced_cover": False,
+    "screed": False, "cover": {},
+    "rock": "granite", "aggregate": .019, "badly_cast": False,
+    "bars": {
+        "beam_main": [["CA-50", .010], ["CA-50", .0125], ["CA-50", .016],
+                      ["CA-50", .020]],
+        "beam_hanger": [["CA-50", .008], ["CA-50", .010]],
+        "beam_skin": [["CA-50", .0063], ["CA-50", .008]],
+        "beam_stirrup": [["CA-60", .005], ["CA-50", .0063], ["CA-50", .008]],
+        "column_main": [["CA-50", .010], ["CA-50", .0125], ["CA-50", .016],
+                        ["CA-50", .020], ["CA-50", .025]],
+        "column_stirrup": [["CA-60", .005], ["CA-50", .0063],
+                           ["CA-50", .008]],
+        "slab_bottom": [["CA-60", .005], ["CA-50", .0063], ["CA-50", .008],
+                        ["CA-50", .010]],
+        "slab_top": [["CA-50", .0063], ["CA-50", .008], ["CA-50", .010]],
+        "foundation_main": [["CA-50", .010], ["CA-50", .0125],
+                            ["CA-50", .016]],
+        "foundation_stirrup": [["CA-60", .005], ["CA-50", .0063]]},
+    "hook": 135, "stock": 12.0, "waste": .10, "blinding": .05,
+    "target": 1.0, "torsion": .15, "steel": "MR250", "pieces": {}}
+SOIL = ("pressure", "depth", "spring")
+PRICES = ("steel", "concrete", "formwork", "labour")
+
+
+class Refused(ValueError):
+    """What the code does not allow, said to the user."""
+
+
+def confirmed(scene) -> bool:
+    return calc_store.section(scene, "criteria") is not None
+
+
+@dataclass(frozen=True)
+class Criteria:
+    """The criteria as the design reads them."""
+
+    data: dict = field(default_factory=lambda: copy.deepcopy(SUGGESTED))
+
+    def __getitem__(self, key: str):
+        return self.data.get(key, SUGGESTED[key])
+
+    def own(self, piece) -> dict:
+        """What the piece (the engine's number) has of its own."""
+        return self["pieces"].get(str(piece), {}) if piece is not None else {}
+
+    def exposure(self, group: str, piece=None) -> int:
+        """The class of aggressiveness of the piece, the milder one of dry
+        rooms taken when it is allowed."""
+        k = self.own(piece).get("exposure", self["exposure"])
+        dry = self["dry_inside"] and group not in ("foundation", "pile")
+        return max(k - dry, 1)
+
+    def grade(self, group: str, piece=None) -> int:
+        kept = self["grade"]
+        return self.own(piece).get("grade", kept.get(group, kept["foundation"]))
+
+    def gamma(self) -> float:
+        return round(code.GAMMA_C * (code.BADLY_CAST if self["badly_cast"]
+                                     else 1.0), 4)
+
+    def concrete(self, group: str, piece=None) -> code.Concrete:
+        return code.Concrete(self.grade(group, piece), self.gamma(),
+                             self["rock"])
+
+    def least_cover(self, group: str, piece=None) -> float:
+        """What the code asks for the piece."""
+        return code.cover(group, self.exposure(group, piece),
+                          self.grade(group, piece),
+                          reduced=self["reduced_cover"])
+
+    def cover(self, group: str, piece=None) -> float:
+        """The nominal cover of the piece: the code's, or more when the user
+        asked for it."""
+        return max(self.least_cover(group, piece),
+                   self["cover"].get(group) or 0.0,
+                   self.own(piece).get("cover") or 0.0)
+
+    def bars(self, use: str) -> list[tuple[str, float]]:
+        """The bars the work uses for ``use``: steel and diameter, the
+        thinnest first."""
+        return sorted(((s, d) for s, d in self["bars"][use]),
+                      key=lambda bar: (bar[1], bar[0]))
+
+
+def of(scene) -> Criteria | None:
+    """The criteria of the document; None until they are confirmed."""
+    kept = calc_store.section(scene, "criteria")
+    return None if kept is None else Criteria(kept)
+
+
+def shown(scene) -> Criteria:
+    """The criteria of the document, or those proposed."""
+    return of(scene) or Criteria()
+
+
+# ---- what the code does not allow ------------------------------------------------
+
+def class_name(k: int) -> str:
+    return ("I", "II", "III", "IV")[k - 1]
+
+
+def _cm(value: float) -> str:
+    return localized(f"{value * 100:.2f}".rstrip("0").rstrip(".")) + " cm"
+
+
+def _mm(value: float) -> str:
+    return localized(f"{value * 1000:.1f}".rstrip("0").rstrip(".")) + " mm"
+
+
+def refusal(criteria: Criteria) -> str | None:
+    """The first thing in ``criteria`` the code does not allow; None when it
+    allows them."""
+    pieces = [(g, None) for g in GROUPS] + [
+        (own["group"], n) for n, own in criteria["pieces"].items()]
+    for group, piece in pieces:
+        grade, k = criteria.grade(group, piece), criteria.exposure(group,
+                                                                   piece)
+        where = tr(GROUPS[group]) + (f" [{piece}]" if piece else "")
+        if grade not in code.GRADES:
+            return tr("{where}: C{grade} is out of the classes taken on, C20 "
+                      "to C50 (NBR 6118, 8.2.1)", where=where, grade=grade)
+        if grade < code.LEAST_GRADE[k]:
+            return tr("{where}: C{grade} is below C{least}, the least in "
+                      "class {k} of aggressiveness (NBR 6118, Table 7.1)",
+                      where=where, grade=grade, least=code.LEAST_GRADE[k],
+                      k=class_name(k))
+        nominal = criteria.cover(group, piece)
+        if criteria["aggregate"] > code.most_aggregate(nominal) + 1e-9:
+            return tr("{where}: gravel of {size} is over 1.2 times the cover "
+                      "of {cover} (NBR 6118, 7.4.7.6)", where=where,
+                      size=_mm(criteria["aggregate"]), cover=_cm(nominal))
+    for use, (_group, name) in USES.items():
+        bars = criteria.bars(use)
+        if not bars:
+            return tr("{where}: leave at least one bar", where=tr(name))
+        for steel, d in bars:
+            if d not in code.DIAMETERS[steel]:
+                return tr("{where}: {steel} is not sold in {size} (NBR 7480)",
+                          where=tr(name), steel=steel, size=_mm(d))
+            if use == "column_main" and d < .010 - 1e-9:
+                return tr("{where}: {size} is under 10 mm (NBR 6118, "
+                          "18.4.2.1)", where=tr(name), size=_mm(d))
+            if use in STIRRUPS and d < .005 - 1e-9:
+                return tr("{where}: {size} is under 5 mm (NBR 6118, 18.3.3.2 "
+                          "and 18.4.3)", where=tr(name), size=_mm(d))
+    return None
+
+
+# ---- changes -----------------------------------------------------------------
+
+def _merged(kept: dict, change: dict) -> dict:
+    out = copy.deepcopy(kept)
+    for key, value in change.items():
+        if key in ("grade", "cover", "bars"):
+            out[key] = {**out.get(key, {}), **value}
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def changed(criteria: Criteria, **change) -> tuple[Criteria, list[str]]:
+    """``criteria`` with ``change`` — fields of :data:`SUGGESTED`; those of
+    ``grade``, ``cover`` and ``bars`` one by one — and what had to go with it.
+    A harsher class raises the concretes that are below its least one.
+    Raises :class:`Refused` for what the code does not allow."""
+    if unknown := set(change) - set(SUGGESTED):
+        raise KeyError(*unknown)
+    new, notes = Criteria(_merged({**SUGGESTED, **criteria.data}, change)), []
+    if {"exposure", "dry_inside"} & set(change):
+        for group in GROUPS:
+            least = code.LEAST_GRADE[new.exposure(group)]
+            if new.grade(group) < least:
+                notes.append(tr(
+                    "{where}: C{grade} raised to C{least}, the least in class "
+                    "{k} (NBR 6118, Table 7.1)", where=tr(GROUPS[group]),
+                    grade=new.grade(group), least=least,
+                    k=class_name(new.exposure(group))))
+                new = Criteria(_merged(new.data, {"grade": {group: least}}))
+    if why := refusal(new):
+        raise Refused(why)
+    return new, notes
+
+
+def pruned(criteria: Criteria, there) -> Criteria:
+    """``criteria`` without what was kept for pieces that are not ``there``
+    any more (their numbers, as texts)."""
+    pieces = {n: own for n, own in criteria["pieces"].items() if n in there}
+    return criteria if len(pieces) == len(criteria["pieces"]) else Criteria(
+        {**criteria.data, "pieces": pieces})
+
+
+def with_piece(criteria: Criteria, group: str, piece, **own) -> Criteria:
+    """``criteria`` with something of the piece's own: ``grade``,
+    ``exposure`` or ``cover`` (None: as its group)."""
+    pieces = copy.deepcopy(criteria["pieces"])
+    kept = {**pieces.pop(str(piece), {}), **own}
+    kept = {k: v for k, v in kept.items() if v is not None and k != "group"}
+    if kept:
+        pieces[str(piece)] = {"group": group, **kept}
+    return changed(criteria, pieces=pieces)[0]
+
+
+def keep(scene, criteria: Criteria):
+    """The step that keeps ``criteria`` in the document."""
+    return calc_store.set_sections(scene, criteria=criteria.data)
+
+
+# ---- soil and prices -----------------------------------------------------------
+
+def soil(scene) -> dict:
+    """What the report of the soundings gives: ``pressure`` (admissible,
+    kN/m²), ``depth`` of the bearing level (m) and ``spring`` (kN/m³). What is
+    not there was not given, and nothing stands for it."""
+    return dict(calc_store.section(scene, "soil") or {})
+
+
+def prices(scene) -> dict:
+    """The user's prices: ``steel`` a kg, ``concrete`` a m³, ``formwork`` a
+    m² and ``labour`` an hour of a steel fixer."""
+    return dict(calc_store.section(scene, "prices") or {})
+
+
+def keep_values(scene, name: str, **values):
+    """The step that keeps ``values`` of ``soil`` or of ``prices`` (None, or
+    zero: not given)."""
+    known = {"soil": SOIL, "prices": PRICES}[name]
+    if unknown := set(values) - set(known):
+        raise KeyError(*unknown)
+    kept = {**(calc_store.section(scene, name) or {}), **values}
+    kept = {k: v for k, v in kept.items() if v}
+    return calc_store.set_sections(scene, **{name: kept or None})

@@ -359,7 +359,9 @@ TABS = (
             ("do:rebar_caps", "rebar-pile-cap",
              "Pile Cap Reinforcement", SMALL),
             ("do:rebar_piles", "rebar-pile",
-             "Pile Reinforcement", SMALL))),
+             "Pile Reinforcement", SMALL),
+            ("do:rebar_bars", "rebar-view",
+             "Bars of the Piece", SMALL))),
         ("Documentation", (
             ("do:structural_plan", "structural-plan",
              "Structural Plan", BIG),
@@ -371,8 +373,17 @@ TABS = (
                 "do:bar_marks_list",
                 "do:table_columns",
                 "do:table_beams",
-                "do:table_foundations",
-                "do:analytical_model")))))),
+                "do:table_foundations")))))),
+    ("calculation", "Calculation", (
+        ("Criteria", (
+            ("do:criteria", "settings",
+             "Project Criteria", BIG),)),
+        ("Results", (
+            ("do:check_rebar", "macro-check",
+             "Check Reinforcement", BIG),)),
+        ("Documents", (
+            ("do:analytical_model", "analytical",
+             "Analytical Model", BIG),)))),
     ("services", "Services", (
         ("Plumbing", (
             ("tool:bim_pipe", "pipe",

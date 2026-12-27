@@ -40,7 +40,7 @@ def win():
 def test_draw_and_topography_stand_between_file_and_architecture(win):
     assert win.ribbon_mode.ribbon._keys == [
         "file", "draw", "topography", "architecture", "structure",
-        "services", "modify", "annotate", "view", "manage"]
+        "calculation", "services", "modify", "annotate", "view", "manage"]
     assert win.menuBar().isHidden()
 
 
