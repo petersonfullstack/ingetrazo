@@ -79,8 +79,7 @@ class PhasesDialog(EngineDialog):
         # Not now: the table that says so would go away under its feet.
         if phase != self._picked:
             self._picked = phase
-            from PySide6.QtCore import QTimer
-            QTimer.singleShot(0, self, self.refresh)
+            self.later()
 
     def _deleting(self, box, rows, at: int) -> None:
         """A phase in use hands its elements and its views to another."""

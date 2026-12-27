@@ -194,3 +194,31 @@ def test_every_word_has_its_place_and_its_icon():
     for icon, *_rest in (*bim_place.WORDS.values(),
                          *bim_place.ACTION_WORDS.values()):
         assert (ribbon_icons.FOLDER / f"{icon}.svg").exists(), icon
+
+
+def test_a_column_stands_on_the_level_chosen_and_as_high(house):
+    link = house[0].bim
+    ground, upper = (lv["id"] for lv in link.levels()[:2])
+    one, = _put(house, "column", [(1, 1)], level=upper)
+    assert link.row(one)["level"] == upper
+    two, = _put(house, "column", [(1, 2)], level=ground, height=2.5)
+    points = link.shown[two].points
+    assert points[:, 2].max() - points[:, 2].min() == pytest.approx(2.5)
+    three, = _put(house, "column", [(1, 3)])
+    assert link.row(three)["level"] == ground
+
+
+def test_a_wall_goes_up_to_the_level_or_the_height_chosen(house):
+    scene, history = house
+    made = bim_walls.add_wall((8, 0), (9, 0), 0.0, height=1.1)
+    assert history.execute(made)
+    points = scene.bim.shown[made.result].points
+    assert points[:, 2].max() == pytest.approx(1.1)
+
+
+def test_a_column_finds_the_corner_of_the_walls(house):
+    from core import bim_fit
+    lines = bim_fit.lines(house[0].bim, 0.0)
+    assert len(lines) == 4
+    got = bim_fit.fit(lines, (4.99, 0.02), (0.2, 0.2))
+    assert got.point and got.at == pytest.approx((5, 0), abs=1e-3)

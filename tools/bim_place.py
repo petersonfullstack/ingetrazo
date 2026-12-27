@@ -8,21 +8,55 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QVector3D
 from PySide6.QtWidgets import QInputDialog
 
-from core import bim_link, bim_place, bim_types
+from core import bim_fit, bim_link, bim_place, bim_types
 from core.i18n import tr
+from core.units import fmt_len
 from tools.bim import _InWallTool, _Maker, _near, _ring, level_z
 
 
+def draw_gaps(viewport, painter, fitted, z: float) -> None:
+    """How far the column is from each end of its wall, written on the
+    wall."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QPen
+    from views.theme import accent_color
+    painter.save()
+    for a, b, size in fitted.gaps():
+        one, two = (viewport._world_to_pixel(QVector3D(*p, z))
+                    for p in (a, b))
+        if one is None or two is None:
+            continue
+        painter.setPen(QPen(accent_color(), 1.5, Qt.DashLine))
+        painter.drawLine(QPointF(*one), QPointF(*two))
+        text = fmt_len(size)
+        wide = painter.fontMetrics().horizontalAdvance(text) + 12
+        box = QRectF((one[0] + two[0] - wide) / 2,
+                     (one[1] + two[1]) / 2 - 10, wide, 20)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(accent_color())
+        painter.drawRoundedRect(box, 4, 4)
+        painter.setPen(QColor(255, 255, 255))
+        painter.drawText(box, Qt.AlignCenter, text)
+    painter.restore()
+
+
 class PlaceTool(_Maker):
+    #: The level's height under the cursor.
+    _z = 0.0
+
     def __init__(self, key: str, name: str, description: str) -> None:
         super().__init__()
         self.key, self.name, self.description = key, name, description
         self.what = bim_place.PLACES[key]
-        self.options = self.what.options
+        self.options = self.what.fields
         #: The fields of the line, as they are.
         self.values = {o.key: o.default for o in self.options}
         self.angle = 0.0
         self.points: list = []
+        #: The place a wall or a grid line gives it (core/bim_fit.py), and
+        #: those lines while nothing changes.
+        self._fit = None
+        self._lines_at: tuple = (None, ([], []))
 
     @property
     def category(self) -> str:
@@ -51,9 +85,67 @@ class PlaceTool(_Maker):
     def _at(self, ctx) -> QVector3D:
         if self.what.drawn:
             return QVector3D(ctx.world)
+        scene = ctx.viewport.scene
         z = (self.points[0].z() if self.points
-             else level_z(ctx.viewport.scene, ctx.world.z()))
-        return QVector3D(ctx.world.x(), ctx.world.y(), z)
+             else self._level_z(scene, self._foot_of(ctx)))
+        x, y = ctx.world.x(), ctx.world.y()
+        self._fit = self._fitted(scene, (x, y), z)
+        if self._fit is not None:
+            x, y = self._fit.at
+        return QVector3D(x, y, z)
+
+    def _foot_of(self, ctx) -> float:
+        """Where what is under the cursor stands: a column put on the top or
+        the side of a wall goes from the level of that wall, not on it."""
+        viewport = ctx.viewport
+        link = viewport.scene.bim
+        if (self.what.rises or self.what.fits) and link is not None and (
+                link.awake):
+            group = viewport.pick_group(ctx.screen.x(), ctx.screen.y())
+            i = bim_link.element_id(group) if group is not None else None
+            if i in link.shown and link.row(i)["category"] in (
+                    "wall", "column", "beam"):
+                return float(link.shown[i].points[:, 2].min()) + 1e-3
+        return ctx.world.z()
+
+    def _level_z(self, scene, z: float) -> float:
+        """The height of the level it goes on: the one chosen, else the
+        view's."""
+        there = bim_place.level_of(scene, self.values.get("level"))
+        return level_z(scene, z) if there is None else there
+
+    def _fitted(self, scene, at, z: float):
+        link = scene.bim
+        if not self.what.fits or self.values.get("fit") == "free" or (
+                link is None or not link.awake):
+            return None
+        now = (id(link), link.project["revision"], scene.version, z)
+        if self._lines_at[0] != now:
+            self._lines_at = now, (bim_fit.lines(link, z),
+                                   bim_fit.below(link, z))
+        known, over = self._lines_at[1]
+        return bim_fit.fit(known, at, bim_fit.size_of(
+            link, bim_types.next_type(link, self.category)), self.angle,
+            mode=self.values.get("fit") or "auto", over=over)
+
+    def on_value(self, viewport, value) -> bool:
+        """A distance typed: from the corner to the column's face."""
+        if self._fit is None or isinstance(value, tuple):
+            return False
+        there = bim_fit.at_distance(self._fit, float(value))
+        if there is None:
+            return False
+        self._fit = there
+        return self._place(viewport, [QVector3D(
+            *there.at, self._level_z(viewport.scene, self._z))])
+
+    @property
+    def vcb_label(self):
+        return "From the corner" if self.what.fits else None
+
+    def draw_overlay(self, viewport, painter) -> None:
+        if self._fit is not None and not self.points:
+            draw_gaps(viewport, painter, self._fit, self._z)
 
     def on_click(self, ctx) -> None:
         viewport, gesture = ctx.viewport, self.what.gesture
@@ -131,7 +223,8 @@ class PlaceTool(_Maker):
                 return False
             values = {**values, "text": text.strip()}
         return self.make(viewport, bim_place.place(
-            self.what, flat, z, values, angle=self.angle, host=host,
+            self.what, flat, z, values, angle=self._fit.angle
+            if self._fit is not None else self.angle, host=host,
             view=view))
 
     def _host(self, ctx):
@@ -157,7 +250,9 @@ class PlaceTool(_Maker):
 
     # ---- what it shows ----------------------------------------------------------
     def on_hover(self, ctx) -> None:
-        self._show(self._at(ctx), ctx.viewport.scene.bim)
+        at = self._at(ctx)
+        self._z = at.z()
+        self._show(at, ctx.viewport.scene.bim)
         ctx.viewport.update()
 
     def _show(self, hover, link=None) -> None:
@@ -175,12 +270,32 @@ class PlaceTool(_Maker):
             self._lines = list(zip(points, points[1:]))
 
     def _footprint(self, at, link) -> list:
-        w, d = self._size(link)
-        c, s = np.cos(np.radians(self.angle)), np.sin(np.radians(self.angle))
-        return _ring([QVector3D(at.x() + x * w / 2 * c - y * d / 2 * s,
-                                at.y() + x * w / 2 * s + y * d / 2 * c,
-                                at.z())
-                      for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        w, d = (bim_fit.size_of(link, bim_types.next_type(
+            link, self.category)) if self.what.fits and link is not None
+            and link.awake else self._size(link))
+        turn = np.radians(self._fit.angle if self._fit is not None
+                          else self.angle)
+        c, s = np.cos(turn), np.sin(turn)
+        foot = [QVector3D(at.x() + x * w / 2 * c - y * d / 2 * s,
+                          at.y() + x * w / 2 * s + y * d / 2 * c, at.z())
+                for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        if not self.what.fits or link is None or not link.awake:
+            return _ring(foot)
+        up = QVector3D(0, 0, self._tall(link, at.z()))
+        top = [p + up for p in foot]
+        return [*_ring(foot), *_ring(top), *zip(foot, top)]
+
+    def _tall(self, link, z: float) -> float:
+        """How high it will be."""
+        if self.values.get("height"):
+            return self.values["height"]
+        above = [lv for lv in link.levels() if lv["z"] > z + 0.01]
+        chosen = next((lv["z"] for lv in above
+                       if lv["id"] == self.values.get("top_level")), None)
+        high = [lv["z"] for lv in above
+                if lv["z"] >= z + bim_link.LEAST_STOREY]
+        return (chosen if chosen is not None else min(
+            high, default=z + 3.0)) - z
 
     def _size(self, link) -> tuple:
         """The sides of the next one, as its type says them."""

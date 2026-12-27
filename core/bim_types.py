@@ -141,6 +141,13 @@ def _recolored(scene, layers) -> list:
     return list(out.values())
 
 
+def selected_ids(scene, *categories) -> list[int]:
+    """The engine's numbers of the selected elements (of ``categories``)."""
+    return [number(element_id(g)) for g in selected(scene)
+            if not categories
+            or scene.bim.row(element_id(g))["category"] in categories]
+
+
 def selected(scene, category: str | None = None) -> list:
     """The selected groups that are elements (of ``category``)."""
     from core.group import Group

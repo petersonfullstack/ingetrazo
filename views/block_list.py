@@ -109,6 +109,8 @@ def ask(panel, action: str, walls) -> None:
     window = panel._window
     if action == "block_core":
         window.run_bim(bim_blocks.fit_core(walls))
+    elif action == "block_off":
+        window.run_bim(bim_blocks.take_off(walls))
     elif action == "block_table":
         from views.engine_report import ReportDialog
         link = window.viewport.scene.bim

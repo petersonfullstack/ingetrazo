@@ -82,7 +82,28 @@ def join(key: str, first: str, at, second: str, there,
 def alone(key: str, picked: str, at, groups, values: dict) -> BimCommand:
     """The command of the pair ``key`` that takes one element for all those
     of ``groups``."""
+    from core import bim_blocks
     command, args = PAIRS[key].call(
         number(picked), at, [number(element_id(g)) for g in groups], None,
         values)
-    return BimCommand(lambda link, _scene: link.run(command, **args) and None)
+    # A copy of a wall in blocks is one, too: the engine knows nothing of it.
+    known = [bim_blocks.of(g) for g in groups]
+
+    def work(link, _scene):
+        rows = link.project["elements"]
+        mine = [rows[str(number(element_id(g)))]["category"] for g in groups]
+        made = link.run(command, **args) or {}
+        now = link._engine.ask("project")["elements"]
+        copies = [n for n in made.get("created") or ()
+                  if now.get(str(n), {}).get("category") == "wall"]
+        walls = [k for k, c in zip(known, mine) if c == "wall"]
+        return dict(zip(map(link.id_of, copies), walls)) if len(
+            copies) == len(walls) else {}
+
+    def then(link, scene, step):
+        given, step.result = step.result, None
+        for i, blocks in given.items():
+            if blocks and i in link.shown:
+                bim_blocks.give(link, scene, step, i, blocks)
+        bim_blocks.follow(link, scene, step)
+    return BimCommand(work, then)

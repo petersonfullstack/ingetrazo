@@ -50,15 +50,21 @@ class PairTool(_Maker):
         first = self._first[0] if self._first else None
 
         def fits(i) -> bool:
-            return i != first and i in link.shown and (
-                not wanted or link.row(i)["category"] in wanted)
+            category = link.row(i)["category"]
+            return i != first and (category == "grid" or (
+                i in link.shown and not link.shown[i].group.hidden)) and (
+                not wanted or category in wanted)
         group = viewport.pick_group(ctx.screen.x(), ctx.screen.y())
         i = bim_link.element_id(group) if group is not None else None
         if i is not None and fits(i):
             return i
         at = np.array((ctx.world.x(), ctx.world.y()))
         best, found = 0.35, None
-        for j in filter(fits, link.shown):
+        # The grid lines are in the project and on no group.
+        grid = [link.id_of(int(n)) for n, row
+                in link.project["elements"].items()
+                if row["category"] == "grid"]
+        for j in filter(fits, [*link.shown, *grid]):
             params = link.params(j)["params"]
             if "start" not in params or "end" not in params:
                 continue
@@ -113,6 +119,10 @@ class PairTool(_Maker):
         for i in {hover, self._first and self._first[0]} - {None}:
             if i in link.shown and len(link.shown[i].points):
                 lines += self._foot(link, i)
+            elif i not in link.shown:
+                known = link.params(i)["params"]
+                lines.append(tuple(QVector3D(*known[k][:2], 0.0)
+                                   for k in ("start", "end")))
         return lines
 
     @staticmethod

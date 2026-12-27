@@ -4,14 +4,16 @@ at once, as a step to undo, the window reads the project again after it, and
 the engine's reason is shown when it will not."""
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
                                QDialog, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QPushButton,
                                QTableWidget, QTabWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
+from core import bim_types
+from core.bim_engine import EngineError, EngineRefused
 from core.bim_link import BimCommand
 from core.bim_phases import named
 from core.i18n import tr
@@ -96,6 +98,10 @@ class EngineDialog(QDialog):
         super().__init__(window)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self._window = window
+        #: The document it is of: the windows of another one in front do not
+        #: take what is done here.
+        self._scene = window.viewport.scene
+        self._state = None
         self.setWindowTitle(title)
         self.resize(*size)
         theme.style(self, SHEET)
@@ -123,13 +129,22 @@ class EngineDialog(QDialog):
         close.clicked.connect(self.accept)
         foot.addWidget(close)
         box.addLayout(foot)
-        self._tab = self.tabs.currentIndex()
         self.refresh()
+        # What is undone, selected or changed outside is read again.
+        self._watch = QTimer(self)
+        self._watch.setInterval(300)
+        self._watch.timeout.connect(self._look)
+        self._watch.start()
+        self.finished.connect(self._watch.stop)
 
     # ---- the project ------------------------------------------------------------
     @property
     def link(self):
-        return self._window.viewport.scene.bim
+        return self._scene.bim
+
+    def selected(self, *categories) -> list[int]:
+        """The engine's numbers of the elements selected now."""
+        return bim_types.selected_ids(self._scene, *categories)
 
     def word(self, key: str, **given) -> str:
         return named(self.link, key, **given)
@@ -142,20 +157,62 @@ class EngineDialog(QDialog):
             command = BimCommand(lambda link, _s: link.run(name, **args)
                                  or {})
         self.wrong.clear()
+        if self._window.viewport.scene is not self._scene:
+            self.wrong.setText(tr("This window is of another project: bring "
+                                  "it to the front first"))
+            return None
         done = self._window.run_bim(command)
         if not done:
             history = self._window.viewport.history
             self.wrong.setText(history.last_rejected or history.last_error)
-        self.refresh()
+        self.later()
         return (command.result or {}) if done else None
 
-    def refresh(self) -> None:
-        """Every page again, as the project is now."""
-        if not self._pages:
-            self._refill(self.body, self.fill)
+    def later(self) -> None:
+        """Read the project again once the mouse is let go: a button pressed
+        on leaving a text is still to be clicked."""
+        QTimer.singleShot(0, self, self._later)
+
+    def _later(self) -> None:
+        if QApplication.mouseButtons() != Qt.NoButton:
+            QTimer.singleShot(30, self, self._later)
+        else:
+            self.refresh()
+
+    def _now(self) -> tuple | None:
+        """What the pages were filled from, to know when it is another."""
+        link = self._scene.bim
+        if link is None or not link.awake:
+            return None
+        return (link.project["revision"], link.phase,
+                tuple(sorted(self.selected())))
+
+    def _look(self) -> None:
+        if not self.isVisible() or QApplication.mouseButtons() != Qt.NoButton:
             return
-        for k, (_text, fill) in enumerate(self._pages):
-            self._refill(self.tabs.widget(k), getattr(self, fill))
+        typing = self.focusWidget()
+        if isinstance(typing, QLineEdit) and typing.isModified():
+            return
+        if self._now() != self._state:
+            self.refresh()
+
+    def refresh(self) -> None:
+        """Every page again, as the project is now; closed when what it is
+        about is gone."""
+        try:
+            self.read()
+            if not self._pages:
+                self._refill(self.body, self.fill)
+            for k, (_text, fill) in enumerate(self._pages):
+                self._refill(self.tabs.widget(k), getattr(self, fill))
+            self._state = self._now()
+        except (EngineError, EngineRefused) as exc:
+            self._state = self._now()
+            self._window.viewport.flash_status(str(exc), 8000)
+            self.close()
+
+    def read(self) -> None:
+        """What every page needs, read before they are filled."""
 
     def _refill(self, page, fill) -> None:
         old = page.layout()

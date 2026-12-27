@@ -390,8 +390,10 @@ class _Sheet:
                 Row(tr("Concrete"), cubic(n["concrete"])),
                 Row(tr("Loss in the cuts"),
                     localized(f"{n['loss'] * 100:.1f} %"))]
-        rows.append(Row(tr("Table of blocks"), "", button=(
-            tr("Open…"), "block_table")))
+        rows += [Row(tr("Table of blocks"), "", button=(
+            tr("Open…"), "block_table")),
+            Row(tr("Wall in blocks"), "", button=(
+                tr("Take the blocks off"), "block_off"))]
         return Section("blocks", tr("Blocks"), rows)
 
     def _slab(self) -> list:

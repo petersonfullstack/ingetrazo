@@ -6,9 +6,8 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QListWidget, QListWidgetItem
 
-from core import bim_types
 from core.bim_engine import EngineError, EngineRefused
-from core.bim_link import BimCommand, element_id, number
+from core.bim_link import BimCommand
 from core.i18n import tr
 from core.units import localized
 from views.engine_dialog import EngineDialog, free_name
@@ -96,13 +95,9 @@ class FinishesDialog(EngineDialog):
             (link.word("fm-page-finishes"), "finishes"),
             (link.word("fm-page-schemes"), "schemes")])
 
-    def _rooms(self) -> list:
-        return [number(element_id(g)) for g in bim_types.selected(
-            self._window.viewport.scene, "room")]
-
     def finishes(self, box) -> None:
         known = self.link.query("finish_index")["finishes"]
-        rooms = self._rooms()
+        rooms = bool(self.selected("room"))
         if not known:
             self.hint(box, self.word("fm-select-finish"))
         kinds = [(s, self.word("fm-surface-" + s)) for s in SURFACES]
@@ -128,8 +123,9 @@ class FinishesDialog(EngineDialog):
                 str(len(f["rooms"])), _amount(f["total"], unit), self.row(
                     self.small("paint", tr("Finish the selected rooms with "
                                            "it"), lambda f=f: self.do(
-                        "room_finish_set", rooms=rooms, finish=f["id"],
-                        surface=f["surface"]), bool(rooms)),
+                        "room_finish_set", rooms=self.selected("room"),
+                        finish=f["id"],
+                        surface=f["surface"]), rooms),
                     self.small("delete", tr("Remove"), lambda f=f: self.do(
                         "finish_delete", finish=f["id"]),
                         not f["rooms"])))
@@ -138,7 +134,7 @@ class FinishesDialog(EngineDialog):
     def schemes(self, box) -> None:
         known = self.link.query("finish_scheme_list")["schemes"]
         finishes = self.link.query("finish_list")["finishes"]
-        rooms = self._rooms()
+        rooms = bool(self.selected("room"))
         if not known:
             self.hint(box, self.word("fm-scheme-needs-finish"))
         box.addWidget(self.row(None, self.button(
@@ -170,8 +166,9 @@ class FinishesDialog(EngineDialog):
                   for k in SURFACES), str(s["rooms"]), self.row(
                     self.small("paint", tr("Finish the selected rooms with "
                                            "it"), lambda s=s: self.do(
-                        "room_finish_set", rooms=rooms, scheme=s["id"]),
-                        bool(rooms)),
+                        "room_finish_set", rooms=self.selected("room"),
+                        scheme=s["id"]),
+                        rooms),
                     self.small("delete", tr("Remove"), lambda s=s: self.do(
                         "finish_scheme_delete", scheme=s["id"]))))
 
@@ -244,10 +241,7 @@ class PressureDialog(EngineDialog):
         super().__init__(window, tr("Pressure in the Network"), (860, 600))
 
     def _picked(self) -> list:
-        link = self.link
-        return [number(element_id(g)) for g in bim_types.selected(
-            self._window.viewport.scene)
-            if link.row(element_id(g))["category"] in ("pipe", "component")]
+        return self.selected("pipe", "component")
 
     def _where(self, n: int, end: str) -> dict:
         """The element, and for a pipe which of its ends."""

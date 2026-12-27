@@ -252,3 +252,153 @@ def test_the_table_has_each_block_and_each_wall(model) -> None:
     assert [r["whole"] for r in known["walls"]] == [143, 143]
     assert known["blocks"][0]["whole"] == 286
     assert known["blocks"][0]["walls"] == 2
+
+
+# ---- what an independent review found ------------------------------------------
+
+def _covers(link, group, x: float, y: float) -> int:
+    from shapely.geometry import Point
+    return sum(b.buffer(1e-6).covers(Point(x, y)) for _z, b in _boxes(
+        link, group))
+
+
+@pytest.mark.parametrize("what", (
+    {"block": Block("Low", 0.14, 0.09, 0.39)}, {"bed": 0.012}))
+def test_a_corner_of_unlike_courses_is_filled_and_told(model, what) -> None:
+    scene = model[0]
+    walls = [_wall(model, (0, 0), (5, 0)), _wall(model, (5, 0), (5, 4))]
+    _do(model, bim_blocks.set_blocks(walls))
+    _do(model, bim_blocks.set_blocks(walls[1:], **what))
+    link = scene.bim
+    assert _covers(link, walls[0], 5.06, -0.06) == 15
+    assert _covers(link, walls[1], 5.06, -0.06) == 0
+    assert any("bond" in t for t in bim_blocks.notices(link, _id(walls[0])))
+
+
+def test_four_walls_meet_without_a_hole(model) -> None:
+    link_walls = [_wall(model, a, b) for a, b in (
+        ((-3, 0), (0, 0)), ((0, 0), (3, 0)), ((0, 0), (0, 3)),
+        ((0, -3), (0, 0)))]
+    _do(model, bim_blocks.set_blocks(link_walls))
+    link = model[0].bim
+    assert sum(_covers(link, w, 0.03, 0.03) for w in link_walls) == 15
+
+
+def test_a_low_wall_is_met_no_higher_than_it_goes(model) -> None:
+    scene = model[0]
+    link = scene.bim
+    tall, low = _wall(model, (0, 0), (5, 0)), _wall(model, (2.5, -2),
+                                                    (2.5, 2))
+    end = _wall(model, (5, 0), (5, 4))
+    link = scene.bim
+
+    def lower(link, _s):
+        for g in (low, end):
+            link.run("element_set", id=bim_link.number(_id(g)), params={
+                "top": "Unconnected", "height": 1.0})
+    _do(model, bim_link.BimCommand(lower))
+    _do(model, bim_blocks.set_blocks([low, end, tall]))
+    boxes = _boxes(link, tall)
+    above = [b for z, b in boxes if z > 1.0]
+    from shapely.geometry import Point
+    assert sum(b.buffer(0.012).covers(Point(2.5, 0)) for b in above) >= 9
+    assert max(b.bounds[2] for b in above) == pytest.approx(5, abs=0.011)
+
+
+def test_a_column_at_the_corner_stops_both(model) -> None:
+    scene = model[0]
+    walls = [_wall(model, (0, 0), (5, 0)), _wall(model, (5, 0), (5, 4))]
+    link = scene.bim
+    kind = min(t["id"] for t in link.types("column"))
+    _do(model, bim_link.BimCommand(lambda link, _s: link.run(
+        "column_create", type=kind, position=[5.0, 0.0],
+        level=link.levels()[0]["id"]) and None))
+    _do(model, bim_blocks.set_blocks(walls))
+    assert max(b.bounds[2] for _z, b in _boxes(link, walls[0])) <= 4.901
+    assert min(b.bounds[1] for _z, b in _boxes(link, walls[1])) >= 0.099
+
+
+def test_a_wall_demolished_leaves_its_corner(model) -> None:
+    from core import bim_phases
+    walls = [_wall(model, (0, 0), (5, 0)), _wall(model, (5, 0), (5, 4))]
+    link = model[0].bim
+    first = bim_phases.phases(link)[0]["id"]
+    _do(model, bim_phases.set_phase([bim_link.number(_id(w)) for w in walls],
+                                    created=first))
+    _do(model, bim_blocks.set_blocks(walls))
+    _do(model, bim_phases.demolish(walls[1:]))
+    assert max(b.bounds[2] for _z, b in _boxes(link, walls[0])
+               ) == pytest.approx(5, abs=0.011)
+
+
+def test_a_wall_that_curves_takes_no_blocks_any_more(model) -> None:
+    wall = _wall(model, (0, 0), (5, 0))
+    for f in wall.mesh.faces:
+        f.attrs.update(color=(1.0, 0.0, 0.0), mat="Red")
+    _do(model, bim_blocks.set_blocks([wall]))
+    _do(model, bim_link.BimCommand(lambda link, _s: link.run(
+        "element_set", id=bim_link.number(_id(wall)), params={"bulge": 0.4}
+    ) and None))
+    assert bim_blocks.of(wall) is None and len(wall.mesh.faces) < 400
+    model[1].undo()
+    assert bim_blocks.bare(wall)
+
+
+def _paint(wall, y: float) -> int:
+    n = 0
+    for f in wall.mesh.faces:
+        if f.normal().y() * y > 0.9 and f.attrs.get("mat") != "Mortar":
+            f.attrs.clear()
+            f.attrs.update(color=(0.0, 1.0, 0.0), mat="Green")
+            n += 1
+    return n
+
+
+def _green(wall) -> list:
+    return [f for f in wall.mesh.faces if f.attrs.get("mat") == "Green"]
+
+
+def test_what_is_painted_on_the_blocks_stays(model) -> None:
+    wall = _wall(model, (0, 0), (4, 0))
+    _do(model, bim_blocks.set_blocks([wall]))
+    n = _paint(wall, -1)
+    _do(model, bim_blocks.set_blocks([wall], head=0.012))
+    assert len(_green(wall)) > 0.9 * n
+    _do(model, bim_blocks.set_blocks([wall], shown=False))
+    green, = _green(wall)
+    assert green.normal().y() < -0.9
+
+
+def test_the_paint_keeps_its_side_when_the_wall_is_flipped(model) -> None:
+    wall = _wall(model, (0, 0), (4, 0))
+    _paint(wall, -1)
+    _do(model, bim_blocks.set_blocks([wall]))
+    _do(model, bim_link.BimCommand(lambda link, _s: link.run(
+        "wall_flip", walls=[bim_link.number(_id(wall))]) and None))
+    _do(model, bim_blocks.set_blocks([wall], shown=False))
+    green, = _green(wall)
+    assert green.normal().y() < -0.9
+
+
+def test_a_mirrored_copy_is_in_blocks_too(model) -> None:
+    from core import bim_pair
+    wall, axis = _wall(model, (0, 2), (4, 2)), _wall(model, (0, 0), (4, 0))
+    _do(model, bim_blocks.set_blocks([wall], bed=0.012))
+    before = set(model[0].bim.shown)
+    _do(model, bim_pair.alone("mirror", _id(axis), (1, 0), [wall],
+                              {"copy": True}))
+    new, = set(model[0].bim.shown) - before
+    group = model[0].bim.shown[new].group
+    assert bim_blocks.bare(group) and bim_blocks.of(group)["bed"] == 0.012
+    assert len(group.mesh.faces) > 500
+
+
+def test_only_what_changed_is_worked_out_again(model, monkeypatch) -> None:
+    walls = [_wall(model, (0, 3 * k), (4, 3 * k)) for k in range(6)]
+    _do(model, bim_blocks.set_blocks(walls))
+    asked = []
+    real = bim_blocks._frame
+    monkeypatch.setattr(bim_blocks, "_frame", lambda link, i: (
+        asked.append(i), real(link, i))[1])
+    _wall(model, (20, 0), (24, 0))
+    assert len(asked) <= 1

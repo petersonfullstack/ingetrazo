@@ -51,9 +51,8 @@ class GraphicsDialog(EngineDialog):
             (link.word("vg-annotation-categories"), "notes"),
             (link.word("vg-filters"), "filters")])
 
-    def refresh(self) -> None:
+    def read(self) -> None:
         self._known = self.link.query("view_graphics_get", **self._target)
-        super().refresh()
 
     def _rows(self, box, notes: bool) -> None:
         table = self.grid(box, [self.word("vg-visible"),
@@ -124,7 +123,6 @@ class GraphicsDialog(EngineDialog):
 
     def _edit(self) -> None:
         dialog = FiltersDialog(self._window)
-        dialog.finished.connect(lambda _r: self.refresh())
         dialog.show()
 
 
@@ -184,8 +182,7 @@ class ListDialog(EngineDialog):
 
     def pick(self, one: int) -> None:
         self.picked = one
-        from PySide6.QtCore import QTimer
-        QTimer.singleShot(0, self, self.refresh)
+        self.later()
 
     def made(self, answer) -> None:
         """Pick what a command just made."""

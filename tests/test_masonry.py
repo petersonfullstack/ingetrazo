@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 from shapely.geometry import Polygon, box
 
-from core.masonry import Block, count, lay
+from core.masonry import Block, End, count, lay
 
 BLOCK = Block("14 x 19 x 39", 0.14, 0.19, 0.39)
 
@@ -109,7 +109,8 @@ def test_a_gable_is_cut_along_its_slope() -> None:
 
 
 def test_the_courses_of_a_corner_take_turns() -> None:
-    laid = lay(box(0, 0, 4, 2.8), BLOCK, start=(-0.07, 0.08))
+    laid = lay(box(0, 0, 4, 2.8), BLOCK, start=End(
+        0.0, ((0.0, 2.8, -0.07, 0.08),)))
     _sound(laid)
     odd, even = _courses(laid)[:2]
     assert odd[0].s0 == pytest.approx(-0.07)
@@ -117,8 +118,61 @@ def test_the_courses_of_a_corner_take_turns() -> None:
 
 
 def test_what_goes_through_is_left_out() -> None:
-    laid = lay(box(0, 0, 4, 2.8), BLOCK, blocked=[(1.9, 2.1)])
+    laid = lay(box(0, 0, 4, 2.8), BLOCK, blocked=[(1.9, 2.1, 0.0, 9.0)])
     _sound(laid)
     assert not any(p.s1 > 1.9 + 1e-6 and p.s0 < 2.1 - 1e-6
                    for p in laid.pieces)
     assert not laid.openings
+
+
+def test_another_wall_is_met_only_as_high_as_it_goes() -> None:
+    laid = lay(box(0, 0, 4, 2.8), BLOCK, start=End(
+        0.0, ((0.0, 1.0, 0.08, 0.08),)), blocked=[(1.9, 2.1, 0.0, 1.0)])
+    for row in _courses(laid):
+        low = row[0].z0 < 1.0
+        assert row[0].s0 == pytest.approx(0.08 if low else 0.0)
+        assert low != any(p.s0 < 2.0 < p.s1 or 0 < q.s0 - p.s1 < 0.02
+                          and p.s1 < 2.0 < q.s0
+                          for p, q in zip(row, row[1:]))
+
+
+@pytest.mark.parametrize("wall", (
+    Polygon([(0, 0), (6, 0.6), (6, 3), (0, 3)]),
+    Polygon([(0, 0), (3, 0), (3, 0.5), (6, 0.5), (6, 3), (0, 3)])))
+def test_a_foot_that_steps_or_slopes_is_no_door(wall) -> None:
+    laid = lay(wall, BLOCK)
+    assert laid.openings == [] and laid.concrete == 0
+    assert not any(p.channel for p in laid.pieces)
+
+
+def test_a_window_up_to_the_top_has_its_sill_and_is_told() -> None:
+    laid = lay(box(0, 0, 4, 3).difference(box(1, 1, 2.2, 3)), BLOCK)
+    assert len(laid.openings) == 1 and laid.unlinteled == 1
+    assert {round(p.z0, 2) for p in laid.pieces if p.channel} == {0.81}
+
+
+@pytest.mark.parametrize("length", (0.81, 1.62, 3.97, 5.96, 9.94))
+def test_the_odd_courses_begin_whole_and_the_even_ones_half(length) -> None:
+    rows = _courses(lay(box(0, 0, length, 0.8), BLOCK))
+    assert [r[0].kind for r in rows[:2]] == ["whole", "half"]
+
+
+def test_joints_that_cannot_be_broken_are_told() -> None:
+    assert lay(box(0, 0, 19.8, 3), BLOCK).stacked == 0
+    worst = [lay(box(0, 0, cm / 100, 2.8), BLOCK) for cm in range(60, 300)]
+    for laid in worst:
+        rows = _courses(laid)
+        seen = any(abs(j - u) < 0.0925 for low, high in zip(rows, rows[1:])
+                   for j in _joints(high) for u in _joints(low))
+        assert bool(laid.stacked) == seen
+
+
+def test_the_loss_counts_what_a_slope_cuts_off() -> None:
+    n = count([lay(Polygon([(0, 0), (5, 0), (5, 3), (0, 2)]), BLOCK)])
+    assert 0.02 < n["loss"] < 0.12
+
+
+def test_no_joint_lets_the_blocks_overlap() -> None:
+    laid = lay(box(0, 0, 3.89, 0.4), BLOCK, head=0.0)
+    for row in _courses(laid):
+        assert all(q.s0 - p.s1 > -1e-9 for p, q in zip(row, row[1:]))

@@ -876,8 +876,19 @@ class SelectTool(Tool):
             self._platform_finish(viewport)
         if self._outline_drag is not None:
             self._outline_finish(viewport)
+        if self._carry is not None:
+            carry, press = self._carry, self._carry_press
+            self._carry = self._carry_press = None
+            if carry.moved:
+                carry.finish()
+                viewport.update()
+            else:
+                self.on_click(press)
 
     def on_cancel(self, viewport) -> None:
+        if self._carry is not None:
+            self._carry = self._carry_press = None
+            viewport.update()
         if (self._platform_drag is not None
                 or self._outline_drag is not None):
             self._platform_drag = None
@@ -896,6 +907,8 @@ class SelectTool(Tool):
     def draw_overlay(self, viewport, painter) -> None:
         from tools import terrain_platform as handles
         from tools import terrain_outline as outline
+        if self._carry is not None:
+            self._carry.paint(viewport, painter)
         odrag = self._outline_drag
         if odrag is not None:
             outline.draw(viewport, painter, odrag.terrain, odrag.poly,
@@ -1037,6 +1050,25 @@ class SelectTool(Tool):
         pick_cloud = getattr(viewport, "pick_point_cloud", None)
         return pick_cloud(screen_x, screen_y) if pick_cloud else None
 
+    #: The BIM element held by the mouse (tools/bim_carry.py) and its press.
+    _carry = None
+    _carry_press = None
+
+    def _element_press(self, ctx: ToolContext) -> bool:
+        """A press on a column, a component or an opening takes it: it goes
+        with the mouse, or it was only a click."""
+        if ctx.modifiers & (Qt.ShiftModifier | Qt.ControlModifier
+                            | Qt.AltModifier) or getattr(
+                                ctx.viewport.scene, "bim", None) is None:
+            return False
+        from tools import bim_carry
+        i = bim_carry.under(ctx.viewport, ctx.screen.x(), ctx.screen.y())
+        if i is None:
+            return False
+        self._carry = bim_carry.Carry(ctx.viewport, i, ctx)
+        self._carry_press = ctx
+        return True
+
     def on_press_grab(self, ctx: ToolContext) -> bool:
         """The viewport asks before a press turns into a rubber band: a
         press on an arrow of the SELECTED section box picks up the Section
@@ -1045,6 +1077,8 @@ class SelectTool(Tool):
         dragging that handle. True if it took the press."""
         viewport = ctx.viewport
         if self._platform_press(ctx) or self._outline_press(ctx):
+            return True
+        if self._element_press(ctx):
             return True
         shown = getattr(viewport, "_section_boxes_shown", None)
         if shown is None:
@@ -1256,6 +1290,10 @@ class SelectTool(Tool):
         odrag = self._outline_drag
         if odrag is not None:
             odrag.hover(viewport, ctx.screen.x(), ctx.screen.y())
+            viewport.update()
+            return
+        if self._carry is not None:
+            self._carry.hover(ctx)
             viewport.update()
             return
         if self._platform_hover_at(ctx) or self._outline_hover_at(ctx):

@@ -52,10 +52,31 @@ class Place:
     #: Whether it is drawn in the open drawing (a plan, an elevation, a
     #: section), whose own coordinates its points then have.
     drawn: bool = False
+    #: Whether it finds its place on walls and grid lines (core/bim_fit.py).
+    fits: bool = False
+
+    @property
+    def fields(self) -> tuple:
+        """All the fields of its line."""
+        if self.drawn or self.host:
+            return self.options
+        mine = {o.key for o in self.options}
+        return (LEVEL, *((TOP,) if self.rises else ()),
+                *((HEIGHT,) if self.rises and self.fits
+                  and "height" not in mine else ()),
+                *((FIT,) if self.fits else ()), *self.options)
 
 
 _TURN = Option("turn", "Turns", "choice", "left",
                (("left", "Left"), ("right", "Right")))
+#: The level it stands on and the one it goes up to; none said, those of the
+#: view and the next one up.
+LEVEL = Option("level", "Level", "level")
+TOP = Option("top_level", "Up to", "level")
+HEIGHT = Option("height", "Height")
+FIT = Option("fit", "On the wall", "choice", "auto", (
+    ("auto", "By the cursor"), ("line", "On its line"),
+    ("face", "Level with its face"), ("free", "Free")))
 _ABOVE = Option("offset", "Height above the level")
 _MATERIAL = Option("sort", "Material", "choice", "Concrete", (
     ("Concrete", "Concrete"), ("Steel", "Steel"), ("Timber", "Timber")))
@@ -176,7 +197,7 @@ PLACES = {
                        turns=True),
     # ---- Structure
     "column": Place("point", "column_create", "column", ("position",),
-                    (_MATERIAL,), rises=True, turns=True),
+                    (_MATERIAL,), rises=True, turns=True, fits=True),
     "beam": Place("chain", "beam_create", "beam", ("start", "end"), (
         _MATERIAL, Option("top_offset", "Top above the level"))),
     "truss": Place("line", "truss_create", "truss", ("start", "end"), (
@@ -304,6 +325,15 @@ def category_of(place: Place, values: dict) -> str:
     return f"{place.category}:{sort}" if sort else place.category
 
 
+def level_of(scene, chosen: int | None) -> float | None:
+    """The height of the level ``chosen`` on a tool's line; None for none."""
+    link = scene.bim
+    if chosen is None or link is None or not link.awake:
+        return None
+    return next((lv["z"] for lv in link.levels() if lv["id"] == chosen),
+                None)
+
+
 def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
           host: str | None = None, view: int | None = None) -> BimCommand:
     """The command that makes it. ``points`` (x, y): as many as its gesture
@@ -312,9 +342,11 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
     flat = [[round(float(x), 5), round(float(y), 5)] for x, y in points]
 
     def work(link, scene):
-        level = link.level_at(scene, z)
+        level = next((lv for lv in link.levels()
+                      if lv["id"] == values.get("level")),
+                     None) or link.level_at(scene, z)
         given = {k: v for k, v in values.items()
-                 if k != "sort" and v is not None}
+                 if k not in ("sort", "fit") and v is not None}
         if given.get("circuits") is not None:
             given["circuits"] = [given["circuits"]]
         given.update(what.fixed)
@@ -345,7 +377,8 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
             (ax, ay), (bx, by) = flat[:2]
             given["direction"] = round(float(np.degrees(np.arctan2(
                 by - ay, bx - ax))), 4)
-        if what.rises:
+        if what.rises and "top_level" not in given and not (
+                what.fits and "height" in given):
             given["top_level"] = link.top_of(level)
         if what.category == "beam" and "top_offset" not in given and any(
                 lv["z"] < level["z"] for lv in link.levels()):
@@ -354,7 +387,12 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
             given["top_offset"] = 0.0
         if what.turns and angle:
             given["rotation"] = angle
-        return made_by(link, link.run(what.command, **given))
+        made = link.run(what.command, **given)
+        if what.fits and given.get("height"):
+            # The engine takes it up to the level above, when there is one.
+            link.run("element_set", id=made["id"], params={
+                "top": "Unconnected", "height": given["height"]})
+        return made_by(link, made)
     return BimCommand(work)
 
 

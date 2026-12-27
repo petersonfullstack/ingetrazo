@@ -62,6 +62,23 @@ class Piece:
         return self.shape or box(self.s0, self.z0, self.s1, self.z1)
 
 
+@dataclass(frozen=True)
+class End:
+    """Where the courses begin or end: ``at``, save where another wall meets
+    this one, ``(z0, z1, odd, even)``: between those heights the odd courses
+    and the even ones have limits of their own."""
+
+    at: float
+    meets: tuple = ()
+
+    def limit(self, k: int, middle: float) -> float:
+        return next((m[2 + k % 2] for m in self.meets
+                     if m[0] <= middle <= m[1]), self.at)
+
+    def all(self) -> list:
+        return [self.at, *(v for m in self.meets for v in m[2:])]
+
+
 @dataclass
 class Opening:
     s0: float
@@ -89,27 +106,36 @@ class Laid:
     openings: list = field(default_factory=list)
     #: Openings that found no course for their lintel.
     unlinteled: int = 0
+    #: Joints that stand over a joint: no blocks of these sizes break them.
+    stacked: int = 0
 
 
 def lay(region, block: Block, head: float = 0.01, bed: float = 0.01,
-        bearing: float = 0.20, start=None, end=None, blocked=()) -> Laid:
+        bearing: float = 0.20, start: End | None = None,
+        end: End | None = None, blocked=()) -> Laid:
     """``region`` — the wall's elevation, its openings and what goes through
     it taken out — in ``block``, with vertical joints of ``head`` and beds of
-    ``bed``. ``start`` and ``end``: where the odd and the even courses begin
-    and end, at the corners; ``blocked``: ``(s0, s1)`` that others take."""
+    ``bed``. ``start`` and ``end``: where the courses begin and end, those of
+    the region unless said; ``blocked``: ``(s0, s1, z0, z1)`` that others
+    take. Heights are those of the region."""
     out = Laid(block)
     s0, z0, s1, z1 = region.bounds
-    start, end = start or (s0, s0), end or (s1, s1)
-    region = _reach(region, min(start), max(end))
+    start, end = start or End(s0), end or End(s1)
     out.openings = openings_in(region)
+    region = _reach(region, min(start.all()), max(end.all()))
     step = block.height + bed
     out.courses = max(0, floor((z1 - z0 + 2e-3) / step))
     out.gap = max(0.0, z1 - z0 - out.courses * step)
     below: list = []
     bodies = []
-    rows = [_runs(region, start[k % 2], end[k % 2], z0 + k * step + bed,
-                  z0 + (k + 1) * step, out.openings, blocked)
-            for k in range(out.courses)]
+    rows = []
+    for k in range(out.courses):
+        low, top = z0 + k * step + bed, z0 + (k + 1) * step
+        middle = (low + top) / 2
+        rows.append(_runs(
+            region, start.limit(k, middle), end.limit(k, middle), low, top,
+            out.openings, [(p, q) for p, q, u, v in blocked
+                           if v > low + EPS and u < top - EPS]))
     for k, (runs, sloped, strips) in enumerate(rows):
         low, top = z0 + k * step + bed, z0 + (k + 1) * step
         over = rows[k + 1][0] if k + 1 < len(rows) else []
@@ -133,6 +159,7 @@ def lay(region, block: Block, head: float = 0.01, bed: float = 0.01,
             bodies.append(whole)
             out.mortar += block.width * (whole.area - sum(
                 p.outline().area for p in laid))
+        out.stacked += _stacked(joints, below, block.length / 4 - 0.005)
         below = joints
     out.body = union_all(bodies).simplify(1e-6) if bodies else Polygon()
     out.concrete = block.width * sum(f.area for f in out.fills)
@@ -165,7 +192,8 @@ def polygons(shape) -> list:
 
 def openings_in(region) -> list:
     """The :class:`Opening` of a wall: what is missing from its elevation
-    with wall over it."""
+    with wall on both its sides — or at one end of it, as high as a door. A
+    foot or a top that only steps or slopes has none."""
     s0, z0, s1, z1 = region.bounds
     void = box(s0, z0, s1, z1).difference(region)
     # Where the wall is missing from foot to top something else stands.
@@ -181,8 +209,18 @@ def openings_in(region) -> list:
     out = []
     for part in polygons(void):
         a, low, b, top = part.bounds
-        if top < z1 - 1e-3 and b - a > 0.05 and top - low > 0.05:
-            out.append(Opening(a, b, low, top, low < z0 + 1e-3))
+        square = part.area > 0.98 * (b - a) * (top - low)
+        inside = a > s0 + 1e-3 and b < s1 - 1e-3
+        down, up = low < z0 + 1e-3, top > z1 - 1e-3
+        if b - a < 0.05 or top - low < 0.05 or (down and up):
+            continue
+        if down and not inside and not (square and top - low >= 1.5):
+            continue
+        # A window up to the top; a beam that goes through is less.
+        if up and not (inside and square and b - a >= 0.4
+                       and top - low >= 0.6):
+            continue
+        out.append(Opening(a, b, low, top, down))
     return sorted(out, key=lambda o: (o.s0, o.sill))
 
 
@@ -242,14 +280,14 @@ def _fit(length: float, block: Block, joint: float, even: bool,
         q - p, block, joint)] for p, q in over]
 
     def cost(option) -> tuple:
-        """The lower the better: joints over joints, cuts, the half that
-        begins the even courses, pieces too short, halves."""
+        """The lower the better: joints over joints, the half that begins
+        the even courses, cuts, pieces too short, halves."""
         joints = _joints(option)
         stacked = _stacked(joints, below, lap) + sum(
             min((_stacked(o, joints, lap) for o in run), default=0)
             for run in next_ones)
         kind, p, q = option[-1]
-        return (stacked, kind == "cut", (option[0][0] == "half") != even,
+        return (stacked, (option[0][0] == "half") != even, kind == "cut",
                 kind == "cut" and q - p < lap,
                 sum(k == "half" for k, _p, _q in option))
     # Shorter than a half, or than a half and a piece worth cutting: one cut.
@@ -293,7 +331,7 @@ def _spread(kinds: list, length: float, b: float, h: float, joint: float):
     sizes = [b if k == "whole" else h for k in kinds]
     gaps = len(sizes) - 1
     left = length - sum(sizes) - gaps * joint
-    if left < -gaps * THINNER - EPS:
+    if left < -gaps * min(THINNER, joint) - EPS:
         return None
     # Room for another half is no leftover.
     if left <= min(gaps * THICKER + LOOSE, h + joint - THINNER) + EPS:
@@ -346,7 +384,8 @@ def count(walls) -> dict:
     for wall in walls:
         for p in wall.pieces:
             out["channel_" * p.channel + p.kind] += 1
-            laid += p.length
+            # Under a slope, what is left of the piece.
+            laid += p.outline().area / (p.z1 - p.z0)
             if p.kind == "cut":
                 cuts[p.channel].append(p.length)
     length = walls[0].block.length if walls else 1.0

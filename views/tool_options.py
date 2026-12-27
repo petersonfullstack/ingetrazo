@@ -10,6 +10,24 @@ from core.i18n import tr
 from views.property_table import shown, typed
 
 
+class _Levels(QComboBox):
+    def __init__(self, levels, usual: str) -> None:
+        super().__init__()
+        self._levels, self._usual = levels, usual
+        self.setMinimumWidth(120)
+
+    def fill(self, value) -> None:
+        self.clear()
+        self.addItem(self._usual, None)
+        for key, name in self._levels():
+            self.addItem(name, key)
+        self.setCurrentIndex(max(self.findData(value), 0))
+
+    def showPopup(self) -> None:  # noqa: N802 — Qt override
+        self.fill(self.currentData())
+        super().showPopup()
+
+
 class ToolOptions(QWidget):
     def __init__(self, tool, viewport, changed) -> None:
         super().__init__()
@@ -41,6 +59,8 @@ class ToolOptions(QWidget):
             box.setChecked(bool(value))
             box.toggled.connect(lambda on: self._take(option, on))
             return box
+        if option.kind == "level":
+            return self._level(option, value)
         if option.kind in ("choice", "system"):
             combo = QComboBox()
             choices = ([(key, tr(text)) for key, text in option.choices]
@@ -67,6 +87,22 @@ class ToolOptions(QWidget):
                 edit.setText(self._text(option, now))
         edit.editingFinished.connect(take)
         return edit
+
+    def _level(self, option, value) -> QComboBox:
+        """The project's levels, read when the list is opened: they change
+        while the tool is in hand."""
+        combo = _Levels(self._levels, tr("Next level up") if option.key
+                        == "top_level" else tr("Of the view"))
+        combo.fill(value)
+        combo.activated.connect(
+            lambda i: self._take(option, combo.itemData(i)))
+        return combo
+
+    def _levels(self) -> list:
+        link = self._viewport.scene.bim
+        if link is None or link.asleep():
+            return []
+        return [(lv["id"], lv["name"]) for lv in reversed(link.levels())]
 
     @staticmethod
     def _text(option, value) -> str:

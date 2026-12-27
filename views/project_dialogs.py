@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QListWidget,
 
 from core import bim_phases, bim_types
 from core.bim_engine import EngineError, EngineRefused
-from core.bim_link import element_id, number
+from core.bim_link import element_id
 from core.i18n import tr
 from core.units import fmt_len, localized
 from views.engine_dialog import EngineDialog, free_name
@@ -59,8 +59,7 @@ class OptionsDialog(EngineDialog):
         table = self.grid(box, [self.word("prop-name"),
                                 self.word("opt-primary"),
                                 self.word("opt-elements"), ""])
-        ids = [number(element_id(g)) for g in bim_types.selected(
-            self._window.viewport.scene)]
+        some = bool(self.selected())
         for s in sets:
             self.line(
                 table, self.edit(s["name"], lambda t, s=s: self.do(
@@ -89,8 +88,9 @@ class OptionsDialog(EngineDialog):
                         self.small("group-add", tr("Put the selected "
                                                    "elements in it"),
                                    lambda o=o: self.do(
-                                       "elements_option_set", ids=ids,
-                                       option=o["id"]), bool(ids)),
+                                       "elements_option_set",
+                                       ids=self.selected(),
+                                       option=o["id"]), some),
                         self.small("delete", self.word("opt-delete-option"),
                                    lambda o=o: self.do("option_delete",
                                                        option=o["id"]),
@@ -205,6 +205,8 @@ class ClashDialog(ListDialog):
         groups = [link.shown[i].group for i in (
             link.id_of(clash[s]["id"]) for s in "ab") if i in link.shown]
         viewport = self._window.viewport
+        if viewport.scene is not self._scene:
+            return
         viewport.scene.selection.clear()
         viewport.scene.selection.update(groups)
         viewport.notify_scene_changed()
@@ -278,25 +280,23 @@ class ZonesDialog(ListDialog):
     def rows(self) -> list[dict]:
         return self.link.query("zones_list")
 
-    def _rooms(self) -> list:
-        return [number(element_id(g)) for g in bim_types.selected(
-            self._window.viewport.scene, "room")]
-
     def buttons(self) -> list:
-        rooms = self._rooms()
+        rooms = self.selected("room")
         there = self.picked is not None and bool(rooms)
         return [
             self.button(self.word("zone-add"), lambda: self.made(self.do(
-                "zone_create", rooms=rooms, name=free_name(
+                "zone_create", rooms=self.selected("room"), name=free_name(
                     [z["name"] for z in self.rows()], lambda n: self.word(
                         "zone-default-name", n=n)))),
                 self.word("zone-add-tip", count=len(rooms))),
             self.button(self.word("zone-assign", count=len(rooms)),
                         lambda: self.do("zone_set", zone=self.picked,
-                                        add=rooms), on=there),
+                                        add=self.selected("room")),
+                        on=there),
             self.button(self.word("zone-unassign", count=len(rooms)),
                         lambda: self.do("zone_set", zone=self.picked,
-                                        remove=rooms), on=there)]
+                                        remove=self.selected("room")),
+                        on=there)]
 
     def show_one(self, box, one: dict) -> None:
         def put(**what):
@@ -345,7 +345,7 @@ class ParametersDialog(ListDialog):
             self.button(self.word("pp-add"), lambda: self.made(self.do(
                 "parameter_create", kind=self._kind, categories=sorted({
                     self.link.row(element_id(g))["category"]
-                    for g in bim_types.selected(self._window.viewport.scene)}
+                    for g in bim_types.selected(self._scene)}
                     or {"wall"}), name=free_name(
                         [p["name"] for p in self.rows()], lambda n: self.word(
                             "pp-default-name", n=n)))),
@@ -382,11 +382,8 @@ class SystemsDialog(ListDialog):
             "dlg-systems"), (820, 560))
 
     def rows(self) -> list[dict]:
-        rows = self.link.query("systems_list")
-        for r in rows:
-            r["label"] = r["name"]
         return [{**r, "name": f"{r['code']}  {r['name']}".strip(),
-                 "own": r["name"]} for r in rows]
+                 "own": r["name"]} for r in self.link.query("systems_list")]
 
     def buttons(self) -> list:
         def add(kind):
@@ -436,15 +433,15 @@ class SystemsDialog(ListDialog):
                       f"{tr('Current (A)')}: "
                       + localized(f"{one.get('current_a', 0):.1f}")]
         self.hint(box, "   ·   ".join(facts))
-        ids = [number(element_id(g)) for g in bim_types.selected(
-            self._window.viewport.scene)]
+        some = bool(self.selected())
         box.addWidget(self.row(
             self.button(tr("Put the selected elements in it"), lambda:
                         self.do("system_assign", system=one["id"],
-                                elements=ids), on=bool(ids)),
+                                elements=self.selected()), on=some),
             self.button(tr("Take the selected elements out"), lambda:
                         self.do("system_assign", system=one["id"],
-                                elements=ids, remove=True), on=bool(ids)),
+                                elements=self.selected(), remove=True),
+                        on=some),
             None, self.button(tr("Remove"), lambda: self.do(
                 "system_delete", system=one["id"]))))
         box.addStretch(1)

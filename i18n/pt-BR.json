@@ -6269,5 +6269,20 @@
  "The selected walls, or the next ones drawn, of glass panels between bars.": "As paredes selecionadas, ou as próximas, em painéis de vidro entre perfis.",
  "The selected elements out of the open drawing; they stay in the model.": "Tira os elementos selecionados do desenho aberto; eles continuam no modelo.",
  "Only the selected elements in the open drawing.": "Só os elementos selecionados no desenho aberto.",
- "What was hidden in the open drawing, back.": "Traz de volta o que foi oculto no desenho aberto."
+ "What was hidden in the open drawing, back.": "Traz de volta o que foi oculto no desenho aberto.",
+ "Up to": "Até",
+ "On the wall": "Na parede",
+ "By the cursor": "Pelo cursor",
+ "On its line": "No eixo",
+ "Level with its face": "Rente à face",
+ "Of the view": "Da vista",
+ "Next level up": "Próximo nível",
+ "From the corner": "Do canto",
+ "Click where it goes, or type how far from the corner": "Clique no lugar novo ou digite a distância até o canto",
+ "This window is of another project: bring it to the front first": "Esta janela é de outro projeto: traga-o para a frente antes",
+ "Its courses stop against another wall: tie them with mesh or anchors": "As fiadas encostam em outra parede: amarre com tela ou grampo",
+ "The courses of a corner are not at one height: they do not bond there": "As fiadas do canto não estão na mesma altura: ali não há amarração",
+ "Some joints stand one over the other: a length that is a multiple of half a block avoids it": "Há juntas a prumo: um comprimento múltiplo de meio bloco evita isso",
+ "Wall in blocks": "Parede em blocos",
+ "Take the blocks off": "Tirar os blocos"
 }

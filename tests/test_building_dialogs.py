@@ -230,3 +230,25 @@ def test_an_element_is_hidden_in_one_drawing(model) -> None:  # noqa: F811
     assert hidden() == 1
     history.undo()
     assert hidden() == 0
+
+
+def test_a_grid_line_is_reached_and_a_hidden_wall_is_not(model) -> None:  # noqa: F811
+    from PySide6.QtGui import QVector3D
+    from tools.bim_pair import PairTool
+    scene = model[0]
+    link = scene.bim
+    line = link.id_of(_run(model, "grid_create", start=[8, -2],
+                           end=[8, 12])["id"])
+    wall = _made(model, (0, 10), (3, 10))
+    tool = PairTool("extend")
+    viewport = SimpleNamespace(scene=scene, pick_group=lambda *_a: None)
+
+    def under(x, y):
+        return tool._under(SimpleNamespace(
+            viewport=viewport, world=QVector3D(x, y, 0),
+            screen=SimpleNamespace(x=lambda: 0, y=lambda: 0)))
+    assert under(8.1, 5) == line and under(1, 10.05) == wall
+    link.shown[wall].group.hidden = True
+    assert under(1, 10.05) is None
+    _do(model, bim_pair.join("extend", line, (8, 5), wall, (1, 10), {}))
+    assert _axis(link, wall)[1] == [8, 10]

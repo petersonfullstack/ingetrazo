@@ -68,19 +68,20 @@ def test_the_options_take_turns_in_the_model(model) -> None:  # noqa: F811
     assert not wall.hidden
     number = bim_link.element_id(wall)
     _do(model, bim_phases.show(option=second["id"]))
-    assert number not in link.shown and wall not in scene.groups
+    assert wall.hidden and link.shown[number].group is wall
     history.undo()
-    assert link.shown[number].group is wall
+    assert not wall.hidden
     history.redo()
     made = bim_walls.add_wall((0, 8), (5, 8), 0.0)
     _do(model, made)                      # goes into the one worked on
     assert link.row(made.result)["option"] == second["id"]
     _do(model, bim_phases.show())
-    assert number in link.shown and made.result not in link.shown
+    other = link.shown[made.result].group
+    assert not wall.hidden and other.hidden
     link._engine._process.kill()          # started again, it knows as much
     link._engine._process.wait()
     _do(model, bim_phases.show(option=second["id"]))
-    assert number not in link.shown and made.result in link.shown
+    assert wall.hidden and not other.hidden
 
 
 def test_a_clash_is_found_and_reviewed(model) -> None:  # noqa: F811

@@ -24,12 +24,11 @@ class ScheduleDialog(EngineDialog):
             (link.word("schedule-tab-" + key), key) for key in (
                 "fields", "filter", "sorting", "formatting", "appearance")])
 
-    def refresh(self) -> None:
+    def read(self) -> None:
         known = self._known = self.link.query("schedule_get", view=self._view)
         said = self.link.ask("fields", view=self._view)
         self._names = {field: f.get("name") or self.word(f["key"])
                        for field, f in zip(known["available"], said)}
-        super().refresh()
 
     def _put(self, **what) -> None:
         self.do("schedule_set", view=self._view, **what)

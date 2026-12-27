@@ -31,14 +31,19 @@ def current_thickness(scene) -> float:
 
 # ---- Walls -------------------------------------------------------------------
 
-def add_wall(a, b, z: float) -> BimCommand:
+def add_wall(a, b, z: float, top: int | None = None,
+             height: float | None = None) -> BimCommand:
     """A wall from ``a`` to ``b`` (x, y) on the level at ``z``, up to the
-    next one."""
+    level ``top`` — the next one unless said — or ``height`` tall."""
     def work(link, scene):
         level = link.level_at(scene, z)
-        top = link.top_of(level)
+        if height:
+            return _add(link, a, b, level, bim_types.next_type(link, "wall"),
+                        height=height)
+        there = {lv["id"] for lv in link.levels() if lv["z"] > level["z"]}
+        end = top if top in there else link.top_of(level)
         return _add(link, a, b, level, bim_types.next_type(link, "wall"),
-                    top_level=top, height=None if top else TALL)
+                    top_level=end, height=None if end else TALL)
     return BimCommand(work)
 
 

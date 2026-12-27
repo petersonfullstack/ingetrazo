@@ -83,7 +83,7 @@ from tools.terrain import (TerrainDetailTool,
                            TerrainHeightTool, TerrainStampTool)
 from tools.tape import TapeMeasureTool
 from tools.text import TextTool
-from tools.move import MoveTool
+from tools.bim_carry import MoveElementTool
 from tools.bim_pair import PairTool
 from tools.bim_place import PlaceTool
 from tools.bim import (CeilingTool, DoorTool,
@@ -828,7 +828,7 @@ class MainWindow(QMainWindow):
             "pie": PieTool(),
             "pushpull": PushTool(),
             "offset": OffsetTool(),
-            "move": MoveTool(),
+            "move": MoveElementTool(),
             "rotate": RotateTool(),
             "scale": ScaleTool(),
             "flip": FlipTool(),

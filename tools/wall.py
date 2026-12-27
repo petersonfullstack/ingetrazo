@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QVector3D
 from PySide6.QtWidgets import QApplication
 
-from core import bim_link, bim_types, bim_walls, levels
+from core import bim_link, bim_place, bim_types, bim_walls, levels
 from core.i18n import tr
 from core.wall_trace import NotAWall
 from tools.base import Tool
@@ -25,6 +25,11 @@ class WallTool(LineTool):
                    "to the next level.")
     #: What it makes: Properties shows the type of the next one.
     category = "wall"
+    options = (bim_place.LEVEL, bim_place.TOP, bim_place.HEIGHT)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.values = {o.key: None for o in self.options}
 
     def on_activate(self, viewport) -> None:
         super().on_activate(viewport)
@@ -33,8 +38,11 @@ class WallTool(LineTool):
 
     def on_click(self, ctx) -> None:
         scene = ctx.viewport.scene
+        chosen = bim_place.level_of(scene, self.values["level"])
         if self.start_point is not None:
             z = self.start_point.z()
+        elif chosen is not None:
+            z = chosen
         elif scene.plan_cut is not None:
             z = scene.plan_cut.level
         else:
@@ -82,7 +90,8 @@ class WallTool(LineTool):
 
     def _commit_edge(self, _viewport, start, end):
         return bim_walls.add_wall((start.x(), start.y()), (end.x(), end.y()),
-                                  start.z())
+                                  start.z(), self.values["top_level"],
+                                  self.values["height"])
 
     def rubber_band_lines(self):
         """The wall's footprint."""

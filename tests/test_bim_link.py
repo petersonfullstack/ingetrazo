@@ -784,3 +784,13 @@ def test_a_wall_that_fails_ends_the_chain_and_says_why(tool, monkeypatch):
     monkeypatch.setattr(bim_types, "next_type", lambda *_a: 1 / 0)
     at("on_click", 5, 2)
     assert "division" in viewport.said[-1] and wall.start_point is None
+
+
+def test_a_name_of_the_user_stays_when_the_wall_is_drawn_again(model):
+    scene, history = model
+    wall = scene.groups[-1]
+    wall.name = "Kitchen"
+    assert history.execute(MoveGroupCommand(wall, QVector3D(0, 1, 0)))
+    assert history.execute(_levels(3.5))
+    assert history.execute(_levels(3.2))
+    assert wall.name == "Kitchen"

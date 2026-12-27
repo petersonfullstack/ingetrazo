@@ -111,6 +111,9 @@ def follow(scene, cmd) -> tuple:
     link = scene.bim
     if isinstance(cmd, BimCommand):
         return [], None
+    if link is not None and link.put_away:
+        from core import bim_phases
+        bim_phases.hold(scene)
     if link is None or not link.has_project:
         from core.group import Group
         if not any(True for _g in _marked(
@@ -351,6 +354,8 @@ class BimCommand(Command):
         #: The phase and the filter the model shows from it on; then, before
         #: and after it.
         self._phase: tuple | None = None
+        #: Where its calls begin in the link's journal, while it is done.
+        self._told = 0
 
     def do(self, scene) -> None:
         link = of(scene)
@@ -388,7 +393,7 @@ class BimCommand(Command):
             return
         for group, *was in self._hidden:
             group.hidden = was[after]
-        link.put_away = self._away[after]
+        link.put_away, link.hidden_by_hand = self._away[after]
         if self._phase is not None:
             link.phase = self._phase[after]
             if self._phase[0][2] != self._phase[1][2]:
@@ -423,7 +428,8 @@ class _Shown:
 
     __slots__ = ("mark", "group", "key", "points", "size", "given", "called")
 
-    def __init__(self, mark, group, matrix, given=()) -> None:
+    def __init__(self, mark, group, matrix, given=(),
+                 called=None) -> None:
         #: The ``{"id": …}`` its group carries.
         self.mark = mark
         self.group = group
@@ -433,7 +439,7 @@ class _Shown:
         #: The materials the engine gave its faces: any other is paint.
         self.given = list(given)
         #: The name it gave the group: any other is the user's.
-        self.called = group.name
+        self.called = group.name if called is None else called
 
     def seen(self, matrix) -> None:
         self.key = _place_key(self.group, matrix)
@@ -493,6 +499,8 @@ class BimLink:
         #: (core/bim_phases.py), and the elements they leave out of it.
         self.phase: tuple = (None, None, None)
         self.put_away: set = set()
+        #: Of those, the ones the user had hidden already.
+        self.hidden_by_hand: set = set()
         #: The project as it is: ``levels``, ``types``, ``materials`` and
         #: ``elements`` (:meth:`Host.project` in rust/ingetrazo_bim).
         self.project: dict = {"levels": [], "types": [], "materials": [],
@@ -616,17 +624,20 @@ class BimLink:
         self._settled = len(self._journal)
 
     def _load(self, engine: Engine) -> None:
-        if self._opened is None:
-            engine.ask("new")
-        else:
-            _with_file(self._opened, lambda path: engine.ask(
-                "open", path=path))
-            if self._opened_in is not None:
-                engine.ask("run", command="option_active_set",
-                           args={"option": self._opened_in})
         try:
+            if self._opened is None:
+                engine.ask("new")
+            else:
+                _with_file(self._opened, lambda path: engine.ask(
+                    "open", path=path))
+                if self._opened_in is not None and self._opened_in in {
+                        o["id"] for s in engine.ask(
+                            "run", command="options_list", args={})["sets"]
+                        for o in s["options"]}:
+                    engine.ask("run", command="option_active_set",
+                               args={"option": self._opened_in})
             for request, given in self._journal:
-                engine.ask(request, **given)
+                _again(engine, request, given)
         except EngineRefused as exc:
             raise EngineError(str(exc)) from exc
         engine.ask("changes")             # what the model shows already
@@ -639,6 +650,10 @@ class BimLink:
     def _tell(self, request: str, **given):
         """A request that changes the project."""
         answer = self._engine.ask(request, **given)
+        path = (given.get("args") or {}).get("path")
+        if isinstance(path, str):         # a railing has a path, too
+            # A file may be gone by the time it is needed again.
+            given = {**given, "files": _files_of(path)}
         self._journal.append([request, given])
         return answer
 
@@ -742,6 +757,8 @@ class BimLink:
                  "next": self.next,
                  "synced": self._synced,
                  "phase": self.phase, "away": sorted(self.put_away),
+                 "by_hand": sorted(self.hidden_by_hand),
+                 "opened_in": self.phase[2],
                  "given": {i: s.given for i, s in self.shown.items()},
                  "called": {i: s.called for i, s in self.shown.items()},
                  # Elements the engine has not followed yet.
@@ -757,6 +774,7 @@ class BimLink:
             except EngineError:
                 project = self._opened
                 state["calls"] = self._journal
+                state["opened_in"] = self._opened_in
         out = {STATE: json.dumps(state).encode("utf-8")}
         if project is not None:
             out[PROJECT] = project
@@ -773,7 +791,8 @@ class BimLink:
         self._synced = [tuple(lv) for lv in state["synced"]]
         self.phase = tuple(state.get("phase", (None, None, None)))
         self.put_away = set(state.get("away", ()))
-        self._opened_in = self.phase[2]
+        self.hidden_by_hand = set(state.get("by_hand", ()))
+        self._opened_in = state.get("opened_in", self.phase[2])
         self._journal = state.get("calls", [])
         self._stale = bool(self._journal)
         late = state["late"]
@@ -800,7 +819,7 @@ class BimLink:
         shown = list(self.shown.values())
         try:
             self.ready()
-            told = len(self._journal)
+            told = step._told = len(self._journal)
             try:
                 self._tell("begin")
                 self._sync_levels(scene)
@@ -833,6 +852,10 @@ class BimLink:
                 if call[1].get("command") == "option_active_set"]
         drawn = self._drawn
         self.project = self._engine.ask("project")
+        rows = self.project["elements"]
+        # One of a design option that is not shown is not drawn: its group
+        # stays, put away, with all the user gave it.
+        kept = {n for n in drawn["gone"] if self._in_option(rows, str(n))}
         self._stale = True
         step._shown = [shown, shown]
         after, self._after = self._after, None
@@ -840,20 +863,20 @@ class BimLink:
             if after is not None:
                 after(scene, step)
             for n in drawn["gone"]:
-                self._show(scene, step, self.id_of(n), ())
+                if n not in kept:
+                    self._show(scene, step, self.id_of(n), ())
             for n, parts in drawn["changed"].items():
                 self._show(scene, step, self.id_of(n), parts)
             self._call_again(scene, step)
-            from core import bim_blocks
+            from core import bim_blocks, bim_phases
+            was = self.phase
+            self.phase = bim_phases.there(self, step._phase or was)
+            step._phase = (was, self.phase) if self.phase != was else None
+            bim_phases.follow(self, scene, step)
             bim_blocks.follow(self, scene, step, {
-                self.id_of(int(n)) for n in drawn["changed"]})
+                self.id_of(int(n)) for n in (*drawn["changed"], *kept)})
             if step._then is not None:
                 step._then(self, scene, step)
-            if step._phase is not None:
-                step._phase = (self.phase, step._phase)
-                self.phase = step._phase[1]
-            from core import bim_phases
-            bim_phases.follow(self, scene, step)
         except BaseException:
             # The engine has it and the model does not: neither will.
             step._materials = tuple((n, None) for n in
@@ -865,6 +888,15 @@ class BimLink:
         step._materials = tuple((n, m) for n, m in scene.materials.items()
                                 if n not in known)
         scene.version += 1
+
+    @staticmethod
+    def _in_option(rows: dict, n: str) -> bool:
+        """Whether the element is of a design option, by itself or with what
+        it is in."""
+        row = rows.get(n)
+        return row is not None and (row["option"] is not None or bool(
+            row["host"] and (rows.get(str(row["host"])) or {}).get(
+                "option") is not None))
 
     def _join_new(self) -> None:
         """What the step made or moved, joined with what it goes through: a
@@ -1093,7 +1125,8 @@ class BimLink:
         group.mesh = mesh
         self.shown[i] = _Shown(mark, group, _parent_matrix(scene, group),
                                sorted({a["mat"] for a in looks.values()
-                                       if "mat" in a}))
+                                       if "mat" in a}),
+                               shown.called if shown is not None else None)
         step._changes.append((group, before, _state(scene, group)))
 
     def called(self, i: str) -> str:
@@ -1220,7 +1253,9 @@ class BimLink:
                 step._changes.append((group, before, _state(scene, group)))
 
             def given(i):
-                return self.shown[i].given if i in self.shown else ()
+                """What the engine put on it, and what it called it."""
+                known = self.shown.get(i)
+                return (known.given, known.called) if known else ((), None)
             for holder, group, matrix, i, was in parts:
                 # This copy of the component gets a wall of its own; the
                 # rest of it stays shared.
@@ -1231,14 +1266,14 @@ class BimLink:
                 before = list(holder.children)
                 holder.children = [mine if c is group else c for c in before]
                 step._parts.append((holder, before, list(holder.children)))
-                self.shown[i] = _Shown(mark, mine, matrix, given(was))
+                self.shown[i] = _Shown(mark, mine, matrix, *given(was))
             for group, matrix, i, was in made:
                 mark = {"id": i}
                 marked(group, mark)
-                self.shown[i] = _Shown(mark, group, matrix, given(was))
+                self.shown[i] = _Shown(mark, group, matrix, *given(was))
             for group, matrix, i, _way in found.moved:
                 self.shown[i] = _Shown(group.ext[KEY], group, matrix,
-                                       given(i))
+                                       *given(i))
             for group, _i in found.loose:
                 marked(group, None)
             for i in dead:
@@ -1336,6 +1371,44 @@ def _go_through(one: np.ndarray, other: np.ndarray) -> bool:
     import shapely
     a, b = (shapely.MultiPoint(p[:, :2]).convex_hull for p in (one, other))
     return a.intersection(b).area > 1e-5
+
+
+def _files_of(path: str) -> dict:
+    """The file a command reads, and those a glTF names beside it, as
+    ``{name: base64}``, to be read again when they are gone."""
+    from base64 import b64encode
+    from pathlib import Path
+    from urllib.parse import unquote
+    main = Path(path)
+    names = [main.name]
+    if main.suffix.lower() == ".gltf":
+        known = json.loads(main.read_text(encoding="utf-8"))
+        names += [unquote(x["uri"]) for key in ("buffers", "images")
+                  for x in known.get(key, ()) if not x.get(
+                      "uri", "data:").startswith("data:")]
+    return {n: b64encode((main.parent / n).read_bytes()).decode("ascii")
+            for n in names if (main.parent / n).is_file()}
+
+
+def _again(engine: Engine, request: str, given: dict) -> None:
+    """One call of the journal told to an engine just started."""
+    given = dict(given)
+    files = given.pop("files", None)
+    if not files:
+        engine.ask(request, **given)
+        return
+    from base64 import b64decode
+    from pathlib import Path
+    with tempfile.TemporaryDirectory(prefix="ingetrazo-") as folder:
+        root = Path(folder).resolve()
+        for name, data in files.items():
+            place = (root / name).resolve()
+            if root in place.parents:
+                place.parent.mkdir(parents=True, exist_ok=True)
+                place.write_bytes(b64decode(data))
+        args = given["args"]
+        engine.ask(request, **{**given, "args": {
+            **args, "path": str(root / Path(args["path"]).name)}})
 
 
 def number(i: str) -> int:

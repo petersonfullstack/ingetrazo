@@ -107,6 +107,8 @@ class SavedView:
             style = getattr(scene, "display_style", None)
         t = camera.target
         from core import scene_extras
+        from core.bim_phases import out_of_phase
+        away = out_of_phase(scene)
         return cls(name, target=(t.x(), t.y(), t.z()),
                    extras=scene_extras.capture(scene, camera),
                    distance=camera.distance, yaw=camera.yaw,
@@ -124,7 +126,8 @@ class SavedView:
                             if getattr(scene, "shadows", None) is not None
                             else None),
                    hidden_objects=[uid for uid, g in
-                                   scene.groups_by_uid().items() if g.hidden],
+                                   scene.groups_by_uid().items() if g.hidden
+                                   and uid not in away],
                    hidden_shown={
                        "objects": _ghosts_shown(scene),
                        "geometry": bool(getattr(scene, "show_hidden_geometry",
@@ -233,6 +236,8 @@ class SavedView:
             hidden = set(self.hidden_objects)
             for uid, g in scene.groups_by_uid().items():
                 g.hidden = uid in hidden
+            from core import bim_phases
+            bim_phases.hold(scene)
         if self.hidden_shown is not None:
             scene.show_hidden_objects = bool(self.hidden_shown.get("objects"))
             scene.show_hidden_geometry = bool(self.hidden_shown.get("geometry"))
