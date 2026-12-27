@@ -8,6 +8,8 @@ import csv
 import io
 import math
 
+import shapely
+
 from core import civil
 from core.i18n import tr
 from core.site_studies import (Field, Ground, Made, Study, Table, shapes,
@@ -196,6 +198,8 @@ class Points(WithPoints):
     fields = (Field("prefix", "Before the number", "P", "text",
                     when=lambda d: not d.get("rows")),
               Field("size", "Size of the crosses", 0.5, least=0.05),
+              Field("joined", "Join the points of one code", True, "check",
+                    when=lambda d: any(r[4] for r in d.get("rows") or ())),
               Field("list", "Points as a list", "", "lines"))
 
     def rows(self, on, d):
@@ -239,7 +243,36 @@ class Points(WithPoints):
                         (tr("Highest"), max(known), "length")]
                        if known else [])]
         out.tables = [table_of(on.terrain, rows, tr("Survey Points"))]
+        lines = self.walked(rows) if d["joined"] else []
+        if lines:
+            out.lines += [[(x, y, z + 0.03) for x, y, z in f["pts"]]
+                          for f in lines]
+            out.facts.append((tr("Lines of the codes"), str(len(lines)),
+                              "info"))
+            out.tables.append(Table(tr("Lines of the codes"), [
+                tr("Code"), tr("Points"), tr("Length (m)"), tr("Closed")], [[
+                    f["code"], str(len(f["pts"]) - bool(f["closed"])),
+                    f"{shapely.LineString(f['pts']).length:.2f}",
+                    tr("Yes") if f["closed"] else ""] for f in lines]))
         return out
+
+    @staticmethod
+    def walked(rows) -> list:
+        """The lines of the points whose code is asked to be a line: some
+        point of it says where one begins, ends or closes."""
+        if not any(r[4] for r in rows):
+            return []
+        return [f for f in civil.call("codedLines", rows=rows) if f["coded"]]
+
+    def _edges(self, scene, terrain, group):
+        """The ground through the lines of the codes."""
+        from core.breaklines import BreaklineCommand
+        from core.site_studies import data
+        lines = self.walked(data(group).get("rows") or [])
+        return BreaklineCommand(terrain, [f["pts"] for f in lines]
+                                ) if lines else None
+
+    buttons = (*WithPoints.buttons, ("Ground through their lines", "_edges"))
 
 
 @study

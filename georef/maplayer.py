@@ -70,6 +70,8 @@ def load(path) -> list:
         return [(path.stem, out)]
     if ext in (".kml", ".kmz"):
         return [(path.stem, _kml(path))]
+    if ext == ".gpx":
+        return [(path.stem, _gpx(path))]
     data = json.loads(path.read_text(encoding="utf-8-sig"))
     rows = data.get("features") if isinstance(data, dict) else None
     if rows is None:
@@ -84,6 +86,37 @@ def load(path) -> list:
                 for k, v in (f.get("properties") or {}).items()},
                 lambda p: (p[1], p[0]))
     return [(path.stem, out)]
+
+
+def _gpx(path) -> list:
+    """The marks and the ways a person walked with a GPS."""
+    root = ET.fromstring(re.sub(r"<!DOCTYPE[^>]*>", "", path.read_text(
+        encoding="utf-8", errors="replace")))
+    out = []
+
+    def named(e, tag):
+        return next((c.text or "" for c in e if c.tag.split("}")[-1] == tag),
+                    "").strip()
+
+    def spots(e, tag):
+        return [(float(p.get("lat")), float(p.get("lon"))) for p in e.iter()
+                if p.tag.split("}")[-1] == tag]
+    for e in root.iter():
+        tag = e.tag.split("}")[-1]
+        if tag == "wpt":
+            out.append({"kind": "points", "row": {
+                "name": named(e, "name"), "height": named(e, "ele")},
+                "spots": [(float(e.get("lat")), float(e.get("lon")))]})
+        elif tag == "rte" and len(spots(e, "rtept")) > 1:
+            out.append({"kind": "lines", "row": {"name": named(e, "name")},
+                        "spots": spots(e, "rtept")})
+        elif tag == "trk":
+            for part in e:
+                way = spots(part, "trkpt")
+                if len(way) > 1:
+                    out.append({"kind": "lines", "row": {
+                        "name": named(e, "name")}, "spots": way})
+    return out
 
 
 def _kml(path) -> list:

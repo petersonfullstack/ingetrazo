@@ -93,7 +93,7 @@ def import_map(window) -> None:
         return
     path, _kind = file_dialogs.getOpenFileName(
         window, tr("Map with its Table…"), "",
-        tr("Maps") + " (*.shp *.gpkg *.geojson *.json *.kml *.kmz)")
+        tr("Maps") + " (*.shp *.gpkg *.geojson *.json *.kml *.kmz *.gpx)")
     if not path:
         return
     try:

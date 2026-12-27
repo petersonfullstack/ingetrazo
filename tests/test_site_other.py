@@ -288,3 +288,16 @@ def test_an_object_rests_on_the_terrain():
         3.0, abs=1e-4)
     scene.select([box])
     assert settling(scene) is None
+
+
+def test_the_panels_are_put_in_series_on_their_inverters():
+    _g, out, _h, _t = _made("solarfield", pts=[
+        [10, 10], [110, 10], [110, 80], [10, 80]], inverter=100.0,
+        volts=1100.0, coldest=0.0)
+    (table,) = [t for t in out.tables if t.title == "Panels and inverters"]
+    rows = dict(table.rows)
+    series = int(rows["Panels in series"])
+    cold = 49.5 * (1 + 0.0025 * 25)
+    assert series == 20 or series * cold <= 1100 < (series + 1) * cold \
+        or int(rows["Panels left over"]) == 0
+    assert series * cold <= 1100

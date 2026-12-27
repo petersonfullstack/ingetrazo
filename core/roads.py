@@ -658,8 +658,12 @@ def lay_all(terrain, mesh) -> dict:
             if made_of is not None:
                 shape, lines, areas = made_of
                 soup = lay(soup, shape, [], lines, owner_of(areas))
+    dug: dict = {}
     for group in digging:
-        soup, out[group] = _dig(terrain, group, soup, number)
+        soup, *dug[group] = _dig(terrain, group, soup, number)
+    # (told at the end: a later one may have taken some of an earlier one)
+    for group, (paints, wrong) in dug.items():
+        out[group] = _dug_mesh(soup, paints), wrong, None
     _write(mesh, soup, owners, tris[up], face[up])
     alike = _Alike(soup, owners)
     from core import road_marks as marks
@@ -694,25 +698,30 @@ def lay_all(terrain, mesh) -> dict:
 
 
 def _dig(terrain, group, soup, number) -> tuple:
-    """What a study digs laid in the ground: ``(the soup, (its own ground,
-    what is wrong, None))``."""
+    """What a study digs laid in the ground: ``(the soup, {owner: the paint
+    of its ground}, what is wrong)``."""
     from core import site_studies as studies
-    from core.mesh import Mesh
     from core.site_lay import lay
     key = f"{terrain.uid}:dug"
     send(soup.tris[_up(soup.tris)], key)
-    kind, mesh = studies.kind_of(group), Mesh()
+    kind = studies.kind_of(group)
     try:
         cuts = kind.dig(key, studies.data(group), *(
             [terrain] if kind.whole else [])) or ()
     except civil.CivilError as wrong:
-        return soup, (mesh, [str(wrong)], None)
+        return soup, {}, [str(wrong)]
     mine: dict = {}
     for region, points, lines, paint in cuts:
         who = number((group.uid, DUG))
         mine[who] = paint
         soup = lay(soup, region, points, lines,
                    lambda middles, who=who: np.full(len(middles), who))
+    return soup, mine, []
+
+
+def _dug_mesh(soup, mine: dict):
+    from core.mesh import Mesh
+    mesh = Mesh()
     rows = np.flatnonzero(np.isin(soup.owner, list(mine))
                           & _thick(soup.tris))
     if len(rows):
@@ -724,7 +733,7 @@ def _dig(terrain, group, soup, number) -> tuple:
             if len(e.faces) > 1:
                 e.soft = float(np.dot(*(f.normal().toTuple()
                                         for f in e.faces[:2]))) > 0.98
-    return soup, (mesh, [], None)
+    return mesh
 
 
 class _Alike:

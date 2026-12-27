@@ -69,6 +69,10 @@ def _study(terrain, group) -> list:
     if made.tables or made.plots:
         facts.append(Row(tr("Tables and graphs"), "", button=(
             tr("Show…"), "study_show")))
+    digging = roads.diggers(terrain)
+    if group in digging and digging[-1] is not group and not kind.last:
+        facts.append(Row("", "", button=(tr("Lay it over the others"),
+                                         "study_last")))
     facts += [Row("", "", button=(tr(words), "study_do:" + method))
               for words, method in kind.buttons]
     facts += [Row("", "", button=(tr(words), "study_file:" + method))

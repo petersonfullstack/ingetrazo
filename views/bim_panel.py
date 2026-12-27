@@ -406,6 +406,11 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
             self._window.show_road(road_sheet.the_work(self._scene()), 5)
         elif action == "study_show":
             self._window.show_road(road_sheet.the_work(self._scene()), 4)
+        elif action == "study_last":
+            from core.site_studies.commands import LastCommand
+            work = road_sheet.the_work(self._scene())
+            self.run(LastCommand(roads.terrain_of(self._scene(), work),
+                                 work))
         elif action.startswith("study_do:"):
             from core import site_studies as studies
             work = road_sheet.the_work(self._scene())

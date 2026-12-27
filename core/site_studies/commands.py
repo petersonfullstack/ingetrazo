@@ -109,3 +109,25 @@ class EditStudyCommand(Command):
         self.group.mesh.restore_state(self._before[1])
         self._others.back()
         tp._dirty(scene)
+
+
+class LastCommand(Command):
+    """A work laid over the others: it is the last to change the ground."""
+
+    keeps_paint = True
+
+    def __init__(self, terrain, group) -> None:
+        self.terrain, self.group = terrain, group
+        self._at = terrain.children.index(group)
+
+    def do(self, scene) -> None:
+        from core import terrain_platform as tp
+        self.terrain.children.remove(self.group)
+        self.terrain.children.append(self.group)
+        tp._dirty(scene)
+
+    def undo(self, scene) -> None:
+        from core import terrain_platform as tp
+        self.terrain.children.remove(self.group)
+        self.terrain.children.insert(self._at, self.group)
+        tp._dirty(scene)

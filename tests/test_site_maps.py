@@ -238,3 +238,83 @@ def _segment(text, part):
     spot = re.search(rf"^{cells[2]}=IFCCARTESIANPOINT\(\((.*?)\)\);", text,
                      re.M)[1]
     return [*map(float, spot.split(",")), *map(float, cells[3:7])]
+
+
+def test_a_walk_with_a_gps_is_read(tmp_path):
+    path = tmp_path / "walk.gpx"
+    path.write_text(
+        '<gpx xmlns="x"><wpt lat="-23.6" lon="-46.6"><name>Tree</name>'
+        '<ele>751</ele></wpt><trk><name>Fence</name><trkseg>'
+        '<trkpt lat="-23.6" lon="-46.6"/><trkpt lat="-23.601" lon="-46.6"/>'
+        "</trkseg></trk></gpx>")
+    ((_n, (tree, fence)),) = maplayer.load(path)
+    assert tree["kind"] == "points" and tree["row"]["name"] == "Tree"
+    assert fence["kind"] == "lines" and len(fence["spots"]) == 2
+
+
+def _squares(*those):
+    return [{"kind": "areas", "row": row, "pts": [
+        [x, y], [x + w, y], [x + w, y + w], [x, y + w]]}
+        for x, y, w, row in those]
+
+
+def test_two_maps_are_crossed_piece_by_piece():
+    _s, history, terrain = _site()
+    _more(history, terrain, "maplayer", features=_squares(
+        (10, 10, 20, {"ZONE": "R"}), (30, 10, 20, {"ZONE": "C"})))
+    _more(history, terrain, "maplayer", features=_squares(
+        (20, 15, 20, {"OWNER": "Ana"})))
+    _g, out = _more(history, terrain, "crossmaps", tone="zone")
+    assert out.facts[0][1] == "2"
+    assert [r[:2] for r in out.tables[1].rows] == [["R", "Ana"],
+                                                   ["C", "Ana"]]
+    assert [_n(r[1]) for r in out.tables[0].rows] == [150, 150]
+    _g, out = _more(history, terrain, "crossmaps", how="only")
+    assert _n(out.facts[1][1]) == pytest.approx(800 - 300)
+
+
+def test_a_column_of_numbers_is_coloured_by_steps():
+    _s, history, terrain = _site()
+    _g, out = _more(history, terrain, "maplayer", tone="value",
+                    features=_squares(*(
+                        (4 + 9 * k, 10, 8, {"value": k * 1.5})
+                        for k in range(12))))
+    rows = out.tables[0].rows
+    assert len(rows) == 5 and sum(int(r[1]) for r in rows) == 12
+    assert rows[0][0].startswith("0 –")
+
+
+def test_the_points_of_a_code_make_their_lines():
+    _s, history, terrain = _site()
+    rows = [["1", 10, 10, 1.0, "MF1 B"], ["2", 20, 10, 1.0, "MF1"],
+            ["3", 30, 12, 1.0, "ARV"], ["4", 30, 10, 1.0, "MF1 E"],
+            ["5", 50, 50, 2.0, "CASA B"], ["6", 60, 50, 2.0, "CASA"],
+            ["7", 60, 60, 2.0, "CASA C"]]
+    group, out = _more(history, terrain, "points", rows=rows,
+                       pts=[r[1:3] for r in rows])
+    lines = {r[0]: r[1:] for r in out.tables[1].rows}
+    assert lines["MF1"][:2] == ["3", "20.00"]
+    assert lines["CASA"][0] == "3" and lines["CASA"][2] == "Yes"
+    assert "ARV" not in lines
+    assert history.execute(studies.kind_of(group)._edges(None, terrain,
+                                                         group))
+    assert studies.Ground(terrain).heights([(20, 10)])[0] == pytest.approx(
+        1.0, abs=0.01)
+
+
+def test_the_last_work_is_the_one_on_top():
+    from core.site_studies.commands import LastCommand
+    _s, history, terrain = _site()
+    ring = [[40, 30], [70, 30], [70, 60], [40, 60]]
+    line = [[30, 45], [90, 45]]
+    first, _o = _more(history, terrain, "lineslope", pts=line, z0=2.0,
+                      z1=2.0, berm=3.0)
+    _more(history, terrain, "pit", pts=ring, benches=1, high=3.0)
+
+    def level():
+        return studies.Ground(terrain).heights([(55, 45)])[0]
+    assert level() < -2
+    assert history.execute(LastCommand(terrain, first))
+    assert level() == pytest.approx(2.0, abs=0.1)
+    history.undo()
+    assert level() < -2

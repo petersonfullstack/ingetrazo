@@ -11,8 +11,15 @@ Changed here, as the license asks to say: the modules are joined in one file and
 their syntax lowered to ECMAScript 2015 for Qt's JavaScript engine, with what that
 engine lacks put before them (`before.js`), and nothing else; none of their screens
 are in it. `words.json` has the messages they give, from their language files (but the
-name of the program on the sheets). `host.js` is ours: it answers the calls of
-`core/civil.py`. Its `site()` follows `designItems()` and
+name of the program on the sheets). `host.js`, `ground.js` and the `host-*.js` (road,
+water, survey, urban, other, more) are ours: they answer the calls of `core/civil.py`.
+`plants.json` is their list of plants (CC0) and `utci.txt` the terms of the comfort
+index (UTCI) taken from their `envir/utci.js`. Written again in Python after theirs,
+to go fast over a whole year or a whole cloud: the storm on the ground
+(`core/site_studies/flow.py`), the slip circles (`slices.py`), the sun, the energy and
+the comfort (`core/site_weather.py`) and the ground of a scan (`core/cloud_ground.py`).
+Their wind round buildings is left out: its authors mark it as not to be used for
+anything yet. `site()` in `host.js` follows `designItems()` and
 `junctionCornerPieces()` of CivilCraft's `project.js`.
 
 Joined in it too: Delaunator 5.1.0 (ISC, © 2021 Mapbox) and robust-predicates

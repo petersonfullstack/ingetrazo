@@ -5112,9 +5112,9 @@ var civil = (() => {
         if (tk) {
           const det = tk.shape.top[side].map((q) => ({ x: p.x + rx * q.o, y: p.y + ry * q.o, z: z0 + q.z, code: q.code }));
           const sh2 = det[det.length - 1];
-          const r2 = castSlope(surface, sh2, ux, uy, sh2.z, A.cut, A.fill, { step: Math.max(0.1, step / 20), far });
-          if (r2.kind === "off") off++;
-          const dl = { x: r2.x, y: r2.y, z: r2.z, kind: r2.kind, code: "DL" };
+          const r4 = castSlope(surface, sh2, ux, uy, sh2.z, A.cut, A.fill, { step: Math.max(0.1, step / 20), far });
+          if (r4.kind === "off") off++;
+          const dl = { x: r4.x, y: r4.y, z: r4.z, kind: r4.kind, code: "DL" };
           det.push(dl);
           sec[side] = [det[0], det.find((q) => q.code === "BSH"), sh2, dl];
           (sec.det || (sec.det = {}))[side] = det;
@@ -5124,21 +5124,21 @@ var civil = (() => {
           cl.code = "CL";
           const ri = Math.max(0, regionAt(A.regions, sta));
           const side0 = { side, p, ux, uy, z0, cl, A, surface, step, far, tplMiss, sta, eps: units === "m" ? 3e-3 : 0.01, sx, ri, ctlLog };
-          const r2 = walkTemplates(A.regions[ri][side], side0);
-          if (r2.dl.kind === "off") off++;
-          sec[side] = [cl, r2.eop, r2.sh, r2.dl];
-          (sec.det || (sec.det = {}))[side] = r2.det;
-          (sec.comps || (sec.comps = {}))[side] = r2.comps;
+          const r4 = walkTemplates(A.regions[ri][side], side0);
+          if (r4.dl.kind === "off") off++;
+          sec[side] = [cl, r4.eop, r4.sh, r4.dl];
+          (sec.det || (sec.det = {}))[side] = r4.det;
+          (sec.comps || (sec.comps = {}))[side] = r4.comps;
           sec.region = ri;
           if (ri > 0 && Math.abs(A.regions[ri].from - sta) < 1e-6) (sec.compsBefore || (sec.compsBefore = {}))[side] = walkTemplates(A.regions[ri - 1][side], __spreadProps(__spreadValues({}, side0), { ctlLog: null })).comps;
           continue;
         }
         if (custom) {
           cl.code = "CL";
-          const r2 = walkSide(((_i = A.parts[side]) == null ? void 0 : _i.length) ? A.parts[side] : presetParts("rural", units), { side, p, ux, uy, z0, cl, dsl: sl[side] - nc, A, surface, step, far, eps: units === "m" ? 3e-3 : 0.01, tg: (what, part) => hitOf(tgOf(side, what, part), p, ux, uy) });
-          if (r2.dl.kind === "off") off++;
-          sec[side] = [cl, r2.eop, r2.sh, r2.dl];
-          (sec.det || (sec.det = {}))[side] = r2.det;
+          const r4 = walkSide(((_i = A.parts[side]) == null ? void 0 : _i.length) ? A.parts[side] : presetParts("rural", units), { side, p, ux, uy, z0, cl, dsl: sl[side] - nc, A, surface, step, far, eps: units === "m" ? 3e-3 : 0.01, tg: (what, part) => hitOf(tgOf(side, what, part), p, ux, uy) });
+          if (r4.dl.kind === "off") off++;
+          sec[side] = [cl, r4.eop, r4.sh, r4.dl];
+          (sec.det || (sec.det = {}))[side] = r4.det;
           continue;
         }
         const hW = hitOf(tgOf(side, "width", "eop"), p, ux, uy), hE = hitOf(tgOf(side, "elev", "eop"), p, ux, uy);
@@ -7034,9 +7034,9 @@ var civil = (() => {
   }
   function compoundBlock({ start, a1, c1, c2, Q1, Q2, Q3, lsc, tr, tr2, sta, i }) {
     var _a, _b;
-    const sg1 = c1.d > 0 ? 1 : -1, sg2 = c2.d > 0 ? 1 : -1, r1 = c1.r, r2 = c2.r, k1 = sg1 / r1, k2 = sg2 / r2;
+    const sg1 = c1.d > 0 ? 1 : -1, sg2 = c2.d > 0 ? 1 : -1, r1 = c1.r, r22 = c2.r, k1 = sg1 / r1, k2 = sg2 / r22;
     const D3 = c1.d + c2.d, a3 = a1 + D3, thC = (k1 + k2) / 2 * lsc;
-    const S1 = c1.ls1 > 0 ? spiralConstants(r1, c1.ls1, tr) : { th: 0 }, S2 = c2.ls2 > 0 ? spiralConstants(r2, c2.ls2, tr2) : { th: 0 };
+    const S1 = c1.ls1 > 0 ? spiralConstants(r1, c1.ls1, tr) : { th: 0 }, S2 = c2.ls2 > 0 ? spiralConstants(r22, c2.ls2, tr2) : { th: 0 };
     const u32 = { x: Math.cos(a3), y: Math.sin(a3) };
     const run = (m1, build2) => {
       const els2 = [];
@@ -7056,16 +7056,16 @@ var civil = (() => {
       const A = arcEl(p, h, r1, sg1, Math.max(0, m1), s, i);
       push(A, A.len, A.p1, A.dirOut);
       const arc1 = A;
-      const cs = { type: "spiral", io: "cs", ccw: sg1 > 0, r: r1, r1, r2, k1, k2, Ls: lsc, Lp: lsc, tr: "clothoid", len: lsc, sta: s, piIndex: i, p0: p, dir0: h, dirIn: h, delta: Math.abs(thC), theta: Math.abs(thC) };
+      const cs = { type: "spiral", io: "cs", ccw: sg1 > 0, r: r1, r1, r2: r22, k1, k2, Ls: lsc, Lp: lsc, tr: "clothoid", len: lsc, sta: s, piIndex: i, p0: p, dir0: h, dirIn: h, delta: Math.abs(thC), theta: Math.abs(thC) };
       const e1 = linearCurvatureAt(p, h, k1, k2, lsc, lsc);
       cs.p1 = { x: e1.x, y: e1.y };
       cs.dir1 = e1.dir;
       push(cs, lsc, cs.p1, cs.dir1);
-      const B2 = arcEl(p, h, r2, sg2, Math.max(0, m2), s, i + 1);
+      const B2 = arcEl(p, h, r22, sg2, Math.max(0, m2), s, i + 1);
       push(B2, B2.len, B2.p1, B2.dirOut);
       let out = null;
       if (c2.ls2 > 0) {
-        const q2 = outEnd(p, h, r2, c2.ls2, sg2, tr2);
+        const q2 = outEnd(p, h, r22, c2.ls2, sg2, tr2);
         out = { start: p, h, len: q2.len };
         p = { x: q2.x, y: q2.y };
         h = q2.dir;
@@ -7104,9 +7104,9 @@ var civil = (() => {
     const els = q.els, recs = [];
     const th1 = c1.ls1 > 0 ? S1.th : 0;
     recs.push({ piIndex: i, r: r1, ccw: sg1 > 0, d: c1.d, ls1: c1.ls1 || 0, ls2: 0, lp1: c1.ls1 || 0, lp2: 0, theta1: th1, theta2: 0, tr, T1: c1.T1, T2: c1.T2, Es: (_a = c1.Es) != null ? _a : 0, Lc: q.arc1.len, ts: sta, sc: q.arc1.sta, cs: q.arc1.sta + q.arc1.len, st: q.arc1.sta + q.arc1.len, lsc });
-    recs.push({ piIndex: i + 1, r: r2, ccw: sg2 > 0, d: c2.d, ls1: 0, ls2: c2.ls2 || 0, lp1: 0, lp2: c2.ls2 || 0, theta1: 0, theta2: c2.ls2 > 0 ? S2.th : 0, tr: tr2, T1: c2.T1, T2: c2.T2, Es: (_b = c2.Es) != null ? _b : 0, Lc: q.arc2.len, ts: q.arc2.sta, sc: q.arc2.sta, cs: q.arc2.sta + q.arc2.len, st: q.s, lsc, compoundWith: i });
+    recs.push({ piIndex: i + 1, r: r22, ccw: sg2 > 0, d: c2.d, ls1: 0, ls2: c2.ls2 || 0, lp1: 0, lp2: c2.ls2 || 0, theta1: 0, theta2: c2.ls2 > 0 ? S2.th : 0, tr: tr2, T1: c2.T1, T2: c2.T2, Es: (_b = c2.Es) != null ? _b : 0, Lc: q.arc2.len, ts: q.arc2.sta, sc: q.arc2.sta, cs: q.arc2.sta + q.arc2.len, st: q.s, lsc, compoundWith: i });
     if (q.out) {
-      const so = spiralElement("out", { p1: q.end, dir1: a3, r: r2, Ls: c2.ls2, ccw: sg2 > 0, sta: q.arc2.sta + q.arc2.len, piIndex: i + 1, tr: tr2 });
+      const so = spiralElement("out", { p1: q.end, dir1: a3, r: r22, Ls: c2.ls2, ccw: sg2 > 0, sta: q.arc2.sta + q.arc2.len, piIndex: i + 1, tr: tr2 });
       els.push(so);
     }
     return { elements: els, records: recs, end: q.end, sta: q.s, error: null };
@@ -13138,7 +13138,7 @@ var civil = (() => {
     return { storage: outS, q: outO };
   }
   function routePond(inflow, dt, storage, devices, { z0 = null, tailEmpty = 1e-4 } = {}) {
-    const zs = storage.map((r2) => r2.z), S = storage.map((r2) => r2.storage), O = zs.map((z2) => outletFlow(devices, z2));
+    const zs = storage.map((r4) => r4.z), S = storage.map((r4) => r4.storage), O = zs.map((z2) => outletFlow(devices, z2));
     const zStart = z0 != null ? z0 : zs[0], s0 = interp(zs, S, zStart);
     const r = routeTable(inflow, dt, { s: S, o: O, s0 });
     const z = r.storage.map((v3) => interp(S, zs, v3));
@@ -14200,8 +14200,8 @@ var civil = (() => {
         return { qp, qw };
       };
       const f2 = (w) => {
-        const r2 = flowAt2(w);
-        return r2.qp + r2.qw - q;
+        const r4 = flowAt2(w);
+        return r4.qp + r4.qw - q;
       };
       let top = Math.max(wsU, b.lowChord) + 1;
       for (let k = 0; k < 60 && !(f2(top) > 0); k++) top = b.lowChord + (top - b.lowChord) * 2;
@@ -14898,10 +14898,10 @@ var civil = (() => {
           return;
         }
       } else {
-        const tok = line3.split(/\s+/);
-        const three = tok.length >= 4 && tok.slice(0, 3).every((x) => /^\d+(?:\.\d+)?$/.test(x)) ? 3 : 1;
-        ang = parseAngle(tok.slice(0, three).join(" "));
-        rest = tok.slice(three).join(" ");
+        const tok2 = line3.split(/\s+/);
+        const three = tok2.length >= 4 && tok2.slice(0, 3).every((x) => /^\d+(?:\.\d+)?$/.test(x)) ? 3 : 1;
+        ang = parseAngle(tok2.slice(0, three).join(" "));
+        rest = tok2.slice(three).join(" ");
         if (ang === null || ang >= 360) {
           errors.push({ line: n, msg: t("tv.err.angle") });
           return;
@@ -15736,24 +15736,24 @@ var civil = (() => {
     const a = (w.x * d2.y - w.y * d2.x) / cross3, b = (w.x * d1.y - w.y * d1.x) / cross3;
     return { ok: true, points: [{ x: p1.x + d1.x * a, y: p1.y + d1.y * a, a, b }] };
   }
-  function distanceDistance(p1, r1, p2, r2) {
-    if (!finPt(p1) || !finPt(p2) || !fin25(r1) || !fin25(r2) || r1 < 0 || r2 < 0) return { ok: false, why: "input" };
-    const dx = p2.x - p1.x, dy = p2.y - p1.y, d = Math.hypot(dx, dy), tol = TANGENT * scaleOf(r1, r2, d);
+  function distanceDistance(p1, r1, p2, r22) {
+    if (!finPt(p1) || !finPt(p2) || !fin25(r1) || !fin25(r22) || r1 < 0 || r22 < 0) return { ok: false, why: "input" };
+    const dx = p2.x - p1.x, dy = p2.y - p1.y, d = Math.hypot(dx, dy), tol = TANGENT * scaleOf(r1, r22, d);
     if (d < tol) return { ok: false, why: "same" };
-    if (d > r1 + r2 + tol) return { ok: false, why: "apart" };
-    if (d < Math.abs(r1 - r2) - tol) return { ok: false, why: "inside" };
-    const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
+    if (d > r1 + r22 + tol) return { ok: false, why: "apart" };
+    if (d < Math.abs(r1 - r22) - tol) return { ok: false, why: "inside" };
+    const a = (r1 * r1 - r22 * r22 + d * d) / (2 * d);
     const h = Math.sqrt(Math.max(0, r1 * r1 - a * a));
     const mx = p1.x + dx * a / d, my = p1.y + dy * a / d;
     const L = { x: mx - dy * h / d, y: my + dx * h / d }, R2 = { x: mx + dy * h / d, y: my - dx * h / d };
     if (h < tol) return { ok: true, points: [L], tangent: true };
     return { ok: true, points: [L, R2] };
   }
-  function bearingDistance(p1, t1, p2, r2) {
-    if (!finPt(p1) || !finPt(p2) || !fin25(t1) || !fin25(r2) || r2 < 0) return { ok: false, why: "input" };
+  function bearingDistance(p1, t1, p2, r22) {
+    if (!finPt(p1) || !finPt(p2) || !fin25(t1) || !fin25(r22) || r22 < 0) return { ok: false, why: "input" };
     const d = { x: Math.cos(t1), y: Math.sin(t1) }, u4 = { x: p1.x - p2.x, y: p1.y - p2.y };
-    const b = u4.x * d.x + u4.y * d.y, c = u4.x * u4.x + u4.y * u4.y - r2 * r2;
-    const disc = b * b - c, tol = TANGENT * scaleOf(r2, Math.sqrt(u4.x * u4.x + u4.y * u4.y)) * scaleOf(r2, Math.sqrt(u4.x * u4.x + u4.y * u4.y));
+    const b = u4.x * d.x + u4.y * d.y, c = u4.x * u4.x + u4.y * u4.y - r22 * r22;
+    const disc = b * b - c, tol = TANGENT * scaleOf(r22, Math.sqrt(u4.x * u4.x + u4.y * u4.y)) * scaleOf(r22, Math.sqrt(u4.x * u4.x + u4.y * u4.y));
     if (disc < -tol) return { ok: false, why: "miss" };
     const s = Math.sqrt(Math.max(0, disc));
     const at = (a) => ({ x: p1.x + d.x * a, y: p1.y + d.y * a, a });
@@ -22954,6 +22954,256 @@ var civil = (() => {
     return { periods: rows, npv: rows.reduce((s, r) => s + r.pv, 0), undiscounted: rows.reduce((s, r) => s + r.cash, 0), period: per, unscheduled };
   }
 
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/desckeys.js
+  var DEFAULT_LINE_CODES = { on: true, begin: ["B", "BEG", "START"], end: ["E", "END"], close: ["C", "CLO", "CLOSE"] };
+  var CTRL = /[\u0000-\u001f\u007f]/g;
+  var tok = (s, max) => String(s != null ? s : "").replace(CTRL, "").trim().toUpperCase().slice(0, max);
+  function cleanLineCodes(o) {
+    if (!o || typeof o !== "object") return __spreadProps(__spreadValues({}, DEFAULT_LINE_CODES), { begin: [...DEFAULT_LINE_CODES.begin], end: [...DEFAULT_LINE_CODES.end], close: [...DEFAULT_LINE_CODES.close] });
+    const list2 = (v3, d) => {
+      const a = (Array.isArray(v3) ? v3 : String(v3 != null ? v3 : "").split(/[\s,;]+/)).map((x) => tok(x, 12)).filter((x) => /^[A-Z0-9_.\-]+$/.test(x));
+      return a.length ? [...new Set(a)].slice(0, 10) : [...d];
+    };
+    const r = { on: o.on !== false, begin: list2(o.begin, DEFAULT_LINE_CODES.begin), end: list2(o.end, DEFAULT_LINE_CODES.end), close: list2(o.close, DEFAULT_LINE_CODES.close) };
+    r.end = r.end.filter((x) => !r.begin.includes(x));
+    r.close = r.close.filter((x) => !r.begin.includes(x) && !r.end.includes(x));
+    const taken = /* @__PURE__ */ new Set([...r.begin, ...r.end, ...r.close]);
+    for (const k of ["pc", "pt"]) {
+      const a = list2(o[k], []).filter((x) => !taken.has(x));
+      if (a.length) {
+        r[k] = a;
+        for (const x of a) taken.add(x);
+      }
+    }
+    return r;
+  }
+  function parseDesc(desc, lc = DEFAULT_LINE_CODES) {
+    var _a, _b;
+    const words = String(desc != null ? desc : "").trim().split(/\s+/).filter(Boolean);
+    const code = words.length ? words[0].toUpperCase() : "";
+    let ctrl = null, at = -1;
+    if ((lc == null ? void 0 : lc.on) !== false && words.length > 1) {
+      const w = words[1].toUpperCase();
+      if (lc.begin.includes(w)) ctrl = "begin";
+      else if (lc.end.includes(w)) ctrl = "end";
+      else if (lc.close.includes(w)) ctrl = "close";
+      if (ctrl) at = 1;
+    }
+    let curve = null, cat4 = -1;
+    if ((lc == null ? void 0 : lc.on) !== false) for (let i = 1; i < Math.min(3, words.length); i++) {
+      const w = words[i].toUpperCase();
+      if ((_a = lc.pc) == null ? void 0 : _a.includes(w)) curve = "pc";
+      else if ((_b = lc.pt) == null ? void 0 : _b.includes(w)) curve = "pt";
+      if (curve) {
+        cat4 = i;
+        break;
+      }
+    }
+    if (!ctrl && cat4 === 1 && words.length > 2) {
+      const w = words[2].toUpperCase();
+      if (lc.begin.includes(w)) ctrl = "begin";
+      else if (lc.end.includes(w)) ctrl = "end";
+      else if (lc.close.includes(w)) ctrl = "close";
+      if (ctrl) at = 2;
+    }
+    return __spreadProps(__spreadValues({ code, ctrl }, curve ? { curve } : {}), { rest: words.filter((_, i) => i > 0 && i !== at && i !== cat4).join(" ") });
+  }
+  function compileKeys(keys) {
+    const rx = (keys || []).map((k) => ({ k, re: new RegExp("^" + k.code.replace(/[.+^${}()|[\]\\\/#-]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "i") }));
+    return (code) => {
+      for (const { k, re } of rx) if (re.test(code)) return k;
+      return null;
+    };
+  }
+  var WS = /\s/;
+  function grouper(keys) {
+    const match = compileKeys(keys);
+    const cache = /* @__PURE__ */ new Map();
+    return (p) => {
+      var _a;
+      const d = String((_a = p == null ? void 0 : p.d) != null ? _a : "").trim(), sp = d.search(WS), code = (sp < 0 ? d : d.slice(0, sp)).toUpperCase();
+      if (!code) return "(no description)";
+      let g = cache.get(code);
+      if (g === void 0) {
+        const k = match(code);
+        g = k && k.group ? k.group : code;
+        cache.set(code, g);
+      }
+      return g;
+    };
+  }
+  var byNumber2 = (a, b) => {
+    const na = Number(a.n), nb = Number(b.n);
+    if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+    return String(a.n).localeCompare(String(b.n), "en", { numeric: true });
+  };
+  function figures(points, { keys = [], lineCodes = DEFAULT_LINE_CODES, only: only2 = null } = {}) {
+    const groupOf2 = grouper(keys);
+    const byCode = /* @__PURE__ */ new Map();
+    for (const p of points) {
+      const d = parseDesc(p.d, lineCodes);
+      if (!d.code || p.z === null && !d.ctrl) continue;
+      const g = groupOf2(p);
+      if (only2 && !only2.has(g)) continue;
+      let e = byCode.get(d.code);
+      if (!e) byCode.set(d.code, e = { group: g, list: [] });
+      e.list.push({ p, ctrl: d.ctrl, curve: d.curve });
+    }
+    const out = [];
+    for (const [code, { group, list: list2 }] of byCode) {
+      list2.sort((a, b) => byNumber2(a.p, b.p));
+      let cur = null, curves = [], pc = -1;
+      const coded = list2.some((x) => x.ctrl || x.curve);
+      const flush = (closed = false) => {
+        if (cur && cur.length >= 2) out.push(__spreadValues({ code, group, pts: cur, closed: closed && cur.length >= 3, coded }, curves.length ? { curves } : {}));
+        cur = null;
+        curves = [];
+        pc = -1;
+      };
+      const curveAt = (c) => {
+        if (c === "pc") pc = cur.length - 1;
+        else if (c === "pt" && pc >= 0) {
+          if (cur.length - 1 - pc >= 2) curves.push([pc, cur.length - 1]);
+          pc = -1;
+        }
+      };
+      for (const { p, ctrl, curve } of list2) {
+        if (p.z === null) {
+          flush();
+          continue;
+        }
+        if (ctrl === "begin") {
+          flush();
+          cur = [p];
+          curveAt(curve);
+          continue;
+        }
+        if (!cur) cur = [];
+        cur.push(p);
+        curveAt(curve);
+        if (ctrl === "end") flush();
+        else if (ctrl === "close") flush(true);
+      }
+      flush();
+    }
+    return out;
+  }
+  function figureLine(f2) {
+    var _a;
+    const P4 = f2.pts.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+    if (!((_a = f2.curves) == null ? void 0 : _a.length)) return P4;
+    const out = [];
+    let at = 0;
+    for (const [i0, i1] of f2.curves) {
+      if (i0 < at || i1 >= P4.length || i1 - i0 < 2) continue;
+      const a = P4[i0], m2 = P4[i0 + i1 >> 1], b = P4[i1];
+      const bx = m2.x - a.x, by = m2.y - a.y, cx = b.x - a.x, cy = b.y - a.y, d = 2 * (bx * cy - by * cx);
+      if (!(Math.abs(d) > 1e-9 * Math.hypot(bx, by) * Math.hypot(cx, cy))) continue;
+      const ux = (cy * (bx * bx + by * by) - by * (cx * cx + cy * cy)) / d, uy = (bx * (cx * cx + cy * cy) - cx * (bx * bx + by * by)) / d;
+      const o = { x: a.x + ux, y: a.y + uy }, ccw2 = d > 0, TAU9 = Math.PI * 2;
+      out.push(...P4.slice(at, i0 + 1));
+      for (let i = i0; i < i1; i++) {
+        const p = P4[i], q = P4[i + 1], t0 = Math.atan2(p.y - o.y, p.x - o.x);
+        let sweep2 = Math.atan2(q.y - o.y, q.x - o.x) - t0;
+        sweep2 = ccw2 ? (sweep2 % TAU9 + TAU9) % TAU9 : -((-sweep2 % TAU9 + TAU9) % TAU9);
+        const r0 = Math.hypot(p.x - o.x, p.y - o.y), r1 = Math.hypot(q.x - o.x, q.y - o.y), n = Math.max(1, Math.ceil(Math.abs(sweep2) / (Math.PI / 36)));
+        for (let k = 1; k < n; k++) {
+          const u4 = k / n, t2 = t0 + sweep2 * u4, r = r0 + (r1 - r0) * u4;
+          out.push({ x: o.x + r * Math.cos(t2), y: o.y + r * Math.sin(t2), z: p.z + (q.z - p.z) * u4 });
+        }
+        out.push(q);
+      }
+      at = i1 + 1;
+    }
+    out.push(...P4.slice(at));
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/pv/pv-string.js
+  var vocAt = (m2, T) => m2.voc * (1 + m2.betaVoc * (T - 25));
+  var vmpAt = (m2, T) => {
+    var _a;
+    return m2.vmp * (1 + ((_a = m2.betaVmp) != null ? _a : m2.betaVoc) * (T - 25));
+  };
+  var DEFAULT_STRING = Object.freeze({ tMin: -10, tHot: 70, vSys: 1e3, vocFactor: 1, dcacMin: 1, dcacMax: 1.5, label: "starter values \u2014 replace with your site's record low, hot-cell temperature and the code's limits" });
+  var r2 = (x) => Math.round(x * 100) / 100;
+  function stringWindow(module, inv, o = {}) {
+    const O = __spreadValues(__spreadValues({}, DEFAULT_STRING), o);
+    const vocCold = vocAt(module, O.tMin), vmpCold = vmpAt(module, O.tMin), vmpHot = vmpAt(module, O.tHot);
+    const vLimit = Math.min(inv.vdcMax, O.vSys);
+    const byVoc = Math.floor(vLimit / (vocCold * O.vocFactor) + 1e-9);
+    const byMppt = inv.mpptMax > 0 ? Math.floor(inv.mpptMax / vmpCold + 1e-9) : Infinity;
+    return { vocCold: r2(vocCold), vmpCold: r2(vmpCold), vmpHot: r2(vmpHot), vLimit, nMax: Math.min(byVoc, byMppt), byVoc, byMppt, nMin: Math.ceil(inv.mpptMin / vmpHot - 1e-9), O };
+  }
+  function designStrings(_a) {
+    var _b = _a, { modules, module, inverter, inverters = 1 } = _b, opts = __objRest(_b, ["modules", "module", "inverter", "inverters"]);
+    const W = stringWindow(module, inverter, opts), O = W.O;
+    const problems = [], checks = [];
+    if (!(W.nMax >= 1)) {
+      problems.push({ code: "string.voc", severity: "error", vars: { vocCold: W.vocCold, limit: W.vLimit }, req: { op: "<=", value: W.vLimit, unit: "V" }, found: { value: r2(W.vocCold * O.vocFactor), unit: "V" } });
+      return { ok: false, n: 0, count: 0, leftover: modules, window: W, checks, problems };
+    }
+    if (W.nMin > W.nMax) problems.push({ code: "string.window", severity: "error", vars: { nMin: W.nMin, nMax: W.nMax }, req: { op: "<=", value: W.nMax, unit: "modules" }, found: { value: W.nMin, unit: "modules" } });
+    let best = null;
+    for (let n2 = Math.min(W.nMax, modules); n2 >= Math.max(1, W.nMin); n2--) {
+      const count3 = Math.floor(modules / n2), left2 = modules - count3 * n2;
+      if (count3 < 1) continue;
+      if (!best || left2 < best.left) best = { n: n2, count: count3, left: left2 };
+      if (left2 === 0) break;
+    }
+    if (!best) {
+      best = { n: Math.min(W.nMax, modules), count: 1, left: Math.max(0, modules - Math.min(W.nMax, modules)) };
+      problems.push({ code: "string.mppt.low", severity: "error", vars: { n: best.n, nMin: W.nMin }, req: { op: ">=", value: W.nMin, unit: "modules" }, found: { value: best.n, unit: "modules" } });
+    }
+    const { n, count: count2, left } = best;
+    const vocString = r2(n * W.vocCold * O.vocFactor), vmpHotString = r2(n * W.vmpHot), vmpColdString = r2(n * W.vmpCold);
+    checks.push({ key: "voc", value: vocString, limit: W.vLimit, op: "<=", unit: "V", ok: vocString <= W.vLimit });
+    checks.push({ key: "mpptMax", value: vmpColdString, limit: inverter.mpptMax, op: "<=", unit: "V", ok: !(inverter.mpptMax > 0) || vmpColdString <= inverter.mpptMax });
+    checks.push({ key: "mpptMin", value: vmpHotString, limit: inverter.mpptMin, op: ">=", unit: "V", ok: vmpHotString >= inverter.mpptMin });
+    if (!checks[0].ok) problems.push({ code: "string.voc", severity: "error", vars: { vocCold: vocString, limit: W.vLimit }, req: { op: "<=", value: W.vLimit, unit: "V" }, found: { value: vocString, unit: "V" } });
+    if (!checks[1].ok) problems.push({ code: "string.mppt.high", severity: "warning", vars: { v: vmpColdString, max: inverter.mpptMax }, req: { op: "<=", value: inverter.mpptMax, unit: "V" }, found: { value: vmpColdString, unit: "V" } });
+    if (!checks[2].ok) problems.push({ code: "string.mppt.low", severity: "warning", vars: { v: vmpHotString, min: inverter.mpptMin }, req: { op: ">=", value: inverter.mpptMin, unit: "V" }, found: { value: vmpHotString, unit: "V" } });
+    const mppts = Math.max(1, (inverter.mppts || 1) * inverters);
+    const perMpptImp = inverter.idcMax > 0 ? Math.floor(inverter.idcMax / module.imp + 1e-9) : Infinity;
+    const perMpptIsc = inverter.iscMax > 0 ? Math.floor(inverter.iscMax / module.isc + 1e-9) : Infinity;
+    const perMppt = Math.min(perMpptImp, perMpptIsc);
+    const needMppts = perMppt >= 1 ? Math.ceil(count2 / perMppt) : Infinity;
+    checks.push({ key: "current", value: r2(module.imp), limit: inverter.idcMax, op: "<=", unit: "A", ok: perMppt >= 1 });
+    if (perMppt < 1) problems.push({ code: "string.current", severity: "error", vars: { imp: module.imp, max: inverter.idcMax }, req: { op: "<=", value: inverter.idcMax, unit: "A" }, found: { value: module.imp, unit: "A" } });
+    else if (needMppts > mppts) problems.push({ code: "string.inputs", severity: "error", vars: { count: count2, perMppt, mppts }, req: { op: "<=", value: mppts * perMppt, unit: "strings" }, found: { value: count2, unit: "strings" } });
+    checks.push({ key: "inputs", value: count2, limit: mppts * (Number.isFinite(perMppt) ? perMppt : count2), op: "<=", unit: "strings", ok: needMppts <= mppts });
+    if (left > 0) problems.push({ code: "string.uneven", severity: "note", vars: { left, n, count: count2 }, found: { value: left, unit: "modules" } });
+    const kwp = n * count2 * module.wp / 1e3, ac2 = inverter.pacKw * inverters, dcac = ac2 > 0 ? kwp / ac2 : 0;
+    checks.push({ key: "dcac", value: r2(dcac), limit: O.dcacMax, op: "<=", unit: "", ok: dcac >= O.dcacMin && dcac <= O.dcacMax });
+    if (ac2 > 0 && dcac > O.dcacMax) problems.push({ code: "string.dcac.high", severity: "warning", vars: { ratio: r2(dcac), max: O.dcacMax }, req: { op: "<=", value: O.dcacMax }, found: { value: r2(dcac) } });
+    if (ac2 > 0 && dcac < O.dcacMin) problems.push({ code: "string.dcac.low", severity: "note", vars: { ratio: r2(dcac), min: O.dcacMin }, req: { op: ">=", value: O.dcacMin }, found: { value: r2(dcac) } });
+    const stringsPerMppt = Number.isFinite(needMppts) ? distribute(count2, Math.min(mppts, Math.max(1, needMppts))) : [count2];
+    return {
+      ok: !problems.some((p) => p.severity === "error"),
+      n,
+      count: count2,
+      leftover: left,
+      mppts,
+      mpptsUsed: stringsPerMppt.length,
+      stringsPerMppt,
+      perMppt: Number.isFinite(perMppt) ? perMppt : null,
+      kwp: r2(kwp),
+      acKw: ac2,
+      dcac: r2(dcac),
+      vocString,
+      vmpHotString,
+      vmpColdString,
+      window: W,
+      checks,
+      problems,
+      inputs: __spreadValues({}, O)
+    };
+  }
+  var distribute = (total, bins) => {
+    const base = Math.floor(total / bins), extra = total - base * bins;
+    return Array.from({ length: bins }, (_, i) => base + (i < extra ? 1 : 0));
+  };
+
   // vendor/civilcraft/host-more.js
   var host_more_default = {
     standards() {
@@ -22995,6 +23245,18 @@ var civil = (() => {
     fit({ points, shape }) {
       const P4 = points.map((p) => ({ x: p[0], y: p[1] })), r = shape === "arc" ? fitCircle(P4) : fitLine(P4);
       return r.ok && shape === "arc" ? __spreadProps(__spreadValues({}, r), { pis: arcAlignment(r) }) : r;
+    },
+    /** The lines a surveyor walked: points of one code joined, a new one at B, ended at E, closed at C; PC to PT a bend. */
+    codedLines({ rows }) {
+      const lc = __spreadProps(__spreadValues({}, cleanLineCodes(null)), { pc: ["PC"], pt: ["PT"] });
+      return figures(rows.map((r, i) => ({ n: i + 1, x: r[1], y: r[2], z: r[3], d: r[4] })), { lineCodes: lc }).map((f2) => {
+        const L = figureLine(f2).map(xyz);
+        return { code: f2.code, pts: f2.closed ? [...L, L[0]] : L, closed: f2.closed, coded: f2.coded };
+      });
+    },
+    /** How many panels in series and how many rows of them on each inverter. */
+    strings(args) {
+      return designStrings(args);
     },
     /** Ore between samples, in blocks, and the pit that pays most. */
     ore({ key, samples: samples2, origin, n, size, density, price, recovery, process, mining, slope, phases, plant, fleet, discount, inside: inside4 }) {

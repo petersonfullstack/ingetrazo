@@ -210,7 +210,9 @@ TABS = (
             (LIST, "footing", "Soils", (
                 "do:study_borings", "do:study_slopesafety",
                 "do:study_settlement")),
-            ("do:study_strip", "area-plan", "Strip along a Line", SMALL))),
+            (LIST, "area-plan", "Maps", (
+                "do:map_in", "do:around", "do:study_crossmaps",
+                "do:study_strip")))),
         ("Reading", (
             ("menu:Topography>Topographic Look", "spot-coordinates",
              "Topographic Look", BIG),

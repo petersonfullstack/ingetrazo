@@ -14,11 +14,14 @@ from core.i18n import tr
 from core.site_studies import (Field, Ground, Made, Study, Table, shapes,
                                study)
 from core.site_studies.road import number
+from core.units import localized
 
 TONES = ((0.36, 0.55, 0.78), (0.90, 0.55, 0.25), (0.45, 0.68, 0.40),
          (0.80, 0.35, 0.35), (0.60, 0.48, 0.72), (0.62, 0.47, 0.38),
          (0.85, 0.60, 0.75), (0.55, 0.55, 0.55), (0.74, 0.72, 0.30),
          (0.30, 0.70, 0.75))
+RAMP = ((0.95, 0.90, 0.60), (0.95, 0.75, 0.40), (0.90, 0.52, 0.30),
+        (0.75, 0.28, 0.28), (0.45, 0.10, 0.30))
 WHAT = {"buildings": (0.88, 0.85, 0.80), "streets": (0.35, 0.36, 0.38),
         "water": (0.30, 0.55, 0.80), "green": (0.45, 0.65, 0.35),
         "rails": (0.35, 0.28, 0.24)}
@@ -76,8 +79,18 @@ class MapLayer(Study):
             if str(d[key]).strip() and column is None:
                 out.notes.append(tr("There is no column “{name}”",
                                     name=d[key]))
+        ranks = self.steps(rows, by) if by else None
+        if ranks:                         # a number: five steps of it
+            found = [{**f, "row": {**f["row"], by: next(
+                name for most, name in ranks if v is None or v <= most)}}
+                if (v := _value(f["row"].get(by))) is not None else f
+                for f in found]
+            rows = [f["row"] for f in found]
         classes = list(dict.fromkeys(str(r.get(by, "")) for r in rows)
                        ) if by else [""]
+        if ranks:
+            order = [name for _m, name in ranks]
+            classes.sort(key=lambda c: order.index(c) if c in order else 99)
         plain = WHAT.get(d.get("what"), TONES[0])
         groups: dict = {}
         count = {"points": 0, "lines": 0, "areas": 0}
@@ -100,7 +113,9 @@ class MapLayer(Study):
                 size[mine][1] += shape.area
             groups.setdefault((mine, bool(high)), []).append((shape, high,
                                                               f))
-        known = {c: TONES[k % len(TONES)] for k, c in enumerate(classes)}
+        known = {c: (RAMP if ranks else TONES)[k % (
+            len(RAMP) if ranks else len(TONES))]
+            for k, c in enumerate(classes)}
         for (mine, raised), those in groups.items():
             paint = shapes.paint(mine or tr(self.name),
                                  known[mine] if by else plain)
@@ -148,6 +163,20 @@ class MapLayer(Study):
                                     in size.items()]))
         return out
 
+    @staticmethod
+    def steps(rows, column):
+        """``[(most, its words)]``: five steps with as many things each, of
+        a column of numbers with many values; else None."""
+        values = [r.get(column) for r in rows if r.get(column) not in (None,
+                                                                       "")]
+        numbers = [_value(v) for v in values]
+        if None in numbers or len(set(numbers)) <= 8:
+            return None
+        cuts = np.unique(np.quantile(numbers, np.linspace(0, 1, 6)))
+        return [(b if k + 2 < len(cuts) else np.inf, localized(
+            f"{a:g} – {b:g}")) for k, (a, b) in enumerate(zip(cuts,
+                                                              cuts[1:]))]
+
     def write_table(self, terrain, group) -> str:
         from core.site_studies import data
         (table,) = self.make(Ground(terrain), {
@@ -181,6 +210,96 @@ class MapLayer(Study):
 
     files = (("Write the table…", "csv", "write_table"),)
     buttons = (("Make roads of its lines", "_roads"),)
+
+
+@study
+class CrossMaps(Study):
+    sees = True
+    key, name, icon = "crossmaps", "Cross Two Maps", "area-plan"
+    about = ("What two maps share, piece by piece with the columns of both: "
+             "the lots in each zone, the buildings in a strip.")
+    pick = "none"
+    fields = (
+        Field("first", "First map (name, or: lots)", "lots", "text"),
+        Field("second", "Second map (name)", "", "text"),
+        Field("how", "What stays", "both", "choice", (
+            ("both", "What is in both"),
+            ("only", "What is only in the first"))),
+        Field("tone", "Colour by the column", "", "text"))
+
+    def start(self, on, d):
+        from core.site_studies import studies_of
+        names = [g.name for g in studies_of(on.terrain)
+                 if g.ext["study"]["kind"] == MapLayer.key]
+        if d["second"] or not names:
+            return d
+        return {**d, "second": names[-1], "first": d["first"] if len(
+            names) < 2 else names[0]}
+
+    def areas(self, on, name) -> list | None:
+        from core import lots
+        from core.site_studies import data, kind_of, studies_of
+        name = name.strip().lower()
+        if name in ("lots", tr("Lots").lower()):
+            return [(shapely.make_valid(shapely.Polygon(
+                [p[:2] for p in lot["pts"]])), {
+                    tr("Lot"): f"{b.name} {lot['name']}"})
+                for b in lots.blocks_of(on.terrain)
+                for lot in lots.data(b)["lots"]]
+        for g in studies_of(on.terrain):
+            if g.name.lower() == name and g.ext["study"]["kind"] in (
+                    MapLayer.key,):
+                return [(shapely.make_valid(shapely.Polygon(f["pts"])),
+                         f["row"]) for f in kind_of(g).chosen(data(g))
+                        if f["kind"] == "areas" and len(f["pts"]) > 2]
+        return None
+
+    def make(self, on, d):
+        first, second = (self.areas(on, d[k]) for k in ("first", "second"))
+        for name, found in ((d["first"], first), (d["second"], second)):
+            if not found:
+                return Made(notes=[tr("There is no area in “{name}”",
+                                      name=name)])
+        out, pieces = Made(), []
+        if d["how"] == "only":
+            rest = shapely.union_all([s for s, _r in second])
+            pieces = [(shapely.difference(s, rest), r) for s, r in first]
+        else:
+            tree = shapely.STRtree([s for s, _r in second])
+            for shape, row in first:
+                for k in tree.query(shape, "intersects"):
+                    other = second[k][1]
+                    pieces.append((shapely.intersection(shape, second[k][0]),
+                                   {**row, **{(f"{n} 2" if n in row else n): v
+                                              for n, v in other.items()}}))
+        pieces = [(s, r) for s, r in pieces if s.area > 0.01]
+        if not pieces:
+            return Made(notes=[tr("The two maps share nothing")])
+        columns = list(dict.fromkeys(k for _s, r in pieces for k in r))
+        by = _column([r for _s, r in pieces], d["tone"])
+        classes: dict = {}
+        for shape, row in pieces:
+            classes.setdefault(str(row.get(by, "")) if by else "",
+                               []).append(shape)
+        for k, (name, those) in enumerate(classes.items()):
+            whole = shapely.intersection(on.outline, shapely.union_all(
+                those, grid_size=1e-3))
+            if not whole.is_empty:
+                out.flat.append((shapes.draped(on, whole, 0.07), shapes.paint(
+                    name or tr(self.name), TONES[(k + 3) % len(TONES)],
+                    opacity=0.7)))
+        out.facts = [(tr("Pieces"), str(len(pieces)), "info"),
+                     (tr("Area"), square(sum(s.area for s, _r in pieces)),
+                      "info")]
+        out.tables = [Table(tr("Cross Two Maps"), [*columns, tr("Area (m²)")],
+                            [["" if r.get(c) is None else str(r.get(c))
+                              for c in columns] + [number(s.area, 1)]
+                             for s, r in pieces])]
+        if by:
+            out.tables.insert(0, Table(by, [tr("Value"), tr("Area (m²)")], [[
+                name or "–", number(sum(s.area for s in those), 1)]
+                for name, those in classes.items()]))
+        return out
 
 
 @study

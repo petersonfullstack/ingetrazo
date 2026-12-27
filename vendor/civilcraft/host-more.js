@@ -7,6 +7,8 @@ import { elementRows } from 'app/alignment-table.js';
 import { slopeToSurface, slopePolygon, longOffset, planLength } from 'app/feature-grade.js';
 import { fitLine, fitCircle, arcAlignment } from 'app/survey-tools.js';
 import { makeModel, idw, blockValues, ultimatePit, gradeTonnage, benchReport, schedule } from 'app/mining.js';
+import { figures, figureLine, cleanLineCodes } from 'app/desckeys.js';
+import { designStrings } from 'app/pv/pv-string.js';
 import { U, xy, xyz, P3, grounds, alignmentOf } from './ground.js';
 
 export default {
@@ -35,6 +37,14 @@ export default {
     const P = points.map((p) => ({ x: p[0], y: p[1] })), r = shape === 'arc' ? fitCircle(P) : fitLine(P);
     return r.ok && shape === 'arc' ? { ...r, pis: arcAlignment(r) } : r;
   },
+
+  /** The lines a surveyor walked: points of one code joined, a new one at B, ended at E, closed at C; PC to PT a bend. */
+  codedLines({ rows }) {
+    const lc = { ...cleanLineCodes(null), pc: ['PC'], pt: ['PT'] };
+    return figures(rows.map((r, i) => ({ n: i + 1, x: r[1], y: r[2], z: r[3], d: r[4] })), { lineCodes: lc }).map((f) => { const L = figureLine(f).map(xyz); return { code: f.code, pts: f.closed ? [...L, L[0]] : L, closed: f.closed, coded: f.coded }; });
+  },
+  /** How many panels in series and how many rows of them on each inverter. */
+  strings(args) { return designStrings(args); },
 
   /** Ore between samples, in blocks, and the pit that pays most. */
   ore({ key, samples, origin, n, size, density, price, recovery, process, mining, slope, phases, plant, fleet, discount, inside }) {

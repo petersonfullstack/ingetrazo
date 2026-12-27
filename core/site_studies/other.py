@@ -580,6 +580,12 @@ class SolarField(Study):
               most=45),
         Field("hours", "Hours free of shade around noon", 2.0, "number",
               most=4),
+        Field("inverter", "Power of each inverter (kW, 0: none)", 0.0,
+              "number"),
+        Field("volts", "Highest voltage of the inverter (V)", 1100.0,
+              "number", least=100, when=lambda d: d["inverter"] > 0),
+        Field("coldest", "Coldest morning (°C)", 0.0, "number", least=-50,
+              most=40, when=lambda d: d["inverter"] > 0),
         Field("yield", "Energy a year of each kWp, with no weather file "
               "(kWh)", 1500.0, "number"))
 
@@ -640,12 +646,41 @@ class SolarField(Study):
             [tr("The ground is too steep"), str(s.get("steep", 0))],
             [tr("The piles would be too long"), str(s.get("pile", 0))],
             [tr("Outside the outline"), str(s.get("outside", 0))]])]
+        if d["inverter"] > 0:
+            self.wired(got, d, out)
         if year:
             out.plots = [Plot(tr("Energy month by month"), tr("Month"),
                               "kWh", [(tr("Energy"), [[m, v * got["kwp"]]
                                        for m, v in enumerate(
                                   gives["months"], 1)], DESIGN, "bars")])]
         return out
+
+
+    def wired(self, got, d, out) -> None:
+        """The panels in series on their inverters."""
+        many = max(1, math.ceil(got["kwp"] / 1.25 / d["inverter"]))
+        s = civil.call(
+            "strings", modules=got["modules"], inverters=many, module={
+                "wp": d["watts"], "voc": 49.5, "vmp": 41.0, "isc": 13.9,
+                "imp": 13.2, "betaVoc": -0.0025, "betaVmp": -0.0034},
+            inverter={"pacKw": d["inverter"], "vdcMax": d["volts"],
+                      "mpptMin": d["volts"] * 0.18,
+                      "mpptMax": d["volts"] * 0.95, "idcMax": 0,
+                      "mppts": 1}, tMin=d["coldest"], tHot=70,
+            vSys=max(d["volts"], 1000))
+        if not s.get("n"):
+            out.notes.append(tr("The voltage of the inverter is too low for "
+                                "one panel"))
+            return
+        out.tables.append(Table(tr("Panels and inverters"), [
+            tr("What it is"), tr("Value")], [
+            [tr("Inverters"), str(many)],
+            [tr("Panels in series"), str(s["n"])],
+            [tr("Rows in series"), str(s["count"])],
+            [tr("Panels left over"), str(s["leftover"])],
+            [tr("Voltage on the coldest morning (V)"),
+             number(s["vocString"], 0)],
+            [tr("Panels over inverters (kWp/kW)"), number(s["dcac"])]]))
 
 
 # ---- Open pits ---------------------------------------------------------------------------------------------
