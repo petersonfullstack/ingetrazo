@@ -13,7 +13,8 @@ import numpy as np
 from core import bim_types
 from core.bim_engine import EngineRefused
 from core.bim_link import BimCommand, BimLink, number
-from core.bim_walls import Block, convert, read, remains, type_for
+from core.bim_walls import (LEAN, Block, convert, plumb, read, remains,
+                            type_for)
 from core.history import (CompoundCommand, DeleteGroupCommand,
                           ReplaceGroupMeshCommand, SnapshotMutation)
 from core.i18n import tr
@@ -134,6 +135,18 @@ def kinds_for(ring: np.ndarray) -> tuple:
     return ("roof",)
 
 
+def leaning(ring: np.ndarray) -> bool:
+    """Whether a face past :func:`kinds_for` may be the side of a mass that
+    leans with the ground."""
+    return 0.05 <= abs(normal_of(ring)[2]) < LEAN
+
+
+def upright_ring(face, mesh, blocks) -> np.ndarray:
+    """:func:`ring_of` the face with its mass stood upright."""
+    piece = mesh.faces if blocks else _piece_of(mesh, face)
+    return ring_of(face, plumb(piece, blocks[0].matrix if blocks else None))
+
+
 #: A piece no thicker than this (metres) is a wall or a slab already.
 THIN = 0.6
 
@@ -146,21 +159,24 @@ def by_face(category: str, face, mesh, blocks=(),
     of a component gets its own. Walls stand behind the face, their outside
     on it; floors have their top on it; roofs lie on it. A face of a piece
     that already is a wall or a slab takes the whole of it, with its
-    thickness and its openings. What was modelled there goes. All of them, or
-    none."""
+    thickness and its openings. A mass that leans with the ground it was drawn
+    on is stood upright first, so that each has its height. What was modelled
+    there goes. All of them, or none."""
     piece = mesh.faces if blocks else _piece_of(mesh, face)
+    upright = None if blocks else plumb(piece, None)
+    blocks = [replace(b, matrix=plumb(piece, b.matrix)) for b in blocks]
     faces = [face]
     if every:
-        matrix = blocks[0].matrix if blocks else None
+        matrix = blocks[0].matrix if blocks else upright
         kind = kinds_for(ring_of(face, matrix))[0]
         faces = [f for f in piece if kinds_for(ring_of(f, matrix))[0] == kind]
     if category == "wall":
-        found = _as_walls(face, mesh, piece, blocks, every)
+        found = _as_walls(face, mesh, piece, blocks, every, upright)
         if found is not None:
             return found
     todo, gone = [], []
     for block in blocks or (None,):
-        matrix = block.matrix if block is not None else None
+        matrix = block.matrix if block is not None else upright
         seen = []
         for face in faces:
             if face in seen:
@@ -223,7 +239,8 @@ def _piece_of(mesh, face) -> list:
     return list(found.values())
 
 
-def _as_walls(face, mesh, piece, blocks, every) -> CompoundCommand | None:
+def _as_walls(face, mesh, piece, blocks, every,
+              upright) -> CompoundCommand | None:
     """The modelled wall the ``face`` is a side of (``every``: all those of
     its object), as a wall; None when there is none there."""
     from core.group import Group, transformed_mesh
@@ -233,7 +250,7 @@ def _as_walls(face, mesh, piece, blocks, every) -> CompoundCommand | None:
     if loose:                             # as a block of its own, for reading
         apart = Mesh()
         _copy_faces(piece, apart)
-        blocks = [Block(Group(apart), None, None, None)]
+        blocks = [Block(Group(apart), upright, None, None)]
     out, left = [], None
     for k, block in enumerate(blocks):
         try:
@@ -344,7 +361,7 @@ def _wall(link: BimLink, scene, ring, _category, kind: int) -> str:
         type=kind, profile=profile,
         base_offset=round(float(low) - level["z"], 5),
         top_level=top if square else None,
-        height=None if top and square else round(float(high - low), 5))["id"])
+        height=None if top and square else round(float(high - low), 4))["id"])
 
 
 def _sides(points) -> list:

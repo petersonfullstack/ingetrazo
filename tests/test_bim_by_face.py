@@ -226,3 +226,73 @@ def test_a_roof_lies_on_the_slope_of_the_face(model):
     assert low[:, 2].min() == pytest.approx(3, abs=1e-3)
     under = low[(abs(low[:, 0] - 4) < 1e-3)][:, 2].min()
     assert under == pytest.approx(4.5, abs=1e-3)
+
+
+def _leaned(mesh, plan, degrees):
+    """The solid as one pushed 3 m up from a rectangle on ground of that
+    slope: the whole of it leans."""
+    from PySide6.QtGui import QMatrix4x4 as M
+    turn = M()
+    turn.translate(90, 60, 0.4)
+    turn.rotate(degrees, 0.9, 0.3, 0)
+    for f in _solid(Mesh(), plan).faces:
+        mesh.add_face([turn.map(p) for p in f.vertices],
+                      [[turn.map(p) for p in h] for h in f.holes])
+    return mesh
+
+
+@pytest.mark.parametrize("degrees", (0.6, 2.0, 6.0))
+@pytest.mark.parametrize("grouped", (False, True))
+def test_a_mass_that_leans_with_the_ground_gives_a_wall_of_its_height(
+        model, degrees, grouped):
+    scene, history = model
+    if grouped:
+        group = Group(_leaned(Mesh(), box(0, 0, 0.2, 16), degrees))
+        scene.groups.append(group)
+        mesh, blocks = group.mesh, bim_walls.pieces_in(scene.groups)
+    else:
+        mesh, blocks = _leaned(scene.mesh, box(0, 0, 0.2, 16), degrees), []
+    foot = min(p.z() for f in mesh.faces for p in f.vertices)
+    side = max(mesh.faces, key=lambda f: f.area())
+    if grouped:
+        assert history.execute(bim_walls.convert(
+            [(b, [(w, None) for w in bim_walls.read(b).walls], None)
+             for b in bim_walls.blocks_in([group])]))
+        history.undo()
+    assert history.execute(bim_make.by_face("wall", side, mesh, blocks))
+    wall, = _made(scene)
+    params = scene.bim.params(wall)
+    assert params["params"]["height"] == pytest.approx(3, abs=2e-4)
+    assert not params["params"].get("profile")
+    assert params["derived"]["length"] == pytest.approx(16, abs=2e-3)
+    assert params["derived"]["thickness"] == pytest.approx(0.2)
+    points = scene.bim.shown[wall].points
+    assert points.min(0)[2] == pytest.approx(foot, abs=1e-3)
+    assert points.max(0)[2] == pytest.approx(foot + 3, abs=1e-3)
+    assert not scene.mesh.faces
+
+
+def test_every_side_of_a_volume_that_leans_stands_upright_and_meets(model):
+    scene, history = model
+    mesh = _leaned(scene.mesh, box(0, 0, 8, 6), 1.5)
+    side = max((f for f in mesh.faces if abs(f.normal().z()) < 0.5),
+               key=lambda f: f.area())
+    assert history.execute(bim_make.by_face("wall", side, mesh, every=True))
+    walls = _made(scene)
+    assert len(walls) == 4
+    assert {round(scene.bim.params(w)["params"]["height"], 3)
+            for w in walls} == {3.0}
+    assert len({round(float(scene.bim.shown[w].points.min(0)[2]), 3)
+                for w in walls}) == 1
+
+
+def test_only_what_leans_as_a_whole_is_stood_upright():
+    straight = _solid(Mesh(), box(0, 0, 8, 6))
+    assert bim_walls.plumb(straight.faces, None) is None
+    # Upright sides under a gentle slope: a roof, or a wall down a street.
+    shed = Mesh()
+    for ring in (((0, 0, 0), (8, 0, 0), (8, 0, 3.4), (0, 0, 3)),
+                 ((0, 0, 3), (8, 0, 3.4), (8, 6, 3.4), (0, 6, 3))):
+        shed.add_face([QVector3D(*p) for p in ring])
+    assert bim_walls.plumb(shed.faces, None) is None
+    assert bim_walls.plumb(shed.faces[1:], None) is None

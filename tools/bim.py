@@ -310,8 +310,11 @@ class ByFaceTool(_Maker):
                 key=lambda b: _apart(b.matrix, placed.xform))
             if not blocks:                # an element, already
                 return None
-        return ((face, mesh, blocks) if self.category in bim_make.kinds_for(
-            self._ring(face, blocks)) else None)
+        ring = self._ring(face, blocks)
+        if self.category == "wall" and bim_make.leaning(ring):
+            ring = bim_make.upright_ring(face, mesh, blocks)
+        return ((face, mesh, blocks)
+                if self.category in bim_make.kinds_for(ring) else None)
 
     @staticmethod
     def _ring(face, blocks):

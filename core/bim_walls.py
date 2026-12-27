@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from PySide6.QtGui import QMatrix4x4, QVector3D
+from PySide6.QtGui import QMatrix4x4, QQuaternion, QVector3D
 
 from core import bim_types
 from core.bim_engine import EngineRefused
@@ -111,6 +111,47 @@ class Block:
     paint: dict | None
 
 
+#: A mass leaning no more than this (the sine) was pushed up from sloped
+#: ground: past it, it was modelled leaning.
+LEAN = 0.18
+
+
+def plumb(faces, matrix):
+    """The matrix that stands upright the modelled ``faces`` (under
+    ``matrix``, or None) when the whole of them lean, as those pushed up from
+    a rectangle drawn on sloped ground do: turned about their lowest corner,
+    each keeps its size. ``matrix`` itself when they do not."""
+    sides, flats = [], []
+    for outer, _holes in _rings(faces, matrix):
+        edges = np.roll(outer, -1, 0) - outer
+        size = np.linalg.norm(edges, axis=1)
+        up = size > 1e-6
+        ways = edges[up] / size[up, None]
+        ways = ways[np.abs(ways[:, 2]) > (1 - LEAN ** 2) ** 0.5]
+        sides.append(ways * np.sign(ways[:, 2:]))
+        n = np.cross(outer - outer[0], np.roll(outer, -1, 0) - outer[0]).sum(0)
+        n /= np.linalg.norm(n) or 1.0
+        if abs(n[2]) > (1 - LEAN ** 2) ** 0.5:
+            flats.append((n * np.sign(n[2]), outer))
+    sides = np.concatenate(sides) if sides else np.empty((0, 3))
+    if not len(sides):
+        return matrix
+    way = sides.mean(0)
+    way /= np.linalg.norm(way)
+    if (np.hypot(way[0], way[1]) < 1e-5
+            or np.abs(sides - way).max() > 2e-3
+            or not any(n @ way > 1 - 1e-6 for n, _o in flats)):
+        return matrix
+    corners = np.concatenate([outer for _n, outer in flats])
+    foot = QVector3D(*corners[corners[:, 2].argmin()].tolist())
+    turn = QMatrix4x4()
+    turn.translate(foot)
+    turn.rotate(QQuaternion.rotationTo(QVector3D(*way.tolist()),
+                                       QVector3D(0, 0, 1)))
+    turn.translate(-foot)
+    return turn if matrix is None else turn * matrix
+
+
 def blocks_in(groups) -> list:
     """The :class:`Block` of ``groups``: a container with nothing of its own
     stands for what it holds."""
@@ -122,7 +163,8 @@ def blocks_in(groups) -> list:
         layer, paint = group.layer or layer, group.material or paint
         if group.mesh.faces:
             if element_id(group) is None:
-                out.append(Block(group, m, layer, paint))
+                out.append(Block(group, plumb(group.mesh.faces, m),
+                                 layer, paint))
         else:
             for child in group.children or ():
                 walk(child, m, layer, paint)
@@ -151,11 +193,15 @@ def read(block: Block):
 def faces_of(mesh, matrix) -> list:
     """The faces in the world, as :func:`core.wall_trace.trace` reads
     them."""
+    return _rings(mesh.faces, matrix)
+
+
+def _rings(faces, matrix) -> list:
     def ring(points):
         return np.array([(p if matrix is None else matrix.map(p)).toTuple()
                          for p in points], dtype=float)
     return [(ring(f.vertices), [ring(h) for h in f.holes or ()])
-            for f in mesh.faces]
+            for f in faces]
 
 
 class _RetireCommand(Command):
