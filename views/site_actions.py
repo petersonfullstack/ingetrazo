@@ -23,6 +23,8 @@ ACTIONS = {
                   False),
     "landxml_in": ("Import LandXML…", "The grounds and the roads of a file "
                    "of a surveyor or a road designer.", False),
+    "epanet_in": ("Import from EPANET…", "The water mains of a file of "
+                  "EPANET, over the terrain.", False),
     "landxml_out": ("Export LandXML…", "The terrains, as they are and as "
                     "built, and the roads, for other programs.", False),
     "lots_table": ("Table of Lots", "The number, the area and the sides of "
@@ -122,6 +124,28 @@ class SiteActions:
         window.viewport.flash_status("  ·  ".join([
             tr("{n} terrains and {m} roads", n=len(got["terrains"]),
                m=got["roads"]), *got["notes"][:3]]), 9000)
+
+    def _epanet_in(self, _on=False) -> None:
+        from core.site_studies.water import from_epanet
+        from tools.road import the_terrain
+        from tools.study import put
+        from views.filedialogs import file_dialogs
+        viewport = self._window.viewport
+        terrain = the_terrain(viewport.scene)
+        if terrain is None:
+            viewport.flash_status(tr("There is no terrain yet"), 6000)
+            return
+        path, _kind = file_dialogs.getOpenFileName(
+            self._window, tr("Import from EPANET…"), "", "EPANET (*.inp)")
+        if not path:
+            return
+        with open(path, encoding="utf-8", errors="replace") as source:
+            values, notes = from_epanet(source.read())
+        if len(values["pts"]) < 2 or not values["links"]:
+            viewport.flash_status(tr("There is no network in that file"),
+                                  6000)
+        elif put(viewport, terrain, "mains", **values) and notes:
+            viewport.flash_status("  ·  ".join(map(str, notes[:3])), 9000)
 
     def _landxml_out(self, _on=False) -> None:
         from formats import landxml

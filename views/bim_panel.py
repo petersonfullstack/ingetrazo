@@ -411,6 +411,10 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
             work = road_sheet.the_work(self._scene())
             self.run(getattr(studies.kind_of(work), action.split(":")[1])(
                 self._scene(), roads.terrain_of(self._scene(), work), work))
+        elif action.startswith("study_file:"):
+            from views.study_page import write_file
+            write_file(self._window, road_sheet.the_work(self._scene()),
+                       action.split(":")[1])
         elif action == "lots_table":
             self._window.show_road(None, 3)
         elif action == "pad_balance":

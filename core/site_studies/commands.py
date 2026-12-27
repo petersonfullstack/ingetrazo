@@ -29,7 +29,8 @@ class AddStudyCommand(AddWorkCommand):
         group = self.nested(_named(self.terrain, tr(self.kind.name)),
                             {studies.KEY: d})
         out = studies.made(self.terrain, group)
-        if not (out.solids or out.lines or out.tables or self.kind.digs):
+        if not (out.solids or out.flat or out.lines or out.tables
+                or self.kind.digs):
             raise CommandRejected((out.notes or [
                 tr("There is nothing to draw there")])[0])
         group.mesh.restore_state(studies.mesh_of(out).capture_state())

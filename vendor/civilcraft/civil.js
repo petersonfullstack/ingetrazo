@@ -97,8 +97,8 @@ var civil = (() => {
   var state = null;
   var missingKeys = /* @__PURE__ */ new Set();
   var pluralCache = /* @__PURE__ */ new Map();
-  function init({ locale: locale2 = DEFAULT_LOCALE, chain: chain2 = null, strings = {}, deferred = null, loader = null } = {}) {
-    state = { locale: locale2, chain: chain2 || [locale2], strings: strings || {}, deferred: deferred && typeof deferred === "object" && Object.keys(deferred).length ? __spreadValues({}, deferred) : null, loaded: /* @__PURE__ */ new Set(), loader, syncLoads: 0 };
+  function init({ locale: locale2 = DEFAULT_LOCALE, chain: chain3 = null, strings = {}, deferred = null, loader = null } = {}) {
+    state = { locale: locale2, chain: chain3 || [locale2], strings: strings || {}, deferred: deferred && typeof deferred === "object" && Object.keys(deferred).length ? __spreadValues({}, deferred) : null, loaded: /* @__PURE__ */ new Set(), loader, syncLoads: 0 };
     missingKeys.clear();
     if (typeof document !== "undefined" && document.documentElement) {
       if (document.documentElement.lang !== locale2) document.documentElement.lang = locale2;
@@ -2064,9 +2064,9 @@ var civil = (() => {
       minY[i] = Math.min(Y[a], Y[b]);
       maxY[i] = Math.max(Y[a], Y[b]);
     }
-    const order = segs.map((_, i) => i).sort((i, j) => minX[i] - minX[j]);
+    const order2 = segs.map((_, i) => i).sort((i, j) => minX[i] - minX[j]);
     const active = [];
-    for (const i of order) {
+    for (const i of order2) {
       const [a, b] = segs[i], left = minX[i] - SNAP;
       for (let k = active.length - 1; k >= 0; k--) if (maxX[active[k]] < left) active.splice(k, 1);
       for (const j of active) {
@@ -2543,7 +2543,7 @@ var civil = (() => {
           const hits = [cross2(a, b), cross2(b, c), cross2(c, a)].filter(Boolean);
           if (hits.length === 2) segs.push(hits);
         }
-        for (const line of chain(segs)) if (extent(line.pts) > tiny) out.push({ z: L, pts: line.pts.map((p) => keys ? { x: p.x + ox, y: p.y + oy, e: [p.i, p.j] } : { x: p.x + ox, y: p.y + oy }), closed: line.closed });
+        for (const line2 of chain(segs)) if (extent(line2.pts) > tiny) out.push({ z: L, pts: line2.pts.map((p) => keys ? { x: p.x + ox, y: p.y + oy, e: [p.i, p.j] } : { x: p.x + ox, y: p.y + oy }), closed: line2.closed });
       }
       return out;
     }
@@ -2638,15 +2638,15 @@ var civil = (() => {
       const used = this.usedVertices(), map = new Int32Array(this.X.length).fill(-1);
       let n = 0;
       for (let i = 0; i < this.X.length; i++) if (used[i]) map[i] = n++;
-      const pos = new Float64Array(n * 3), idx = new Uint32Array(this.tris.length);
+      const pos2 = new Float64Array(n * 3), idx = new Uint32Array(this.tris.length);
       for (let i = 0; i < this.X.length; i++) if (map[i] >= 0) {
         const k = map[i] * 3;
-        pos[k] = this.X[i] + this.ox;
-        pos[k + 1] = this.Y[i] + this.oy;
-        pos[k + 2] = this.Z[i];
+        pos2[k] = this.X[i] + this.ox;
+        pos2[k + 1] = this.Y[i] + this.oy;
+        pos2[k + 2] = this.Z[i];
       }
       for (let t2 = 0; t2 < this.tris.length; t2++) idx[t2] = map[this.tris[t2]];
-      return { pos, idx };
+      return { pos: pos2, idx };
     }
     /** Vertices in project coordinates [{x,y,z}] and faces [[i,j,k]] (for LandXML). */
     toFaces() {
@@ -3049,12 +3049,12 @@ var civil = (() => {
     const u4 = unitOf(unit3), d = dec != null ? dec : u4.staDec;
     const neg = sta < 0;
     const r = Number(Math.abs(sta).toFixed(d));
-    const big = Math.floor(r / u4.staLen + 1e-9);
-    let rest = r - big * u4.staLen;
+    const big2 = Math.floor(r / u4.staLen + 1e-9);
+    let rest = r - big2 * u4.staLen;
     if (rest < 0) rest = 0;
     const w = String(u4.staLen).length - 1;
     const restStr = rest.toFixed(d).padStart(w + (d ? d + 1 : 0), "0");
-    return (neg ? "-" : "") + big + "+" + restStr;
+    return (neg ? "-" : "") + big2 + "+" + restStr;
   }
   function fixed(n, d = 2) {
     if (!Number.isFinite(n)) return "";
@@ -3734,7 +3734,7 @@ var civil = (() => {
     var _a;
     const curves = [], warnings = [], segments = [], stations = [];
     if (!(al == null ? void 0 : al.ok) || !(rail == null ? void 0 : rail.on)) return { curves, segments, warnings, stations };
-    const L = rail.limits || railDefaults(units).limits, base = baseOf(rail), U2 = units === "m" ? "m" : "ft";
+    const L = rail.limits || railDefaults(units).limits, base = baseOf(rail), U3 = units === "m" ? "m" : "ft";
     const v2 = speed > 0 ? speed / 3.6 : null;
     const n1 = (x) => String(Math.round(x * 10) / 10), n2 = (x) => String(Math.round(x * 100) / 100);
     const warn = (code, severity, part, vars, extra = {}) => {
@@ -3759,7 +3759,7 @@ var civil = (() => {
         rec.rampOut = c.ls2 > 0 ? ramp("out", true, c.cs, c.st) : ramp("out", false, c.st, c.st + toProj(Math.abs(E) / L.gradient, units));
         for (const r of [rec.rampIn, rec.rampOut]) {
           stations.push(r.from, r.to);
-          if (!r.onTransition) warn("rail.cant.notransition", "warning", part + "-" + r.end, { pi: c.piIndex + 1, cant: n1(E), len: n2(r.len), u: U2, end: r.end === "in" ? "TS" : "ST" });
+          if (!r.onTransition) warn("rail.cant.notransition", "warning", part + "-" + r.end, { pi: c.piIndex + 1, cant: n1(E), len: n2(r.len), u: U3, end: r.end === "in" ? "TS" : "ST" });
           if (r.gradient > L.gradient + 1e-9) warn("rail.cant.gradient", "warning", part + "-" + r.end, { pi: c.piIndex + 1, end: r.end === "in" ? "TS" : "ST", g: n2(r.gradient), max: n2(L.gradient) }, { limit: L.gradient, value: r.gradient, unit: "mm/m" });
           if (r.rate !== null && r.rate > L.rate + 1e-9) warn("rail.cant.rate", "warning", part + "-" + r.end, { pi: c.piIndex + 1, end: r.end === "in" ? "TS" : "ST", r: n1(r.rate), max: n1(L.rate) }, { limit: L.rate, value: r.rate, unit: "mm/s" });
         }
@@ -4454,10 +4454,10 @@ var civil = (() => {
   var TARGET_SIDES = ["L", "R"];
   var TARGET_WHAT = ["width", "elev"];
   var TARGET_PARTS = ["eop", "sh"];
-  function sectionHit(p, ux, uy, line) {
+  function sectionHit(p, ux, uy, line2) {
     let best = null;
-    for (let i = 1; i < ((line == null ? void 0 : line.length) || 0); i++) {
-      const a = line[i - 1], b = line[i], dx = b.x - a.x, dy = b.y - a.y, den = ux * dy - uy * dx;
+    for (let i = 1; i < ((line2 == null ? void 0 : line2.length) || 0); i++) {
+      const a = line2[i - 1], b = line2[i], dx = b.x - a.x, dy = b.y - a.y, den = ux * dy - uy * dx;
       if (Math.abs(den) < 1e-15) continue;
       const wx = a.x - p.x, wy = a.y - p.y;
       const t2 = (wx * dy - wy * dx) / den, u4 = (wx * uy - wy * ux) / den;
@@ -4577,9 +4577,9 @@ var civil = (() => {
       }
       const hit = (cd2, what) => {
         var _a3;
-        const line = (_a3 = u4.lines) == null ? void 0 : _a3[cd2];
-        if (!line || line.length < 2) return null;
-        const h = sectionHit(p, ux, uy, line);
+        const line2 = (_a3 = u4.lines) == null ? void 0 : _a3[cd2];
+        if (!line2 || line2.length < 2) return null;
+        const h = sectionHit(p, ux, uy, line2);
         return h ? what === "width" ? { o: h.t } : Number.isFinite(h.z) ? { z: h.z } : null : null;
       };
       const control = u4.ctlRes && c.ctlLog ? makeControl({ resolved: u4.ctlRes, rates: (_a2 = A.pc) == null ? void 0 : _a2.rates, log: c.ctlLog, tplId: u4.tpl, sec: { sta, px: p.x, py: p.y, dir: p.dir, rx: rx0, ry: ry0, sx: c.sx, z0, side: c.side, region: c.ri, use: end ? "E" : k } }) : null;
@@ -4639,16 +4639,16 @@ var civil = (() => {
     }
     return [...out.values()];
   }
-  function corridorPatch(surface, alignment, profile, asm, { targets = [], units = "ft", ties = [], openings = [], widen = [] } = {}) {
+  function corridorPatch(surface, alignment, profile2, asm, { targets = [], units = "ft", ties = [], openings = [], widen = [] } = {}) {
     var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _q, _r;
     const problems = [];
     const empty = (msg) => ({ problems: [msg], region: null, points: [], breaklines: [], info: { sections: [], lines: {} } });
     if (!(alignment == null ? void 0 : alignment.ok)) return empty(t("corr.err.al"));
-    if (!(profile == null ? void 0 : profile.ok)) return empty(t("corr.err.prof"));
+    if (!(profile2 == null ? void 0 : profile2.ok)) return empty(t("corr.err.prof"));
     const A = __spreadValues(__spreadValues({}, defaultAssembly()), asm);
     if (!(A.cut > 0 && A.fill > 0)) return empty(t("corr.err.slopes"));
     const tplOn = !((_a = A.rail) == null ? void 0 : _a.on) && Array.isArray(A.regions) && A.regions.length > 0 && A.templates instanceof Map;
-    let from = Math.max(alignment.start, profile.start), to = Math.min(alignment.end, profile.end);
+    let from = Math.max(alignment.start, profile2.start), to = Math.min(alignment.end, profile2.end);
     if (Number.isFinite(A.from)) from = Math.max(from, A.from);
     if (Number.isFinite(A.to)) to = Math.min(to, A.to);
     if (tplOn) from = Math.max(from, A.regions[0].from);
@@ -4658,7 +4658,7 @@ var civil = (() => {
     const gridStep = A.stationStep > 0 ? A.stationStep : step;
     for (let s = Math.ceil(from / gridStep) * gridStep; s < to; s += gridStep) st.add(Number(s.toFixed(6)));
     for (const k of alignment.keyStations()) if (k.sta > from && k.sta < to) st.add(k.sta);
-    for (const c of profile.curves) for (const s of [c.bvc, c.evc]) if (s > from && s < to) st.add(s);
+    for (const c of profile2.curves) for (const s of [c.bvc, c.evc]) if (s > from && s < to) st.add(s);
     if (Array.isArray(A.extraStations)) {
       const tol = units === "m" ? 3e-3 : 0.01;
       for (const s of A.extraStations) {
@@ -4735,8 +4735,8 @@ var civil = (() => {
           was = now;
         }
         let extra = 0;
-        for (const line2 of g.lines || []) for (let i = 0; i + 1 < line2.length && extra < 64; i++) for (let k = 1; k <= n; k++) {
-          const a = cl[k - 1], b = cl[k], c = line2[i], d = line2[i + 1], dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y, den = dx * ey - dy * ex;
+        for (const line3 of g.lines || []) for (let i = 0; i + 1 < line3.length && extra < 64; i++) for (let k = 1; k <= n; k++) {
+          const a = cl[k - 1], b = cl[k], c = line3[i], d = line3[i + 1], dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y, den = dx * ey - dy * ex;
           if (Math.abs(den) < 1e-15) continue;
           const u4 = ((c.x - a.x) * ey - (c.y - a.y) * ex) / den, v2 = ((c.x - a.x) * dy - (c.y - a.y) * dx) / den;
           if (u4 < 0 || u4 >= 1 || v2 < 0 || v2 > 1) continue;
@@ -4751,8 +4751,8 @@ var civil = (() => {
               const p = alignment.pointAt(q.s);
               return { s: q.s, x: p.x + Math.sin(p.dir) * sg * off2, y: p.y - Math.cos(p.dir) * sg * off2 };
             });
-            for (const line2 of g.lines) for (let i = 0; i + 1 < line2.length && more < 256; i++) for (let k = 1; k <= n; k++) {
-              const a = os[k - 1], b = os[k], c = line2[i], d = line2[i + 1], dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y, den = dx * ey - dy * ex;
+            for (const line3 of g.lines) for (let i = 0; i + 1 < line3.length && more < 256; i++) for (let k = 1; k <= n; k++) {
+              const a = os[k - 1], b = os[k], c = line3[i], d = line3[i + 1], dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y, den = dx * ey - dy * ex;
               if (Math.abs(den) < 1e-15) continue;
               const u4 = ((c.x - a.x) * ey - (c.y - a.y) * ex) / den, v2 = ((c.x - a.x) * dy - (c.y - a.y) * dx) / den;
               if (u4 < 0 || u4 >= 1 || v2 < 0 || v2 > 1) continue;
@@ -4787,7 +4787,7 @@ var civil = (() => {
     const tplMiss = /* @__PURE__ */ new Set();
     const ctlLog = tplOn ? newLog() : null;
     for (const sta of stations) {
-      const p = alignment.pointAt(sta), z0 = profile.elevationAt(sta);
+      const p = alignment.pointAt(sta), z0 = profile2.elevationAt(sta);
       if (z0 === null) continue;
       const rx = Math.sin(p.dir), ry = -Math.cos(p.dir);
       const sec = { sta };
@@ -4871,9 +4871,9 @@ var civil = (() => {
     for (const s of sections) for (const w of wid) {
       let e = 0;
       {
-        const K = w.knots;
-        if (s.sta >= K[0][0] && s.sta <= K[K.length - 1][0]) for (let i = 1; i < K.length; i++) {
-          const [s0, w0] = K[i - 1], [s1, w1] = K[i];
+        const K2 = w.knots;
+        if (s.sta >= K2[0][0] && s.sta <= K2[K2.length - 1][0]) for (let i = 1; i < K2.length; i++) {
+          const [s0, w0] = K2[i - 1], [s1, w1] = K2[i];
           if (s.sta <= s1) {
             e = s1 - s0 < 1e-9 ? Math.max(w0, w1) : w0 + (s.sta - s0) / (s1 - s0) * (w1 - w0);
             break;
@@ -4936,8 +4936,8 @@ var civil = (() => {
             return m;
           };
           const dA = snap(i0), dB = snap(i1), clA = (_l = (_k = dA.LCL) != null ? _k : dA.RCL) != null ? _l : 0, clB = (_n = (_m = dB.LCL) != null ? _m : dB.RCL) != null ? _n : 0;
-          const cap = 0.45 * (to - from), base = units === "m" ? 10 : 30;
-          const lenOf = (d) => Math.min(cap, A.tieLen > 0 ? A.tieLen : Math.max(base, 20 * Math.abs(d)));
+          const cap2 = 0.45 * (to - from), base = units === "m" ? 10 : 30;
+          const lenOf = (d) => Math.min(cap2, A.tieLen > 0 ? A.tieLen : Math.max(base, 20 * Math.abs(d)));
           const LA = lenOf(clA), LB = lenOf(clB), sA = sections[i0].sta, sB = sections[i1].sta;
           for (let i = i0; i <= i1; i++) {
             const s = sections[i];
@@ -4978,11 +4978,11 @@ var civil = (() => {
     if (off) problems.push(t("corr.off", { n: off }));
     if (tplMiss.size) problems.push(t("tpl.err.missing", { n: tplMiss.size }));
     const tgInfo = tgs.map((_o) => {
-      var _p = _o, { line: line2 } = _p, g = __objRest(_p, ["line"]);
+      var _p = _o, { line: line3 } = _p, g = __objRest(_p, ["line"]);
       return g;
     });
-    const line = (side, k) => sections.map((s) => s[side][k]);
-    const lines = { CL: line("L", 0), EOP_L: line("L", 1), SH_L: line("L", 2), DL_L: line("L", 3), EOP_R: line("R", 1), SH_R: line("R", 2), DL_R: line("R", 3) };
+    const line2 = (side, k) => sections.map((s) => s[side][k]);
+    const lines = { CL: line2("L", 0), EOP_L: line2("L", 1), SH_L: line2("L", 2), DL_L: line2("L", 3), EOP_R: line2("R", 1), SH_R: line2("R", 2), DL_R: line2("R", 3) };
     if (tplOn) {
       for (const side of ["L", "R"]) {
         const codes = new Set(sections.flatMap((s) => {
@@ -5019,15 +5019,15 @@ var civil = (() => {
     }
     const detOf = (s, side) => s.det ? s.det[side] : s[side];
     const region = [...lines.DL_L, ...lines.DL_R.slice().reverse()].map((q) => ({ x: q.x, y: q.y, z: q.z }));
-    let crossing = false;
-    for (let i = 0; i + 1 < sections.length && !crossing; i++) for (const side of ["L", "R"]) {
+    let crossing2 = false;
+    for (let i = 0; i + 1 < sections.length && !crossing2; i++) for (const side of ["L", "R"]) {
       const a = sections[i][side], b = sections[i + 1][side];
       if (cross(a[0], a[3], b[0], b[3])) {
-        crossing = true;
+        crossing2 = true;
         break;
       }
     }
-    if (crossing || !problems.length && selfCrosses(region)) problems.push(t("corr.cross"));
+    if (crossing2 || !problems.length && selfCrosses(region)) problems.push(t("corr.cross"));
     const points = [];
     for (const s of sections) for (const side of ["L", "R"]) for (const q of detOf(s, side).slice(side === "L" ? 0 : 1)) points.push({ x: q.x, y: q.y, z: q.z });
     const breaklines = Object.entries(lines).map(([name, pts]) => ({ name, pts: pts.map((q) => ({ x: q.x, y: q.y, z: q.z })) }));
@@ -5047,7 +5047,7 @@ var civil = (() => {
       });
     }
     const rail = rp ? { plan: rp, rail: A.rail, units, quantities: trackQuantities(sections, A.rail, units), at: (sta) => {
-      const z0 = profile.elevationAt(sta);
+      const z0 = profile2.elevationAt(sta);
       if (z0 === null) return null;
       const h = cantAt(rp, sta);
       return { z0, E: h.E, shape: trackShape(A.rail, { hL: h.L, hR: h.R }, units) };
@@ -5273,9 +5273,9 @@ var civil = (() => {
     for (let i = 0; i + 1 < arcZ.length; i++) fan.push([{ x: E1[0].x, y: E1[0].y, z: zC }, arcZ[i], arcZ[i + 1]]);
     return { region, points, breaklines, poly, fan };
   }
-  function turnWidenings(corridor, junctions, key, { units = "ft", from = -Infinity, to = Infinity } = {}) {
+  function turnWidenings(corridor2, junctions, key, { units = "ft", from = -Infinity, to = Infinity } = {}) {
     const out = [];
-    for (const q of (corridor == null ? void 0 : corridor.turns) || []) {
+    for (const q of (corridor2 == null ? void 0 : corridor2.turns) || []) {
       const jn = (junctions || []).find((x) => x.id === q.j && (x.major === key || x.minor === key));
       if (!(jn == null ? void 0 : jn.mouth)) continue;
       const role = jn.major === key ? "major" : "minor", mouth = jn.mouth[role], problems = [];
@@ -5367,18 +5367,18 @@ var civil = (() => {
     }
     return s / 2;
   };
-  function splitZero(xy3, d) {
+  function splitZero(xy4, d) {
     const n = d.length, res = {};
     for (const sign of [1, -1]) {
       const px = [], pd = [], cross2 = [];
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n, fp = sign * d[i], fq = sign * d[j];
         if (fp >= 0) {
-          px.push(xy3[2 * i], xy3[2 * i + 1]);
+          px.push(xy4[2 * i], xy4[2 * i + 1]);
           pd.push(d[i]);
         }
         if (fp > 0 && fq < 0 || fp < 0 && fq > 0) {
-          const u4 = fp / (fp - fq), x = xy3[2 * i] + (xy3[2 * j] - xy3[2 * i]) * u4, y = xy3[2 * i + 1] + (xy3[2 * j + 1] - xy3[2 * i + 1]) * u4;
+          const u4 = fp / (fp - fq), x = xy4[2 * i] + (xy4[2 * j] - xy4[2 * i]) * u4, y = xy4[2 * i + 1] + (xy4[2 * j + 1] - xy4[2 * i + 1]) * u4;
           px.push(x, y);
           pd.push(0);
           cross2.push(x, y);
@@ -5541,12 +5541,12 @@ var civil = (() => {
         }
         if (keep) {
           if (pieces.length < MAX_PIECES) {
-            const xy3 = new Array(part.xy.length);
-            for (let i = 0; i < xy3.length; i += 2) {
-              xy3[i] = part.xy[i] + cx;
-              xy3[i + 1] = part.xy[i + 1] + cy;
+            const xy4 = new Array(part.xy.length);
+            for (let i = 0; i < xy4.length; i += 2) {
+              xy4[i] = part.xy[i] + cx;
+              xy4[i + 1] = part.xy[i + 1] + cy;
             }
-            pieces.push({ xy: xy3, d: part.d });
+            pieces.push({ xy: xy4, d: part.d });
           } else truncated = true;
         }
       }
@@ -5916,9 +5916,9 @@ var civil = (() => {
     }
     return { cut, fill: fill2, parts };
   }
-  function featureMarks(lines, line) {
+  function featureMarks(lines, line2) {
     const out = [];
-    const { a, b, left, right } = line;
+    const { a, b, left, right } = line2;
     const dx = b.x - a.x, dy = b.y - a.y;
     for (const [code, pts] of Object.entries(lines || {})) {
       if (!Array.isArray(pts)) continue;
@@ -5934,8 +5934,8 @@ var civil = (() => {
     }
     return out.sort((m, n) => m.o - n.o);
   }
-  function regionSpans(line, regions) {
-    const { a, b, left, right } = line, dx = b.x - a.x, dy = b.y - a.y;
+  function regionSpans(line2, regions) {
+    const { a, b, left, right } = line2, dx = b.x - a.x, dy = b.y - a.y;
     const ts = /* @__PURE__ */ new Set([0, 1]);
     for (const r of regions || []) for (let i = 0; i < r.length; i++) {
       const p = r[i], q = r[(i + 1) % r.length];
@@ -5971,14 +5971,14 @@ var civil = (() => {
     }
     return out;
   }
-  function layerMarks(courses2, line) {
+  function layerMarks(courses2, line2) {
     const out = [];
     for (const c of courses2 || []) {
       let D3 = 0;
       c.layers.forEach((L, k) => {
         D3 += L.t;
         const low = (key) => c.edges.map((e) => ({ x: e[key].x, y: e[key].y, z: e[key].z - D3 }));
-        const m = featureMarks({ i: low("i"), o: low("o") }, line);
+        const m = featureMarks({ i: low("i"), o: low("o") }, line2);
         const a = m.find((x) => x.code === "i"), b = m.find((x) => x.code === "o");
         if (a && b && Number.isFinite(a.z) && Number.isFinite(b.z)) out.push({ side: c.side, code: c.code, k, name: L.name, a: { o: a.o, z: a.z }, b: { o: b.o, z: b.z } });
       });
@@ -5998,30 +5998,30 @@ var civil = (() => {
     const B2 = s.shape.ballast, iT = B2.length - 1;
     seg("BALLAST", 0, B2[iT - 1], B2[iT]);
     seg("BALLAST", 0, B2[iT], B2[0]);
-    const U2 = s.shape.sub;
-    seg("SUBBALLAST", 0, U2[5], U2[4]);
-    seg("SUBBALLAST", 0, U2[4], U2[3]);
+    const U3 = s.shape.sub;
+    seg("SUBBALLAST", 0, U3[5], U3[4]);
+    seg("SUBBALLAST", 0, U3[4], U3[3]);
     return out;
   }
-  function buildSections({ alignment, ground, design, regions = null, corridor = null, courses: courses2 = null, track = null, sampling, from, to, volumeBasis = "bottom", extraLayers = null, stripLayers = null }) {
+  function buildSections({ alignment, ground, design, regions = null, corridor: corridor2 = null, courses: courses2 = null, track = null, sampling, from, to, volumeBasis = "bottom", extraLayers = null, stripLayers = null }) {
     const smp = sampling || SAMPLE_DEFAULTS();
     const stations = sampleStations(alignment, { step: smp.step, extra: smp.extra, from, to });
     const sections = stations.map((sta) => {
-      const line = sampleLine(alignment, sta, smp.left, smp.right);
-      const g = surfaceSection(ground, line.a, line.b, -smp.left, smp.right);
-      let d = design && design !== ground ? surfaceSection(design, line.a, line.b, -smp.left, smp.right) : g;
-      if (d !== g && regions) d = clipRuns(d, regionSpans(line, regions));
-      const layers = [...(courses2 == null ? void 0 : courses2.length) ? layerMarks(courses2, line) : [], ...track ? trackMarks(track, sta) : [], ...extraLayers ? extraLayers(sta, { a: line.a, b: line.b, left: smp.left, right: smp.right }) : []];
+      const line2 = sampleLine(alignment, sta, smp.left, smp.right);
+      const g = surfaceSection(ground, line2.a, line2.b, -smp.left, smp.right);
+      let d = design && design !== ground ? surfaceSection(design, line2.a, line2.b, -smp.left, smp.right) : g;
+      if (d !== g && regions) d = clipRuns(d, regionSpans(line2, regions));
+      const layers = [...(courses2 == null ? void 0 : courses2.length) ? layerMarks(courses2, line2) : [], ...track ? trackMarks(track, sta) : [], ...extraLayers ? extraLayers(sta, { a: line2.a, b: line2.b, left: smp.left, right: smp.right }) : []];
       const top = cutFill(g, d);
       const basis = d !== g && volumeBasis !== "top" ? bottomSurface(d, layers) : d;
-      const slAll = stripLayers ? stripLayers(sta, { a: line.a, b: line.b, left: smp.left, right: smp.right }) : [], sl = d !== g && volumeBasis !== "top" ? slAll : [];
+      const slAll = stripLayers ? stripLayers(sta, { a: line2.a, b: line2.b, left: smp.left, right: smp.right }) : [], sl = d !== g && volumeBasis !== "top" ? slAll : [];
       const low = sl.length ? bottomSurface(g, sl) : g, stripped = low !== g;
       let cf = basis === d && !stripped ? top : cutFill(g, basis);
       if (stripped) {
         const bs = cutFill(g, low), over = cutFill(low, basis);
         cf = __spreadProps(__spreadValues({}, cf), { cut: bs.cut + over.cut, fill: over.fill });
       }
-      return { sta, a: line.a, b: line.b, c: line.c, left: smp.left, right: smp.right, ground: g, design: d, basis, cut: cf.cut, fill: cf.fill, cutTop: top.cut, fillTop: top.fill, parts: cf.parts, marks: corridor ? featureMarks(corridor, line) : [], layers: slAll.length ? [...layers, ...slAll] : layers };
+      return { sta, a: line2.a, b: line2.b, c: line2.c, left: smp.left, right: smp.right, ground: g, design: d, basis, cut: cf.cut, fill: cf.fill, cutTop: top.cut, fillTop: top.fill, parts: cf.parts, marks: corridor2 ? featureMarks(corridor2, line2) : [], layers: slAll.length ? [...layers, ...slAll] : layers };
     });
     const rows = [];
     let cumCut = 0, cumFill = 0;
@@ -6143,11 +6143,11 @@ var civil = (() => {
   }
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/pp-sheets.js
-  function designIn(profile, a, b) {
-    if (!(profile == null ? void 0 : profile.ok)) return [];
+  function designIn(profile2, a, b) {
+    if (!(profile2 == null ? void 0 : profile2.ok)) return [];
     const st = /* @__PURE__ */ new Set([a, b]);
-    for (const q of profile.sample(Math.max((b - a) / 300, 0.05))) if (q.sta > a && q.sta < b) st.add(q.sta);
-    return [...st].sort((m, n) => m - n).map((sta) => ({ sta, z: profile.elevationAt(sta) })).filter((q) => q.z !== null);
+    for (const q of profile2.sample(Math.max((b - a) / 300, 0.05))) if (q.sta > a && q.sta < b) st.add(q.sta);
+    return [...st].sort((m, n) => m - n).map((sta) => ({ sta, z: profile2.elevationAt(sta) })).filter((q) => q.z !== null);
   }
   var INK = "#000000";
   var EG = "#606060";
@@ -6159,16 +6159,16 @@ var civil = (() => {
     const ix0 = MARGIN + 16, ix1 = P.w - MARGIN - 16;
     const top = P.h - MARGIN - 3, bottom = MARGIN + TITLE_H + 9;
     const span = top - bottom;
-    const profile = { x0: ix0, x1: ix1, y0: bottom, y1: bottom + span * 0.4 };
-    const plan = { x0: ix0, x1: ix1, y0: profile.y1 + 10, y1: top };
-    return { P, plan, profile };
+    const profile2 = { x0: ix0, x1: ix1, y0: bottom, y1: bottom + span * 0.4 };
+    const plan = { x0: ix0, x1: ix1, y0: profile2.y1 + 10, y1: top };
+    return { P, plan, profile: profile2 };
   }
   function sheetPlan(al, { paper = "tabloid", landscape = true, scale: scale2, from, to, units = "ft" } = {}) {
     const L = layout(paper, landscape);
     const a0 = Math.max(al.start, Number.isFinite(from) ? from : al.start), a1 = Math.min(al.end, Number.isFinite(to) ? to : al.end);
     const fits = (L.plan.x1 - L.plan.x0) / scale2.mmPerUnit;
-    const round = units === "m" ? fits > 200 ? 20 : fits > 25 ? 5 : 0 : fits > 500 ? 50 : fits > 50 ? 10 : 0;
-    const length = round ? Math.floor(fits / round) * round : fits;
+    const round3 = units === "m" ? fits > 200 ? 20 : fits > 25 ? 5 : 0 : fits > 500 ? 50 : fits > 50 ? 10 : 0;
+    const length = round3 ? Math.floor(fits / round3) * round3 : fits;
     const stations = [];
     for (let a = a0; a < a1 - 1e-6 && stations.length < 500; a += length) stations.push([a, Math.min(a1, a + length)]);
     return { length, stations, window: L };
@@ -6177,7 +6177,7 @@ var civil = (() => {
     const p = al.pointAt(a), q = al.pointAt(b);
     return Math.atan2(q.y - p.y, q.x - p.x);
   }
-  function planProfileSheets(scene, { alignment: al, eg = [], profile = null, paper = "tabloid", landscape = true, scale: scale2, vex = 10, units = "ft", title = "", name = "", from, to, cant = null }) {
+  function planProfileSheets(scene, { alignment: al, eg = [], profile: profile2 = null, paper = "tabloid", landscape = true, scale: scale2, vex = 10, units = "ft", title = "", name = "", from, to, cant = null }) {
     var _a, _b;
     const plan = sheetPlan(al, { paper, landscape, scale: scale2, from, to, units });
     const { P, plan: PW, profile: VW0 } = plan.window;
@@ -6192,7 +6192,7 @@ var civil = (() => {
         lo = Math.min(lo, p.z);
         hi = Math.max(hi, p.z);
       }
-      for (const q of designIn(profile, a, b)) {
+      for (const q of designIn(profile2, a, b)) {
         lo = Math.min(lo, q.z);
         hi = Math.max(hi, q.z);
       }
@@ -6300,17 +6300,17 @@ var civil = (() => {
         run.push({ x: X(p.sta), y: Y(p.z) });
       }
       flush();
-      if (profile == null ? void 0 : profile.ok) {
-        const q = designIn(profile, a, b);
+      if (profile2 == null ? void 0 : profile2.ok) {
+        const q = designIn(profile2, a, b);
         if (q.length >= 2) pv.strokes.push({ color: FG, width: 0.6, pts: q.map((v2) => ({ x: X(v2.sta), y: Y(v2.z) })) });
-        for (const g of profile.grades) {
+        for (const g of profile2.grades) {
           const m = (Math.max(g.from, a) + Math.min(g.to, b)) / 2;
           if (Math.min(g.to, b) - Math.max(g.from, a) < 30 / s) continue;
-          const zm = profile.elevationAt(m);
+          const zm = profile2.elevationAt(m);
           if (zm === null) continue;
           pv.texts.push({ color: FG, x: X(m), y: Y(zm) + 2.5, h: 1.8, rot: Math.atan(g.g * used), align: "center", text: pct(g.g) });
         }
-        for (const cv of profile.curves) {
+        for (const cv of profile2.curves) {
           if (cv.pvi < a || cv.pvi > b) continue;
           pv.texts.push({ color: INK, x: X(cv.pvi), y: Y(cv.zPvi) + (cv.kind === "crest" ? 5 : -6), h: 1.8, rot: 0, align: "center", text: t("pp.vc", { sta: formatStation(cv.pvi, units), z: fixed(cv.zPvi, 2), L: fixed(cv.L, 2), K: fixed(cv.K, 1) }) });
         }
@@ -6714,9 +6714,9 @@ var civil = (() => {
     return { x: p.x + gauss((u4) => Math.cos(th(u4)), 0, s, panels), y: p.y + gauss((u4) => Math.sin(th(u4)), 0, s, panels), dir: th(s) };
   }
   function outEnd(p, h, r, Ls, sg, tr) {
-    const K = spiralConstants(r, Ls, tr), th = (s) => h + sg * (K.th - transitionAt(tr, Math.max(0, K.len - s), r, Ls).th);
-    const panels = GP(K.th * 8 + 1);
-    return { x: p.x + gauss((u4) => Math.cos(th(u4)), 0, K.len, panels), y: p.y + gauss((u4) => Math.sin(th(u4)), 0, K.len, panels), dir: h + sg * K.th, len: K.len, th: K.th };
+    const K2 = spiralConstants(r, Ls, tr), th = (s) => h + sg * (K2.th - transitionAt(tr, Math.max(0, K2.len - s), r, Ls).th);
+    const panels = GP(K2.th * 8 + 1);
+    return { x: p.x + gauss((u4) => Math.cos(th(u4)), 0, K2.len, panels), y: p.y + gauss((u4) => Math.sin(th(u4)), 0, K2.len, panels), dir: h + sg * K2.th, len: K2.len, th: K2.th };
   }
   function arcEl(p, h, r, sg, m, sta, piIndex) {
     const ccw2 = sg > 0, nx = ccw2 ? -Math.sin(h) : Math.sin(h), ny = ccw2 ? Math.cos(h) : -Math.cos(h);
@@ -6804,22 +6804,22 @@ var civil = (() => {
     return { elements: els, records: recs, end: q.end, sta: q.s, error: null };
   }
   function spiralElement(io, { p0, dir0, p1, dir1, r, Ls, ccw: ccw2, sta, piIndex, tr = "clothoid" }) {
-    const sg = ccw2 ? 1 : -1, K = spiralConstants(r, Ls, tr), e = { type: "spiral", io, ccw: ccw2, r, Ls, Lp: Ls, tr, len: K.len, sta, piIndex, theta: K.th, delta: K.th, Xc: K.Xc, Yc: K.Yc, p: K.p, k: K.k };
+    const sg = ccw2 ? 1 : -1, K2 = spiralConstants(r, Ls, tr), e = { type: "spiral", io, ccw: ccw2, r, Ls, Lp: Ls, tr, len: K2.len, sta, piIndex, theta: K2.th, delta: K2.th, Xc: K2.Xc, Yc: K2.Yc, p: K2.p, k: K2.k };
     if (io === "in") {
       e.p0 = p0;
       e.dir0 = dir0;
       e.dirIn = dir0;
-      e.dir1 = dir0 + sg * K.th;
+      e.dir1 = dir0 + sg * K2.th;
     } else {
       e.p1 = p1;
       e.dir1 = dir1;
-      e.dir0 = dir1 - sg * K.th;
+      e.dir0 = dir1 - sg * K2.th;
       e.dirIn = e.dir0;
     }
     const at = (s) => spiralAt(e, s);
     if (io === "in") e.p1 = at(e.len);
     else e.p0 = at(0);
-    const tl = K.Xc - K.Yc / Math.tan(K.th), ts = K.Yc / Math.sin(K.th);
+    const tl = K2.Xc - K2.Yc / Math.tan(K2.th), ts = K2.Yc / Math.sin(K2.th);
     e.tanLong = tl;
     e.tanShort = ts;
     e.pi = io === "in" ? { x: e.p0.x + Math.cos(e.dir0) * tl, y: e.p0.y + Math.sin(e.dir0) * tl } : { x: e.p1.x - Math.cos(e.dir1) * tl, y: e.p1.y - Math.sin(e.dir1) * tl };
@@ -6830,11 +6830,11 @@ var civil = (() => {
     const sg = e.ccw ? 1 : -1;
     if (e.io === "cs") return linearCurvatureAt(e.p0, e.dir0, e.k1, e.k2, e.len, s);
     if (e.io === "in") {
-      const c2 = transitionAt(e.tr, s, e.r, (_a = e.Lp) != null ? _a : e.Ls), co2 = Math.cos(e.dir0), si2 = Math.sin(e.dir0);
-      return { x: e.p0.x + c2.x * co2 - sg * c2.y * si2, y: e.p0.y + c2.x * si2 + sg * c2.y * co2, dir: e.dir0 + sg * c2.th };
+      const c2 = transitionAt(e.tr, s, e.r, (_a = e.Lp) != null ? _a : e.Ls), co2 = Math.cos(e.dir0), si3 = Math.sin(e.dir0);
+      return { x: e.p0.x + c2.x * co2 - sg * c2.y * si3, y: e.p0.y + c2.x * si3 + sg * c2.y * co2, dir: e.dir0 + sg * c2.th };
     }
-    const l = Math.max(0, e.len - s), c = transitionAt(e.tr, l, e.r, (_b = e.Lp) != null ? _b : e.Ls), db = e.dir1 + Math.PI, co = Math.cos(db), si = Math.sin(db);
-    return { x: e.p1.x + c.x * co + sg * c.y * si, y: e.p1.y + c.x * si - sg * c.y * co, dir: e.dir1 - sg * c.th };
+    const l = Math.max(0, e.len - s), c = transitionAt(e.tr, l, e.r, (_b = e.Lp) != null ? _b : e.Ls), db = e.dir1 + Math.PI, co = Math.cos(db), si2 = Math.sin(db);
+    return { x: e.p1.x + c.x * co + sg * c.y * si2, y: e.p1.y + c.x * si2 - sg * c.y * co, dir: e.dir1 - sg * c.th };
   }
   function spiralNearest(e, x, y) {
     const N = 32, P = [];
@@ -7170,10 +7170,10 @@ var civil = (() => {
       break;
     }
     if (!(al == null ? void 0 : al.ok)) return fail("fit");
-    const notes = [], listed = /* @__PURE__ */ new Set();
+    const notes = [], listed2 = /* @__PURE__ */ new Set();
     const add = (at, kind, which, extra = {}) => {
       notes.push(__spreadValues({ at: xy(at), kind, moved: offBy(al, E, which) }, extra));
-      for (const i of which) listed.add(i);
+      for (const i of which) listed2.add(i);
     };
     for (let i = 0; i < E.length; i++) {
       const e = E[i], p = E[i - 1];
@@ -7190,7 +7190,7 @@ var civil = (() => {
       else if (isArc(p) && isArc(e)) add(e.a, Math.sign(p.sweep) === Math.sign(e.sweep) ? "compound" : "reverse", [i - 1, i]);
     }
     for (let i = 0; i < E.length; i++) {
-      const near = notes.some((q) => q.moved > tol) && listed.has(i);
+      const near = notes.some((q) => q.moved > tol) && listed2.has(i);
       if (near) continue;
       const d = offBy(al, E, [i]);
       if (d > tol) notes.push({ at: pointOn(E[i], 0.5), kind: "moved", moved: d });
@@ -7509,18 +7509,18 @@ var civil = (() => {
       s += parts[pi++];
       return true;
     };
-    const idx = (str, from) => {
+    const idx = (str4, from) => {
       for (; ; ) {
-        const k = s.indexOf(str, from);
+        const k = s.indexOf(str4, from);
         if (k >= 0) return k;
         const had = s.length;
         if (!more()) return -1;
-        from = Math.max(from, had - str.length + 1);
+        from = Math.max(from, had - str4.length + 1);
       }
     };
-    const has2 = (str, at) => {
-      if (s.startsWith(str, at)) return true;
-      if (s.length - at < str.length && str.startsWith(s.slice(at)) && more()) return s.startsWith(str, at);
+    const has2 = (str4, at) => {
+      if (s.startsWith(str4, at)) return true;
+      if (s.length - at < str4.length && str4.startsWith(s.slice(at)) && more()) return s.startsWith(str4, at);
       return false;
     };
     const NEED = /* @__PURE__ */ Symbol("need more text");
@@ -7706,16 +7706,16 @@ var civil = (() => {
       }
       return false;
     };
-    const find = (str, from) => {
+    const find = (str4, from) => {
       for (; ; ) {
-        const k = s.indexOf(str, from);
+        const k = s.indexOf(str4, from);
         if (k >= 0) return k;
         if (pi >= parts.length) return -1;
         from -= i;
         flushTo(i);
         const had = s.length;
         if (!more()) return -1;
-        from = Math.max(0, Math.min(from, had - str.length + 1));
+        from = Math.max(0, Math.min(from, had - str4.length + 1));
       }
     };
     let out = "";
@@ -7853,13 +7853,13 @@ var civil = (() => {
       this.lines = 0;
       this.done = false;
     }
-    add(line) {
+    add(line2) {
       if (this.curLen >= FLUSH) {
         this.parts.push(this.cur.join(this.sep) + this.sep);
         this.cur = [];
         this.curLen = 0;
       }
-      const s = typeof line === "string" ? line : String(line);
+      const s = typeof line2 === "string" ? line2 : String(line2);
       this.cur.push(s);
       this.curLen += s.length + this.sep.length;
       this.length += s.length + (this.lines ? this.sep.length : 0);
@@ -8190,8 +8190,8 @@ var civil = (() => {
       notes.push(m);
     };
     const out = { units: null, linearUnit: null, name: "", points: [], surfaces: [], alignments: [], notes };
-    const U2 = kid(root, "Units");
-    const unitEl = U2 && (kid(U2, "Imperial") || kid(U2, "Metric"));
+    const U3 = kid(root, "Units");
+    const unitEl = U3 && (kid(U3, "Imperial") || kid(U3, "Metric"));
     if (unitEl) {
       out.linearUnit = unitEl.attrs.linearUnit || (unitEl.name === "Metric" ? "meter" : "foot");
       out.units = METRES_PER[out.linearUnit] !== void 0 && METRES_PER[out.linearUnit] > 0.5 ? "m" : "ft";
@@ -8752,11 +8752,11 @@ var civil = (() => {
         if (!x || !y) return false;
         end = next2 = { x, y };
       }
-      const geometry = sourceLengthRange(el, start, end, measure, angularUnit);
+      const geometry2 = sourceLengthRange(el, start, end, measure, angularUnit);
       start = next2;
-      if (geometry === false) return false;
-      const low = Math.max(length ? length.value - length.rounding : 0, (_a = geometry == null ? void 0 : geometry[0]) != null ? _a : 0);
-      const high = Math.min(length ? length.value + length.rounding : Infinity, (_b = geometry == null ? void 0 : geometry[1]) != null ? _b : Infinity);
+      if (geometry2 === false) return false;
+      const low = Math.max(length ? length.value - length.rounding : 0, (_a = geometry2 == null ? void 0 : geometry2[0]) != null ? _a : 0);
+      const high = Math.min(length ? length.value + length.rounding : Infinity, (_b = geometry2 == null ? void 0 : geometry2[1]) != null ? _b : Infinity);
       if (low - high > ALIGNMENT_FIT_EPSILON) return false;
       lengthMin += low;
       lengthMax += high;
@@ -8797,10 +8797,10 @@ var civil = (() => {
     var _a;
     const i = ((_a = els[0]) == null ? void 0 : _a.name) === "Curve" ? 0 : 1, cv = els[i];
     if ((cv == null ? void 0 : cv.name) !== "Curve" || els.length > i + 2) return -1;
-    const roundingLine = (line, outer, join, arcJoin) => {
-      const length = roundedCoordGeomMeasure(line.attrs.length);
-      if (line.name !== "Line" || !length || length.value > ALIGNMENT_FIT_FLOOR) return false;
-      const a = pt(line, outer), b = pt(line, join), c = pt(cv, arcJoin);
+    const roundingLine = (line2, outer, join, arcJoin) => {
+      const length = roundedCoordGeomMeasure(line2.attrs.length);
+      if (line2.name !== "Line" || !length || length.value > ALIGNMENT_FIT_FLOOR) return false;
+      const a = pt(line2, outer), b = pt(line2, join), c = pt(cv, arcJoin);
       if (!a || !b || !c || b.x !== c.x || b.y !== c.y) return false;
       const span = Math.hypot(a.x - b.x, a.y - b.y);
       return span <= ALIGNMENT_FIT_FLOOR && (length.value === 0 || Math.abs(length.value - span) <= length.rounding + ALIGNMENT_FIT_EPSILON);
@@ -8981,7 +8981,7 @@ var civil = (() => {
       const record = (m, v2) => {
         if (m) deltas.push((v2 - m.value) / m.rounding);
       };
-      const xy3 = (p, q) => {
+      const xy4 = (p, q) => {
         if (p) {
           record(p.x, q == null ? void 0 : q.x);
           record(p.y, q == null ? void 0 : q.y);
@@ -8992,10 +8992,10 @@ var civil = (() => {
       for (const [i, e] of source.entries()) {
         const g = geo2.elements[i];
         if (e.kind !== g.type || g.type !== "line" && e.rot && e.rot !== (g.ccw ? "ccw" : "cw")) return { score: Infinity, offsets };
-        xy3(e.start, g.p0);
-        xy3(e.end, g.p1);
-        xy3(e.center, g.c);
-        xy3(e.pi, g.pi);
+        xy4(e.start, g.p0);
+        xy4(e.end, g.p1);
+        xy4(e.center, g.c);
+        xy4(e.pi, g.pi);
         record(e.station, g.sta);
         record(e.length, g.len);
         for (const radius of e.radii) record(radius, g.r);
@@ -9086,17 +9086,17 @@ var civil = (() => {
         const scale2 = dot3(row, vector);
         return scale2 > 0 ? vector.map((v2) => v2 / scale2) : null;
       });
-      const change = offsets.map(() => 0), linear = deltas.slice();
+      const change = offsets.map(() => 0), linear2 = deltas.slice();
       for (let sweep = 0; sweep < 450; sweep++) {
-        const index = linear.reduce((worst, v2, i) => Math.abs(v2) > Math.abs(linear[worst]) ? i : worst, 0);
-        const error = linear[index], direction = directions2[index];
+        const index = linear2.reduce((worst, v2, i) => Math.abs(v2) > Math.abs(linear2[worst]) ? i : worst, 0);
+        const error = linear2[index], direction = directions2[index];
         if (Math.abs(error) <= 0.997 || !direction) break;
         const amount = 1.6 * (Math.sign(error) * 0.996 - error);
         direction.forEach((v2, i) => {
           change[i] += amount * v2;
         });
         rows.forEach((row, i) => {
-          linear[i] += amount * dot3(row, direction);
+          linear2[i] += amount * dot3(row, direction);
         });
       }
       const trial = assess(offsets.map((v2, i) => v2 + change[i]));
@@ -9408,9 +9408,9 @@ var civil = (() => {
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/ground-surface.js
   var finite = (v2) => typeof v2 === "number" && Number.isFinite(v2);
-  function levelOf(line) {
-    if (finite(line == null ? void 0 : line.z)) return line.z;
-    const pts = (line == null ? void 0 : line.pts) || [];
+  function levelOf(line2) {
+    if (finite(line2 == null ? void 0 : line2.z)) return line2.z;
+    const pts = (line2 == null ? void 0 : line2.pts) || [];
     if (!pts.length || !pts.every((p) => finite(p.z))) return null;
     const z = pts[0].z;
     if (!pts.every((p) => Math.abs(p.z - z) < 1e-9)) return null;
@@ -9626,6 +9626,7 @@ var civil = (() => {
   var faces = (pts, tris) => surfaceFromFaces({ pts: pts.map(P3), faces: tris }).surface;
   var grounds = /* @__PURE__ */ new Map();
   var alignmentOf = (r) => buildAlignment({ pis: r.pis, start: Number(r.start) || 0 });
+  var listed = (m) => Object.fromEntries([...m]);
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/swept-envelope.js
   var sorted = (a) => a.sort((p, q) => p[0] - q[0]);
@@ -9733,10 +9734,10 @@ var civil = (() => {
     const loops = [];
     for (const [k0, list2] of out) {
       while (list2.length) {
-        const si = Math.floor(k0 / 4294967296), sj = k0 - si * 4294967296 - 2147483648;
-        const loop = [[si, sj]];
-        let cur = list2.pop(), prev2 = [si, sj];
-        while (!(cur[0] === si && cur[1] === sj)) {
+        const si2 = Math.floor(k0 / 4294967296), sj = k0 - si2 * 4294967296 - 2147483648;
+        const loop = [[si2, sj]];
+        let cur = list2.pop(), prev2 = [si2, sj];
+        while (!(cur[0] === si2 && cur[1] === sj)) {
           loop.push(cur);
           const l2 = out.get(key(cur[0], cur[1]));
           if (!l2 || !l2.length) break;
@@ -9861,14 +9862,14 @@ var civil = (() => {
   function cleanVehicle(o, units = "ft") {
     var _a;
     if (!o || typeof o !== "object") return null;
-    const big = units === "m" ? 60 : 200;
-    const len2 = (v3, min = 0) => fin12(v3) && v3 >= min && v3 < big ? v3 : null;
+    const big2 = units === "m" ? 60 : 200;
+    const len2 = (v3, min = 0) => fin12(v3) && v3 >= min && v3 < big2 ? v3 : null;
     const v2 = { name: String((_a = o.name) != null ? _a : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80), width: len2(o.width, 1e-6), front: len2(o.front), wheelbase: len2(o.wheelbase, 1e-6), rear: len2(o.rear), track: len2(o.track, 0), maxSteer: fin12(o.maxSteer) && o.maxSteer > 0 && o.maxSteer < 89 ? o.maxSteer : null, trailers: [] };
     if ([v2.width, v2.front, v2.wheelbase, v2.rear, v2.track, v2.maxSteer].some((x) => x === null)) return null;
     v2.track = Math.min(v2.track, v2.width);
     for (const t0 of (Array.isArray(o.trailers) ? o.trailers : []).slice(0, MAX_TRAILERS)) {
       const tr = {
-        hitch: fin12(t0 == null ? void 0 : t0.hitch) && Math.abs(t0.hitch) < big ? t0.hitch : null,
+        hitch: fin12(t0 == null ? void 0 : t0.hitch) && Math.abs(t0.hitch) < big2 ? t0.hitch : null,
         wheelbase: len2(t0 == null ? void 0 : t0.wheelbase, 1e-6),
         front: len2(t0 == null ? void 0 : t0.front),
         rear: len2(t0 == null ? void 0 : t0.rear),
@@ -9906,7 +9907,7 @@ var civil = (() => {
     return d;
   };
   function simulate(vehicle, path, { mode = "forward", step = null } = {}) {
-    const v2 = vehicle, U2 = unitDims(v2), n = U2.length;
+    const v2 = vehicle, U3 = unitDims(v2), n = U3.length;
     const P = (path || []).filter((p) => p && fin12(p.x) && fin12(p.y));
     const segs = [];
     for (let i = 1; i < P.length; i++) {
@@ -9929,9 +9930,9 @@ var civil = (() => {
     if (mode === "forward") {
       let lead = { x: pts[0].x, y: pts[0].y }, th = t0;
       for (let i = 0; i < n; i++) {
-        const r = { x: lead.x - U2[i].L * Math.cos(th), y: lead.y - U2[i].L * Math.sin(th) };
+        const r = { x: lead.x - U3[i].L * Math.cos(th), y: lead.y - U3[i].L * Math.sin(th) };
         units.push(__spreadProps(__spreadValues({}, r), { th }));
-        if (i + 1 < n) lead = { x: r.x - U2[i + 1].hitch * Math.cos(th), y: r.y - U2[i + 1].hitch * Math.sin(th) };
+        if (i + 1 < n) lead = { x: r.x - U3[i + 1].hitch * Math.cos(th), y: r.y - U3[i + 1].hitch * Math.sin(th) };
       }
     } else {
       const th = t0 + Math.PI;
@@ -9939,8 +9940,8 @@ var civil = (() => {
       for (let i = n - 1; i >= 0; i--) {
         units[i] = __spreadProps(__spreadValues({}, r), { th });
         if (i > 0) {
-          const h = { x: r.x + U2[i].L * Math.cos(th), y: r.y + U2[i].L * Math.sin(th) };
-          r = { x: h.x + U2[i].hitch * Math.cos(th), y: h.y + U2[i].hitch * Math.sin(th) };
+          const h = { x: r.x + U3[i].L * Math.cos(th), y: r.y + U3[i].L * Math.sin(th) };
+          r = { x: h.x + U3[i].hitch * Math.cos(th), y: h.y + U3[i].hitch * Math.sin(th) };
         }
       }
     }
@@ -9955,23 +9956,23 @@ var civil = (() => {
       let steer = 0;
       const prev0 = __spreadValues({}, units[0]);
       if (mode === "forward") {
-        const r0 = tractrix(units[0], A, B2, U2[0].L);
+        const r0 = tractrix(units[0], A, B2, U3[0].L);
         const th0 = Math.atan2(B2.y - r0.y, B2.x - r0.x);
         let hOld = null, hNew = null;
         const before = units.map((u4) => __spreadValues({}, u4));
         units[0] = __spreadProps(__spreadValues({}, r0), { th: th0 });
         for (let i = 1; i < n; i++) {
-          const c = U2[i].hitch, p = before[i - 1], q = units[i - 1];
+          const c = U3[i].hitch, p = before[i - 1], q = units[i - 1];
           hOld = { x: p.x - c * Math.cos(p.th), y: p.y - c * Math.sin(p.th) };
           hNew = { x: q.x - c * Math.cos(q.th), y: q.y - c * Math.sin(q.th) };
-          const r = tractrix(before[i], hOld, hNew, U2[i].L);
+          const r = tractrix(before[i], hOld, hNew, U3[i].L);
           units[i] = __spreadProps(__spreadValues({}, r), { th: Math.atan2(hNew.y - r.y, hNew.x - r.x) });
         }
       } else {
         const before = units.map((u4) => __spreadValues({}, u4));
         units[n - 1] = { x: B2.x, y: B2.y, th: B2.dir + Math.PI };
         for (let i = n - 1; i > 0; i--) {
-          const L = U2[i].L, c = U2[i].hitch, p = before[i], q = units[i];
+          const L = U3[i].L, c = U3[i].hitch, p = before[i], q = units[i];
           const hOld = { x: p.x + L * Math.cos(p.th), y: p.y + L * Math.sin(p.th) }, hNew = { x: q.x + L * Math.cos(q.th), y: q.y + L * Math.sin(q.th) };
           let r, th;
           if (c < -1e-6 && !said.hitch) {
@@ -9990,7 +9991,7 @@ var civil = (() => {
       }
       {
         const q = units[0], dl = Math.hypot(q.x - prev0.x, q.y - prev0.y), along = (q.x - prev0.x) * Math.cos(q.th) + (q.y - prev0.y) * Math.sin(q.th);
-        if (dl > 1e-12) steer = Math.atan(U2[0].L * angDiff(q.th, prev0.th) / (along < 0 ? -dl : dl));
+        if (dl > 1e-12) steer = Math.atan(U3[0].L * angDiff(q.th, prev0.th) / (along < 0 ? -dl : dl));
       }
       const sd = Math.abs(steer) / D2R;
       if (sd > maxSteer) maxSteer = sd;
@@ -10003,15 +10004,15 @@ var civil = (() => {
       fr.art.forEach((a, i) => {
         const x = Math.abs(a);
         if (x > maxArt[i]) maxArt[i] = x;
-        if (x > U2[i + 1].maxArt + 1e-9 && !said.art[i]) {
-          problems.push({ kind: "articulation", unit: i + 1, s: B2.s, value: x, limit: U2[i + 1].maxArt });
+        if (x > U3[i + 1].maxArt + 1e-9 && !said.art[i]) {
+          problems.push({ kind: "articulation", unit: i + 1, s: B2.s, value: x, limit: U3[i + 1].maxArt });
           said.art[i] = true;
         }
       });
     }
     const wheels = [], corners = [];
     for (let i = 0; i < n; i++) {
-      const u4 = U2[i], axles = i === 0 ? [0, u4.L] : [0];
+      const u4 = U3[i], axles = i === 0 ? [0, u4.L] : [0];
       for (const ax of axles) for (const side of [-1, 1]) wheels.push(frames.map((f) => {
         const q = f.units[i], c = Math.cos(q.th), sn = Math.sin(q.th);
         return { x: q.x + ax * c - side * (u4.track / 2) * sn, y: q.y + ax * sn + side * (u4.track / 2) * c };
@@ -10615,34 +10616,34 @@ var civil = (() => {
       return this.k.length;
     }
     push(key, val) {
-      const K = this.k, V = this.v;
-      let i = K.length;
-      K.push(key);
+      const K2 = this.k, V = this.v;
+      let i = K2.length;
+      K2.push(key);
       V.push(val);
       while (i > 0) {
         const p = i - 1 >> 1;
-        if (K[p] <= key) break;
-        K[i] = K[p];
+        if (K2[p] <= key) break;
+        K2[i] = K2[p];
         V[i] = V[p];
         i = p;
       }
-      K[i] = key;
+      K2[i] = key;
       V[i] = val;
     }
     pop() {
-      const K = this.k, V = this.v, rv = V[0], lk = K.pop(), lv = V.pop(), n = K.length;
+      const K2 = this.k, V = this.v, rv = V[0], lk = K2.pop(), lv = V.pop(), n = K2.length;
       if (n) {
         let i = 0;
         for (; ; ) {
           let c = 2 * i + 1;
           if (c >= n) break;
-          if (c + 1 < n && K[c + 1] < K[c]) c++;
-          if (K[c] >= lk) break;
-          K[i] = K[c];
+          if (c + 1 < n && K2[c + 1] < K2[c]) c++;
+          if (K2[c] >= lk) break;
+          K2[i] = K2[c];
           V[i] = V[c];
           i = c;
         }
-        K[i] = lk;
+        K2[i] = lk;
         V[i] = lv;
       }
       return rv;
@@ -10650,9 +10651,9 @@ var civil = (() => {
   };
   var gcd = (a, b) => b ? gcd(b, a % b) : Math.abs(a);
   var inPoly = (poly, x, y) => pointInPolygon(x, y, poly);
-  function directions(K) {
+  function directions(K2) {
     const out = [];
-    for (let dy = -K; dy <= K; dy++) for (let dx = -K; dx <= K; dx++) if ((dx || dy) && gcd(dx, dy) === 1) out.push({ dx, dy, a: Math.atan2(dy, dx), n: Math.hypot(dx, dy) });
+    for (let dy = -K2; dy <= K2; dy++) for (let dx = -K2; dx <= K2; dx++) if ((dx || dy) && gcd(dx, dy) === 1) out.push({ dx, dy, a: Math.atan2(dy, dx), n: Math.hypot(dx, dy) });
     out.sort((p, q) => p.a - q.a);
     return out;
   }
@@ -10671,9 +10672,9 @@ var civil = (() => {
     const dist3 = Math.hypot(to.x - from.x, to.y - from.y);
     if (!(dist3 > 0)) return { found: false, reason: "same" };
     let c = opts.cell > 0 ? opts.cell : dist3 / 120;
-    let K = o.minRadius > 0 ? Math.min(6, Math.max(1, Math.ceil(Math.sqrt(o.minRadius / c)))) : 2;
-    const dirs = directions(K), H = dirs.length;
-    const pad = Math.max(c * (K + 1), dist3 * 0.5);
+    let K2 = o.minRadius > 0 ? Math.min(6, Math.max(1, Math.ceil(Math.sqrt(o.minRadius / c)))) : 2;
+    const dirs = directions(K2), H = dirs.length;
+    const pad = Math.max(c * (K2 + 1), dist3 * 0.5);
     const b = opts.bounds || { minX: Math.min(from.x, to.x) - pad, minY: Math.min(from.y, to.y) - pad, maxX: Math.max(from.x, to.x) + pad, maxY: Math.max(from.y, to.y) + pad };
     let nx = Math.ceil((b.maxX - b.minX) / c), ny = Math.ceil((b.maxY - b.minY) / c);
     while (nx * ny * H > o.maxStates) {
@@ -10735,7 +10736,7 @@ var civil = (() => {
       const v2 = ground.elevationAt(x, y);
       return v2 === null || v2 === void 0 ? NaN : v2;
     };
-    const endTol = K * c * 1.0001;
+    const endTol = K2 * c * 1.0001;
     let goal = -1, expanded = 0;
     while (heap.size) {
       const s = heap.pop(), cell = s / H | 0, h = s - cell * H, gs = g[s];
@@ -10772,7 +10773,7 @@ var civil = (() => {
         }
       }
     }
-    if (goal < 0) return { found: false, reason: expanded >= N * H * 0.98 ? "unreachable" : o.minRadius > 0 ? "unreachable-curve" : "unreachable", expanded, cell: c, K };
+    if (goal < 0) return { found: false, reason: expanded >= N * H * 0.98 ? "unreachable" : o.minRadius > 0 ? "unreachable-curve" : "unreachable", expanded, cell: c, K: K2 };
     const cells = [];
     for (let s = goal; s >= 0; s = prev2[s]) cells.push(s / H | 0);
     cells.reverse();
@@ -10793,7 +10794,7 @@ var civil = (() => {
       path.push(q);
     }
     const st = routeStats(path, ground, __spreadProps(__spreadValues({}, o), { existing: opts.existing }));
-    return __spreadValues({ found: true, path, cost: g[goal], snapped, cell: c, K, expanded }, st);
+    return __spreadValues({ found: true, path, cost: g[goal], snapped, cell: c, K: K2, expanded }, st);
   }
   function routeStats(path, ground, o = {}) {
     var _a, _b;
@@ -10852,8 +10853,8 @@ var civil = (() => {
       return VEHICLES(U);
     },
     /** The way of a vehicle along a road or a line. */
-    swept({ vehicle, road = null, line = [], mode = "forward", bodies = 12 }) {
-      const v2 = cleanVehicle(vehicle, U), path = road ? alignmentPath(alignmentOf(road)) : line.map(xy2);
+    swept({ vehicle, road = null, line: line2 = [], mode = "forward", bodies = 12 }) {
+      const v2 = cleanVehicle(vehicle, U), path = road ? alignmentPath(alignmentOf(road)) : line2.map(xy2);
       if (!v2) return { ok: false };
       const step = Math.min(v2.wheelbase, ...v2.trailers.map((t2) => t2.wheelbase)) / 16;
       const sim = simulate(v2, path, { mode, step }), env = envelope(sim, v2, { tol: 0.1 }), n = 1 + v2.trailers.length, every = Math.max(1, Math.floor(sim.frames.length / Math.max(1, bodies)));
@@ -10911,8 +10912,3391 @@ var civil = (() => {
     }
   };
 
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/pipes.js
+  var DIA_UNIT = { ft: { name: "in", perUnit: 12 }, m: { name: "mm", perUnit: 1e3 } };
+  function analyzeNetwork(net, surface, units = "ft") {
+    var _a, _b, _c, _d, _e;
+    const problems = [], structs = /* @__PURE__ */ new Map(), pipes = /* @__PURE__ */ new Map();
+    const D3 = (dia) => (Number(dia) || 0) / DIA_UNIT[units === "m" ? "m" : "ft"].perUnit;
+    const R = net.rules || {};
+    for (const s of net.structures) {
+      const g = surface ? surface.elevationAt(s.x, s.y, 1e-6) : null;
+      const rim = Number.isFinite(s.rim) ? s.rim : g;
+      structs.set(s.id, { s, rim, rimFrom: Number.isFinite(s.rim) ? "set" : g !== null ? "surface" : null, ins: [], outs: [], sump: null });
+      if (rim === null) problems.push({ id: s.id, kind: "structure", msg: t("pipes.p.offsurf", { name: s.name }) });
+    }
+    for (const p of net.pipes) {
+      const a = structs.get(p.from), b = structs.get(p.to);
+      if (!a || !b || p.from === p.to) {
+        problems.push({ id: p.id, kind: "pipe", msg: t("pipes.p.unconnected", { name: p.name }) });
+        continue;
+      }
+      a.outs.push(p.id);
+      b.ins.push(p.id);
+      const len2 = Math.hypot(b.s.x - a.s.x, b.s.y - a.s.y);
+      const info = { p, len: len2, slope: null, cover: null, coverAt: null, ground: [] };
+      pipes.set(p.id, info);
+      if (!Number.isFinite(p.invUp) || !Number.isFinite(p.invDn)) {
+        problems.push({ id: p.id, kind: "pipe", msg: t("pipes.p.noinv", { name: p.name }) });
+        continue;
+      }
+      info.slope = len2 > 0 ? (p.invUp - p.invDn) / len2 : 0;
+      if (info.slope <= 0) problems.push({ id: p.id, kind: "pipe", msg: t(info.slope < 0 ? "pipes.p.uphill" : "pipes.p.flat", { name: p.name, slope: pctTxt(info.slope) }) });
+      else if (R.minSlope > 0 && info.slope < R.minSlope - 1e-9) problems.push({ id: p.id, kind: "pipe", msg: t("pipes.p.flatter", { name: p.name, slope: pctTxt(info.slope), min: pctTxt(R.minSlope) }) });
+      const n = Math.max(2, Math.min(200, Math.ceil(len2 / 2)));
+      let minC = Infinity, at = null, off = 0;
+      for (let k = 0; k <= n; k++) {
+        const t2 = k / n, x = a.s.x + (b.s.x - a.s.x) * t2, y = a.s.y + (b.s.y - a.s.y) * t2;
+        let g = surface ? surface.elevationAt(x, y, 1e-6) : null;
+        if (k === 0 && a.rimFrom === "set") g = a.rim;
+        if (k === n && b.rimFrom === "set") g = b.rim;
+        const crown = p.invUp + (p.invDn - p.invUp) * t2 + D3(p.dia);
+        info.ground.push({ t: t2, g, crown });
+        if (g === null) {
+          off++;
+          continue;
+        }
+        if (g - crown < minC) {
+          minC = g - crown;
+          at = t2;
+        }
+      }
+      if (Number.isFinite(minC)) {
+        info.cover = minC;
+        info.coverAt = at;
+      }
+      if (off) problems.push({ id: p.id, kind: "pipe", msg: t("pipes.p.partoff", { name: p.name }) });
+      if (Number.isFinite(minC) && R.minCover > 0 && minC < R.minCover - 1e-9) problems.push({ id: p.id, kind: "pipe", msg: at <= 0 ? t("pipes.p.cover.up", { name: p.name, cover: minC.toFixed(2), min: R.minCover }) : at >= 1 ? t("pipes.p.cover.down", { name: p.name, cover: minC.toFixed(2), min: R.minCover }) : t("pipes.p.cover.along", { name: p.name, cover: minC.toFixed(2), at: Math.round(at * len2), min: R.minCover }) });
+    }
+    for (const [id, st] of structs) {
+      const inv = [];
+      for (const pid of st.ins) {
+        const p = (_a = pipes.get(pid)) == null ? void 0 : _a.p;
+        if (Number.isFinite(p == null ? void 0 : p.invDn)) inv.push(p.invDn);
+      }
+      for (const pid of st.outs) {
+        const p = (_b = pipes.get(pid)) == null ? void 0 : _b.p;
+        if (Number.isFinite(p == null ? void 0 : p.invUp)) inv.push(p.invUp);
+      }
+      st.sump = inv.length ? Math.min(...inv) - (Number(st.s.sumpDepth) || 0) : null;
+      if (st.outs.length > 1) problems.push({ id, kind: "structure", msg: t("pipes.s.outs", { name: st.s.name, n: st.outs.length }) });
+      for (const o of st.outs) {
+        const po = (_c = pipes.get(o)) == null ? void 0 : _c.p;
+        if (!Number.isFinite(po == null ? void 0 : po.invUp)) continue;
+        for (const i of st.ins) {
+          const pi = (_d = pipes.get(i)) == null ? void 0 : _d.p;
+          if (!Number.isFinite(pi == null ? void 0 : pi.invDn)) continue;
+          if (po.invUp > pi.invDn - (R.minDrop || 0) + 1e-9) problems.push({ id, kind: "structure", msg: po.invUp > pi.invDn ? t("pipes.s.drop.above", { name: st.s.name, out: po.name, outInv: po.invUp.toFixed(2), in: pi.name, inInv: pi.invDn.toFixed(2) }) : t("pipes.s.drop.less", { name: st.s.name, out: po.name, outInv: po.invUp.toFixed(2), drop: R.minDrop, in: pi.name, inInv: pi.invDn.toFixed(2) }) });
+        }
+      }
+      if (st.rim !== null) for (const pid of [...st.ins, ...st.outs]) {
+        const p = (_e = pipes.get(pid)) == null ? void 0 : _e.p;
+        if (!p) continue;
+        const inv2 = st.ins.includes(pid) ? p.invDn : p.invUp;
+        if (Number.isFinite(inv2) && inv2 + D3(p.dia) > st.rim + 1e-9) problems.push({ id, kind: "structure", msg: t("pipes.s.crown", { pipe: p.name, name: st.s.name }) });
+      }
+    }
+    if (hasCycle(net)) problems.push({ id: null, kind: "network", msg: t("pipes.loop") });
+    return { structs, pipes, problems };
+  }
+  function hasCycle(net) {
+    const out = /* @__PURE__ */ new Map();
+    for (const p of net.pipes) {
+      if (!out.has(p.from)) out.set(p.from, []);
+      out.get(p.from).push(p.to);
+    }
+    const state3 = /* @__PURE__ */ new Map();
+    const visit = (v2) => {
+      if (state3.get(v2) === 1) return true;
+      if (state3.get(v2) === 2) return false;
+      state3.set(v2, 1);
+      for (const w of out.get(v2) || []) if (visit(w)) return true;
+      state3.set(v2, 2);
+      return false;
+    };
+    return net.structures.some((s) => visit(s.id));
+  }
+  function flowOrder(net) {
+    const into = /* @__PURE__ */ new Map();
+    for (const p of net.pipes) {
+      if (!into.has(p.to)) into.set(p.to, []);
+      into.get(p.to).push(p);
+    }
+    const done = /* @__PURE__ */ new Set(), order2 = [], busy = /* @__PURE__ */ new Set();
+    const visit = (p) => {
+      if (done.has(p.id)) return true;
+      if (busy.has(p.id)) return false;
+      busy.add(p.id);
+      for (const q of into.get(p.from) || []) if (!visit(q)) return false;
+      busy.delete(p.id);
+      done.add(p.id);
+      order2.push(p);
+      return true;
+    };
+    for (const p of net.pipes) if (!visit(p)) return null;
+    return order2;
+  }
+  function autoInverts(net, surface, units = "ft", { only: only2 = null } = {}) {
+    const order2 = flowOrder(net);
+    if (!order2) return { pipes: net.pipes, problems: [t("pipes.loop.inv")] };
+    const R = net.rules || {}, c = Number(R.minCover) || 0, s = Number(R.minSlope) || 0, drop = Number(R.minDrop) || 0;
+    const per = DIA_UNIT[units === "m" ? "m" : "ft"].perUnit;
+    const byId = new Map(net.structures.map((x) => [x.id, x]));
+    const ground = (x, y, st) => st && Number.isFinite(st.rim) ? st.rim : surface ? surface.elevationAt(x, y, 1e-6) : null;
+    const res = new Map(net.pipes.map((p) => [p.id, __spreadValues({}, p)]));
+    const problems = [];
+    for (const p0 of order2) {
+      const p = res.get(p0.id);
+      if (only2 && !only2.has(p.id)) continue;
+      const a = byId.get(p.from), b = byId.get(p.to);
+      if (!a || !b) continue;
+      const Dm = (Number(p.dia) || 0) / per, len2 = Math.hypot(b.x - a.x, b.y - a.y);
+      const ga = ground(a.x, a.y, a);
+      const incoming = net.pipes.filter((q) => q.to === p.from).map((q) => res.get(q.id).invDn).filter(Number.isFinite);
+      let up = ga === null ? null : ga - c - Dm;
+      if (incoming.length) {
+        const v2 = Math.min(...incoming) - drop;
+        up = up === null ? v2 : Math.min(up, v2);
+      }
+      if (up === null) {
+        problems.push(t("pipes.noground", { name: p.name, at: a.name }));
+        continue;
+      }
+      let dn = up - s * len2;
+      const n = Math.max(2, Math.min(200, Math.ceil(len2 / 2)));
+      for (let k = 1; k <= n; k++) {
+        const t2 = k / n, x = a.x + (b.x - a.x) * t2, y = a.y + (b.y - a.y) * t2;
+        const g = k === n ? ground(b.x, b.y, b) : ground(x, y, null);
+        if (g === null) continue;
+        const lim = up + (g - c - Dm - up) / t2;
+        if (lim < dn) dn = lim;
+      }
+      p.invUp = round2(up);
+      p.invDn = round2(Math.min(dn, up - s * len2));
+      if (p.invDn > p.invUp - s * len2 + 1e-9) p.invDn = round2(p.invUp - s * len2);
+    }
+    return { pipes: net.pipes.map((p) => res.get(p.id)), problems };
+  }
+  var round2 = (v2) => Math.floor(v2 * 100 + 1e-7) / 100;
+  var pctTxt = (g) => (g * 100).toFixed(2) + "%";
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/rulesets.js
+  var MAX_ROWS = 200;
+  var MAX_MATS = 40;
+  var fin15 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var str = (v2, n) => String(v2 != null ? v2 : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n);
+  var KEY_RE = /^[a-z][a-z0-9_]{0,23}$/;
+  var proof = (o) => typeof (o == null ? void 0 : o.src) === "string" && str(o.src, 300) ? { src: str(o.src, 300) } : (o == null ? void 0 : o.entered) === true ? { entered: true } : null;
+  function cleanRuleset(o, units = "ft") {
+    const dropped = [];
+    if (!o || typeof o !== "object") return { rs: null, dropped };
+    const rainfall = [], materials = [];
+    (Array.isArray(o.rainfall) ? o.rainfall.slice(0, MAX_ROWS) : []).forEach((r, i) => {
+      const pr = proof(r);
+      const form = (r == null ? void 0 : r.form) === "montana" ? "montana" : "idf";
+      if (!r || typeof r !== "object" || !fin15(r.ret) || !(r.ret > 0 && r.ret <= 1e4) || !fin15(r.tMin) || !fin15(r.tMax) || !(r.tMin >= 0 && r.tMax > r.tMin && r.tMax <= 1e5) || !fin15(r.a) || !(r.a > 0 && r.a < 1e7) || !fin15(r.c) || !(r.c > 0 && r.c < 10) || form === "idf" && !(fin15(r.b) && r.b >= 0 && r.b < 1e3)) {
+        dropped.push({ group: "rainfall", at: i + 1, why: "bad" });
+        return;
+      }
+      if (!pr) {
+        dropped.push({ group: "rainfall", at: i + 1, why: "nosource" });
+        return;
+      }
+      rainfall.push(__spreadValues({ ret: r.ret, tMin: r.tMin, tMax: r.tMax, form, a: r.a, b: form === "montana" ? 0 : r.b, c: r.c }, pr));
+    });
+    (Array.isArray(o.materials) ? o.materials.slice(0, MAX_MATS) : []).forEach((m, i) => {
+      const pr = proof(m);
+      if (!m || typeof m !== "object" || !KEY_RE.test(String(m.key)) || materials.some((x) => x.key === m.key) || !fin15(m.n) || !(m.n > 0 && m.n < 1)) {
+        dropped.push({ group: "materials", at: i + 1, why: "bad" });
+        return;
+      }
+      if (!pr) {
+        dropped.push({ group: "materials", at: i + 1, why: "nosource" });
+        return;
+      }
+      materials.push(__spreadValues({ key: m.key, name: str(m.name, 60) || m.key, n: m.n }, pr));
+    });
+    let limits = null;
+    if (o.limits && typeof o.limits === "object") {
+      const pr = proof(o.limits), L = {};
+      for (const k of ["minSlope", "minCover", "minDrop"]) if (fin15(o.limits[k]) && o.limits[k] >= 0 && o.limits[k] < (k === "minSlope" ? 1 : 1e3)) L[k] = o.limits[k];
+      if (Object.keys(L).length) {
+        if (pr) limits = __spreadValues(__spreadValues({}, L), pr);
+        else dropped.push({ group: "limits", at: 1, why: "nosource" });
+      }
+    }
+    if (!rainfall.length && !materials.length && !limits) return { rs: null, dropped };
+    const rs = __spreadValues({ name: str(o.name, 80) || "Rule set", note: str(o.note, 500), rainfall, materials }, limits ? { limits } : {});
+    if (typeof o.id === "string" && /^rs[0-9]{1,9}$/.test(o.id)) rs.id = o.id;
+    return { rs, dropped };
+  }
+  var materialN = (rs, key) => {
+    var _a, _b;
+    return (_b = (_a = ((rs == null ? void 0 : rs.materials) || []).find((m) => m.key === key)) == null ? void 0 : _a.n) != null ? _b : null;
+  };
+  function rainfallFor(rs, ret, tc) {
+    const rows = ((rs == null ? void 0 : rs.rainfall) || []).filter((r) => r.ret === ret);
+    if (!rows.length) return null;
+    const hit = rows.find((r) => tc >= r.tMin && tc <= r.tMax);
+    if (hit) return { a: hit.a, b: hit.b, c: hit.c, row: hit, outside: false };
+    const near = rows.reduce((b, r) => {
+      const d = tc < r.tMin ? r.tMin - tc : tc - r.tMax;
+      return !b || d < b.d ? { r, d } : b;
+    }, null).r;
+    return { a: near.a, b: near.b, c: near.c, row: near, outside: true };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/inlet.js
+  var fin16 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var U2 = (units) => units === "m" ? "m" : "ft";
+  var KC = { m: 0.376, ft: 0.56 };
+  var KINDS2 = ["grate", "curb", "slotted", "combined"];
+  var INLET_DEFAULTS = (units = "ft") => U2(units) === "m" ? { kind: "grate", location: "grade", L: 0.6, W: 0.6, Vo: 0.8, open: 0.5, h: 0.15, Lc: 0.6, clog: 0, gutter: { Sx: 0.02, SL: 0.02, n: 0.016, W: 0, a: 0 } } : { kind: "grate", location: "grade", L: 2, W: 2, Vo: 2.5, open: 0.5, h: 0.5, Lc: 2, clog: 0, gutter: { Sx: 0.02, SL: 0.02, n: 0.016, W: 0, a: 0 } };
+  function profile(d0, Sx, g) {
+    const W = g.W > 0 && g.a > 0 ? g.W : 0, Sw = W ? Sx + g.a / W : Sx;
+    return { W, Sw, depthAt: (x) => x <= W ? d0 - Sw * x : d0 - Sw * W - Sx * (x - W), dWedge: d0 - Sw * W };
+  }
+  var p83 = (x) => Math.pow(Math.max(x, 0), 8 / 3);
+  function stripFlow(d0, x1, x2, Sx, SL, n, g, units) {
+    const pr = profile(d0, Sx, g), k = KC[U2(units)] / n * Math.sqrt(SL);
+    let q = 0;
+    const seg = (a, b, S) => {
+      if (b > a) q += k * (p83(Math.max(pr.depthAt(a), 0)) - p83(Math.max(pr.depthAt(b), 0))) / S;
+    };
+    if (pr.W) seg(x1, Math.min(x2, pr.W), pr.Sw);
+    seg(Math.max(x1, pr.W), x2, Sx);
+    return q;
+  }
+  var spreadOfDepth = (d0, Sx, g) => {
+    const pr = profile(d0, Sx, g);
+    if (pr.W && pr.dWedge <= 0) return d0 / pr.Sw;
+    return pr.W + pr.dWedge / Sx;
+  };
+  function gutterFlow(T, Sx, SL, n, g = {}, units = "ft") {
+    const gg = { W: g.W || 0, a: g.a || 0 }, pr = __spreadValues({}, gg);
+    if (pr.W > 0 && pr.a > 0) {
+      const Sw = Sx + pr.a / pr.W;
+      if (T <= pr.W) return stripFlow(T * Sw, 0, T, Sx, SL, n, gg, units);
+      return stripFlow(T * Sx + pr.a, 0, T, Sx, SL, n, gg, units);
+    }
+    return KC[U2(units)] / n * Math.pow(Sx, 5 / 3) * Math.sqrt(SL) * Math.pow(T, 8 / 3);
+  }
+  var kerbDepth = (T, Sx, g) => g.W > 0 && g.a > 0 ? T <= g.W ? T * (Sx + g.a / g.W) : T * Sx + g.a : T * Sx;
+  function gutter(Q, Sx, SL, n, g = {}, units = "ft") {
+    if (g && g.units) units = g.units;
+    const W = fin16(g.W) && g.W > 0 ? g.W : 0;
+    let a = fin16(g.a) && g.a > 0 ? g.a : 0;
+    if (!a && W && fin16(g.Sw) && g.Sw > Sx) a = W * (g.Sw - Sx);
+    const gg = { W: a ? W : 0, a };
+    if (!(Q > 0)) return { T: 0, d: 0, A: 0, V: 0, Eo: 0, Sw: gg.W ? Sx + a / W : Sx, Q: 0 };
+    if (!(Sx > 0) || !(SL > 0) || !(n > 0)) return null;
+    let lo = 0, hi = 1;
+    while (gutterFlow(hi, Sx, SL, n, gg, units) < Q && hi < 1e5) hi *= 2;
+    for (let i = 0; i < 100; i++) {
+      const m = (lo + hi) / 2;
+      if (gutterFlow(m, Sx, SL, n, gg, units) < Q) lo = m;
+      else hi = m;
+    }
+    const T = (lo + hi) / 2, d = kerbDepth(T, Sx, gg), A = areaOf(T, d, Sx, gg);
+    return { T, d, A, V: A > 0 ? Q / A : 0, Eo: gg.W ? stripFlow(d, 0, Math.min(T, gg.W), Sx, SL, n, gg, units) / Q : 0, Sw: gg.W ? Sx + a / W : Sx, Q };
+  }
+  function areaOf(T, d0, Sx, g) {
+    const pr = profile(d0, Sx, g);
+    const tri = (x1, x2) => {
+      const a = Math.max(pr.depthAt(x1), 0), b = Math.max(pr.depthAt(x2), 0);
+      return (a + b) / 2 * (x2 - x1);
+    };
+    return pr.W ? tri(0, Math.min(T, pr.W)) + (T > pr.W ? tri(pr.W, T) : 0) : d0 * T / 2;
+  }
+  function frontalFlow(Wf, T, Sx, SL, n, g = {}, units = "ft") {
+    const gg = { W: g.W > 0 && g.a > 0 ? g.W : 0, a: gg0(g) };
+    const d0 = kerbDepth(T, Sx, gg);
+    return stripFlow(d0, 0, Math.min(Wf, T), Sx, SL, n, gg, units);
+  }
+  var gg0 = (g) => g.W > 0 && g.a > 0 ? g.a : 0;
+  var cap = (v2) => Math.max(0, v2);
+  function curbLT(Q, SL, n, Se, units) {
+    return (U2(units) === "m" ? 0.817 : 0.6) * Math.pow(Q, 0.42) * Math.pow(SL, 0.3) * Math.pow(1 / (n * Se), 0.6);
+  }
+  function inletOnGrade(kind, sizes, g, Q, { units = "ft" } = {}) {
+    const u4 = U2(units), s = __spreadValues(__spreadValues({}, INLET_DEFAULTS(u4)), sizes), clog = fin16(s.clog) ? Math.min(Math.max(s.clog, 0), 1) : 0;
+    const gt = gutter(Q, g.Sx, g.SL, g.n, g, u4);
+    if (!gt) return null;
+    if (!(Q > 0)) return { Q: 0, T: 0, d: 0, captured: 0, bypass: 0, E: 1, form: kind, V: 0 };
+    const gg = { W: g.W > 0 && g.a > 0 ? g.W : 0, a: g.W > 0 && g.a > 0 ? g.a : 0 };
+    const grate = (q, gtq) => {
+      const Eo = Math.min(1, frontalFlow(s.W, gtq.T, g.Sx, g.SL, g.n, gg, u4) / q);
+      const Rf = gtq.V > s.Vo ? Math.max(0, 1 - (u4 === "m" ? 0.09 : 0.295) * (gtq.V - s.Vo)) : 1;
+      const Rs = 1 / (1 + (u4 === "m" ? 0.15 : 0.0828) * Math.pow(gtq.V, 1.8) / (g.Sx * Math.pow(s.L, 2.3)));
+      const E = Rf * Eo + Rs * (1 - Eo);
+      return { E, Eo, Rf, Rs, captured: q * E };
+    };
+    const curb = (q, gtq, L, depressed) => {
+      const Se = g.Sx + (gg.W && depressed ? gg.a / gg.W * gtq.Eo : 0);
+      const LT = curbLT(q, g.SL, g.n, Se, u4);
+      const E = L >= LT ? 1 : 1 - Math.pow(1 - L / LT, 1.8);
+      return { E, LT, Se, captured: q * E };
+    };
+    let r;
+    if (kind === "grate") {
+      const x = grate(Q, gt);
+      r = __spreadProps(__spreadValues({}, x), { form: "grate" });
+    } else if (kind === "curb" || kind === "slotted") {
+      const x = curb(Q, gt, s.L, kind === "curb");
+      r = __spreadProps(__spreadValues({}, x), { form: kind });
+    } else if (kind === "combined") {
+      const Lg = s.L, Lc = s.Lc;
+      if (!(Lc > Lg + 1e-9)) {
+        const x = grate(Q, gt);
+        r = __spreadProps(__spreadValues({}, x), { form: "combined-grate" });
+      } else {
+        const c = curb(Q, gt, Lc - Lg, true), left = Q - c.captured, g2 = left > 0 ? gutter(left, g.Sx, g.SL, g.n, g, u4) : null;
+        const x = g2 ? grate(left, g2) : { captured: 0, Eo: 0, Rf: 1, Rs: 1 };
+        r = { captured: c.captured + x.captured, E: (c.captured + x.captured) / Q, Eo: x.Eo, Rf: x.Rf, Rs: x.Rs, LT: c.LT, form: "combined-sweeper" };
+      }
+    } else return null;
+    const captured = Math.min(Q, cap(r.captured) * (1 - clog));
+    return { Q, T: gt.T, d: gt.d, V: gt.V, captured, bypass: Q - captured, E: captured / Q, form: r.form, Eo: r.Eo, Rf: r.Rf, Rs: r.Rs, LT: r.LT };
+  }
+  var CW = { gm: { m: 1.66, ft: 3 }, cm: { m: 1.6, ft: 3 }, cmd: { m: 1.25, ft: 2.3 } };
+  var GR = (units) => U2(units) === "m" ? 9.81 : 32.174;
+  function sagCapacity(kind, s, g, d, units) {
+    const u4 = U2(units), gr = GR(u4), depressed = g.W > 0 && g.a > 0;
+    const grate = () => {
+      const P = 2 * s.W + s.L, Qw = CW.gm[u4] * P * Math.pow(d, 1.5), Qo = 0.67 * s.open * s.W * s.L * Math.sqrt(2 * gr * d);
+      return Qw <= Qo ? { Q: Qw, form: "weir" } : { Q: Qo, form: "orifice" };
+    };
+    const curb = (L) => {
+      const Qw = depressed ? CW.cmd[u4] * (L + 1.8 * (g.W || 0)) * Math.pow(d, 1.5) : CW.cm[u4] * L * Math.pow(d, 1.5);
+      const Qo = d > s.h / 2 ? 0.67 * s.h * L * Math.sqrt(2 * gr * (d - s.h / 2)) : 0;
+      return d <= s.h / 2 || Qw <= Qo ? { Q: Qw, form: "weir" } : { Q: Qo, form: "orifice" };
+    };
+    if (kind === "grate") return grate();
+    if (kind === "curb" || kind === "slotted") return curb(s.L);
+    const a = grate(), c = curb(Math.max(s.Lc, s.L));
+    return { Q: a.Q + c.Q, form: a.form === c.form ? a.form : "weir+orifice" };
+  }
+  function inletInSag(kind, sizes, g, Q, { units = "ft" } = {}) {
+    const u4 = U2(units), s = __spreadValues(__spreadValues({}, INLET_DEFAULTS(u4)), sizes), clog = fin16(s.clog) ? Math.min(Math.max(s.clog, 0), 1) : 0;
+    if (!KINDS2.includes(kind) || !(g.Sx > 0)) return null;
+    if (!(Q > 0)) return { Q: 0, T: 0, d: 0, captured: 0, bypass: 0, E: 1, form: "weir" };
+    const f = (d2) => sagCapacity(kind, s, g, d2, u4).Q * (1 - clog);
+    if (!(f(1e-3) >= 0) || clog >= 1) return null;
+    let lo = 0, hi = 0.01;
+    while (f(hi) < Q && hi < 1e4) hi *= 2;
+    for (let i = 0; i < 100; i++) {
+      const m = (lo + hi) / 2;
+      if (f(m) < Q) lo = m;
+      else hi = m;
+    }
+    const d = (lo + hi) / 2, gg = { W: g.W > 0 && g.a > 0 ? g.W : 0, a: g.W > 0 && g.a > 0 ? g.a : 0 };
+    return { Q, T: spreadOfDepth(d, g.Sx, gg), d, captured: Q, bypass: 0, E: 1, form: sagCapacity(kind, s, g, d, u4).form };
+  }
+  function runInlet(inlet, Q, units = "ft") {
+    const g = inlet.gutter || {};
+    if (!(g.Sx > 0) || !(g.n > 0)) return null;
+    const sag = inlet.location === "sag" || !(g.SL > 0);
+    return sag ? inletInSag(inlet.kind, inlet, g, Q, { units }) : inletOnGrade(inlet.kind, inlet, g, Q, { units });
+  }
+  function bypassLoop(structures) {
+    const to = new Map((structures || []).filter((s) => {
+      var _a;
+      return (_a = s.inlet) == null ? void 0 : _a.to;
+    }).map((s) => [s.id, s.inlet.to]));
+    for (const id of to.keys()) {
+      const seen = /* @__PURE__ */ new Set([id]);
+      let c = to.get(id);
+      while (c) {
+        if (seen.has(c)) return c;
+        seen.add(c);
+        c = to.get(c);
+      }
+    }
+    return null;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/hydro.js
+  function HYDRO_DEFAULTS(units = "ft") {
+    return units === "m" ? { idf: { a: 1700, b: 12, c: 0.8 }, n: 0.013, kj: 0.5, tailwater: null, minTc: 10, vAssumed: 1 } : { idf: { a: 60, b: 10, c: 0.75 }, n: 0.013, kj: 0.5, tailwater: null, minTc: 10, vAssumed: 3 };
+  }
+  var PIPE_SIZES = { ft: [12, 15, 18, 21, 24, 27, 30, 36, 42, 48, 54, 60, 66, 72], m: [300, 375, 450, 525, 600, 675, 750, 900, 1050, 1200, 1350, 1500, 1650, 1800] };
+  var fin17 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  function rsPart(o) {
+    const c = o.rs ? cleanRuleset(o.rs).rs : null;
+    if (!c) return {};
+    return { rs: c, rsId: typeof o.rsId === "string" && /^rs[0-9]{1,9}$/.test(o.rsId) ? o.rsId : null, ret: fin17(o.ret) && o.ret > 0 ? o.ret : null };
+  }
+  function cleanHydro(o, units = "ft") {
+    var _a, _b, _c;
+    const d = HYDRO_DEFAULTS(units);
+    if (!o || typeof o !== "object") return __spreadProps(__spreadValues({}, d), { idf: __spreadValues({}, d.idf) });
+    const pos2 = (v2, dv, max) => fin17(v2) && v2 > 0 && v2 < max ? v2 : dv;
+    return __spreadValues(__spreadValues({
+      idf: { a: pos2((_a = o.idf) == null ? void 0 : _a.a, d.idf.a, 1e6), b: fin17((_b = o.idf) == null ? void 0 : _b.b) && o.idf.b >= 0 && o.idf.b < 1e3 ? o.idf.b : d.idf.b, c: pos2((_c = o.idf) == null ? void 0 : _c.c, d.idf.c, 5) },
+      n: pos2(o.n, d.n, 1),
+      kj: fin17(o.kj) && o.kj >= 0 && o.kj <= 10 ? o.kj : d.kj,
+      tailwater: fin17(o.tailwater) && Math.abs(o.tailwater) < 1e6 ? o.tailwater : null,
+      minTc: pos2(o.minTc, d.minTc, 1e3),
+      vAssumed: d.vAssumed
+    }, fin17(o.spreadLimit) && o.spreadLimit > 0 && o.spreadLimit < 1e3 ? { spreadLimit: o.spreadLimit } : {}), rsPart(o));
+  }
+  function catchmentArea(pts, units = "ft") {
+    let a = 0;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j].x + pts[i].x) * (pts[j].y - pts[i].y);
+    a = Math.abs(a) / 2;
+    return units === "m" ? a / 1e4 : a / 43560;
+  }
+  function idf(tc, h) {
+    const r = h.rs && h.ret ? rainfallFor(h.rs, h.ret, tc) : null;
+    const k = r || h.idf;
+    return k.a / Math.pow(tc + k.b, k.c);
+  }
+  var nOf = (p, h) => {
+    var _a;
+    return (_a = h.rs && (p == null ? void 0 : p.mat) ? materialN(h.rs, p.mat) : null) != null ? _a : h.n;
+  };
+  var K = (units) => units === "m" ? 1 : 1.486;
+  var G2 = (units) => units === "m" ? 9.81 : 32.174;
+  var diaOf = (p, units) => (Number(p.dia) || 0) / DIA_UNIT[units === "m" ? "m" : "ft"].perUnit;
+  function manningFull(D3, S, n, units = "ft") {
+    if (!(D3 > 0) || !(S > 0) || !(n > 0)) return { Q: 0, V: 0, A: Math.PI * D3 * D3 / 4 };
+    const A = Math.PI * D3 * D3 / 4, R = D3 / 4;
+    const Q = K(units) / n * A * Math.pow(R, 2 / 3) * Math.sqrt(S);
+    return { Q, V: Q / A, A };
+  }
+  function partFull(y, D3) {
+    const yy = Math.max(0, Math.min(D3, y));
+    const th = 2 * Math.acos(Math.max(-1, Math.min(1, 1 - 2 * yy / D3)));
+    return { A: D3 * D3 / 8 * (th - Math.sin(th)), P: D3 * th / 2, T: D3 * Math.sin(th / 2) };
+  }
+  var qAt = (y, D3, S, n, units) => {
+    const { A, P } = partFull(y, D3);
+    return P > 0 ? K(units) / n * A * Math.pow(A / P, 2 / 3) * Math.sqrt(S) : 0;
+  };
+  function normalDepth(Q, D3, S, n, units = "ft") {
+    if (!(Q > 0)) return 0;
+    if (!(S > 0)) return null;
+    let hi = D3, best = 0;
+    for (let k = 0; k <= 200; k++) {
+      const y = D3 * k / 200, q = qAt(y, D3, S, n, units);
+      if (q > best) {
+        best = q;
+        hi = y;
+      }
+    }
+    if (Q > best) return null;
+    let lo = 0;
+    for (let it = 0; it < 80; it++) {
+      const m = (lo + hi) / 2;
+      if (qAt(m, D3, S, n, units) < Q) lo = m;
+      else hi = m;
+    }
+    return (lo + hi) / 2;
+  }
+  function order(net) {
+    const ins = /* @__PURE__ */ new Map();
+    for (const p of net.pipes) {
+      if (!ins.has(p.to)) ins.set(p.to, []);
+      ins.get(p.to).push(p);
+    }
+    const done = /* @__PURE__ */ new Set(), out = [];
+    while (out.length < net.pipes.length) {
+      let moved = false;
+      for (const p of net.pipes) {
+        if (done.has(p.id)) continue;
+        if ((ins.get(p.from) || []).every((q) => done.has(q.id))) {
+          done.add(p.id);
+          out.push(p);
+          moved = true;
+        }
+      }
+      if (!moved) return null;
+    }
+    return out;
+  }
+  function inletFlows(net, own, h, units, problems) {
+    const res = /* @__PURE__ */ new Map(), out = /* @__PURE__ */ new Map(), inn = /* @__PURE__ */ new Map(), sts = ((net == null ? void 0 : net.structures) || []).filter((s) => s.inlet);
+    if (!sts.length) return { res, out, in: inn };
+    const loop = bypassLoop(sts), byId = new Map(sts.map((s) => [s.id, s]));
+    if (loop) problems.push({ id: loop, kind: "structure", msg: t("in.loop") });
+    const done = /* @__PURE__ */ new Set(), q = (s) => {
+      const o = own.get(s.id);
+      return o ? (units === "m" ? 1 / 360 : 1) * o.CA * idf(Math.max(o.tc, h.minTc), h) : 0;
+    };
+    const feeds = /* @__PURE__ */ new Map();
+    for (const s of sts) if (s.inlet.to && !loop) {
+      if (!feeds.has(s.inlet.to)) feeds.set(s.inlet.to, []);
+      feeds.get(s.inlet.to).push(s.id);
+    }
+    const go = (s, guard = 0) => {
+      if (done.has(s.id) || guard > 1e3) return;
+      for (const id of feeds.get(s.id) || []) if (byId.has(id)) go(byId.get(id), guard + 1);
+      const own0 = q(s), bin = inn.get(s.id) || 0, arriving = own0 + bin;
+      const r = runInlet(s.inlet, arriving, units);
+      done.add(s.id);
+      if (!r) {
+        problems.push({ id: s.id, kind: "structure", msg: t("in.bad.gutter", { name: s.name }) });
+        return;
+      }
+      const over = h.spreadLimit && r.T > h.spreadLimit;
+      res.set(s.id, __spreadProps(__spreadValues({}, r), { arriving, own: own0, bypassIn: bin, over: !!over, kind: s.inlet.kind, location: s.inlet.location }));
+      if (over) problems.push({ id: s.id, kind: "structure", msg: t("in.over", { name: s.name }) });
+      if (r.bypass > 0) {
+        out.set(s.id, r.bypass);
+        if (s.inlet.to && !loop) inn.set(s.inlet.to, (inn.get(s.inlet.to) || 0) + r.bypass);
+      }
+    };
+    for (const s of sts) go(s);
+    return { res, out, in: inn };
+  }
+  function rationalFlows(net, units = "ft", { velocity = null } = {}) {
+    var _a;
+    const h = cleanHydro(net == null ? void 0 : net.hydro, units), problems = [];
+    const structs = new Map(((net == null ? void 0 : net.structures) || []).map((s) => [s.id, { CA: 0, tc: 0 }])), own = /* @__PURE__ */ new Map();
+    for (const c of (net == null ? void 0 : net.catchments) || []) {
+      const s = structs.get(c.to);
+      if (!s) {
+        problems.push({ id: c.id, kind: "catchment", msg: t("hy.no.outlet", { name: c.name }) });
+        continue;
+      }
+      s.CA += c.C * catchmentArea(c.pts, units);
+      s.tc = Math.max(s.tc, c.tc);
+      const o = own.get(c.to) || { CA: 0, tc: 0 };
+      o.CA += c.C * catchmentArea(c.pts, units);
+      o.tc = Math.max(o.tc, c.tc);
+      own.set(c.to, o);
+    }
+    const pipes = /* @__PURE__ */ new Map(), byId = new Map(((net == null ? void 0 : net.structures) || []).map((x) => [x.id, x]));
+    const ord = order(net || { pipes: [] });
+    if (!ord) {
+      problems.push({ id: null, kind: "network", msg: t("hy.loop") });
+      return { structs, pipes, problems, hydro: h };
+    }
+    const inl = inletFlows(net, own, h, units, problems), adjAt = /* @__PURE__ */ new Map();
+    for (const p of ord) {
+      const up = structs.get(p.from), dn = structs.get(p.to);
+      if (!up || !dn) continue;
+      const tc = Math.max(up.tc, h.minTc), i = idf(tc, h), Qr = units === "m" ? up.CA * i / 360 : up.CA * i;
+      const adj = (adjAt.get(p.from) || 0) + (inl.out.get(p.from) || 0) - (inl.in.get(p.from) || 0), Q = adj ? Math.max(0, Qr - adj) : Qr;
+      if (adj) adjAt.set(p.to, (adjAt.get(p.to) || 0) + adj);
+      const a = byId.get(p.from), b = byId.get(p.to), len2 = Math.hypot(b.x - a.x, b.y - a.y);
+      const S = fin17(p.invUp) && fin17(p.invDn) && len2 > 0 ? (p.invUp - p.invDn) / len2 : 0;
+      const v2 = (_a = velocity == null ? void 0 : velocity(p)) != null ? _a : S > 0 ? manningFull(diaOf(p, units), S, nOf(p, h), units).V : 0;
+      const travel = len2 / Math.max(v2 > 0 ? v2 : h.vAssumed, 1e-6) / 60;
+      pipes.set(p.id, __spreadValues({ CA: up.CA, tc, i, Q, travel, len: len2, S }, adj ? { Qr } : {}));
+      dn.CA += up.CA;
+      dn.tc = Math.max(dn.tc, tc + travel);
+    }
+    return __spreadValues({ structs, pipes, problems, hydro: h }, inl.res.size ? { inlets: inl.res } : {});
+  }
+  function sizePipes(net, flows, units = "ft", { sizes = PIPE_SIZES[units === "m" ? "m" : "ft"] } = {}) {
+    const per = DIA_UNIT[units === "m" ? "m" : "ft"].perUnit, h = flows.hydro || cleanHydro(net.hydro, units);
+    const out = [];
+    for (const p of net.pipes) {
+      const f = flows.pipes.get(p.id);
+      if (!f) continue;
+      if (!(f.S > 0)) {
+        out.push({ id: p.id, dia: p.dia, Q: f.Q, cap: 0, ok: false, flat: true });
+        continue;
+      }
+      let pick = null;
+      for (const d of sizes) {
+        const cap2 = manningFull(d / per, f.S, nOf(p, h), units).Q;
+        if (cap2 >= f.Q) {
+          pick = { dia: d, cap: cap2 };
+          break;
+        }
+      }
+      if (!pick) {
+        const d = sizes[sizes.length - 1];
+        pick = { dia: d, cap: manningFull(d / per, f.S, nOf(p, h), units).Q, none: true };
+      }
+      out.push({ id: p.id, dia: pick.dia, Q: f.Q, cap: pick.cap, ok: !pick.none });
+    }
+    return out;
+  }
+  function hydraulicGrade(net, flows, units = "ft", surface = null) {
+    var _a, _b, _c;
+    const h = flows.hydro || cleanHydro(net.hydro, units), g = G2(units), problems = [];
+    const pipes = /* @__PURE__ */ new Map(), structs = /* @__PURE__ */ new Map();
+    const ord = order(net);
+    if (!ord) return { pipes, structs, problems: [{ id: null, kind: "network", msg: t("hy.loop") }] };
+    const sById = new Map(net.structures.map((s) => [s.id, s]));
+    const rimOf = (s) => fin17(s.rim) ? s.rim : surface ? surface.elevationAt(s.x, s.y, 1e-6) : null;
+    for (const p of ord.slice().reverse()) {
+      const f = flows.pipes.get(p.id);
+      if (!f || !fin17(p.invUp) || !fin17(p.invDn)) continue;
+      const D3 = diaOf(p, units), nn = nOf(p, h), full = manningFull(D3, f.S, nn, units);
+      const below = structs.get(p.to);
+      const outlet = !net.pipes.some((q) => q.from === p.to);
+      const yn = f.S > 0 ? normalDepth(f.Q, D3, f.S, nn, units) : null;
+      const surch = yn === null;
+      const startDn = Math.max(p.invDn + (surch ? D3 : yn), outlet ? (_a = h.tailwater) != null ? _a : -Infinity : (_b = below == null ? void 0 : below.hgl) != null ? _b : -Infinity);
+      const A = full.A, R = D3 / 4, Sf = A > 0 ? Math.pow(f.Q * nn / (K(units) * A * Math.pow(R, 2 / 3)), 2) : 0;
+      const fullFlow = surch || startDn > p.invDn + D3 + 1e-9;
+      let hglDn = startDn, hglUp;
+      if (fullFlow) hglUp = Math.max(hglDn + Sf * f.len, p.invUp + D3);
+      else hglUp = p.invUp + yn;
+      const aFlow = fullFlow ? A : partFull(yn, D3).A, V = aFlow > 0 ? f.Q / aFlow : 0, hv = V * V / (2 * g);
+      pipes.set(p.id, { hglUp, hglDn, eglUp: hglUp + hv, eglDn: hglDn + hv, yn, full: fullFlow, V, Sf });
+      if (fullFlow) problems.push({ id: p.id, kind: "pipe", msg: t("hy.full", { name: p.name }) });
+      const sh = hglUp + h.kj * hv;
+      const prev2 = structs.get(p.from);
+      if (!prev2 || sh > prev2.hgl) structs.set(p.from, { hgl: sh, egl: sh + hv, rim: rimOf(sById.get(p.from)) });
+      if (!structs.has(p.to) && outlet) structs.set(p.to, { hgl: hglDn, egl: hglDn + hv, rim: rimOf(sById.get(p.to)) });
+    }
+    for (const [id, s] of structs) if (fin17(s.rim) && s.hgl > s.rim + 1e-9) problems.push({ id, kind: "structure", msg: t("hy.flood", { name: ((_c = sById.get(id)) == null ? void 0 : _c.name) || id, by: (s.hgl - s.rim).toFixed(2) }) });
+    return { pipes, structs, problems };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/sewer.js
+  var fin18 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var GAL_FT3 = 0.133680556;
+  var SEWER_SIZES = { ft: [8, 10, 12, 15, 18, 21, 24, 27, 30, 36, 42, 48, 54, 60], m: [200, 250, 300, 375, 450, 525, 600, 675, 750, 825, 900, 1050, 1200, 1350, 1500] };
+  function SEWER_DEFAULTS(units = "ft") {
+    return units === "m" ? { perCap: 350, infil: 0.2, peak: "harmon", pfMin: 1.5, pfMax: 4, n: 0.013, vMin: 0.6, vMax: 3, maxFull: 0.8 } : { perCap: 100, infil: 200, peak: "harmon", pfMin: 1.5, pfMax: 4, n: 0.013, vMin: 2, vMax: 10, maxFull: 0.8 };
+  }
+  function cleanSewer(o, units = "ft") {
+    const d = SEWER_DEFAULTS(units);
+    if (!o || typeof o !== "object") return __spreadValues({}, d);
+    const pos2 = (v2, dv, max) => fin18(v2) && v2 > 0 && v2 < max ? v2 : dv;
+    const non = (v2, dv, max) => fin18(v2) && v2 >= 0 && v2 < max ? v2 : dv;
+    const pfMin = pos2(o.pfMin, d.pfMin, 100), pfMax = pos2(o.pfMax, d.pfMax, 100);
+    return {
+      perCap: non(o.perCap, d.perCap, 1e5),
+      infil: non(o.infil, d.infil, 1e6),
+      peak: o.peak === "babbitt" ? "babbitt" : "harmon",
+      pfMin: Math.min(pfMin, pfMax),
+      pfMax: Math.max(pfMin, pfMax),
+      n: pos2(o.n, d.n, 1),
+      vMin: non(o.vMin, d.vMin, 100),
+      vMax: pos2(o.vMax, d.vMax, 100),
+      maxFull: fin18(o.maxFull) && o.maxFull > 0 && o.maxFull <= 1 ? o.maxFull : d.maxFull
+    };
+  }
+  function cleanSewLoad(o) {
+    if (!o || typeof o !== "object") return null;
+    const pop = fin18(o.pop) && o.pop >= 0 && o.pop < 1e9 ? o.pop : 0, area2 = fin18(o.area) && o.area >= 0 && o.area < 1e9 ? o.area : 0;
+    return pop || area2 ? { pop, area: area2 } : null;
+  }
+  function peakingFactor(pop, sw) {
+    const P = Math.max(0, pop) / 1e3;
+    const f = !(P > 0) ? sw.pfMax : sw.peak === "babbitt" ? 5 / Math.pow(P, 0.2) : 1 + 14 / (4 + Math.sqrt(P));
+    return Math.min(sw.pfMax, Math.max(sw.pfMin, f));
+  }
+  var domFlow = (pop, sw, units) => units === "m" ? pop * sw.perCap / 1e3 / 86400 : pop * sw.perCap * GAL_FT3 / 86400;
+  var infFlow = (area2, sw, units) => units === "m" ? area2 * sw.infil / 1e3 : area2 * sw.infil * GAL_FT3 / 86400;
+  var diaOf2 = (p, units) => (Number(p.dia) || 0) / DIA_UNIT[units === "m" ? "m" : "ft"].perUnit;
+  function sewerFlows(net, units = "ft") {
+    const sw = cleanSewer(net == null ? void 0 : net.sewer, units), problems = [];
+    const structs = new Map(((net == null ? void 0 : net.structures) || []).map((s) => {
+      const l = cleanSewLoad(s.sew);
+      return [s.id, { P: (l == null ? void 0 : l.pop) || 0, area: (l == null ? void 0 : l.area) || 0 }];
+    }));
+    const pipes = /* @__PURE__ */ new Map();
+    const ord = flowOrder(net || { pipes: [] });
+    if (!ord) {
+      problems.push({ id: null, kind: "network", msg: t("hy.loop") });
+      return { structs, pipes, problems, sewer: sw };
+    }
+    const byId = new Map(((net == null ? void 0 : net.structures) || []).map((x) => [x.id, x]));
+    for (const p of ord) {
+      const up = structs.get(p.from), dn = structs.get(p.to);
+      if (!up || !dn) continue;
+      const a = byId.get(p.from), b = byId.get(p.to), len2 = Math.hypot(b.x - a.x, b.y - a.y);
+      const S = fin18(p.invUp) && fin18(p.invDn) && len2 > 0 ? (p.invUp - p.invDn) / len2 : 0;
+      const pf = peakingFactor(up.P, sw), qDom = domFlow(up.P, sw, units) * pf, qInf = infFlow(up.area, sw, units), Q = qDom + qInf;
+      const D3 = diaOf2(p, units), full = manningFull(D3, S, sw.n, units);
+      const r = { P: up.P, area: up.area, pf, qDom, qInf, Q, S, len: len2, cap: full.Q, vFull: full.V, ratio: full.Q > 0 ? Q / full.Q : null, yn: null, V: null };
+      const name = p.name || p.id;
+      if (!(S > 0)) problems.push({ id: p.id, kind: "pipe", msg: t("san.p.flat", { name }) });
+      else if (Q > 0) {
+        r.yn = normalDepth(Q, D3, S, sw.n, units);
+        if (r.yn === null) problems.push({ id: p.id, kind: "pipe", msg: t("san.p.over", { name, pct: Math.round(r.ratio * 100), max: Math.round(sw.maxFull * 100) }) });
+        else {
+          r.V = Q / partFull(r.yn, D3).A;
+          if (Q > sw.maxFull * full.Q + 1e-12) problems.push({ id: p.id, kind: "pipe", msg: t("san.p.over", { name, pct: Math.round(r.ratio * 100), max: Math.round(sw.maxFull * 100) }) });
+          if (r.V < sw.vMin) problems.push({ id: p.id, kind: "pipe", msg: t("san.p.slow", { name, v: r.V.toFixed(2), min: sw.vMin }) });
+          if (r.V > sw.vMax) problems.push({ id: p.id, kind: "pipe", msg: t("san.p.fast", { name, v: r.V.toFixed(2), max: sw.vMax }) });
+        }
+      }
+      pipes.set(p.id, r);
+      dn.P += up.P;
+      dn.area += up.area;
+    }
+    return { structs, pipes, problems, sewer: sw };
+  }
+  function sizeSewers(net, flows, units = "ft", { sizes = SEWER_SIZES[units === "m" ? "m" : "ft"] } = {}) {
+    const per = DIA_UNIT[units === "m" ? "m" : "ft"].perUnit, sw = flows.sewer || cleanSewer(net.sewer, units), out = [];
+    for (const p of net.pipes) {
+      const f = flows.pipes.get(p.id);
+      if (!f || !(f.S > 0)) {
+        out.push({ id: p.id, dia: p.dia, ok: false });
+        continue;
+      }
+      const d = sizes.find((x) => manningFull(x / per, f.S, sw.n, units).Q * sw.maxFull >= f.Q);
+      out.push(d === void 0 ? { id: p.id, dia: sizes[sizes.length - 1], ok: false } : { id: p.id, dia: d, ok: true });
+    }
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/water-objects.js
+  var fin19 = Number.isFinite;
+  var num2 = (v2, d = null) => typeof v2 === "number" && fin19(v2) ? v2 : d;
+  var str2 = (v2, n = 120) => String(v2 != null ? v2 : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n);
+  var FITTING_KINDS = ["hydrant", "valve", "airvalve", "blowoff", "meter"];
+  var MAX_FITTINGS = 5e3;
+  function cleanFittings(list2, water) {
+    const nodes = new Set(((water == null ? void 0 : water.nodes) || []).map((n) => n.id)), pipes = new Set(((water == null ? void 0 : water.pipes) || []).map((p) => p.id)), seen = /* @__PURE__ */ new Set(), out = [];
+    for (const f of (Array.isArray(list2) ? list2 : []).slice(0, MAX_FITTINGS)) {
+      if (!f || typeof f !== "object" || !FITTING_KINDS.includes(f.kind)) continue;
+      const id = /^wf\d{1,16}$/.test(String(f.id)) ? String(f.id) : null;
+      if (!id || seen.has(id)) continue;
+      const h = f.host || {};
+      let host = null;
+      if (typeof h.node === "string" && nodes.has(h.node)) host = { node: h.node };
+      else if (typeof h.pipe === "string" && pipes.has(h.pipe)) host = { pipe: h.pipe, t: Math.min(1, Math.max(0, num2(h.t, 0.5))) };
+      if (!host) continue;
+      if (f.kind === "hydrant" && !host.node) continue;
+      seen.add(id);
+      out.push(__spreadProps(__spreadValues({ id, kind: f.kind, host }, num2(f.dia) > 0 ? { dia: f.dia } : {}), { name: str2(f.name, 60), note: str2(f.note, 200) }));
+    }
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/water.js
+  var G3 = 9.80665;
+  var FT = 0.3048;
+  var INCH = 0.0254;
+  var GPM = 630902e-10;
+  var LS = 1e-3;
+  var MM = 1e-3;
+  var PSI_PER_FT = 0.433527;
+  var KPA_PER_M = 9.80665;
+  var LIMITS = { nodes: 5e3, pipes: 8e3, text: 120, pattern: 1e3, curve: 3 };
+  var si = (units) => units === "m" ? { len: 1, dia: MM, q: LS, p: KPA_PER_M } : { len: FT, dia: INCH, q: GPM, p: PSI_PER_FT / FT };
+  var str3 = (v2, n = LIMITS.text) => String(v2 != null ? v2 : "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n);
+  var num3 = (v2, d = null) => {
+    const x = typeof v2 === "number" ? v2 : typeof v2 === "string" && v2.trim() !== "" ? Number(v2) : NaN;
+    return Number.isFinite(x) ? x : d;
+  };
+  var pos = (v2, d = null) => {
+    const x = num3(v2);
+    return x != null && x > 0 ? x : d;
+  };
+  var defaults = (units) => units === "m" ? { minP: 140, maxP: 700, vMax: 3, c: 130, step: 3600, duration: 24, pattern: [] } : { minP: 20, maxP: 100, vMax: 10, c: 130, step: 3600, duration: 24, pattern: [] };
+  var emptyWater = (units) => ({ nodes: [], pipes: [], settings: defaults(units) });
+  function cleanWater(raw, units) {
+    var _a;
+    const out = emptyWater(units);
+    if (!raw || typeof raw !== "object") return out;
+    const d = defaults(units), s = raw.settings || {};
+    out.settings = {
+      minP: pos(s.minP, d.minP),
+      maxP: pos(s.maxP, d.maxP),
+      vMax: pos(s.vMax, d.vMax),
+      c: Math.min(200, pos(s.c, d.c)),
+      step: Math.max(60, Math.min(86400, Math.round(pos(s.step, d.step)))),
+      duration: Math.max(1, Math.min(720, pos(s.duration, d.duration))),
+      pattern: (Array.isArray(s.pattern) ? s.pattern : []).slice(0, LIMITS.pattern).map((v2) => Math.max(0, num3(v2, 1)))
+    };
+    const ids = /* @__PURE__ */ new Set();
+    for (const n of (Array.isArray(raw.nodes) ? raw.nodes : []).slice(0, LIMITS.nodes)) {
+      if (!n || typeof n !== "object") continue;
+      const id = str3(n.id, 40);
+      if (!id || ids.has(id)) continue;
+      const x = num3(n.x), y = num3(n.y);
+      if (x == null || y == null) continue;
+      const kind = n.kind === "reservoir" || n.kind === "tank" ? n.kind : "junction";
+      const node = { id, name: str3(n.name), x, y, z: num3(n.z, null), demand: Math.max(0, num3(n.demand, 0)), kind };
+      if (kind === "reservoir") node.head = num3(n.head, null);
+      if (kind === "tank") {
+        node.level = Math.max(0, num3(n.level, 0));
+        node.minLevel = Math.max(0, num3(n.minLevel, 0));
+        node.maxLevel = Math.max(node.minLevel, num3(n.maxLevel, Math.max(node.level, node.minLevel + 1)));
+        node.level = Math.min(node.maxLevel, Math.max(node.minLevel, node.level));
+        node.diameter = pos(n.diameter, units === "m" ? 10 : 30);
+      }
+      ids.add(id);
+      out.nodes.push(node);
+    }
+    const pids = /* @__PURE__ */ new Set();
+    for (const p of (Array.isArray(raw.pipes) ? raw.pipes : []).slice(0, LIMITS.pipes)) {
+      if (!p || typeof p !== "object") continue;
+      const id = str3(p.id, 40), a = str3(p.a, 40), b = str3(p.b, 40);
+      if (!id || pids.has(id) || !ids.has(a) || !ids.has(b) || a === b) continue;
+      const kind = p.kind === "pump" || p.kind === "prv" ? p.kind : "pipe";
+      const q = { id, name: str3(p.name), a, b, kind, status: p.status === "closed" ? "closed" : "open" };
+      q.length = pos(p.length, null);
+      q.d = pos(p.d, null);
+      q.c = Math.min(200, (_a = pos(p.c, null)) != null ? _a : 0) || null;
+      q.minor = Math.max(0, num3(p.minor, 0));
+      if (kind === "pipe") q.check = p.check === true;
+      if (kind === "prv") q.setting = Math.max(0, num3(p.setting, 0));
+      if (kind === "pump") {
+        const cv = (Array.isArray(p.curve) ? p.curve : []).slice(0, LIMITS.curve).map((r) => Array.isArray(r) ? [num3(r[0]), num3(r[1])] : null).filter((r) => r && r[0] != null && r[1] != null && r[0] >= 0 && r[1] >= 0);
+        q.curve = cv;
+        q.pattern = (Array.isArray(p.pattern) ? p.pattern : []).slice(0, LIMITS.pattern).map((v2) => num3(v2, 1) > 0 ? 1 : 0);
+      }
+      pids.add(id);
+      out.pipes.push(q);
+    }
+    const fit2 = cleanFittings(raw.fittings, out);
+    if (fit2.length) out.fittings = fit2;
+    return out;
+  }
+  function pumpCurve(curve) {
+    const c = [...curve || []].sort((x, y) => x[0] - y[0]);
+    if (c.length === 1) {
+      const [q1, h1] = c[0];
+      if (!(q1 > 0 && h1 > 0)) return null;
+      const h0 = 1.33334 * h1, q2 = 2 * q1, h2 = 0;
+      const n = Math.log((h0 - h2) / (h0 - h1)) / Math.log(q2 / q1);
+      return { h0, r: (h0 - h1) / Math.pow(q1, n), n };
+    }
+    if (c.length === 3 && c[0][0] === 0) {
+      const [, h0] = c[0], [q1, h1] = c[1], [q2, h2] = c[2];
+      if (!(h0 > h1 && h1 > h2 && q2 > q1 && q1 > 0)) return null;
+      const n = Math.log((h0 - h2) / (h0 - h1)) / Math.log(q2 / q1);
+      return { h0, r: (h0 - h1) / Math.pow(q1, n), n };
+    }
+    if (c.length === 3) {
+      const [q0, h0] = c[0], [q1, h1] = c[1], [q2, h2] = c[2];
+      if (!(h0 > h1 && h1 > h2 && q2 > q1 && q1 > q0)) return null;
+      const hh = h0 + (h0 - h1) * (q0 / Math.max(1e-12, q1 - q0)) * 0;
+      const n = Math.log((hh - h2) / (hh - h1)) / Math.log(q2 / q1);
+      return { h0: hh, r: (hh - h1) / Math.pow(q1, n), n };
+    }
+    return null;
+  }
+  function solve(water, units, opts = {}) {
+    var _a, _b, _c, _d, _e, _f;
+    const W = cleanWater(water, units), K2 = si(units), S = W.settings;
+    const nodes = W.nodes, N = nodes.length;
+    const idx = new Map(nodes.map((n, i) => [n.id, i]));
+    const mult = (_a = opts.mult) != null ? _a : 1;
+    const problems = [];
+    const z = nodes.map((n) => n.z == null ? 0 : n.z * K2.len);
+    nodes.forEach((n, i) => {
+      if (n.z == null && n.kind !== "reservoir") problems.push({ code: "noelev", id: n.id });
+    });
+    const fixedHead = new Array(N).fill(null);
+    nodes.forEach((n, i) => {
+      var _a2, _b2, _c2, _d2;
+      if (n.kind === "reservoir") fixedHead[i] = (n.head == null ? (_a2 = n.z) != null ? _a2 : 0 : n.head) * K2.len;
+      else if (n.kind === "tank") fixedHead[i] = z[i] + ((_d2 = (_c2 = (_b2 = opts.levels) == null ? void 0 : _b2[n.id]) != null ? _c2 : n.level) != null ? _d2 : 0) * K2.len;
+    });
+    const dem = nodes.map((n) => n.kind === "junction" ? n.demand * mult * K2.q : 0);
+    for (const [id, f] of Object.entries(opts.extra || {})) {
+      const i = idx.get(id);
+      if (i != null && nodes[i].kind === "junction") dem[i] += f * K2.q;
+    }
+    const L = [];
+    for (const p of W.pipes) {
+      const a = idx.get(p.a), b = idx.get(p.b);
+      const k = { id: p.id, src: p, kind: p.kind, a, b, status: p.status === "closed" ? "closed" : "open", check: p.check === true };
+      if (p.kind === "pump") {
+        const off = opts.pumpOn && opts.pumpOn[p.id] === false;
+        k.pc = pumpCurve((p.curve || []).map(([q, h]) => [q * K2.q, h * K2.len]));
+        if (!k.pc) {
+          problems.push({ code: "pumpcurve", id: p.id });
+          k.status = "closed";
+        }
+        if (off) k.status = "closed";
+        k.q0 = ((_d = (_c = p.curve) == null ? void 0 : _c[Math.min(1, (((_b = p.curve) == null ? void 0 : _b.length) || 1) - 1)]) == null ? void 0 : _d[0]) * K2.q || 1e-3;
+      } else {
+        const len2 = ((_e = p.length) != null ? _e : Math.hypot(nodes[a].x - nodes[b].x, nodes[a].y - nodes[b].y)) * K2.len;
+        const D3 = ((_f = p.d) != null ? _f : 0) * K2.dia;
+        if (!(D3 > 0)) {
+          problems.push({ code: "nodiameter", id: p.id });
+          k.status = "closed";
+          k.D = 0.1;
+        } else k.D = D3;
+        if (!(len2 > 0)) {
+          k.L = 1;
+          if (p.kind === "pipe") problems.push({ code: "nolength", id: p.id });
+        } else k.L = len2;
+        k.C = p.c || S.c;
+        k.r = 10.67 * k.L / (Math.pow(k.C, 1.852) * Math.pow(k.D, 4.871));
+        k.m = 8 * (p.minor || 0) / (Math.PI * Math.PI * G3 * Math.pow(k.D, 4));
+        k.q0 = Math.PI * k.D * k.D / 4 * 0.3;
+        if (p.kind === "prv") {
+          k.hs = (nodes[b].z == null ? 0 : nodes[b].z * K2.len) + (p.setting || 0) / K2.p;
+          k.status = p.status === "closed" ? "closed" : "active";
+        }
+      }
+      L.push(k);
+    }
+    const Q = L.map((k) => k.status === "closed" ? 0 : k.q0);
+    const H = nodes.map((n, i) => fixedHead[i] != null ? fixedHead[i] : Math.max(...fixedHead.filter((h) => h != null), 0));
+    const QMIN = 1e-7;
+    const link = (k, q) => {
+      if (k.status === "closed") return [q * 1e8, 1e8];
+      if (k.kind === "pump") {
+        const c = k.pc, qq = Math.max(q, QMIN);
+        return [-(c.h0 - c.r * Math.pow(qq, c.n)), Math.max(c.r * c.n * Math.pow(qq, c.n - 1), 1e-6)];
+      }
+      const aq = Math.max(Math.abs(q), QMIN);
+      const f = (k.r * Math.pow(aq, 0.852) + k.m * aq) * q;
+      return [f, Math.max(1.852 * k.r * Math.pow(aq, 0.852) + 2 * k.m * aq, 1e-9)];
+    };
+    let converged = false, it = 0, statusChanged = true, reach = new Array(N).fill(false);
+    const qprv = /* @__PURE__ */ new Map();
+    for (it = 1; it <= 300; it++) {
+      const fh = fixedHead.slice();
+      for (const k of L) if (k.kind === "prv" && k.status === "active") fh[k.b] = k.hs;
+      const P = new Array(L.length), Y = new Array(L.length);
+      L.forEach((k, i) => {
+        if (k.kind === "prv" && k.status === "active") {
+          P[i] = 0;
+          Y[i] = 0;
+          return;
+        }
+        const [f, g] = link(k, Q[i]);
+        P[i] = 1 / g;
+        Y[i] = Q[i] - f / g;
+        if (k.status === "closed") {
+          P[i] = 1e-8;
+          Y[i] = Q[i];
+        }
+      });
+      const adj = Array.from({ length: N }, () => []);
+      L.forEach((k, i) => {
+        if (P[i] > 0 && !(k.status === "closed")) {
+          adj[k.a].push(k.b);
+          adj[k.b].push(k.a);
+        }
+      });
+      reach = new Array(N).fill(false);
+      const stack = [];
+      for (let i = 0; i < N; i++) if (fh[i] != null) {
+        reach[i] = true;
+        stack.push(i);
+      }
+      while (stack.length) {
+        const u4 = stack.pop();
+        for (const v2 of adj[u4]) if (!reach[v2]) {
+          reach[v2] = true;
+          stack.push(v2);
+        }
+      }
+      const unk = [];
+      const pos0 = new Array(N).fill(-1);
+      for (let i = 0; i < N; i++) if (fh[i] == null && reach[i]) {
+        pos0[i] = unk.length;
+        unk.push(i);
+      }
+      const M = unk.length;
+      const diag = new Float64Array(M), rhs = new Float64Array(M), rows = Array.from({ length: M }, () => []);
+      const extra = new Float64Array(N);
+      for (const k of L) if (k.kind === "prv" && k.status === "active") {
+        const qp = qprv.get(k.id) || 0;
+        extra[k.a] += qp;
+      }
+      for (let j = 0; j < M; j++) rhs[j] = -(dem[unk[j]] + extra[unk[j]]);
+      L.forEach((k, i) => {
+        if (!(P[i] > 0)) return;
+        const ua = pos0[k.a], ub = pos0[k.b];
+        if (ub >= 0) {
+          diag[ub] += P[i];
+          rhs[ub] += Y[i];
+          if (ua >= 0) rows[ub].push([ua, -P[i]]);
+          else if (fh[k.a] != null) rhs[ub] += P[i] * fh[k.a];
+        }
+        if (ua >= 0) {
+          diag[ua] += P[i];
+          rhs[ua] -= Y[i];
+          if (ub >= 0) rows[ua].push([ub, -P[i]]);
+          else if (fh[k.b] != null) rhs[ua] += P[i] * fh[k.b];
+        }
+      });
+      const Hn = solveSpd(M, diag, rows, rhs, unk.map((i) => H[i]));
+      for (let j = 0; j < M; j++) H[unk[j]] = Hn[j];
+      for (let i = 0; i < N; i++) if (fh[i] != null) H[i] = fh[i];
+      let dq = 0, sq = 0;
+      L.forEach((k, i) => {
+        let qn;
+        if (k.kind === "prv" && k.status === "active") qn = null;
+        else if (!reach[k.a] && !reach[k.b]) qn = 0;
+        else if (k.status === "closed") qn = 0;
+        else qn = P[i] * (H[k.a] - H[k.b]) + Y[i];
+        if (qn != null) {
+          dq += Math.abs(qn - Q[i]);
+          sq += Math.abs(qn);
+          Q[i] = qn;
+        }
+      });
+      for (const k of L) if (k.kind === "prv" && k.status === "active") {
+        let qp = dem[k.b];
+        L.forEach((o, i) => {
+          if (o === k) return;
+          if (o.a === k.b) qp += Q[i];
+          if (o.b === k.b) qp -= Q[i];
+        });
+        dq += Math.abs(qp - (Q[L.indexOf(k)] || 0));
+        sq += Math.abs(qp);
+        Q[L.indexOf(k)] = qp;
+        qprv.set(k.id, qp);
+      }
+      statusChanged = false;
+      L.forEach((k, i) => {
+        var _a2;
+        if (k.src.status === "closed" || k.kind === "pump" && k.status === "closed" && (!k.pc || ((_a2 = opts.pumpOn) == null ? void 0 : _a2[k.id]) === false)) return;
+        const dh = H[k.a] - H[k.b];
+        if (k.kind === "pipe" && k.check) {
+          if (k.status === "open" && Q[i] < -1e-9 && dh < 0) {
+            k.status = "closed";
+            Q[i] = 0;
+            statusChanged = true;
+          } else if (k.status === "closed" && dh > 1e-9) {
+            k.status = "open";
+            statusChanged = true;
+          }
+        } else if (k.kind === "pump") {
+          if (k.status === "open" && Q[i] < -1e-9) {
+            k.status = "closed";
+            Q[i] = 0;
+            statusChanged = true;
+          } else if (k.status === "closed" && k.pc && dh + k.pc.h0 > 1e-6) {
+            k.status = "open";
+            Q[i] = k.q0;
+            statusChanged = true;
+          }
+        } else if (k.kind === "prv") {
+          if (k.status === "active" && Q[i] < -1e-9) {
+            k.status = "closed";
+            Q[i] = 0;
+            statusChanged = true;
+          } else if (k.status === "active" && H[k.a] < k.hs - 1e-6) {
+            k.status = "open";
+            Q[i] = k.q0;
+            statusChanged = true;
+          } else if (k.status === "open" && H[k.b] > k.hs + 1e-6) {
+            k.status = "active";
+            qprv.set(k.id, Math.max(0, Q[i]));
+            statusChanged = true;
+          } else if (k.status === "closed" && H[k.a] > k.hs + 1e-6 && H[k.b] < k.hs) {
+            k.status = "active";
+            qprv.set(k.id, 0);
+            statusChanged = true;
+          }
+        }
+      });
+      if (!statusChanged && sq > 0 && dq / sq < 1e-7) {
+        converged = true;
+        break;
+      }
+      if (!statusChanged && sq === 0 && it > 1) {
+        converged = true;
+        break;
+      }
+    }
+    if (!converged) problems.push({ code: "noconverge", iterations: it });
+    const totals = { demand: 0, supplied: 0 };
+    const outNodes = /* @__PURE__ */ new Map(), outPipes = /* @__PURE__ */ new Map();
+    nodes.forEach((n, i) => {
+      const connected = reach[i];
+      const head = connected ? H[i] / K2.len : null;
+      const pressure = connected && n.kind === "junction" ? (H[i] - z[i]) * K2.p : null;
+      const d = dem[i] / K2.q;
+      if (n.kind === "junction") totals.demand += d;
+      if (n.kind === "junction" && !connected) problems.push({ code: "isolated", id: n.id });
+      outNodes.set(n.id, { head, pressure, demand: d, kind: n.kind, z: n.z });
+      if (pressure != null && pressure < S.minP && dem[i] >= 0) problems.push({ code: "lowp", id: n.id, value: pressure, limit: S.minP });
+      if (pressure != null && pressure > S.maxP) problems.push({ code: "highp", id: n.id, value: pressure, limit: S.maxP });
+      if (pressure != null && pressure < 0) problems.push({ code: "negp", id: n.id, value: pressure });
+    });
+    L.forEach((k, i) => {
+      var _a2, _b2;
+      const q = Q[i] / K2.q;
+      let v2 = null, hl = (H[k.a] - H[k.b]) / K2.len, hl1000 = null;
+      if (k.kind !== "pump") {
+        v2 = Math.abs(Q[i]) / (Math.PI * k.D * k.D / 4) / K2.len;
+        hl1000 = k.kind === "pipe" ? Math.abs(hl) / (k.L / K2.len / 1e3) : null;
+        if (k.kind === "pipe" && v2 > S.vMax) problems.push({ code: "fast", id: k.id, value: v2, limit: S.vMax });
+      }
+      outPipes.set(k.id, { q, v: v2, hl, hl1000, status: k.status, kind: k.kind });
+      if (k.kind === "pump" && k.pc && k.status === "open" && Q[i] > 2 * (((_b2 = (_a2 = k.src.curve) == null ? void 0 : _a2[Math.min(1, k.src.curve.length - 1)]) == null ? void 0 : _b2[0]) || Infinity) * K2.q) problems.push({ code: "pumpfar", id: k.id });
+    });
+    for (const n of nodes) if (n.kind === "reservoir" || n.kind === "tank") {
+      let inflow = 0;
+      const i = idx.get(n.id);
+      L.forEach((k, j) => {
+        if (k.b === i) inflow += Q[j];
+        if (k.a === i) inflow -= Q[j];
+      });
+      outNodes.get(n.id).inflow = inflow / K2.q;
+      if (inflow < 0) totals.supplied -= inflow / K2.q;
+    }
+    return { ok: converged && !problems.some((p) => p.code === "noconverge"), converged, iterations: it, nodes: outNodes, pipes: outPipes, problems, totals, units };
+  }
+  function solveSpd(M, diag, rows, rhs, x0) {
+    if (M === 0) return [];
+    if (M <= 250) {
+      const A = Array.from({ length: M }, () => new Float64Array(M));
+      for (let i = 0; i < M; i++) {
+        A[i][i] = diag[i];
+        for (const [j, v2] of rows[i]) A[i][j] += v2;
+      }
+      for (let j = 0; j < M; j++) {
+        let s = A[j][j];
+        for (let k = 0; k < j; k++) s -= A[j][k] * A[j][k];
+        const d = Math.sqrt(Math.max(s, 1e-30));
+        A[j][j] = d;
+        for (let i = j + 1; i < M; i++) {
+          let t2 = A[i][j];
+          for (let k = 0; k < j; k++) t2 -= A[i][k] * A[j][k];
+          A[i][j] = t2 / d;
+        }
+      }
+      const y = new Float64Array(M), x2 = new Float64Array(M);
+      for (let i = 0; i < M; i++) {
+        let t2 = rhs[i];
+        for (let k = 0; k < i; k++) t2 -= A[i][k] * y[k];
+        y[i] = t2 / A[i][i];
+      }
+      for (let i = M - 1; i >= 0; i--) {
+        let t2 = y[i];
+        for (let k = i + 1; k < M; k++) t2 -= A[k][i] * x2[k];
+        x2[i] = t2 / A[i][i];
+      }
+      return x2;
+    }
+    const mul = (v2, out) => {
+      for (let i = 0; i < M; i++) {
+        let s = diag[i] * v2[i];
+        for (const [j, a] of rows[i]) s += a * v2[j];
+        out[i] = s;
+      }
+    };
+    const x = Float64Array.from(x0), r = new Float64Array(M), z = new Float64Array(M), p = new Float64Array(M), Ap = new Float64Array(M);
+    mul(x, Ap);
+    for (let i = 0; i < M; i++) r[i] = rhs[i] - Ap[i];
+    for (let i = 0; i < M; i++) {
+      z[i] = r[i] / diag[i];
+      p[i] = z[i];
+    }
+    let rz = 0;
+    for (let i = 0; i < M; i++) rz += r[i] * z[i];
+    let bn = 0;
+    for (let i = 0; i < M; i++) bn += rhs[i] * rhs[i];
+    bn = Math.sqrt(bn) || 1;
+    for (let k = 0; k < Math.max(2e3, M * 4); k++) {
+      let rn = 0;
+      for (let i = 0; i < M; i++) rn += r[i] * r[i];
+      if (Math.sqrt(rn) < 1e-13 * bn) break;
+      mul(p, Ap);
+      let pAp = 0;
+      for (let i = 0; i < M; i++) pAp += p[i] * Ap[i];
+      if (!(pAp > 0)) break;
+      const al = rz / pAp;
+      for (let i = 0; i < M; i++) {
+        x[i] += al * p[i];
+        r[i] -= al * Ap[i];
+        z[i] = r[i] / diag[i];
+      }
+      let rz2 = 0;
+      for (let i = 0; i < M; i++) rz2 += r[i] * z[i];
+      const be = rz2 / rz;
+      rz = rz2;
+      for (let i = 0; i < M; i++) p[i] = z[i] + be * p[i];
+    }
+    return x;
+  }
+  function fireFlow(water, units, nodeId, { flow, residual, mult = 1 } = {}) {
+    const W = cleanWater(water, units), d = defaults(units);
+    const target = residual != null ? residual : units === "m" ? 140 : 20;
+    const lowest2 = (f) => {
+      const r = solve(W, units, { mult, extra: { [nodeId]: f } });
+      let m = Infinity, at = null;
+      for (const [id, n] of r.nodes) if (n.pressure != null && n.pressure < m) {
+        m = n.pressure;
+        at = id;
+      }
+      return { r, min: m, at };
+    };
+    const node = W.nodes.find((n) => n.id === nodeId);
+    if (!node || node.kind !== "junction") return { error: "node" };
+    const atFlow = flow != null ? lowest2(flow) : null;
+    let lo = 0, hi = units === "m" ? 200 : 3e3, hiR = lowest2(hi);
+    let grow = 0;
+    while (hiR.min >= target && grow++ < 6) {
+      lo = hi;
+      hi *= 2;
+      hiR = lowest2(hi);
+    }
+    const base = lowest2(0);
+    let available = null;
+    if (base.min >= target) {
+      for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) / 2;
+        if (lowest2(mid).min >= target) lo = mid;
+        else hi = mid;
+      }
+      available = lo;
+    }
+    return { atFlow: atFlow && { flow, minPressure: atFlow.min, at: atFlow.at, nodePressure: atFlow.r.nodes.get(nodeId).pressure, problems: atFlow.r.problems }, available, residual: target, base: base.min, d };
+  }
+  function extended(water, units, { hours, step } = {}) {
+    var _a;
+    const W = cleanWater(water, units), K2 = si(units), S = W.settings;
+    const dt = step || S.step, T = Math.round((hours != null ? hours : S.duration) * 3600 / dt);
+    const levels = {};
+    for (const n of W.nodes) if (n.kind === "tank") levels[n.id] = n.level;
+    const steps = [], problems = [];
+    for (let s = 0; s <= T; s++) {
+      const mult = S.pattern.length ? S.pattern[s % S.pattern.length] : 1;
+      const pumpOn = {};
+      for (const p of W.pipes) if (p.kind === "pump" && ((_a = p.pattern) == null ? void 0 : _a.length)) pumpOn[p.id] = p.pattern[s % p.pattern.length] > 0;
+      const r = solve(W, units, { mult, levels, pumpOn });
+      const tanks = {};
+      for (const n of W.nodes) if (n.kind === "tank") tanks[n.id] = { level: levels[n.id], inflow: r.nodes.get(n.id).inflow };
+      steps.push({ t: s * dt, mult, nodes: r.nodes, pipes: r.pipes, tanks, ok: r.ok, problems: r.problems });
+      if (s === T) break;
+      for (const n of W.nodes) if (n.kind === "tank") {
+        const inflow = (r.nodes.get(n.id).inflow || 0) * K2.q;
+        const areaSI = Math.PI * Math.pow(n.diameter * K2.len, 2) / 4;
+        let lv = levels[n.id] + inflow * dt / areaSI / K2.len;
+        if (lv > n.maxLevel) {
+          problems.push({ code: "tankfull", id: n.id, t: (s + 1) * dt });
+          lv = n.maxLevel;
+        }
+        if (lv < n.minLevel) {
+          problems.push({ code: "tankempty", id: n.id, t: (s + 1) * dt });
+          lv = n.minLevel;
+        }
+        levels[n.id] = lv;
+      }
+    }
+    return { steps, problems, dt };
+  }
+  function writeInp(water, units) {
+    var _a, _b, _c, _d, _e;
+    const W = cleanWater(water, units), M = units === "m", f = (v2, d = 4) => v2 == null ? "" : String(Math.round(v2 * __pow(10, d)) / __pow(10, d));
+    const L = ["[TITLE]", "CadCraft water mains", "", "[JUNCTIONS]", ";ID  Elevation  Demand"];
+    for (const n of W.nodes) if (n.kind === "junction") L.push(`${n.id}	${f((_a = n.z) != null ? _a : 0)}	${f(n.demand)}`);
+    L.push("", "[RESERVOIRS]", ";ID  Head");
+    for (const n of W.nodes) if (n.kind === "reservoir") L.push(`${n.id}	${f((_c = (_b = n.head) != null ? _b : n.z) != null ? _c : 0)}`);
+    L.push("", "[TANKS]", ";ID  Elevation  InitLevel  MinLevel  MaxLevel  Diameter  MinVol");
+    for (const n of W.nodes) if (n.kind === "tank") L.push(`${n.id}	${f((_d = n.z) != null ? _d : 0)}	${f(n.level)}	${f(n.minLevel)}	${f(n.maxLevel)}	${f(n.diameter)}	0`);
+    L.push("", "[PIPES]", ";ID  Node1  Node2  Length  Diameter  Roughness  MinorLoss  Status");
+    const pipeLen = (p) => {
+      var _a2;
+      return (_a2 = p.length) != null ? _a2 : Math.hypot(W.nodes.find((n) => n.id === p.a).x - W.nodes.find((n) => n.id === p.b).x, W.nodes.find((n) => n.id === p.a).y - W.nodes.find((n) => n.id === p.b).y);
+    };
+    for (const p of W.pipes) if (p.kind === "pipe") L.push(`${p.id}	${p.a}	${p.b}	${f(pipeLen(p))}	${f(p.d)}	${f((_e = p.c) != null ? _e : W.settings.c)}	${f(p.minor)}	${p.status === "closed" ? "Closed" : p.check ? "CV" : "Open"}`);
+    L.push("", "[PUMPS]", ";ID  Node1  Node2  Parameters");
+    const curves = [];
+    for (const p of W.pipes) if (p.kind === "pump") {
+      curves.push(p);
+      L.push(`${p.id}	${p.a}	${p.b}	HEAD C_${p.id}`);
+    }
+    L.push("", "[VALVES]", ";ID  Node1  Node2  Diameter  Type  Setting  MinorLoss");
+    for (const p of W.pipes) if (p.kind === "prv") L.push(`${p.id}	${p.a}	${p.b}	${f(p.d)}	PRV	${f(p.setting)}	${f(p.minor)}`);
+    L.push("", "[CURVES]", ";ID  Flow  Head");
+    for (const p of curves) for (const [q, h] of p.curve) L.push(`C_${p.id}	${f(q)}	${f(h)}`);
+    if (W.settings.pattern.length) {
+      L.push("", "[PATTERNS]");
+      for (let i = 0; i < W.settings.pattern.length; i += 6) L.push("1	" + W.settings.pattern.slice(i, i + 6).map((v2) => f(v2)).join("	"));
+    }
+    L.push("", "[TIMES]", `Duration	${W.settings.duration}:00`, `Hydraulic Timestep	${Math.round(W.settings.step / 3600 * 100) / 100 >= 1 ? Math.round(W.settings.step / 3600) + ":00" : "0:" + String(Math.round(W.settings.step / 60)).padStart(2, "0")}`);
+    L.push("", "[OPTIONS]", `Units	${M ? "LPS" : "GPM"}`, "Headloss	H-W", M ? "Pattern	1" : "Pattern	1", "", "[COORDINATES]", ";Node  X  Y");
+    for (const n of W.nodes) L.push(`${n.id}	${f(n.x)}	${f(n.y)}`);
+    L.push("", "[END]", "");
+    return L.join("\n");
+  }
+  function readInp(text, units) {
+    var _a;
+    const notes = [];
+    const src = String(text || "");
+    if (src.length > 8 * 1024 * 1024) return { water: null, notes: ["too-big"] };
+    const sec = {};
+    let cur = null;
+    for (const raw of src.split(/\r?\n/)) {
+      const line2 = raw.replace(/;.*$/, "").trim();
+      if (!line2) continue;
+      const m = line2.match(/^\[(\w+)\]/);
+      if (m) {
+        cur = m[1].toUpperCase();
+        sec[cur] = sec[cur] || [];
+        continue;
+      }
+      if (cur) sec[cur].push(line2.split(/\s+/));
+    }
+    let fileUnits = "GPM";
+    for (const r of sec.OPTIONS || []) if (/^units$/i.test(r[0])) fileUnits = String(r[1] || "").toUpperCase();
+    for (const r of sec.OPTIONS || []) if (/^headloss$/i.test(r[0]) && !/^H-W$/i.test(r[1] || "")) notes.push("headloss:" + r[1]);
+    const isSi = fileUnits === "LPS";
+    if (!isSi && fileUnits !== "GPM") {
+      notes.push("units:" + fileUnits);
+      return { water: null, notes };
+    }
+    const u4 = isSi ? "m" : "ft";
+    const W = emptyWater(u4);
+    const xy4 = /* @__PURE__ */ new Map();
+    for (const r of sec.COORDINATES || []) xy4.set(r[0], [num3(r[1], 0), num3(r[2], 0)]);
+    const place2 = (id) => xy4.get(id) || [0, 0];
+    for (const r of sec.JUNCTIONS || []) W.nodes.push({ id: r[0], name: "", x: place2(r[0])[0], y: place2(r[0])[1], z: num3(r[1], 0), demand: num3(r[2], 0), kind: "junction" });
+    for (const r of sec.RESERVOIRS || []) W.nodes.push({ id: r[0], name: "", x: place2(r[0])[0], y: place2(r[0])[1], z: num3(r[1], 0), demand: 0, kind: "reservoir", head: num3(r[1], 0) });
+    for (const r of sec.TANKS || []) W.nodes.push({ id: r[0], name: "", x: place2(r[0])[0], y: place2(r[0])[1], z: num3(r[1], 0), demand: 0, kind: "tank", level: num3(r[2], 0), minLevel: num3(r[3], 0), maxLevel: num3(r[4], 1), diameter: num3(r[5], 10) });
+    for (const r of sec.PIPES || []) {
+      const st = String(r[7] || "Open").toUpperCase();
+      W.pipes.push({ id: r[0], name: "", a: r[1], b: r[2], kind: "pipe", length: num3(r[3]), d: num3(r[4]), c: num3(r[5]), minor: num3(r[6], 0), status: st === "CLOSED" ? "closed" : "open", check: st === "CV" });
+    }
+    const curves = /* @__PURE__ */ new Map();
+    for (const r of sec.CURVES || []) {
+      const c = curves.get(r[0]) || [];
+      c.push([num3(r[1], 0), num3(r[2], 0)]);
+      curves.set(r[0], c);
+    }
+    for (const r of sec.PUMPS || []) {
+      const i = r.findIndex((x) => /^head$/i.test(x));
+      if (i < 0) {
+        notes.push("pump-power:" + r[0]);
+        continue;
+      }
+      W.pipes.push({ id: r[0], name: "", a: r[1], b: r[2], kind: "pump", curve: curves.get(r[i + 1]) || [], status: "open", pattern: [] });
+    }
+    for (const r of sec.VALVES || []) {
+      if (String(r[4]).toUpperCase() !== "PRV") {
+        notes.push("valve:" + r[4]);
+        continue;
+      }
+      W.pipes.push({ id: r[0], name: "", a: r[1], b: r[2], kind: "prv", d: num3(r[3]), setting: num3(r[5], 0), minor: num3(r[6], 0), status: "open" });
+    }
+    const pat = [];
+    for (const r of sec.PATTERNS || []) pat.push(...r.slice(1).map((v2) => num3(v2, 1)));
+    if (pat.length) W.settings.pattern = pat;
+    let patStep = 0;
+    for (const r of sec.TIMES || []) {
+      const k = r[0].toLowerCase();
+      const hh = (s) => {
+        const m = String(s || "").match(/^(\d+):?(\d+)?/);
+        return m ? Number(m[1]) + Number(m[2] || 0) / 60 : null;
+      };
+      if (k === "duration") W.settings.duration = hh(r[1]) || W.settings.duration;
+      if (k === "hydraulic" && /timestep/i.test(r[1] || "")) {
+        const h = hh(r[2]);
+        if (h) W.settings.step = Math.round(h * 3600);
+      }
+      if (k === "pattern" && /timestep/i.test(r[1] || "")) {
+        const h = hh(r[2]);
+        if (h) patStep = Math.round(h * 3600);
+      }
+    }
+    if (patStep && ((_a = W.settings.pattern) == null ? void 0 : _a.length) && patStep !== W.settings.step && patStep % W.settings.step === 0) {
+      const n = patStep / W.settings.step;
+      W.settings.pattern = W.settings.pattern.flatMap((v2) => Array(n).fill(v2));
+    }
+    return { water: cleanWater(W, u4), notes, units: u4 };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/rain.js
+  var FT2 = 0.3048;
+  function demFromSurface(surface, { cell, units = "ft", bounds = null, maxCells = 4e6, mask = null } = {}) {
+    if (!surface) return null;
+    const b = bounds || surface.stats().bounds;
+    const W = b.maxX - b.minX, H = b.maxY - b.minY;
+    if (!(W > 0 && H > 0)) return null;
+    let c = cell > 0 ? cell : Math.sqrt(W * H / 4e4);
+    while (W / c * (H / c) > maxCells) c *= 1.25;
+    const unit3 = units === "m" ? 1 : 1 / FT2, f = units === "m" ? 1 : FT2;
+    const nx = Math.max(1, Math.round(W / c)), ny = Math.max(1, Math.round(H / c));
+    c = Math.max(W / nx, H / ny);
+    const z = new Float64Array(nx * ny);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const x = b.minX + (i + 0.5) * c, y = b.minY + (j + 0.5) * c;
+      const v2 = surface.elevationAt(x, y);
+      z[j * nx + i] = v2 === null || v2 === void 0 ? NaN : v2 * f;
+    }
+    const dem = { nx, ny, cell: c, cellM: c * f, unit: unit3, x0: b.minX, y0: b.minY, z, block: new Uint8Array(nx * ny), n: null, loss: null };
+    if (mask) {
+      for (let k = 0; k < z.length; k++) if (!mask(dem.x0 + (k % nx + 0.5) * c, dem.y0 + (Math.floor(k / nx) + 0.5) * c)) z[k] = NaN;
+    }
+    return dem;
+  }
+  var Heap2 = class {
+    constructor() {
+      this.k = [];
+      this.v = [];
+    }
+    get size() {
+      return this.k.length;
+    }
+    push(key, val) {
+      const K2 = this.k, V = this.v;
+      let i = K2.length;
+      K2.push(key);
+      V.push(val);
+      while (i > 0) {
+        const p = i - 1 >> 1;
+        if (K2[p] <= key) break;
+        K2[i] = K2[p];
+        V[i] = V[p];
+        i = p;
+      }
+      K2[i] = key;
+      V[i] = val;
+    }
+    pop() {
+      const K2 = this.k, V = this.v, rv = V[0], lk = K2.pop(), lv = V.pop(), n = K2.length;
+      if (n) {
+        let i = 0;
+        for (; ; ) {
+          let c = 2 * i + 1;
+          if (c >= n) break;
+          if (c + 1 < n && K2[c + 1] < K2[c]) c++;
+          if (K2[c] >= lk) break;
+          K2[i] = K2[c];
+          V[i] = V[c];
+          i = c;
+        }
+        K2[i] = lk;
+        V[i] = lv;
+      }
+      return rv;
+    }
+  };
+  function findDepressions(dem, { minDepth = 5e-3 } = {}) {
+    const { nx, ny, z, block } = dem, N = nx * ny;
+    const F = new Float64Array(N).fill(Infinity), done = new Uint8Array(N), heap = new Heap2();
+    const usable = (k) => !Number.isNaN(z[k]) && !block[k];
+    const nb = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i;
+      if (!usable(k)) continue;
+      let edge = i === 0 || j === 0 || i === nx - 1 || j === ny - 1;
+      if (!edge) {
+        for (const [di, dj] of nb) if (Number.isNaN(z[k + dj * nx + di])) {
+          edge = true;
+          break;
+        }
+      }
+      if (edge) {
+        F[k] = z[k];
+        done[k] = 1;
+        heap.push(z[k], k);
+      }
+    }
+    while (heap.size) {
+      const k = heap.pop(), i = k % nx, j = (k - i) / nx;
+      for (const [di, dj] of nb) {
+        const a = i + di, b = j + dj;
+        if (a < 0 || b < 0 || a >= nx || b >= ny) continue;
+        const m = b * nx + a;
+        if (done[m] || !usable(m)) continue;
+        done[m] = 1;
+        F[m] = Math.max(z[m], F[k]);
+        heap.push(F[m], m);
+      }
+    }
+    const label = new Int32Array(N).fill(-1), ponds = [];
+    const stack = [];
+    for (let k = 0; k < N; k++) {
+      if (label[k] >= 0 || !done[k] || F[k] - z[k] <= minDepth) continue;
+      const id = ponds.length, p = { id, cells: 0, area: 0, volume: 0, maxDepth: 0, sill: -Infinity, x: 0, y: 0, low: z[k] };
+      stack.push(k);
+      label[k] = id;
+      while (stack.length) {
+        const q = stack.pop(), i = q % nx, j = (q - i) / nx, d = F[q] - z[q];
+        p.cells++;
+        p.volume += d;
+        if (d > p.maxDepth) p.maxDepth = d;
+        if (F[q] > p.sill) p.sill = F[q];
+        if (z[q] < p.low) {
+          p.low = z[q];
+          p.x = dem.x0 + (i + 0.5) * dem.cell;
+          p.y = dem.y0 + (j + 0.5) * dem.cell;
+        }
+        for (const [di, dj] of nb) {
+          const a = i + di, b = j + dj;
+          if (a < 0 || b < 0 || a >= nx || b >= ny) continue;
+          const m = b * nx + a;
+          if (label[m] >= 0 || !done[m] || F[m] - z[m] <= minDepth) continue;
+          label[m] = id;
+          stack.push(m);
+        }
+      }
+      p.area = p.cells * dem.cellM * dem.cellM;
+      p.volume *= dem.cellM * dem.cellM;
+      ponds.push(p);
+    }
+    return { filled: F, label, ponds };
+  }
+  function alternatingBlock(idf2, duration, step = 5) {
+    const n = Math.max(1, Math.round(duration / step)), depths = [];
+    let prev2 = 0;
+    for (let k = 1; k <= n; k++) {
+      const d = idf2(k * step) * k * step / 60;
+      depths.push(d - prev2);
+      prev2 = d;
+    }
+    const out = new Array(n);
+    let lo = Math.floor((n - 1) / 2), hi = lo + 1, right = true;
+    out[lo] = depths[0];
+    lo--;
+    for (let k = 1; k < n; k++) {
+      if (right && hi < n) out[hi++] = depths[k];
+      else if (lo >= 0) out[lo--] = depths[k];
+      else out[hi++] = depths[k];
+      right = !right;
+    }
+    return out.map((d, k) => ({ t: k * step, i: d * 60 / step }));
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/detention.js
+  var G4 = 9.80665;
+  function runoffDepth(P, cn) {
+    if (!(cn > 0 && cn <= 100)) return 0;
+    const S = 25400 / cn - 254, Ia = 0.2 * S;
+    return P > Ia ? __pow(P - Ia, 2) / (P + 0.8 * S) : 0;
+  }
+  var rainAt = (rain, t2) => {
+    if (typeof rain === "number") return rain;
+    let v2 = 0;
+    for (const r of rain || []) {
+      if (r.t <= t2 + 1e-9) v2 = r.i;
+      else break;
+    }
+    return v2;
+  };
+  function scsHydrograph({ area: area2, cn, tc, rain, duration, dt = 5, tail = null } = {}) {
+    const n = Math.max(1, Math.round(duration / dt)), incr = [];
+    let cumP = 0, cumQ = 0;
+    for (let k = 0; k < n; k++) {
+      cumP += rainAt(rain, k * dt) * dt / 60;
+      const q2 = runoffDepth(cumP, cn);
+      incr.push(q2 - cumQ);
+      cumQ = q2;
+    }
+    const tpH = (dt / 2 + 0.6 * tc) / 60, qp = 0.208 * (area2 / 1e6) / tpH, tpMin = tpH * 60, base = 2.67 * tpMin;
+    const total = duration + base + (tail != null ? tail : 0), m = Math.ceil(total / dt) + 1;
+    const uh = (t2) => t2 <= 0 || t2 >= base ? 0 : t2 < tpMin ? qp * t2 / tpMin : qp * (base - t2) / (base - tpMin);
+    const q = new Array(m).fill(0);
+    for (let i = 0; i < m; i++) {
+      let s = 0;
+      for (let k = 0; k < n; k++) if (incr[k] > 0) s += incr[k] * uh((i - k) * dt - 0);
+      q[i] = s;
+    }
+    let vol = 0, peak = 0, tp = 0;
+    for (let i = 0; i < m; i++) {
+      vol += q[i] * dt * 60;
+      if (q[i] > peak) {
+        peak = q[i];
+        tp = i * dt;
+      }
+    }
+    return { dt, q, volume: vol, depth: cumQ, peak, tPeak: tp };
+  }
+  function rationalHydrograph({ c, area: area2, intensity, tc, duration, dt = 5 } = {}) {
+    const qp = c * intensity * (area2 / 1e4) / 360, D3 = Math.max(duration, tc), total = D3 + tc, m = Math.ceil(total / dt) + 1, q = [];
+    for (let i = 0; i < m; i++) {
+      const t2 = i * dt;
+      q.push(t2 <= tc ? qp * t2 / tc : t2 <= D3 ? qp : t2 < D3 + tc ? qp * (D3 + tc - t2) / tc : 0);
+    }
+    let vol = 0;
+    for (const v2 of q) vol += v2 * dt * 60;
+    return { dt, q, volume: vol, depth: vol / area2 * 1e3, peak: qp, tPeak: tc };
+  }
+  function stageStorage(def) {
+    if (def.kind === "slopes") {
+      const out2 = [], { bottom, area0, perimeter0, side, top, step } = def, m = side || 0;
+      const n = Math.max(1, Math.ceil((top - bottom) / (step || (top - bottom) / 20) - 1e-9));
+      for (let k = 0; k <= n; k++) {
+        const h = Math.min(top - bottom, k * (top - bottom) / n);
+        out2.push({ z: bottom + h, area: area0 + perimeter0 * m * h + Math.PI * m * m * h * h, storage: area0 * h + perimeter0 * m * h * h / 2 + Math.PI * m * m * __pow(h, 3) / 3 });
+      }
+      return out2;
+    }
+    const rows = [...def.rows || []].sort((a, b) => a.z - b.z), out = [];
+    let s = 0;
+    for (let k = 0; k < rows.length; k++) {
+      if (k) {
+        const a1 = rows[k - 1].area, a2 = rows[k].area, h = rows[k].z - rows[k - 1].z;
+        s += h / 3 * (a1 + a2 + Math.sqrt(a1 * a2));
+      }
+      out.push({ z: rows[k].z, area: rows[k].area, storage: s });
+    }
+    return out;
+  }
+  function deviceFlow(d, z) {
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o;
+    switch (d.kind) {
+      case "orifice":
+      case "pipe": {
+        const D3 = (_a = d.diameter) != null ? _a : Math.sqrt(4 * d.area / Math.PI), A = (_b = d.area) != null ? _b : Math.PI * D3 * D3 / 4, head = z - d.invert, cd2 = (_c = d.cd) != null ? _c : 0.6;
+        if (head <= 0) return 0;
+        const full = cd2 * A * Math.sqrt(2 * G4 * (D3 / 2));
+        return head < D3 ? full * __pow(head / D3, 1.5) : cd2 * A * Math.sqrt(2 * G4 * (head - D3 / 2));
+      }
+      case "weir":
+      case "spillway": {
+        const H = z - d.crest;
+        if (H <= 0) return 0;
+        const broad = d.kind === "spillway" || d.broad, cw = (_d = d.cw) != null ? _d : broad ? 1.66 : 1.84;
+        return cw * (broad ? d.length : Math.max(0, d.length - 0.2 * ((_e = d.contractions) != null ? _e : 2) * H)) * __pow(H, 1.5);
+      }
+      case "vnotch": {
+        const H = z - d.invert;
+        if (H <= 0) return 0;
+        return 8 / 15 * ((_f = d.cd) != null ? _f : 0.58) * Math.sqrt(2 * G4) * Math.tan(((_g = d.angle) != null ? _g : 90) * Math.PI / 360) * __pow(H, 2.5);
+      }
+      case "riser": {
+        const H = z - d.crest;
+        if (H <= 0) return 0;
+        const per = (_i = d.perimeter) != null ? _i : Math.PI * ((_h = d.diameter) != null ? _h : 1), qw = ((_j = d.cw) != null ? _j : 1.66) * per * __pow(H, 1.5);
+        const A = (_m = d.barrelArea) != null ? _m : Math.PI * __pow((_l = (_k = d.barrel) != null ? _k : d.diameter) != null ? _l : 0.5, 2) / 4, qo = ((_n = d.cd) != null ? _n : 0.6) * A * Math.sqrt(2 * G4 * Math.max(1e-9, z - ((_o = d.barrelInvert) != null ? _o : d.crest - 1)));
+        return Math.min(qw, qo);
+      }
+      default:
+        return 0;
+    }
+  }
+  var outletFlow = (devices, z) => (devices || []).reduce((s, d) => s + Math.max(0, deviceFlow(d, z)), 0);
+  function interp(xs, ys, x) {
+    const n = xs.length;
+    if (x <= xs[0]) return ys[0];
+    if (x >= xs[n - 1]) return ys[n - 1] + (x - xs[n - 1]) * (ys[n - 1] - ys[n - 2]) / (xs[n - 1] - xs[n - 2] || 1);
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) {
+      const m = lo + hi >> 1;
+      if (xs[m] <= x) lo = m;
+      else hi = m;
+    }
+    return ys[lo] + (ys[hi] - ys[lo]) * (x - xs[lo]) / (xs[hi] - xs[lo] || 1);
+  }
+  function routeTable(inflow, dt, { s, o, s0 = 0 } = {}) {
+    const T = dt * 60, ind = s.map((v2, k) => 2 * v2 / T + o[k]);
+    const outS = [s0], outO = [interp(s, o, s0)];
+    let ind1 = 2 * s0 / T - outO[0];
+    for (let i = 1; i < inflow.length; i++) {
+      const rhs = inflow[i - 1] + inflow[i] + ind1;
+      const O2 = Math.max(0, interp(ind, o, rhs)), S2 = Math.max(0, (rhs - O2) * T / 2);
+      outS.push(S2);
+      outO.push(O2);
+      ind1 = rhs - 2 * O2;
+    }
+    return { storage: outS, q: outO };
+  }
+  function routePond(inflow, dt, storage, devices, { z0 = null, tailEmpty = 1e-4 } = {}) {
+    const zs = storage.map((r2) => r2.z), S = storage.map((r2) => r2.storage), O = zs.map((z2) => outletFlow(devices, z2));
+    const zStart = z0 != null ? z0 : zs[0], s0 = interp(zs, S, zStart);
+    const r = routeTable(inflow, dt, { s: S, o: O, s0 });
+    const z = r.storage.map((v2) => interp(S, zs, v2));
+    let peakOut = 0, tPeak = 0, peakIn = 0, zMax = -Infinity, sMax = 0;
+    for (let i = 0; i < r.q.length; i++) {
+      if (r.q[i] > peakOut) {
+        peakOut = r.q[i];
+        tPeak = i * dt;
+      }
+      if (inflow[i] > peakIn) peakIn = inflow[i];
+      if (z[i] > zMax) zMax = z[i];
+      if (r.storage[i] > sMax) sMax = r.storage[i];
+    }
+    let drawdown = null;
+    const iMax = r.storage.indexOf(sMax);
+    for (let i = iMax; i < r.storage.length; i++) if (r.storage[i] <= s0 + Math.max(1e-6, sMax * 1e-3)) {
+      drawdown = (i - iMax) * dt;
+      break;
+    }
+    return {
+      dt,
+      z,
+      q: r.q,
+      storage: r.storage,
+      peakOut,
+      peakIn,
+      tPeak,
+      zMax,
+      sMax,
+      attenuation: peakIn > 0 ? 1 - peakOut / peakIn : 0,
+      drawdown,
+      s0,
+      volumeIn: inflow.reduce((a, v2, i) => a + (i ? (inflow[i - 1] + v2) / 2 * dt * 60 : 0), 0),
+      volumeOut: r.q.reduce((a, v2, i) => a + (i ? (r.q[i - 1] + v2) / 2 * dt * 60 : 0), 0)
+    };
+  }
+  function sizeOrifice(inflow, dt, storage, { target, z0 = null, base = null, cd: cd2 = 0.6, lo = 0.02, hi = 2, devices = [] } = {}) {
+    const inv = base != null ? base : storage[0].z, run = (dia) => routePond(inflow, dt, storage, [...devices, { kind: "orifice", invert: inv, diameter: dia, cd: cd2 }], { z0 });
+    if (run(lo).peakOut > target) return __spreadProps(__spreadValues({ diameter: lo }, pick(run(lo))), { met: false, reason: "too-small" });
+    if (run(hi).peakOut < target) return __spreadProps(__spreadValues({ diameter: hi }, pick(run(hi))), { met: true, reason: "larger-ok" });
+    let a = lo, b = hi;
+    for (let k = 0; k < 50; k++) {
+      const m = (a + b) / 2;
+      if (run(m).peakOut > target) b = m;
+      else a = m;
+    }
+    return __spreadProps(__spreadValues({ diameter: a }, pick(run(a))), { met: true });
+    function pick(r) {
+      return { peakOut: r.peakOut, zMax: r.zMax, sMax: r.sMax };
+    }
+  }
+  function checkPond(res, { top = null, target = null, drawdownMax = 72 * 60, minAttenuation = 0.05 } = {}) {
+    const out = [];
+    if (top !== null && res.zMax > top + 1e-9) out.push({ code: "overtop", zMax: res.zMax, top, by: res.zMax - top });
+    if (target !== null && res.peakOut > target * 1.0001) out.push({ code: "over-target", peakOut: res.peakOut, target });
+    if (res.peakIn > 0 && res.attenuation < minAttenuation) out.push({ code: "no-attenuation", attenuation: res.attenuation });
+    if (res.drawdown === null) out.push({ code: "draindown", drawdown: null, max: drawdownMax });
+    else if (res.drawdown > drawdownMax) out.push({ code: "draindown", drawdown: res.drawdown, max: drawdownMax });
+    if (res.sMax <= 1e-9) out.push({ code: "dry" });
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/terrain-section.js
+  var EPS2 = 1e-12;
+  function lineLength(line2) {
+    let L = 0;
+    for (let i = 1; i < ((line2 == null ? void 0 : line2.length) || 0); i++) L += Math.hypot(line2[i].x - line2[i - 1].x, line2[i].y - line2[i - 1].y);
+    return L;
+  }
+  function pointAt(line2, d) {
+    let acc = 0;
+    for (let i = 1; i < line2.length; i++) {
+      const p2 = line2[i - 1], q = line2[i], l = Math.hypot(q.x - p2.x, q.y - p2.y);
+      if (l <= 0) continue;
+      if (d <= acc + l || i === line2.length - 1) {
+        const u4 = Math.max(0, Math.min(1, (d - acc) / l));
+        return { x: p2.x + (q.x - p2.x) * u4, y: p2.y + (q.y - p2.y) * u4, dir: Math.atan2(q.y - p2.y, q.x - p2.x) };
+      }
+      acc += l;
+    }
+    const p = line2[0];
+    return { x: p.x, y: p.y, dir: 0 };
+  }
+  function locateOn(line2, p) {
+    let best = null, acc = 0;
+    for (let i = 1; i < line2.length; i++) {
+      const a = line2[i - 1], b = line2[i], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy, l = Math.sqrt(l2);
+      if (l2 <= 0) continue;
+      const u4 = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+      const x = a.x + dx * u4, y = a.y + dy * u4, dist3 = Math.hypot(p.x - x, p.y - y);
+      if (!best || dist3 < best.dist - 1e-12) {
+        const cross2 = dx * (p.y - a.y) - dy * (p.x - a.x);
+        best = { d: acc + u4 * l, off: cross2 > 0 ? -dist3 : dist3, x, y, dir: Math.atan2(dy, dx), dist: dist3 };
+      }
+      acc += l;
+    }
+    if (!best) return null;
+    delete best.dist;
+    return best;
+  }
+  function segCross4(px, py, rx, ry, qx, qy, sx, sy) {
+    const den = rx * sy - ry * sx;
+    if (Math.abs(den) < 1e-15) return null;
+    const t2 = ((qx - px) * sy - (qy - py) * sx) / den, u4 = ((qx - px) * ry - (qy - py) * rx) / den;
+    return t2 >= -EPS2 && t2 <= 1 + EPS2 && u4 >= -EPS2 && u4 <= 1 + EPS2 ? [Math.max(0, Math.min(1, t2)), Math.max(0, Math.min(1, u4))] : null;
+  }
+  function crossing(a, b) {
+    let accA = 0;
+    for (let i = 1; i < a.length; i++) {
+      const p = a[i - 1], q = a[i], la = Math.hypot(q.x - p.x, q.y - p.y);
+      let accB = 0, hit = null;
+      for (let j = 1; j < b.length; j++) {
+        const r = b[j - 1], s = b[j], lb = Math.hypot(s.x - r.x, s.y - r.y);
+        const c = segCross4(p.x, p.y, q.x - p.x, q.y - p.y, r.x, r.y, s.x - r.x, s.y - r.y);
+        if (c && (!hit || c[0] < hit.t)) hit = { t: c[0], da: accA + c[0] * la, db: accB + c[1] * lb, x: p.x + (q.x - p.x) * c[0], y: p.y + (q.y - p.y) * c[0] };
+        accB += lb;
+      }
+      if (hit) {
+        delete hit.t;
+        return hit;
+      }
+      accA += la;
+    }
+    return null;
+  }
+  function squareAcross(line2, d, left, right) {
+    const p = pointAt(line2, d);
+    const rx = Math.sin(p.dir), ry = -Math.cos(p.dir);
+    return [{ x: p.x - rx * left, y: p.y - ry * left }, { x: p.x + rx * right, y: p.y + ry * right }];
+  }
+  function segHitsBox2(ax, ay, bx, by, x0, y0, x1, y1) {
+    let t0 = 0, t1 = 1;
+    const dx = bx - ax, dy = by - ay;
+    for (const [p, q] of [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]]) {
+      if (p === 0) {
+        if (q < 0) return false;
+        continue;
+      }
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+    return true;
+  }
+  function edgeParams(surface, ax, ay, bx, by) {
+    const { X, Y, tris } = surface, out = [];
+    const g = surface.grid();
+    const clampI2 = (v2, n) => Math.max(0, Math.min(n - 1, Math.floor(v2)));
+    const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
+    if (x1 < g.b.minX || x0 > g.b.maxX || y1 < g.b.minY || y0 > g.b.maxY) return out;
+    const i0 = clampI2((x0 - g.b.minX) / g.cw, g.nx), i1 = clampI2((x1 - g.b.minX) / g.cw, g.nx);
+    const j0 = clampI2((y0 - g.b.minY) / g.ch, g.ny), j1 = clampI2((y1 - g.b.minY) / g.ch, g.ny);
+    const dx = bx - ax, dy = by - ay, seen = /* @__PURE__ */ new Set();
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const cx0 = g.b.minX + i * g.cw, cy0 = g.b.minY + j * g.ch;
+      if (!segHitsBox2(ax, ay, bx, by, cx0, cy0, cx0 + g.cw, cy0 + g.ch)) continue;
+      const k = j * g.nx + i;
+      for (let s = g.start[k]; s < g.start[k + 1]; s++) {
+        const tri = g.items[s];
+        if (seen.has(tri)) continue;
+        seen.add(tri);
+        for (let e = 0; e < 3; e++) {
+          const p = tris[3 * tri + e], q = tris[3 * tri + (e + 1) % 3];
+          const c = segCross4(ax, ay, dx, dy, X[p], Y[p], X[q] - X[p], Y[q] - Y[p]);
+          if (c) out.push(c[0]);
+        }
+      }
+    }
+    return out;
+  }
+  function cutSection(surface, line2, { origin = 0 } = {}) {
+    const length = lineLength(line2);
+    const res = { length, origin, runs: [], breaks: 0 };
+    if (!surface || !Array.isArray(line2) || line2.length < 2 || !(length > 0)) return res;
+    const { ox, oy } = surface;
+    const cand = [];
+    let acc = 0;
+    for (let i = 1; i < line2.length; i++) {
+      const a = line2[i - 1], b = line2[i], l = Math.hypot(b.x - a.x, b.y - a.y);
+      if (!(l > 0)) continue;
+      cand.push({ d: acc, x: a.x, y: a.y, k: i === 1 ? "end" : "vertex" });
+      for (const t2 of edgeParams(surface, a.x - ox, a.y - oy, b.x - ox, b.y - oy)) {
+        if (t2 <= EPS2 || t2 >= 1 - EPS2) continue;
+        cand.push({ d: acc + t2 * l, x: a.x + (b.x - a.x) * t2, y: a.y + (b.y - a.y) * t2, k: "edge" });
+      }
+      acc += l;
+    }
+    const last = line2[line2.length - 1];
+    cand.push({ d: length, x: last.x, y: last.y, k: "end" });
+    cand.sort((u4, v2) => u4.d - v2.d);
+    const tol = Math.max(1e-9 * length, 1e-12);
+    let run = null, prev2 = -Infinity;
+    for (const c of cand) {
+      if (c.d - prev2 < tol) {
+        const r = run == null ? void 0 : run[run.length - 1];
+        if (r && c.k !== "edge") r.k = r.k === "end" || c.k === "end" ? "end" : "vertex";
+        continue;
+      }
+      prev2 = c.d;
+      const z = surface.elevationAt(c.x, c.y, 1e-7);
+      if (z === null) {
+        run = null;
+        continue;
+      }
+      if (!run) res.runs.push(run = []);
+      run.push({ d: c.d, o: c.d - origin, x: c.x, y: c.y, z, k: c.k });
+      if (c.k === "edge") res.breaks++;
+    }
+    res.runs = res.runs.filter((r) => r.length >= 2);
+    return res;
+  }
+  function lowest(runs) {
+    let best = null;
+    for (const r of runs) for (const p of r) if (!best || p.z < best.z) best = { o: p.o, z: p.z };
+    return best;
+  }
+  function flatten(runs) {
+    const out = [];
+    for (const r of runs) for (const p of r) out.push({ o: p.o, z: p.z });
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/river.js
+  var UNIT_CONST = { m: { k: 1, g: 9.80665 }, ft: { k: 1.486, g: 32.174 } };
+  var MAX_SECTIONS2 = 500;
+  var MAX_POINTS = 1e3;
+  var MAX_PROFILES = 20;
+  var MAX_CHANGES = 100;
+  var BOUNDARY_TYPES = ["normal", "ws", "critical"];
+  function RIVER_DEFAULTS(units = "m") {
+    return units === "ft" ? { spacing: 200, left: 300, right: 300, bank: 30, n: 0.035, nOver: 0.08, cc: 0.1, ce: 0.3 } : { spacing: 50, left: 100, right: 100, bank: 10, n: 0.035, nOver: 0.08, cc: 0.1, ce: 0.3 };
+  }
+  var num4 = (v2) => typeof v2 === "number" && Number.isFinite(v2) ? v2 : null;
+  var big = (v2) => num4(v2) !== null && Math.abs(v2) < 1e9;
+  var xy3 = (p) => p && big(p.x) && big(p.y) ? { x: p.x, y: p.y } : null;
+  var line = (a, max = 1e3) => Array.isArray(a) ? a.slice(0, max).map(xy3).filter(Boolean) : [];
+  function cleanBoundary(b) {
+    if (!b || !BOUNDARY_TYPES.includes(b.type)) return null;
+    if (b.type === "normal") return num4(b.slope) > 0 && b.slope < 1 ? { type: "normal", slope: b.slope } : null;
+    if (b.type === "ws") return big(b.wse) ? { type: "ws", wse: b.wse } : null;
+    return { type: "critical" };
+  }
+  function cleanSection(s, i, units) {
+    if (!s || typeof s !== "object" || !big(s.rs)) return null;
+    const d = RIVER_DEFAULTS(units);
+    const pts = (Array.isArray(s.pts) ? s.pts : []).slice(0, MAX_POINTS).filter((p) => p && big(p.o) && big(p.z)).map((p) => ({ o: p.o, z: p.z }));
+    for (let k = 1; k < pts.length; k++) if (pts[k].o < pts[k - 1].o) return null;
+    if (pts.length < 2) return null;
+    const lo = pts[0].o, hi = pts[pts.length - 1].o;
+    let banks = Array.isArray(s.banks) && big(s.banks[0]) && big(s.banks[1]) ? [s.banks[0], s.banks[1]] : [lo, hi];
+    banks = [Math.max(lo, Math.min(hi, banks[0])), Math.max(lo, Math.min(hi, banks[1]))];
+    if (banks[1] <= banks[0]) banks = [lo, hi];
+    const n = (Array.isArray(s.n) ? s.n : []).slice(0, 50).filter((z) => z && big(z.o) && num4(z.n) > 0 && z.n < 1).map((z) => ({ o: z.o, n: z.n })).sort((a, b) => a.o - b.o);
+    const reach = s.reach && typeof s.reach === "object" ? s.reach : {};
+    const len2 = (v2) => num4(v2) !== null && v2 >= 0 && v2 < 1e7 ? v2 : null;
+    return {
+      id: typeof s.id === "string" && s.id ? s.id.slice(0, 40) : "xs" + (i + 1),
+      rs: s.rs,
+      name: typeof s.name === "string" ? s.name.slice(0, 80) : "",
+      line: line(s.line, 50),
+      lineAt0: big(s.lineAt0) ? s.lineAt0 : null,
+      pts,
+      banks,
+      n: n.length ? n : [{ o: lo, n: d.nOver }, { o: banks[0], n: d.n }, { o: banks[1], n: d.nOver }],
+      reach: { lob: len2(reach.lob), ch: len2(reach.ch), rob: len2(reach.rob) },
+      cc: num4(s.cc) !== null && s.cc >= 0 && s.cc <= 1 ? s.cc : d.cc,
+      ce: num4(s.ce) !== null && s.ce >= 0 && s.ce <= 1 ? s.ce : d.ce,
+      alpha: num4(s.alpha) !== null && s.alpha >= 1 && s.alpha <= 5 ? s.alpha : null,
+      gaps: s.gaps === true,
+      ineff: cleanIneff(s.ineff, lo, hi),
+      levees: cleanLevees(s.levees, lo, hi)
+    };
+  }
+  function cleanIneff(a, lo, hi) {
+    return (Array.isArray(a) ? a : []).slice(0, 20).filter((r) => r && big(r.o0) && big(r.o1)).map((r) => ({ o0: Math.max(lo, Math.min(r.o0, r.o1)), o1: Math.min(hi, Math.max(r.o0, r.o1)), trigger: big(r.trigger) ? r.trigger : null })).filter((r) => r.o1 > r.o0);
+  }
+  function cleanLevees(l, lo, hi) {
+    const one = (v2) => v2 && big(v2.o) && big(v2.z) && v2.o >= lo && v2.o <= hi ? { o: v2.o, z: v2.z } : null;
+    const left = one(l == null ? void 0 : l.left), right = one(l == null ? void 0 : l.right);
+    return left || right ? { left, right } : null;
+  }
+  function ineffectiveOf(sec) {
+    var _a, _b;
+    const lo = sec.pts[0].o, hi = sec.pts[sec.pts.length - 1].o, out = (sec.ineff || []).map((r) => __spreadValues({}, r));
+    if ((_a = sec.levees) == null ? void 0 : _a.left) out.push({ o0: lo, o1: sec.levees.left.o, trigger: sec.levees.left.z });
+    if ((_b = sec.levees) == null ? void 0 : _b.right) out.push({ o0: sec.levees.right.o, o1: hi, trigger: sec.levees.right.z });
+    return out.filter((r) => r.o1 > r.o0);
+  }
+  function cleanRiver(o) {
+    if (!o || typeof o !== "object") return null;
+    const units = o.units === "ft" ? "ft" : "m";
+    const seen = /* @__PURE__ */ new Set();
+    const sections = (Array.isArray(o.sections) ? o.sections : []).slice(0, MAX_SECTIONS2).map((s, i) => cleanSection(s, i, units)).filter((s) => {
+      if (!s) return false;
+      if (seen.has(s.id)) s.id += "-" + seen.size;
+      seen.add(s.id);
+      return true;
+    });
+    const profiles = (Array.isArray(o.profiles) ? o.profiles : []).slice(0, MAX_PROFILES).filter((p) => p && num4(p.q) > 0 && p.q < 1e8).map((p, i) => ({
+      name: typeof p.name === "string" && p.name ? p.name.slice(0, 40) : "PF " + (i + 1),
+      q: p.q,
+      changes: (Array.isArray(p.changes) ? p.changes : []).slice(0, MAX_CHANGES).filter((c) => c && big(c.rs) && num4(c.q) > 0 && c.q < 1e8).map((c) => ({ rs: c.rs, q: c.q })),
+      down: cleanBoundary(p.down),
+      up: cleanBoundary(p.up)
+    }));
+    const structures = cleanStructures(o.structures, units);
+    return __spreadValues(__spreadValues({
+      format: "cc-river",
+      v: 1,
+      id: typeof o.id === "string" && o.id ? o.id.slice(0, 40) : "r1",
+      name: typeof o.name === "string" ? o.name.slice(0, 80) : "",
+      units,
+      centreline: line(o.centreline, 5e3),
+      sections,
+      profiles,
+      regime: ["sub", "super", "mixed"].includes(o.regime) ? o.regime : "sub",
+      settings: cleanSettings(o.settings, units)
+    }, typeof o.joinsTo === "string" && o.joinsTo && o.joinsTo !== o.id ? { joinsTo: o.joinsTo.slice(0, 40) } : {}), structures.length ? { structures } : {});
+  }
+  var posn = (v2, max = 1e5) => num4(v2) > 0 && v2 < max ? v2 : null;
+  function cleanStructures(a, units = "m") {
+    const out = [], seen = /* @__PURE__ */ new Set(), ft = units === "ft";
+    const cd2 = { ke: 0.5, cdC: 0.6, cw: ft ? 3.1 : 1.7 };
+    for (const s of (Array.isArray(a) ? a : []).slice(0, 50)) {
+      if (!s || typeof s !== "object" || !big(s.rs)) continue;
+      let id = typeof s.id === "string" && s.id ? s.id.slice(0, 40) : "st" + (out.length + 1);
+      if (seen.has(id)) id += "-" + seen.size;
+      seen.add(id);
+      const base = { id, rs: s.rs, name: typeof s.name === "string" ? s.name.slice(0, 80) : "" };
+      if (s.kind === "culvert") {
+        const rise = posn(s.rise, 100), length = posn(s.length, 1e4);
+        if (!rise || !length || !big(s.invUp) || !big(s.invDown)) continue;
+        const shape = s.shape === "circle" ? "circle" : "box";
+        const span = shape === "box" ? posn(s.span, 1e3) : rise;
+        if (!span) continue;
+        out.push(__spreadProps(__spreadValues({}, base), {
+          kind: "culvert",
+          shape,
+          rise,
+          span,
+          barrels: Math.max(1, Math.min(20, s.barrels | 0 || 1)),
+          length,
+          invUp: s.invUp,
+          invDown: s.invDown,
+          n: num4(s.n) > 0 && s.n < 0.2 ? s.n : 0.013,
+          ke: num4(s.ke) >= 0 && s.ke <= 2 ? s.ke : cd2.ke,
+          cd: num4(s.cd) > 0 && s.cd <= 1 ? s.cd : cd2.cdC,
+          cw: posn(s.cw, 10) || cd2.cw,
+          roadCrest: big(s.roadCrest) ? s.roadCrest : null,
+          roadLength: posn(s.roadLength, 1e5) || (ft ? 100 : 30),
+          roadCw: posn(s.roadCw, 10) || cd2.cw
+        }));
+      } else if (s.kind === "bridge") {
+        if (!big(s.abutL) || !big(s.abutR) || !(s.abutR > s.abutL) || !big(s.lowChord) || !big(s.deckTop) || !(s.deckTop >= s.lowChord)) continue;
+        out.push(__spreadProps(__spreadValues({}, base), {
+          kind: "bridge",
+          abutL: s.abutL,
+          abutR: s.abutR,
+          lowChord: s.lowChord,
+          deckTop: s.deckTop,
+          deckWidth: posn(s.deckWidth, 1e4) || (ft ? 30 : 9),
+          piers: (Array.isArray(s.piers) ? s.piers : []).slice(0, 30).filter((p) => p && big(p.o) && posn(p.w, 1e3)).map((p) => ({ o: p.o, w: p.w })),
+          cd: num4(s.cd) > 0 && s.cd <= 1 ? s.cd : 0.8,
+          cw: posn(s.cw, 10) || cd2.cw,
+          cc: num4(s.cc) >= 0 && s.cc <= 1 ? s.cc : 0.3,
+          ce: num4(s.ce) >= 0 && s.ce <= 1 ? s.ce : 0.5,
+          weirLength: posn(s.weirLength, 1e5)
+        }));
+      }
+    }
+    return out;
+  }
+  function cleanSettings(v2, units) {
+    const d = RIVER_DEFAULTS(units), out = {};
+    for (const k of ["spacing", "left", "right", "bank"]) out[k] = v2 && num4(v2[k]) > 0 && v2[k] < 1e5 ? v2[k] : d[k];
+    for (const k of ["n", "nOver"]) out[k] = v2 && num4(v2[k]) > 0 && v2[k] < 1 ? v2[k] : d[k];
+    return out;
+  }
+  function newRiver({ id = "r1", name = "", units = "m", centreline = [] } = {}) {
+    return cleanRiver({ id, name, units, centreline, sections: [], profiles: [] });
+  }
+  function sectionFromLine(surface, centreline, cut, opts = {}) {
+    if (!Array.isArray(cut) || cut.length < 2) return null;
+    const units = opts.units === "ft" ? "ft" : "m", d = __spreadValues(__spreadValues({}, RIVER_DEFAULTS(units)), opts);
+    const L = lineLength(centreline);
+    let ln = cut.map((p) => ({ x: p.x, y: p.y }));
+    let hit = crossing(ln, centreline);
+    if (!hit) return null;
+    const first = locateOn(centreline, ln[0]);
+    if (first && first.off > 0) {
+      ln = ln.reverse();
+      hit = crossing(ln, centreline);
+    }
+    const sec = cutSection(surface, ln, { origin: hit.da });
+    if (!sec.runs.length) return null;
+    const pts = flatten(sec.runs.length > 1 ? [sec.runs.reduce((a, b) => b.length > a.length ? b : a)] : sec.runs);
+    const lo = pts[0].o, hi = pts[pts.length - 1].o, low = lowest([pts]);
+    const banks = [Math.max(lo, low.o - d.bank), Math.min(hi, low.o + d.bank)];
+    return {
+      id: opts.id || "xs",
+      rs: Number((L - hit.db).toFixed(6)),
+      name: "",
+      line: ln,
+      lineAt0: hit.da,
+      pts: pts.map((p) => ({ o: Number(p.o.toFixed(6)), z: p.z })),
+      banks,
+      n: [{ o: lo, n: d.nOver }, { o: banks[0], n: d.n }, { o: banks[1], n: d.nOver }],
+      reach: { lob: null, ch: null, rob: null },
+      cc: d.cc,
+      ce: d.ce,
+      alpha: null,
+      gaps: sec.runs.length > 1
+    };
+  }
+  function sectionsAlong(surface, centreline, opts = {}) {
+    const units = opts.units === "ft" ? "ft" : "m", d = __spreadValues(__spreadValues({}, RIVER_DEFAULTS(units)), opts);
+    const L = lineLength(centreline);
+    if (!(L > 0) || !(d.spacing > 0)) return [];
+    const ds = [];
+    for (let k = 0; k * d.spacing < L - 1e-9 && ds.length < MAX_SECTIONS2 - 1; k++) ds.push(k * d.spacing);
+    ds.push(L);
+    const out = [];
+    for (const at of ds) {
+      const s = sectionFromLine(surface, centreline, squareAcross(centreline, at, d.left, d.right), __spreadProps(__spreadValues({}, d), { id: "xs" + (out.length + 1) }));
+      if (s) {
+        s.rs = Number((L - at).toFixed(6));
+        out.push(s);
+      }
+    }
+    return out;
+  }
+  function ordered(model) {
+    return model.sections.slice().sort((a, b) => a.rs - b.rs);
+  }
+  function overbankMid(sec, side) {
+    var _a;
+    if (!((_a = sec.line) == null ? void 0 : _a.length) || sec.line.length < 2 || sec.lineAt0 === null) return null;
+    const lo = sec.pts[0].o, hi = sec.pts[sec.pts.length - 1].o;
+    const o = side === "lob" ? (lo + sec.banks[0]) / 2 : (sec.banks[1] + hi) / 2;
+    const p = pointAt(sec.line, o + sec.lineAt0);
+    return { x: p.x, y: p.y };
+  }
+  function setReachLengths(model) {
+    const s = ordered(model);
+    for (let i = 0; i < s.length; i++) {
+      const me = s[i], dn = s[i - 1];
+      if (!dn) {
+        me.reach = { lob: 0, ch: 0, rob: 0 };
+        continue;
+      }
+      const ch = me.rs - dn.rs;
+      const side = (k) => {
+        const a = overbankMid(me, k), b = overbankMid(dn, k);
+        return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : ch;
+      };
+      me.reach = { lob: side("lob"), ch, rob: side("rob") };
+    }
+    return model;
+  }
+  function flowAt(profile2, rs) {
+    let q = profile2.q, best = Infinity;
+    for (const c of profile2.changes || []) if (c.rs >= rs - 1e-9 && c.rs < best) {
+      best = c.rs;
+      q = c.q;
+    }
+    return q;
+  }
+  function nZonesFor(sec) {
+    const lo = sec.pts[0].o, hi = sec.pts[sec.pts.length - 1].o;
+    const z = (sec.n || []).slice().sort((a, b) => a.o - b.o);
+    const out = [];
+    for (let i = 0; i < z.length; i++) {
+      const o0 = i === 0 ? lo : Math.max(lo, z[i].o), o1 = i + 1 < z.length ? Math.min(hi, z[i + 1].o) : hi;
+      if (o1 > o0) out.push({ o0, o1, n: z[i].n });
+    }
+    return out.length ? out : [{ o0: lo, o1: hi, n: RIVER_DEFAULTS().n }];
+  }
+  function check(model) {
+    var _a, _b;
+    const out = [];
+    if (!model) return [{ code: "nomodel" }];
+    if (model.sections.length < 2) out.push({ code: "fewsections" });
+    if (!model.profiles.length) out.push({ code: "noprofile" });
+    const rs = /* @__PURE__ */ new Set();
+    for (const s2 of model.sections) {
+      if (rs.has(s2.rs)) out.push({ code: "samers", id: s2.id, rs: s2.rs });
+      rs.add(s2.rs);
+      if (!(s2.banks[1] > s2.banks[0])) out.push({ code: "banks", id: s2.id, rs: s2.rs });
+      const zb = Math.min(...s2.pts.map((p) => p.z));
+      if (!(s2.pts.some((p) => p.o > s2.banks[0] && p.o < s2.banks[1]) || s2.pts.some((p) => p.o >= s2.banks[0] && p.o <= s2.banks[1] && p.z === zb))) out.push({ code: "emptychannel", id: s2.id, rs: s2.rs });
+      if (s2.gaps) out.push({ code: "gaps", id: s2.id, rs: s2.rs });
+      if (((_a = s2.levees) == null ? void 0 : _a.left) && s2.levees.left.o > s2.banks[0] || ((_b = s2.levees) == null ? void 0 : _b.right) && s2.levees.right.o < s2.banks[1]) out.push({ code: "levee", id: s2.id, rs: s2.rs });
+      if ((s2.ineff || []).some((r) => r.o0 < s2.banks[1] && r.o1 > s2.banks[0])) out.push({ code: "ineffchannel", id: s2.id, rs: s2.rs });
+    }
+    const s = ordered(model);
+    for (let i = 1; i < s.length; i++) {
+      const r = s[i].reach;
+      if (!(r.ch > 0) || r.lob === null || r.rob === null) out.push({ code: "reach", id: s[i].id, rs: s[i].rs });
+    }
+    for (const p of model.profiles) {
+      if (model.regime !== "super" && !p.down) out.push({ code: "nodown", profile: p.name });
+      if (model.regime !== "sub" && !p.up) out.push({ code: "noup", profile: p.name });
+    }
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/river-solve.js
+  var TOL = 1e-6;
+  function geometry(sec) {
+    var _a;
+    const zones = nZonesFor(sec);
+    const [bL, bR] = sec.banks;
+    const cuts = /* @__PURE__ */ new Set([bL, bR]);
+    for (const z of zones) {
+      cuts.add(z.o0);
+      cuts.add(z.o1);
+    }
+    const ineff = ineffectiveOf(sec);
+    for (const r of ineff) {
+      cuts.add(r.o0);
+      cuts.add(r.o1);
+    }
+    const lo = sec.pts[0].o, hi = sec.pts[sec.pts.length - 1].o;
+    const edges = [...cuts].filter((o) => o >= lo && o <= hi).sort((a, b) => a - b);
+    const pts = [];
+    const zAtO = (o) => {
+      for (let i = 1; i < sec.pts.length; i++) {
+        const p = sec.pts[i - 1], q = sec.pts[i];
+        if (o >= p.o - 1e-12 && o <= q.o + 1e-12) return q.o > p.o ? p.z + (q.z - p.z) * (o - p.o) / (q.o - p.o) : q.z;
+      }
+      return null;
+    };
+    let e = 0;
+    for (let i = 0; i < sec.pts.length; i++) {
+      const p = sec.pts[i];
+      while (e < edges.length && edges[e] < p.o - 1e-12) {
+        if (i > 0 && edges[e] > sec.pts[i - 1].o + 1e-12) {
+          const z = zAtO(edges[e]);
+          if (z !== null) pts.push({ o: edges[e], z });
+        }
+        e++;
+      }
+      while (e < edges.length && Math.abs(edges[e] - p.o) <= 1e-12) e++;
+      pts.push({ o: p.o, z: p.z });
+    }
+    const elems = [];
+    for (let i = 1; i < edges.length; i++) {
+      const o0 = edges[i - 1], o1 = edges[i], mid = (o0 + o1) / 2;
+      if (!(o1 > o0)) continue;
+      const zone = zones.find((z) => mid >= z.o0 && mid <= z.o1) || zones[zones.length - 1];
+      elems.push({ o0, o1, n: zone.n, reg: mid < bL ? "lob" : mid > bR ? "rob" : "ch" });
+    }
+    const segs = [];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const mid = b.o > a.o ? (a.o + b.o) / 2 : b.z < a.z ? a.o + 1e-9 : a.o - 1e-9;
+      let k = elems.findIndex((el) => mid >= el.o0 - 1e-12 && mid <= el.o1 + 1e-12);
+      if (k < 0) k = mid < bL ? 0 : elems.length - 1;
+      segs.push({ a, b, k });
+    }
+    const zs = pts.map((p) => p.z);
+    return { sec, pts, elems, segs, ineff, minZ: Math.min(...zs), maxZ: Math.max(...zs), zL: pts[0].z, zR: pts[pts.length - 1].z, alphaFix: (_a = sec.alpha) != null ? _a : null };
+  }
+  function hydraulics(geo, ws, units = "m") {
+    const k = UNIT_CONST[units === "ft" ? "ft" : "m"].k;
+    const el = geo.elems.map(() => ({ A: 0, P: 0, T: 0 }));
+    let M1 = 0;
+    const cut = (o) => geo.ineff.some((r) => o > r.o0 - 1e-12 && o < r.o1 + 1e-12 && (r.trigger === null || ws < r.trigger));
+    for (const { a, b, k: i } of geo.segs) {
+      const da2 = ws - a.z, db = ws - b.z, dx = b.o - a.o, e = el[i];
+      if (da2 <= 0 && db <= 0) continue;
+      if (cut(b.o > a.o ? (a.o + b.o) / 2 : b.z < a.z ? a.o + 1e-9 : a.o - 1e-9)) continue;
+      if (da2 >= 0 && db >= 0) {
+        e.A += (da2 + db) / 2 * dx;
+        e.P += Math.hypot(dx, b.z - a.z);
+        e.T += dx;
+        M1 += dx * (da2 * da2 + da2 * db + db * db) / 6;
+      } else {
+        const dp = Math.max(da2, db), dn = Math.min(da2, db), f = dp / (dp - dn), w = f * dx;
+        e.A += dp * w / 2;
+        e.P += Math.hypot(w, dp);
+        e.T += w;
+        M1 += dp * dp * w / 6;
+      }
+    }
+    let walls = false;
+    if (ws > geo.zL && el.length && !cut(geo.pts[0].o + 1e-9)) {
+      el[0].P += ws - geo.zL;
+      walls = true;
+    }
+    if (ws > geo.zR && el.length && !cut(geo.pts[geo.pts.length - 1].o - 1e-9)) {
+      el[el.length - 1].P += ws - geo.zR;
+      walls = true;
+    }
+    const reg = { lob: { A: 0, P: 0, T: 0, K: 0 }, ch: { A: 0, P: 0, T: 0, K: 0 }, rob: { A: 0, P: 0, T: 0, K: 0 } };
+    let chPn = 0;
+    for (let i = 0; i < el.length; i++) {
+      const r = reg[geo.elems[i].reg], e = el[i], n = geo.elems[i].n;
+      r.A += e.A;
+      r.P += e.P;
+      r.T += e.T;
+      if (geo.elems[i].reg === "ch") chPn += e.P * Math.pow(n, 1.5);
+      else if (e.A > 0 && e.P > 0) r.K += k / n * e.A * Math.pow(e.A / e.P, 2 / 3);
+    }
+    if (reg.ch.A > 0 && reg.ch.P > 0) {
+      const nc = Math.pow(chPn / reg.ch.P, 2 / 3);
+      reg.ch.K = k / nc * reg.ch.A * Math.pow(reg.ch.A / reg.ch.P, 2 / 3);
+      reg.ch.n = nc;
+    }
+    const A = reg.lob.A + reg.ch.A + reg.rob.A, K2 = reg.lob.K + reg.ch.K + reg.rob.K;
+    let alpha = 1;
+    if (geo.alphaFix) alpha = geo.alphaFix;
+    else if (K2 > 0) {
+      let s = 0;
+      for (const r of [reg.lob, reg.ch, reg.rob]) if (r.A > 0) s += r.K * r.K * r.K / (r.A * r.A);
+      alpha = Math.max(1, A * A * s / (K2 * K2 * K2));
+    }
+    return { A, P: reg.lob.P + reg.ch.P + reg.rob.P, T: reg.lob.T + reg.ch.T + reg.rob.T, K: K2, alpha, M1, walls, reg };
+  }
+  function brent(f, a, b, tol = TOL, maxIter = 200) {
+    let fa = f(a), fb = f(b);
+    if (fa === 0) return { x: a, ok: true, iter: 0 };
+    if (fb === 0) return { x: b, ok: true, iter: 0 };
+    if (fa * fb > 0) return { x: NaN, ok: false, iter: 0 };
+    let c = a, fc = fa, d = b - a, e = d;
+    for (let it = 1; it <= maxIter; it++) {
+      if (fb * fc > 0) {
+        c = a;
+        fc = fa;
+        d = e = b - a;
+      }
+      if (Math.abs(fc) < Math.abs(fb)) {
+        a = b;
+        b = c;
+        c = a;
+        fa = fb;
+        fb = fc;
+        fc = fa;
+      }
+      const tol1 = 2 * Number.EPSILON * Math.abs(b) + tol / 2, xm = (c - b) / 2;
+      if (Math.abs(xm) <= tol1 || fb === 0) return { x: b, ok: true, iter: it };
+      if (Math.abs(e) >= tol1 && Math.abs(fa) > Math.abs(fb)) {
+        const s = fb / fa;
+        let p, q;
+        if (a === c) {
+          p = 2 * xm * s;
+          q = 1 - s;
+        } else {
+          const qq = fa / fc, r = fb / fc;
+          p = s * (2 * xm * qq * (qq - r) - (b - a) * (r - 1));
+          q = (qq - 1) * (r - 1) * (s - 1);
+        }
+        if (p > 0) q = -q;
+        else p = -p;
+        if (2 * p < Math.min(3 * xm * q - Math.abs(tol1 * q), Math.abs(e * q))) {
+          e = d;
+          d = p / q;
+        } else {
+          d = xm;
+          e = d;
+        }
+      } else {
+        d = xm;
+        e = d;
+      }
+      a = b;
+      fa = fb;
+      b += Math.abs(d) > tol1 ? d : xm > 0 ? tol1 : -tol1;
+      fb = f(b);
+    }
+    return { x: b, ok: false, iter: maxIter };
+  }
+  function golden(f, a, b, tol = TOL) {
+    const r = (Math.sqrt(5) - 1) / 2;
+    let c = b - r * (b - a), d = a + r * (b - a), fc = f(c), fd = f(d);
+    for (let i = 0; i < 200 && Math.abs(b - a) > tol; i++) {
+      if (fc < fd) {
+        b = d;
+        d = c;
+        fd = fc;
+        c = b - r * (b - a);
+        fc = f(c);
+      } else {
+        a = c;
+        c = d;
+        fc = fd;
+        d = a + r * (b - a);
+        fd = f(d);
+      }
+    }
+    return (a + b) / 2;
+  }
+  var G5 = (units) => UNIT_CONST[units === "ft" ? "ft" : "m"].g;
+  function energy(geo, ws, q, units) {
+    const h = hydraulics(geo, ws, units);
+    return h.A > 0 ? ws + h.alpha * q * q / (2 * G5(units) * h.A * h.A) : Infinity;
+  }
+  function criticalWs(geo, q, units = "m") {
+    const E = (ws) => energy(geo, ws, q, units);
+    const lo = geo.minZ;
+    let hi = Math.max(geo.maxZ, lo + 1e-3);
+    for (let grow = 0; grow < 40; grow++) {
+      const N = 200, step = (hi - lo) / N;
+      let bi = 1, be = Infinity;
+      for (let i = 1; i <= N; i++) {
+        const v2 = E(lo + i * step);
+        if (v2 < be) {
+          be = v2;
+          bi = i;
+        }
+      }
+      if (bi < N) return golden(E, lo + Math.max(bi - 1, 0) * step + 1e-12, lo + (bi + 1) * step, TOL / 10);
+      hi = lo + (hi - lo) * 2;
+    }
+    return hi;
+  }
+  function normalWs(geo, q, slope, units = "m") {
+    if (!(slope > 0)) return null;
+    const target = q / Math.sqrt(slope);
+    const f = (ws) => hydraulics(geo, ws, units).K - target;
+    let hi = Math.max(geo.maxZ, geo.minZ + 1e-3);
+    for (let i = 0; i < 60 && f(hi) < 0; i++) hi = geo.minZ + (hi - geo.minZ) * 2;
+    const r = brent(f, geo.minZ + 1e-12, hi);
+    return r.ok ? r.x : null;
+  }
+  function state2(geo, ws, q, units) {
+    const h = hydraulics(geo, ws, units);
+    const hv = h.A > 0 ? h.alpha * q * q / (2 * G5(units) * h.A * h.A) : Infinity;
+    const split = (r) => h.K > 0 ? q * r.K / h.K : 0;
+    return { ws, h, hv, H: ws + hv, qLob: split(h.reg.lob), qCh: split(h.reg.ch), qRob: split(h.reg.rob), q };
+  }
+  function loss(up, u4, d) {
+    var _a, _b, _c, _d, _e, _f;
+    const r = up.reach || {};
+    const ql = (u4.qLob + d.qLob) / 2, qc = (u4.qCh + d.qCh) / 2, qr = (u4.qRob + d.qRob) / 2, qt = ql + qc + qr;
+    const L = qt > 0 ? (((_b = (_a = r.lob) != null ? _a : r.ch) != null ? _b : 0) * ql + ((_c = r.ch) != null ? _c : 0) * qc + ((_e = (_d = r.rob) != null ? _d : r.ch) != null ? _e : 0) * qr) / qt : (_f = r.ch) != null ? _f : 0;
+    const Ks = u4.h.K + d.h.K;
+    const sf = Ks > 0 ? Math.pow((u4.q + d.q) / Ks, 2) : Infinity;
+    const C = d.hv > u4.hv ? up.cc : up.ce;
+    const hf = L * sf, hce = C * Math.abs(u4.hv - d.hv);
+    return { L, sf, hf, hce, he: hf + hce };
+  }
+  function boundaryWs(b, geo, q, units) {
+    if (!b) return null;
+    if (b.type === "ws") return b.wse;
+    if (b.type === "critical") return criticalWs(geo, q, units);
+    return normalWs(geo, q, b.slope, units);
+  }
+  function makeRow(sec, geo, st, crit, units, extra = {}) {
+    const g = G5(units), h = st.h;
+    const vch = h.reg.ch.A > 0 ? st.qCh / h.reg.ch.A : 0;
+    const frCh = h.reg.ch.A > 0 && h.reg.ch.T > 0 ? vch / Math.sqrt(g * h.reg.ch.A / h.reg.ch.T) : 0;
+    const v2 = h.A > 0 ? st.q / h.A : 0;
+    const fr = h.A > 0 && h.T > 0 ? v2 / Math.sqrt(g * h.A / h.T) : 0;
+    return __spreadValues({
+      id: sec.id,
+      rs: sec.rs,
+      q: st.q,
+      wse: st.ws,
+      crit,
+      egl: st.H,
+      minZ: geo.minZ,
+      depth: st.ws - geo.minZ,
+      alpha: h.alpha,
+      area: h.A,
+      top: h.T,
+      v: v2,
+      vch,
+      froude: fr,
+      frCh,
+      qLob: st.qLob,
+      qCh: st.qCh,
+      qRob: st.qRob,
+      sf: h.K > 0 ? __pow(st.q / h.K, 2) : Infinity,
+      k: h.K,
+      specificForce: st.q * st.q / (g * h.A) + h.M1,
+      length: 0,
+      hf: 0,
+      hce: 0,
+      regime: "sub",
+      flags: h.walls ? ["walls"] : []
+    }, extra);
+  }
+  function runSub(secs, geos, profile2, units) {
+    const rows = [];
+    const n = secs.length;
+    let prev2 = null;
+    for (let i = 0; i < n; i++) {
+      const sec = secs[i], geo = geos[i], q = flowAt(profile2, sec.rs);
+      const crit = criticalWs(geo, q, units);
+      let ws, flags = [], lossInfo = null;
+      if (i === 0) {
+        ws = boundaryWs(profile2.down, geo, q, units);
+        if (ws === null || ws < crit) {
+          flags.push("critical");
+          ws = crit;
+        }
+      } else {
+        const f = (w) => {
+          const u4 = state2(geo, w, q, units);
+          return u4.H - (prev2.H + loss(sec, u4, prev2).he);
+        };
+        const fc = f(crit);
+        if (!(fc < 0)) {
+          ws = crit;
+          flags.push("critical");
+        } else {
+          let hi = Math.max(crit, prev2.H) + Math.max(1e-3, prev2.H - geo.minZ);
+          for (let k = 0; k < 60 && !(f(hi) > 0); k++) hi = crit + (hi - crit) * 2;
+          const r = brent(f, crit, hi);
+          ws = r.ok ? r.x : crit;
+          if (!r.ok) flags.push("noconv");
+        }
+      }
+      const st = state2(geo, ws, q, units);
+      if (prev2) lossInfo = loss(sec, st, prev2);
+      const row = makeRow(sec, geo, st, crit, units, lossInfo ? { length: lossInfo.L, hf: lossInfo.hf, hce: lossInfo.hce } : {});
+      row.flags.push(...flags);
+      row.regime = flags.includes("critical") ? "crit" : "sub";
+      if (row.regime === "sub" && row.frCh > 1 + 1e-6) row.flags.push("froude");
+      if (prev2 && prev2.h.K > 0) {
+        const kr = st.h.K / prev2.h.K;
+        if (kr < 0.7 || kr > 1.4) row.flags.push("kratio");
+      }
+      rows.push(row);
+      prev2 = st;
+    }
+    return rows;
+  }
+  function runSuper(secs, geos, profile2, units) {
+    const rows = new Array(secs.length);
+    const n = secs.length;
+    let prev2 = null;
+    for (let i = n - 1; i >= 0; i--) {
+      const sec = secs[i], geo = geos[i], q = flowAt(profile2, sec.rs);
+      const crit = criticalWs(geo, q, units);
+      let ws, flags = [], lossInfo = null;
+      if (i === n - 1) {
+        ws = boundaryWs(profile2.up, geo, q, units);
+        if (ws === null || ws > crit) {
+          flags.push("critical");
+          ws = crit;
+        }
+      } else {
+        const up = secs[i + 1];
+        const f = (w) => {
+          const d = state2(geo, w, q, units);
+          return d.H + loss(up, prev2, d).he - prev2.H;
+        };
+        const fc = f(crit);
+        if (!(fc < 0)) {
+          ws = crit;
+          flags.push("critical");
+        } else {
+          let lo = geo.minZ + Math.max(1e-9, (crit - geo.minZ) * 1e-3);
+          for (let k = 0; k < 60 && !(f(lo) > 0); k++) lo = geo.minZ + (lo - geo.minZ) / 4;
+          const r = brent(f, lo, crit);
+          ws = r.ok ? r.x : crit;
+          if (!r.ok) flags.push("noconv");
+        }
+      }
+      const st = state2(geo, ws, q, units);
+      rows[i] = makeRow(sec, geo, st, crit, units);
+      rows[i].flags.push(...flags);
+      rows[i].regime = flags.includes("critical") ? "crit" : "super";
+      if (rows[i].regime === "super" && rows[i].frCh < 1 - 1e-6) rows[i].flags.push("froude");
+      if (prev2) {
+        lossInfo = loss(secs[i + 1], prev2, st);
+        Object.assign(rows[i + 1], { length: lossInfo.L, hf: lossInfo.hf, hce: lossInfo.hce });
+        if (prev2.h.K > 0) {
+          const kr = prev2.h.K / st.h.K;
+          if (kr < 0.7 || kr > 1.4) rows[i + 1].flags.push("kratio");
+        }
+      }
+      prev2 = st;
+    }
+    return rows;
+  }
+  function runMixed(secs, geos, profile2, units) {
+    const sub = runSub(secs, geos, profile2, units), sup = runSuper(secs, geos, profile2, units);
+    const rows = sub.map((r, i) => {
+      const s = sup[i];
+      const pickSuper = s.regime === "super" && (r.regime === "crit" || s.specificForce > r.specificForce);
+      return __spreadProps(__spreadValues({}, pickSuper ? s : r), { flags: [...(pickSuper ? s : r).flags] });
+    });
+    for (let i = 1; i < rows.length; i++) if (rows[i].regime === "super" && rows[i - 1].regime !== "super") rows[i].flags.push("jump");
+    return rows;
+  }
+  function solveProfile(model, profile2) {
+    const units = model.units === "ft" ? "ft" : "m";
+    const secs = ordered(model), geos = secs.map(geometry);
+    const regime = model.regime || "sub";
+    const rows = regime === "super" ? runSuper(secs, geos, profile2, units) : regime === "mixed" ? runMixed(secs, geos, profile2, units) : runSub(secs, geos, profile2, units);
+    const flags = {};
+    for (const r of rows) for (const f of r.flags) flags[f] = (flags[f] || 0) + 1;
+    return { name: profile2.name, regime, rows, flags };
+  }
+  var BLOCKING = /* @__PURE__ */ new Set(["nomodel", "fewsections", "noprofile", "samers", "banks", "nodown", "noup", "reach"]);
+  function solve2(model) {
+    const issues = check(model);
+    const units = (model == null ? void 0 : model.units) === "ft" ? "ft" : "m";
+    if (issues.some((i) => BLOCKING.has(i.code))) return { units, issues, profiles: [] };
+    return { units, issues, profiles: model.profiles.map((p) => solveProfile(model, p)) };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/river-structures.js
+  var G6 = (u4) => UNIT_CONST[u4 === "ft" ? "ft" : "m"].g;
+  var KC2 = (u4) => UNIT_CONST[u4 === "ft" ? "ft" : "m"].k;
+  var clamp = (v2, a, b) => Math.max(a, Math.min(b, v2));
+  function barrel(c) {
+    const D3 = c.rise;
+    if (c.shape === "circle") {
+      const r = D3 / 2;
+      return {
+        D: D3,
+        B: D3,
+        full: Math.PI * r * r,
+        R: D3 / 4,
+        area: (y) => {
+          if (y <= 0) return 0;
+          if (y >= D3) return Math.PI * r * r;
+          const th = 2 * Math.acos((r - y) / r);
+          return r * r * (th - Math.sin(th)) / 2;
+        },
+        top: (y) => {
+          if (y <= 0 || y >= D3) return 0;
+          return 2 * Math.sqrt(Math.max(0, y * (D3 - y)));
+        }
+      };
+    }
+    const B2 = c.span;
+    return { D: D3, B: B2, full: B2 * D3, R: B2 * D3 / (2 * (B2 + D3)), area: (y) => B2 * clamp(y, 0, D3), top: (y) => y > 0 && y < D3 ? B2 : 0 };
+  }
+  function barrelCritical(br, qb, g) {
+    const f = (y) => qb * qb * br.top(y) - g * Math.pow(br.area(y), 3);
+    const hi = br.D * 0.999;
+    if (f(hi) > 0) return br.D;
+    const r = brent(f, 1e-9 * br.D, hi, 1e-9 * br.D);
+    return r.ok ? r.x : br.D;
+  }
+  function hwOfBarrelFlow(c, br, qb, tw, units) {
+    const g = G6(units), k = KC2(units), D3 = br.D;
+    const S0 = (c.invUp - c.invDown) / c.length;
+    const hwW = Math.pow(qb / (c.cw * br.B), 2 / 3);
+    const hwO = qb * qb / (c.cd * c.cd * br.full * br.full * 2 * g) + D3 / 2;
+    const phi = clamp((hwO / D3 - 1) / 0.5, 0, 1);
+    const hwIn = (1 - phi) * hwW + phi * hwO;
+    const dc = barrelCritical(br, qb, g);
+    const ho = Math.max(tw, (dc + D3) / 2);
+    const v2 = qb / br.full;
+    const kf = 2 * g * c.n * c.n * c.length / (k * k * Math.pow(br.R, 4 / 3));
+    const hwOut = (1 + c.ke + kf) * (v2 * v2) / (2 * g) + ho - c.length * S0;
+    return { hwIn, hwOut, dc, v: v2, hw: Math.max(hwIn, hwOut), control: hwIn >= hwOut ? "inlet" : "outlet" };
+  }
+  function culvertHeadwater(c, q, tw, units = "m") {
+    const g = G6(units), br = barrel(c), nb = Math.max(1, c.barrels | 0), flags = [];
+    const roadQ = (hw2) => {
+      const over = c.invUp + hw2 - c.roadCrest;
+      return Number.isFinite(c.roadCrest) && over > 0 ? c.roadCw * c.roadLength * Math.pow(over, 1.5) : 0;
+    };
+    const qbOf = (hw2) => {
+      let lo2 = 0, hi2 = Math.max(1e-6, q / nb);
+      for (let i = 0; i < 80 && hwOfBarrelFlow(c, br, hi2, tw, units).hw < hw2; i++) hi2 *= 2;
+      for (let i = 0; i < 70; i++) {
+        const m = (lo2 + hi2) / 2;
+        if (hwOfBarrelFlow(c, br, m, tw, units).hw < hw2) lo2 = m;
+        else hi2 = m;
+      }
+      return (lo2 + hi2) / 2;
+    };
+    const total = (hw2) => nb * qbOf(hw2) + roadQ(hw2);
+    let lo = 0, hi = br.D;
+    for (let i = 0; i < 60 && total(hi) < q; i++) hi *= 2;
+    for (let i = 0; i < 60; i++) {
+      const m = (lo + hi) / 2;
+      if (total(m) < q) lo = m;
+      else hi = m;
+    }
+    const hw = (lo + hi) / 2, qRoad = roadQ(hw), qCulvert = Math.max(0, q - qRoad);
+    const at = hwOfBarrelFlow(c, br, qCulvert / nb, tw, units);
+    if (qRoad > 1e-9) flags.push("overtop");
+    if (hw > 1.5 * br.D) flags.push("submerged");
+    if (at.v > (units === "ft" ? 15 : 4.5)) flags.push("fast");
+    void g;
+    return { hw, control: at.control, qCulvert, qRoad, hwIn: at.hwIn, hwOut: at.hwOut, dc: at.dc, v: at.v, flags };
+  }
+  function openingSection(secD, b) {
+    const lo = Math.max(secD.pts[0].o, b.abutL), hi = Math.min(secD.pts[secD.pts.length - 1].o, b.abutR);
+    const zAt2 = (o) => {
+      const p = secD.pts;
+      for (let i = 1; i < p.length; i++) {
+        if (o <= p[i].o + 1e-12 && p[i].o > p[i - 1].o) {
+          const f = (o - p[i - 1].o) / (p[i].o - p[i - 1].o);
+          return p[i - 1].z + f * (p[i].z - p[i - 1].z);
+        }
+      }
+      return p[p.length - 1].z;
+    };
+    const pts = [{ o: lo, z: zAt2(lo) }];
+    for (const p of secD.pts) if (p.o > lo + 1e-9 && p.o < hi - 1e-9) pts.push({ o: p.o, z: p.z });
+    pts.push({ o: hi, z: zAt2(hi) });
+    const bl = Math.max(lo, Math.min(hi, secD.banks[0])), br = Math.max(lo, Math.min(hi, secD.banks[1]));
+    const banks = br > bl ? [bl, br] : [lo, hi];
+    const ineff = (b.piers || []).map((p) => ({ o0: Math.max(lo, p.o - p.w / 2), o1: Math.min(hi, p.o + p.w / 2), trigger: null })).filter((r) => r.o1 > r.o0);
+    const n = nZonesFor(secD).map((z) => ({ o: Math.max(lo, z.o0), n: z.n })).filter((z) => z.o < hi);
+    return __spreadProps(__spreadValues({}, secD), { id: secD.id + "-bridge", pts, banks, n: n.length ? n : [{ o: lo, n: 0.035 }], ineff, levees: null, alpha: null });
+  }
+  function stateAt(geo, ws, q, units) {
+    const h = hydraulics(geo, ws, units), g = G6(units);
+    return { h, ws, vh: h.A > 0 ? h.alpha * q * q / (2 * g * h.A * h.A) : Infinity };
+  }
+  function bridgeUpstream(b, secD, secU, q, wsD, units = "m") {
+    const g = G6(units), flags = [];
+    const geoD = geometry(secD), geoU = geometry(secU), opening = openingSection(secD, b), geoB = geometry(opening);
+    const dn = stateAt(geoD, wsD, q, units), eD = dn.ws + dn.vh;
+    const critB = criticalWs(geoB, q, units), critU = criticalWs(geoU, q, units);
+    const LB = Math.max(1e-6, b.rsB - b.rsD), LU = Math.max(1e-6, b.rsU - b.rsB);
+    const fB = (w) => {
+      const s = stateAt(geoB, w, q, units);
+      const sf = Math.pow(q / (0.5 * (s.h.K + dn.h.K)), 2);
+      return s.ws + s.vh - (eD + LB * sf + b.ce * Math.max(0, s.vh - dn.vh));
+    };
+    let wsB, choked = false;
+    if (!(fB(critB) < 0)) {
+      wsB = critB;
+      choked = true;
+      flags.push("choked");
+    } else {
+      let hi2 = Math.max(critB, eD) + Math.max(1e-3, eD - geoB.minZ);
+      for (let k = 0; k < 60 && !(fB(hi2) > 0); k++) hi2 = critB + (hi2 - critB) * 2;
+      const r = brent(fB, critB, hi2);
+      wsB = r.ok ? r.x : critB;
+      if (!r.ok) flags.push("noconv");
+    }
+    const sB = stateAt(geoB, wsB, q, units), eB = sB.ws + sB.vh;
+    const fU = (w) => {
+      const s = stateAt(geoU, w, q, units);
+      const sf = Math.pow(q / (0.5 * (s.h.K + sB.h.K)), 2);
+      return s.ws + s.vh - (eB + LU * sf + b.cc * Math.max(0, sB.vh - s.vh));
+    };
+    let hi = Math.max(critU, eB) + Math.max(1e-3, eB - geoU.minZ);
+    for (let k = 0; k < 60 && !(fU(hi) > 0); k++) hi = critU + (hi - critU) * 2;
+    const rU = fU(critU) < 0 ? brent(fU, critU, hi) : { ok: true, x: critU };
+    let wsU = rU.ok ? rU.x : critU, mode = "low", qPress = q, qWeir = 0;
+    const uS = (w) => stateAt(geoU, w, q, units);
+    if (wsU > b.lowChord) {
+      const An = hydraulics(geoB, b.lowChord, units).A, zb = geoB.minZ, Z = b.lowChord - zb;
+      const Lw = Number.isFinite(b.weirLength) ? b.weirLength : secU.pts[secU.pts.length - 1].o - secU.pts[0].o;
+      const flowAt2 = (w) => {
+        const s = uS(w), egl = s.ws + s.vh;
+        const head = wsD >= b.lowChord ? egl - wsD : egl - (zb + Z / 2);
+        const qp = head > 0 ? b.cd * An * Math.sqrt(2 * g * head) : 0;
+        const qw = egl > b.deckTop ? b.cw * Lw * Math.pow(egl - b.deckTop, 1.5) : 0;
+        return { qp, qw };
+      };
+      const f = (w) => {
+        const r2 = flowAt2(w);
+        return r2.qp + r2.qw - q;
+      };
+      let top = Math.max(wsU, b.lowChord) + 1;
+      for (let k = 0; k < 60 && !(f(top) > 0); k++) top = b.lowChord + (top - b.lowChord) * 2;
+      const r = f(b.lowChord) < 0 ? brent(f, b.lowChord, top) : { ok: true, x: b.lowChord };
+      if (r.ok && r.x > wsU) wsU = r.x;
+      const fl = flowAt2(wsU);
+      qPress = fl.qp;
+      qWeir = fl.qw;
+      mode = qWeir > 1e-9 ? "weir" : "pressure";
+      flags.push(mode === "weir" ? "overtop" : "pressure");
+      if (!r.ok) flags.push("noconv");
+    }
+    const sU = uS(wsU);
+    return { wsU, wsB, egl: sU.ws + sU.vh, mode, qPress, qWeir, choked, flags, openingArea: hydraulics(geoB, Math.min(wsB, b.lowChord), units).A };
+  }
+  function between(secs, rs) {
+    let d = -1;
+    for (let i = 0; i < secs.length; i++) if (secs[i].rs < rs) d = i;
+    return d >= 0 && d + 1 < secs.length && secs[d + 1].rs > rs ? d : -1;
+  }
+  function solveStructures(model) {
+    const units = (model == null ? void 0 : model.units) === "ft" ? "ft" : "m", issues = [];
+    const structs = ((model == null ? void 0 : model.structures) || []).slice().sort((a, b) => a.rs - b.rs);
+    const secs = ordered(model);
+    const profiles = [];
+    if (model.regime && model.regime !== "sub") issues.push({ code: "structsub" });
+    const cuts = [];
+    for (const s of structs) {
+      const d = between(secs, s.rs);
+      if (d < 0) {
+        issues.push({ code: "structplace", id: s.id });
+        continue;
+      }
+      cuts.push({ s, d });
+    }
+    const reaches = [];
+    let from = 0;
+    for (const c of cuts) {
+      reaches.push(secs.slice(from, c.d + 1));
+      from = c.d + 1;
+    }
+    reaches.push(secs.slice(from));
+    if (reaches.some((r) => r.length < 2)) {
+      issues.push({ code: "structreach" });
+      return { units, issues, profiles: [] };
+    }
+    for (const profile2 of model.profiles || []) {
+      let down = profile2.down, rows = [];
+      const out = [], flagsTotal = {};
+      for (let j = 0; j < reaches.length; j++) {
+        const sub = __spreadProps(__spreadValues({}, model), { regime: "sub", sections: reaches[j], structures: [] });
+        const res = solveProfile(sub, __spreadProps(__spreadValues({}, profile2), { down }));
+        rows.push(...res.rows);
+        if (j >= cuts.length) break;
+        const { s, d } = cuts[j];
+        const dRow = res.rows[res.rows.length - 1], secD = secs[d], secU = secs[d + 1];
+        const q = flowAt(profile2, s.rs), wsD = dRow.wse;
+        let wsU, info;
+        if (s.kind === "culvert") {
+          const tw = Math.max(0, wsD - s.invDown), r = culvertHeadwater(s, q, tw, units);
+          wsU = s.invUp + r.hw;
+          info = { id: s.id, kind: "culvert", rs: s.rs, q, tw: wsD, hwWse: wsU, control: r.control, qCulvert: r.qCulvert, qRoad: r.qRoad, v: r.v, dc: r.dc, flags: r.flags };
+        } else {
+          const r = bridgeUpstream(__spreadProps(__spreadValues({}, s), { rsD: secD.rs, rsU: secU.rs, rsB: s.rs }), secD, secU, q, wsD, units);
+          wsU = r.wsU;
+          info = { id: s.id, kind: "bridge", rs: s.rs, q, tw: wsD, hwWse: wsU, control: r.mode, qCulvert: r.qPress, qRoad: r.qWeir, v: 0, dc: r.wsB, flags: r.flags };
+        }
+        out.push(info);
+        for (const f of info.flags) flagsTotal[f] = (flagsTotal[f] || 0) + 1;
+        down = { type: "ws", wse: wsU };
+      }
+      const fl = {};
+      for (const r of rows) for (const f of r.flags) fl[f] = (fl[f] || 0) + 1;
+      profiles.push({ name: profile2.name, regime: "sub", rows, flags: fl, structures: out });
+    }
+    return { units, issues, profiles };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/river-extent.js
+  function corridor(model) {
+    const secs = model.sections.filter((s) => {
+      var _a;
+      return ((_a = s.line) == null ? void 0 : _a.length) >= 2;
+    }).sort((a, b) => b.rs - a.rs);
+    if (secs.length < 2) return null;
+    const left = secs.map((s) => s.line[0]), right = secs.map((s) => s.line[s.line.length - 1]).reverse();
+    return [...left, ...right].map((p) => ({ x: p.x, y: p.y }));
+  }
+  function wsAt(model, rows, p) {
+    const cl = model.centreline, L = lineLength(cl), at = locateOn(cl, p);
+    if (!at || !(rows == null ? void 0 : rows.length)) return null;
+    const past = (q, dir) => (p.x - q.x) * Math.cos(dir) + (p.y - q.y) * Math.sin(dir) > 1e-9;
+    if (at.d <= 1e-9 && past(cl[0], at.dir + Math.PI)) return null;
+    if (at.d >= L - 1e-9 && past(cl[cl.length - 1], at.dir)) return null;
+    const rs = L - at.d;
+    const r = rows.slice().sort((a, b) => a.rs - b.rs);
+    if (rs < r[0].rs - 1e-9 || rs > r[r.length - 1].rs + 1e-9) return null;
+    for (let i = 1; i < r.length; i++) {
+      if (rs <= r[i].rs + 1e-9) {
+        const a = r[i - 1], b = r[i], d = b.rs - a.rs;
+        return d > 0 ? a.wse + (b.wse - a.wse) * (rs - a.rs) / d : b.wse;
+      }
+    }
+    return r[0].wse;
+  }
+  function blockedAt(model, rows, p, ws) {
+    var _a, _b;
+    const cl = model.centreline, at = locateOn(cl, p);
+    if (!at) return false;
+    const rs = lineLength(cl) - at.d;
+    const secs = model.sections.filter((s) => s.levees).sort((a, b) => a.rs - b.rs);
+    if (!secs.length) return false;
+    for (const side of ["left", "right"]) {
+      const all = model.sections.slice().sort((a, b) => a.rs - b.rs);
+      for (let i = 1; i < all.length; i++) {
+        const a = all[i - 1], b = all[i];
+        if (rs < a.rs - 1e-9 || rs > b.rs + 1e-9) continue;
+        const la = (_a = a.levees) == null ? void 0 : _a[side], lb = (_b = b.levees) == null ? void 0 : _b[side];
+        if (!la || !lb) continue;
+        const f = b.rs > a.rs ? (rs - a.rs) / (b.rs - a.rs) : 0, o = la.o + (lb.o - la.o) * f, crest = la.z + (lb.z - la.z) * f;
+        if ((side === "left" ? at.off < o : at.off > o) && ws < crest) return true;
+      }
+    }
+    return false;
+  }
+  function floodExtent(surface, model, rows) {
+    const out = { wet: [], edges: [], outline: [], area: 0, maxDepth: 0, triangles: 0 };
+    if (!surface || !(rows == null ? void 0 : rows.length)) return out;
+    const poly = corridor(model);
+    const { X, Y, Z, tris, ox, oy } = surface;
+    const depth = /* @__PURE__ */ new Map();
+    const dOf = (v2) => {
+      if (depth.has(v2)) return depth.get(v2);
+      const ws = wsAt(model, rows, { x: X[v2] + ox, y: Y[v2] + oy });
+      const d = ws === null ? null : ws - Z[v2];
+      depth.set(v2, d);
+      return d;
+    };
+    const hasLevee = model.sections.some((s) => s.levees);
+    const keyed = /* @__PURE__ */ new Map();
+    const cross2 = (a, b) => {
+      const k = a < b ? a + "," + b : b + "," + a;
+      if (keyed.has(k)) return keyed.get(k);
+      const da2 = dOf(a), db = dOf(b), u4 = da2 / (da2 - db);
+      const p = { x: X[a] + ox + (X[b] - X[a]) * u4, y: Y[a] + oy + (Y[b] - Y[a]) * u4, k };
+      keyed.set(k, p);
+      return p;
+    };
+    const xMin = poly ? Math.min(...poly.map((p) => p.x)) : -Infinity, xMax = poly ? Math.max(...poly.map((p) => p.x)) : Infinity;
+    const yMin = poly ? Math.min(...poly.map((p) => p.y)) : -Infinity, yMax = poly ? Math.max(...poly.map((p) => p.y)) : Infinity;
+    for (let t2 = 0; t2 < tris.length; t2 += 3) {
+      const v2 = [tris[t2], tris[t2 + 1], tris[t2 + 2]];
+      const cx = (X[v2[0]] + X[v2[1]] + X[v2[2]]) / 3 + ox, cy = (Y[v2[0]] + Y[v2[1]] + Y[v2[2]]) / 3 + oy;
+      if (cx < xMin || cx > xMax || cy < yMin || cy > yMax) continue;
+      if (poly && !pointInPoly(cx, cy, poly)) continue;
+      if (hasLevee) {
+        const w = wsAt(model, rows, { x: cx, y: cy });
+        if (w !== null && blockedAt(model, rows, { x: cx, y: cy }, w)) continue;
+      }
+      const d = v2.map(dOf);
+      if (d.some((x) => x === null)) continue;
+      out.triangles++;
+      if (d.every((x) => x <= 0)) continue;
+      const piece = [], line2 = [];
+      for (let i = 0; i < 3; i++) {
+        const a = v2[i], b = v2[(i + 1) % 3], da2 = d[i], db = d[(i + 1) % 3];
+        if (da2 > 0) piece.push({ x: X[a] + ox, y: Y[a] + oy });
+        if (da2 > 0 !== db > 0) {
+          const p = cross2(a, b);
+          piece.push({ x: p.x, y: p.y });
+          line2.push(p);
+        }
+        if (da2 > out.maxDepth) out.maxDepth = da2;
+      }
+      if (piece.length >= 3) {
+        out.wet.push(piece);
+        let a2 = 0;
+        for (let i = 0; i < piece.length; i++) {
+          const p = piece[i], q = piece[(i + 1) % piece.length];
+          a2 += p.x * q.y - q.x * p.y;
+        }
+        out.area += Math.abs(a2) / 2;
+      }
+      if (line2.length === 2) out.edges.push([line2[0], line2[1]]);
+    }
+    out.outline = chain2(out.edges);
+    out.edges = out.edges.map(([p, q]) => [{ x: p.x, y: p.y }, { x: q.x, y: q.y }]);
+    return out;
+  }
+  function chain2(edges) {
+    const at = /* @__PURE__ */ new Map();
+    edges.forEach((e, i) => {
+      for (const p of e) {
+        if (!at.has(p.k)) at.set(p.k, []);
+        at.get(p.k).push(i);
+      }
+    });
+    const used = new Uint8Array(edges.length), lines = [];
+    const step = (k, from) => (at.get(k) || []).find((i) => i !== from && !used[i]);
+    for (let s = 0; s < edges.length; s++) {
+      if (used[s]) continue;
+      used[s] = 1;
+      const pts = [edges[s][0], edges[s][1]];
+      for (const dir of [1, -1]) {
+        let end = dir === 1 ? pts[pts.length - 1] : pts[0], cur = s;
+        for (; ; ) {
+          const i = step(end.k, cur);
+          if (i === void 0) break;
+          used[i] = 1;
+          const nxt = edges[i][0].k === end.k ? edges[i][1] : edges[i][0];
+          if (dir === 1) pts.push(nxt);
+          else pts.unshift(nxt);
+          end = nxt;
+          cur = i;
+        }
+      }
+      lines.push(pts.map((p) => ({ x: p.x, y: p.y })));
+    }
+    return lines;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/river-unsteady.js
+  var LEVELS = 200;
+  function table(geo, units) {
+    const lo = geo.minZ, depth = Math.max(geo.maxZ - geo.minZ, 1e-3), h0 = lo + 5e-3 * depth, hi = geo.maxZ + depth;
+    const h = [], A = [], K2 = [];
+    for (let i = 0; i <= LEVELS; i++) {
+      const w = h0 + (hi - h0) * __pow(i / LEVELS, 2), r = hydraulics(geo, w, units);
+      h.push(w);
+      A.push(r.A);
+      K2.push(r.K);
+    }
+    const at = (arr, w) => {
+      if (w <= h0) {
+        const f = Math.max(w - lo, 1e-9) / (h0 - lo);
+        return arr[0] * (arr === A ? f : Math.pow(f, 1.6667));
+      }
+      if (w >= hi) {
+        const a = arr[LEVELS], b = arr[LEVELS - 1];
+        return a + (w - hi) / (h[LEVELS] - h[LEVELS - 1]) * (a - b);
+      }
+      const i = Math.min(LEVELS - 1, Math.floor(LEVELS * Math.sqrt((w - h0) / (hi - h0))));
+      const j = w < h[i] ? i - 1 : w > h[i + 1] ? i + 1 : i, k = Math.max(0, Math.min(LEVELS - 1, j));
+      return arr[k] + (w - h[k]) / (h[k + 1] - h[k]) * (arr[k + 1] - arr[k]);
+    };
+    return { lo, h0, A: (w) => at(A, w), K: (w) => at(K2, w) };
+  }
+  var linear = (series, t2, key) => {
+    if (!series.length) return 0;
+    if (t2 <= series[0].t) return series[0][key];
+    for (let i = 1; i < series.length; i++) if (t2 <= series[i].t) {
+      const f = (t2 - series[i - 1].t) / (series[i].t - series[i - 1].t || 1);
+      return series[i - 1][key] + f * (series[i][key] - series[i - 1][key]);
+    }
+    return series[series.length - 1][key];
+  };
+  function bandSolve(rows, c0, rhs) {
+    const n = rhs.length, W = rows[0].length, KL = 2, REACH = 6;
+    const get = (r, c) => {
+      const j = c - c0[r];
+      return j >= 0 && j < W ? rows[r][j] : 0;
+    };
+    const sub = (r, c, v2) => {
+      const j = c - c0[r];
+      if (j < 0 || j >= W) {
+        if (v2 === 0) return;
+        throw new Error("band overflow");
+      }
+      rows[r][j] -= v2;
+    };
+    for (let k = 0; k < n; k++) {
+      let p = k, best = Math.abs(get(k, k));
+      for (let i = k + 1; i <= Math.min(n - 1, k + KL); i++) {
+        const v2 = Math.abs(get(i, k));
+        if (v2 > best) {
+          best = v2;
+          p = i;
+        }
+      }
+      if (!(best > 1e-300)) return null;
+      if (p !== k) {
+        [rows[k], rows[p]] = [rows[p], rows[k]];
+        [c0[k], c0[p]] = [c0[p], c0[k]];
+        [rhs[k], rhs[p]] = [rhs[p], rhs[k]];
+      }
+      const piv = get(k, k);
+      for (let i = k + 1; i <= Math.min(n - 1, k + KL); i++) {
+        const f = get(i, k) / piv;
+        if (f === 0) continue;
+        for (let c = k; c <= Math.min(n - 1, k + REACH); c++) sub(i, c, f * get(k, c));
+        rhs[i] -= f * rhs[k];
+      }
+    }
+    const x = new Float64Array(n);
+    for (let k = n - 1; k >= 0; k--) {
+      let s = rhs[k];
+      for (let c = k + 1; c <= Math.min(n - 1, k + REACH); c++) s -= get(k, c) * x[c];
+      x[k] = s / get(k, k);
+    }
+    return x;
+  }
+  function unsteady(model, opts = {}) {
+    var _a, _b, _c;
+    const units = (model == null ? void 0 : model.units) === "ft" ? "ft" : "m", g = UNIT_CONST[units].g, issues = [];
+    const secs = ordered(model).slice().reverse();
+    const N = secs.length;
+    const inflow = (opts.inflow || []).filter((p) => Number.isFinite(p == null ? void 0 : p.t) && Number.isFinite(p == null ? void 0 : p.q) && p.q >= 0).sort((a, b) => a.t - b.t);
+    const down = opts.down || { type: "normal", slope: 1e-3 };
+    const dur = opts.duration, dt0 = opts.dt, theta = (_a = opts.theta) != null ? _a : 0.6;
+    if (N < 2) issues.push({ code: "fewsections" });
+    if (inflow.length < 2) issues.push({ code: "noinflow" });
+    if (!(dur > 0) || !(dt0 > 0)) issues.push({ code: "badtime" });
+    if (down.type === "normal" && !(down.slope > 0)) issues.push({ code: "nodown" });
+    if (down.type === "stage" && !(((_b = down.series) == null ? void 0 : _b.length) >= 1)) issues.push({ code: "nodown" });
+    if (!(theta > 0.5 && theta <= 1)) issues.push({ code: "badtheta" });
+    if (N > 500 || dur / dt0 > 2e5) issues.push({ code: "toobig" });
+    if ((_c = model.structures) == null ? void 0 : _c.length) issues.push({ code: "structures" });
+    if (issues.some((i) => i.code !== "structures")) return { units, issues, nodes: [], steps: 0, frames: [], peaks: [], mass: null, flags: {} };
+    const geos = secs.map(geometry), tabs = geos.map((gm) => table(gm, units));
+    const dx = [];
+    for (let i = 0; i + 1 < N; i++) dx.push(Math.max(1e-6, secs[i].rs - secs[i + 1].rs));
+    const q0 = linear(inflow, 0, "q"), s0 = down.type === "normal" ? { type: "normal", slope: down.slope } : { type: "ws", wse: linear(down.series, 0, "h") };
+    const st = solve2(__spreadProps(__spreadValues({}, model), { regime: "sub", structures: [], profiles: [{ name: "start", q: Math.max(q0, 1e-9), changes: [], down: s0, up: null }] }));
+    if (!st.profiles.length) return { units, issues: [...issues, { code: "nostart" }], nodes: [], steps: 0, frames: [], peaks: [], mass: null, flags: {} };
+    const rows0 = st.profiles[0].rows.slice().reverse();
+    let h = Float64Array.from(rows0.map((r) => r.wse)), Q = Float64Array.from(rows0.map((r) => r.q));
+    const Qref = Math.max(1e-6, ...inflow.map((p) => p.q)), Href = Math.max(1e-3, ...geos.map((gm) => gm.maxZ - gm.minZ));
+    const flags = {};
+    const flag = (c) => {
+      flags[c] = (flags[c] || 0) + 1;
+    };
+    const Af = (i, w) => tabs[i].A(w), Kf = (i, w) => Math.max(tabs[i].K(w), 1e-12);
+    const storage = (hh) => {
+      let s = 0;
+      for (let i = 0; i + 1 < N; i++) s += 0.5 * (Af(i, hh[i]) + Af(i + 1, hh[i + 1])) * dx[i];
+      return s;
+    };
+    const nodes = secs.map((s, i) => ({ id: s.id, rs: s.rs, minZ: geos[i].minZ }));
+    const peaks = nodes.map((nd, i) => ({ id: nd.id, rs: nd.rs, wse: h[i], q: Q[i], tWse: 0, tQ: 0 }));
+    const frames = [{ t: 0, h: Array.from(h), q: Array.from(Q) }];
+    const every = opts.every || dt0 * 10;
+    const mass = { inflow: 0, outflow: 0, storage0: storage(h), storage1: 0, error: 0 };
+    const interval = (i, hi, Qi, hj, Qj, hio, Qio, hjo, Qjo, dt) => {
+      const Ai = Af(i, hi), Aj = Af(i + 1, hj), Aio = Af(i, hio), Ajo = Af(i + 1, hjo);
+      const cont = (Ai + Aj - (Aio + Ajo)) / (2 * dt) + (theta * (Qj - Qi) + (1 - theta) * (Qjo - Qio)) / dx[i];
+      const Fn = (q, a) => a > 0 ? q * Math.abs(q) / a : 0;
+      const Ki = Kf(i, hi), Kj = Kf(i + 1, hj), Kio = Kf(i, hio), Kjo = Kf(i + 1, hjo);
+      const sf = (q, k) => q * Math.abs(q) / (k * k);
+      const Am = theta * 0.5 * (Ai + Aj) + (1 - theta) * 0.5 * (Aio + Ajo);
+      const Sfm = theta * 0.5 * (sf(Qi, Ki) + sf(Qj, Kj)) + (1 - theta) * 0.5 * (sf(Qio, Kio) + sf(Qjo, Kjo));
+      const mom = (Qi + Qj - (Qio + Qjo)) / (2 * dt) + (theta * (Fn(Qj, Aj) - Fn(Qi, Ai)) + (1 - theta) * (Fn(Qjo, Ajo) - Fn(Qio, Aio))) / dx[i] + g * Am * (theta * (hj - hi) + (1 - theta) * (hjo - hio)) / dx[i] + g * Am * Sfm;
+      return [cont, mom];
+    };
+    let t2 = 0, steps = 0, newtonMax = 0, halved = 0, nextFrame = every;
+    const dhEps = 1e-6 * Href, dqEps = 1e-6 * Qref;
+    const attempt = (tNew, dt) => {
+      const ho = h, Qo = Q;
+      let hn = Float64Array.from(ho), Qn = Float64Array.from(Qo);
+      const n = 2 * N;
+      for (let it = 1; it <= 20; it++) {
+        const F = new Float64Array(n);
+        const rows = [], c0 = [];
+        const addRow = (r) => {
+          rows[r] = new Array(12).fill(0);
+          c0[r] = Math.max(0, r - 3);
+        };
+        for (let r = 0; r < n; r++) addRow(r);
+        const put = (r, c, v2) => {
+          rows[r][c - c0[r]] = v2;
+        };
+        F[0] = Qn[0] - linear(inflow, tNew, "q");
+        put(0, 1, 1);
+        for (let i = 0; i + 1 < N; i++) {
+          const base = [hn[i], Qn[i], hn[i + 1], Qn[i + 1]], r0 = interval(i, ...base, ho[i], Qo[i], ho[i + 1], Qo[i + 1], dt);
+          F[2 * i + 1] = r0[0];
+          F[2 * i + 2] = r0[1];
+          for (let v2 = 0; v2 < 4; v2++) {
+            const b = base.slice();
+            const e = v2 % 2 === 0 ? dhEps : dqEps;
+            b[v2] += e;
+            const r1 = interval(i, ...b, ho[i], Qo[i], ho[i + 1], Qo[i + 1], dt), col = 2 * i + v2;
+            put(2 * i + 1, col, (r1[0] - r0[0]) / e);
+            put(2 * i + 2, col, (r1[1] - r0[1]) / e);
+          }
+        }
+        const L = N - 1;
+        if (down.type === "normal") {
+          const k = Kf(L, hn[L]), sl = Math.sqrt(down.slope), e = dhEps;
+          F[n - 1] = Qn[L] - k * sl;
+          put(n - 1, 2 * L, -((Kf(L, hn[L] + e) - k) / e) * sl);
+          put(n - 1, 2 * L + 1, 1);
+        } else {
+          F[n - 1] = hn[L] - linear(down.series, tNew, "h");
+          put(n - 1, 2 * L, 1);
+        }
+        const rhs = Float64Array.from(F, (v2) => -v2);
+        let du;
+        try {
+          du = bandSolve(rows, c0, rhs);
+        } catch (e) {
+          du = null;
+        }
+        if (!du) return null;
+        let worst = 0;
+        for (let i = 0; i < N; i++) {
+          let dh = du[2 * i], dq = du[2 * i + 1];
+          const cap2 = 0.5 * Href;
+          if (Math.abs(dh) > cap2) dh = Math.sign(dh) * cap2;
+          hn[i] = Math.max(tabs[i].lo + 1e-4 * Href, hn[i] + dh);
+          Qn[i] += dq;
+          worst = Math.max(worst, Math.abs(dh) / Href, Math.abs(dq) / Qref);
+        }
+        newtonMax = Math.max(newtonMax, it);
+        if (worst < 1e-8) return { h: hn, Q: Qn };
+      }
+      return null;
+    };
+    while (t2 < dur - 1e-9) {
+      let dt = Math.min(dt0, dur - t2), res = attempt(t2 + dt, dt), tries = 0;
+      while (!res && tries < 4) {
+        dt /= 2;
+        tries++;
+        halved++;
+        res = attempt(t2 + dt, dt);
+      }
+      if (!res) {
+        flag("noconv");
+        break;
+      }
+      const L = N - 1;
+      mass.inflow += dt * (theta * res.Q[0] + (1 - theta) * Q[0]);
+      mass.outflow += dt * (theta * res.Q[L] + (1 - theta) * Q[L]);
+      h = res.h;
+      Q = res.Q;
+      t2 += dt;
+      steps++;
+      for (let i = 0; i < N; i++) {
+        if (h[i] > peaks[i].wse) {
+          peaks[i].wse = h[i];
+          peaks[i].tWse = t2;
+        }
+        if (Q[i] > peaks[i].q) {
+          peaks[i].q = Q[i];
+          peaks[i].tQ = t2;
+        }
+        const a = Af(i, h[i]), top = geos[i].maxZ;
+        if (h[i] > top) flag("walls");
+        if (a > 0) {
+          const T = (Af(i, h[i] + 1e-3 * Href) - a) / (1e-3 * Href);
+          if (T > 0 && Math.abs(Q[i]) / a > Math.sqrt(g * a / T)) flag("froude");
+        }
+      }
+      if (t2 >= nextFrame - 1e-9 || t2 >= dur - 1e-9) {
+        frames.push({ t: t2, h: Array.from(h), q: Array.from(Q) });
+        nextFrame += every;
+      }
+    }
+    mass.storage1 = storage(h);
+    const scale2 = Math.max(mass.inflow, mass.outflow, Math.abs(mass.storage1 - mass.storage0), 1e-12);
+    mass.error = (mass.inflow - mass.outflow - (mass.storage1 - mass.storage0)) / scale2;
+    return { units, issues, nodes, steps, newtonMax, halved, frames, peaks, mass, flags };
+  }
+
+  // vendor/civilcraft/host-water.js
+  var says = (prefix, list2, vars = (p) => p) => list2.map((p) => t(prefix + p.code, vars(p)));
+  var round = (v2, n) => Number.isFinite(v2) ? Number(v2.toFixed(n)) : "\u2013";
+  var host_water_default = {
+    /** A network by gravity: its pipes sized, laid no shallower and no flatter than asked, and its water. */
+    gravity({ key, net, kind, sizes = null, least = null }) {
+      const s = grounds.get(key), storm = kind === "storm", list2 = (sizes || (storm ? PIPE_SIZES : SEWER_SIZES).m).filter((d) => !least || d >= least);
+      let N = __spreadProps(__spreadValues({}, net), { pipes: net.pipes.map((p) => __spreadProps(__spreadValues({}, p), { dia: p.fixed || list2[0] })) }), flows = null;
+      if (!flowOrder(N)) return { ok: false, problems: [t("pipes.loop.inv")] };
+      const lay2 = () => {
+        N = __spreadProps(__spreadValues({}, N), { pipes: autoInverts(N, s, U).pipes });
+        flows = storm ? rationalFlows(N, U) : sewerFlows(N, U);
+      };
+      lay2();
+      for (let k = 0; k < 6; k++) {
+        const want = new Map((storm ? sizePipes(N, flows, U, { sizes: list2 }) : sizeSewers(N, flows, U, { sizes: list2 })).map((q) => [q.id, q.dia]));
+        let same = true;
+        N = __spreadProps(__spreadValues({}, N), { pipes: N.pipes.map((p) => {
+          const d = p.fixed || Math.max(want.get(p.id) || p.dia, p.dia);
+          if (d !== p.dia) same = false;
+          return __spreadProps(__spreadValues({}, p), { dia: d });
+        }) });
+        for (const p of flowOrder(N)) {
+          const up = Math.max(0, ...N.pipes.filter((q) => q.to === p.from).map((q) => q.dia));
+          if (!p.fixed && up > p.dia) {
+            N.pipes.find((q) => q.id === p.id).dia = up;
+            same = false;
+          }
+        }
+        if (same) break;
+        lay2();
+      }
+      const an = analyzeNetwork(N, s, U), hg = storm ? hydraulicGrade(N, flows, U, s) : null, said = [...an.problems, ...flows.problems, ...hg ? hg.problems : []];
+      const pipes = N.pipes.map((p) => {
+        var _a, _b, _c, _d, _e, _f, _g, _h;
+        const a = an.pipes.get(p.id), f = flows.pipes.get(p.id) || {}, h = hg && hg.pipes.get(p.id), D3 = p.dia / 1e3, full = manningFull(D3, Math.max(a.slope || 0, 1e-9), (N.hydro || N.sewer || {}).n || 0.013, U);
+        const yn = h ? h.yn : f.yn;
+        return {
+          id: p.id,
+          from: p.from,
+          to: p.to,
+          dia: p.dia,
+          invUp: p.invUp,
+          invDn: p.invDn,
+          len: a.len,
+          slope: a.slope,
+          cover: a.cover,
+          Q: (_a = f.Q) != null ? _a : null,
+          cap: full.Q,
+          V: h ? h.V : (_b = f.V) != null ? _b : null,
+          part: Number.isFinite(yn) ? yn / D3 : null,
+          full: !!(h == null ? void 0 : h.full),
+          tc: (_c = f.tc) != null ? _c : null,
+          area: (_e = (_d = f.CA) != null ? _d : f.area) != null ? _e : null,
+          pop: (_f = f.P) != null ? _f : null,
+          hglUp: (_g = h == null ? void 0 : h.hglUp) != null ? _g : null,
+          hglDn: (_h = h == null ? void 0 : h.hglDn) != null ? _h : null,
+          ground: a.ground.map((q) => [q.t, q.g])
+        };
+      });
+      return {
+        ok: true,
+        pipes,
+        structs: N.structures.map((q) => {
+          const a = an.structs.get(q.id), h = hg && hg.structs.get(q.id);
+          return { id: q.id, rim: a.rim, sump: a.sump, hgl: h ? h.hgl : null };
+        }),
+        inlets: flows.inlets ? listed(flows.inlets) : {},
+        problems: [...new Set(said.map((p) => p.msg || String(p)))]
+      };
+    },
+    hydroDefaults() {
+      return { storm: HYDRO_DEFAULTS(U), sewer: SEWER_DEFAULTS(U) };
+    },
+    /** Mains under pressure: heads, pressures (kPa), flows (L/s), and the hours of a day. */
+    mains({ water, hours = 0, sizes = null, vMax = 1.5, hydrant = null, hydrantFlow = 10 }) {
+      const held = new Set(water.pipes.filter((p) => p.set).map((p) => p.id));
+      let W = cleanWater(water, U), r = solve(W, U, {});
+      for (let k = 0; sizes && k < 12; k++) {
+        let same = true;
+        W = __spreadProps(__spreadValues({}, W), { pipes: W.pipes.map((p) => {
+          if (p.kind !== "pipe" || held.has(p.id)) return p;
+          const q = Math.abs(r.pipes.get(p.id).q) / 1e3, d = sizes.find((s) => q / (Math.PI * __pow(s / 1e3, 2) / 4) <= vMax) || sizes[sizes.length - 1];
+          if (d !== p.d) same = false;
+          return __spreadProps(__spreadValues({}, p), { d });
+        }) });
+        r = solve(W, U, {});
+        if (same) break;
+      }
+      const name = (id) => {
+        var _a, _b;
+        return ((_a = W.nodes.find((n) => n.id === id)) == null ? void 0 : _a.name) || ((_b = W.pipes.find((p) => p.id === id)) == null ? void 0 : _b.name) || id;
+      };
+      const words = (list2, u4) => list2.map((p) => {
+        var _a;
+        return t("wm.issue." + p.code, { id: name(p.id), value: round(p.value, 1), limit: round(p.limit, 1), n: (_a = p.iterations) != null ? _a : round((p.t || 0) / 3600, 0), u: p.code === "fast" ? "m/s" : "kPa" });
+      });
+      const day = hours ? extended(W, U, { hours }) : null;
+      return {
+        ok: r.ok,
+        nodes: listed(r.nodes),
+        pipes: Object.fromEntries([...r.pipes].map(([id, p]) => [id, __spreadProps(__spreadValues({}, p), { d: W.pipes.find((q) => q.id === id).d })])),
+        totals: r.totals,
+        problems: [...words(r.problems), ...day ? words(day.problems) : []],
+        day: day && day.steps.map((s) => ({ t: s.t / 3600, mult: s.mult, tanks: s.tanks, low: Math.min(...[...s.nodes.values()].map((n) => n.pressure).filter((p) => p !== null && p !== void 0)) })),
+        fire: hydrant ? fireFlow(W, U, hydrant, { flow: hydrantFlow }) : null,
+        inp: writeInp(W, U)
+      };
+    },
+    readInp({ text }) {
+      return readInp(text, U);
+    },
+    /** A basin that holds a storm back: its inflow, how much it holds by level, its outlets, and the storm through it. */
+    basin({ inflow, storage, devices, target = null, top = null, size = false }) {
+      const hy = inflow.method === "scs" ? scsHydrograph(inflow) : rationalHydrograph(inflow), rows = stageStorage(storage), base = rows[0].z;
+      let D3 = devices, sized = null;
+      if (size && target) {
+        sized = sizeOrifice(hy.q, hy.dt, rows, { target, base, devices: devices.filter((d) => d.kind !== "orifice") });
+        D3 = [...devices.filter((d) => d.kind !== "orifice"), { kind: "orifice", invert: base, diameter: sized.diameter }];
+      }
+      const still = Array(Math.ceil(72 * 60 / hy.dt)).fill(0), r = routePond([...hy.q, ...still], hy.dt, rows, D3);
+      let n = r.q.length;
+      while (n > hy.q.length && r.q[n - 1] < Math.max(1e-4, r.peakOut * 0.01)) n--;
+      const checks = checkPond(r, { top, target }).map((c) => t("eg.prob.pond." + c.code, { name: "", z: round(c.zMax, 2), by: round(c.by, 2), q: round((c.peakOut || 0) * 1e3, 1), tg: round((c.target || 0) * 1e3, 1), u: "m", fu: "L/s", h: c.drawdown ? round(c.drawdown / 60, 0) : "\u2013", max: round((c.max || 0) / 60, 0), a: round((c.attenuation || 0) * 100, 0) }).replace(/^: /, ""));
+      return { ok: true, dt: hy.dt, inflow: Array.from({ length: n }, (_, i) => [i * hy.dt, hy.q[i] || 0]), out: r.q.slice(0, n).map((q, i) => [i * hy.dt, q]), z: r.z.slice(0, n).map((z, i) => [i * hy.dt, z]), rows, sized, peakIn: r.peakIn, peakOut: r.peakOut, tPeak: r.tPeak, zMax: r.zMax, sMax: r.sMax, attenuation: r.attenuation, drawdown: r.drawdown, volume: r.volumeIn, checks };
+    },
+    /** The ground as a grid of heights, and its low places, that fill before the water runs on. */
+    grid({ key, cell }) {
+      const dem = demFromSurface(grounds.get(key), { cell, units: U, maxCells: 4e4 });
+      if (!dem) return { ok: false };
+      const f = findDepressions(dem, { minDepth: 0.02 }), known = (v2) => Number.isNaN(v2) ? null : Number(v2.toFixed(4));
+      return {
+        ok: true,
+        nx: dem.nx,
+        ny: dem.ny,
+        cell: dem.cell,
+        x0: dem.x0,
+        y0: dem.y0,
+        z: Array.from(dem.z, known),
+        filled: Array.from(f.filled, known),
+        label: Array.from(f.label),
+        ponds: f.ponds.map((q) => ({ x: q.x, y: q.y, area: q.area, volume: q.volume, maxDepth: q.maxDepth, sill: q.sill }))
+      };
+    },
+    /** A storm by blocks from the rain of a place: a / (t + b)^c. */
+    storm({ idf: idf2, duration, step }) {
+      return alternatingBlock((m) => idf(m, { idf: idf2 }), duration, step).map((q) => [q.t, q.i]);
+    },
+    /** The water of a river at a flow, section by section, with a culvert or a bridge in it, and the flood on the ground. */
+    river({ key, line: line2, q, slope, regime = "sub", opts, structures = [], flood = null }) {
+      var _a;
+      const s = grounds.get(key), centre = line2.map(xy2), model = newRiver({ units: U, centreline: centre });
+      model.sections = sectionsAlong(s, centre, opts);
+      if (model.sections.length < 2) return { ok: false, problems: [t("sx.su957.issue.fewsections")] };
+      setReachLengths(model);
+      model.regime = regime;
+      model.structures = cleanStructures(structures, U).map((g) => model.sections.some((c) => Math.abs(c.rs - g.rs) < 0.05) ? __spreadProps(__spreadValues({}, g), { rs: g.rs + 0.1 }) : g);
+      model.profiles = [{ name: "Q", q, changes: [], down: { type: "normal", slope }, up: { type: "normal", slope } }];
+      const r = model.structures.length ? solveStructures(model) : solve2(model);
+      if (!r.profiles.length) return { ok: false, problems: says("sx.su957.issue.", r.issues) };
+      const P = r.profiles[0], rows = P.rows, ext = floodExtent(s, model, rows), secs = ordered(model);
+      let wave = null;
+      if (flood) {
+        let u4 = null;
+        for (const [part, theta] of [[1, 0.6], [4, 0.6], [2, 0.8], [6, 1], [20, 1]]) {
+          u4 = unsteady(__spreadProps(__spreadValues({}, model), { structures: [] }), { inflow: flood.inflow, down: { type: "normal", slope }, duration: flood.duration, dt: flood.dt / part, theta, every: flood.duration / 60 });
+          if (!((_a = u4.flags) == null ? void 0 : _a.noconv)) break;
+        }
+        wave = { peaks: u4.peaks, problems: [...says("river.un.issue.", u4.issues), ...Object.keys(u4.flags || {}).filter((k) => u4.flags[k]).map((k) => t("river.un.flag." + k))], frames: u4.frames.map((f) => [f.t, f.q[0], f.q[f.q.length - 1]]) };
+      }
+      const notes = {};
+      for (const w of rows) for (const c of w.flags || []) notes[c] = (notes[c] || 0) + 1;
+      return {
+        ok: true,
+        rows: rows.map((w) => ({ rs: w.rs, q: w.q, wse: w.wse, crit: w.crit, egl: w.egl, minZ: w.minZ, depth: w.depth, area: w.area, top: w.top, v: w.v, froude: w.froude })),
+        sections: secs.map((c) => ({ rs: c.rs, line: c.line ? c.line.map((p) => [p.x, p.y]) : [], at0: c.lineAt0 || 0, pts: c.pts ? c.pts.map((p) => [p.o, p.z]) : c.points.map((p) => [p.o, p.z]) })),
+        wet: ext.wet.map((w) => w.map((p) => [p.x, p.y])),
+        area: ext.area,
+        maxDepth: ext.maxDepth,
+        structures: (P.structures || []).map((g) => ({ rs: g.rs, kind: g.kind, tw: g.tw, hw: g.hwWse, control: g.control, q: g.q, over: g.qRoad || 0, notes: (g.flags || []).map((c) => t("river.st.flag." + c)) })),
+        notes: [...says("sx.su957.issue.", r.issues), ...Object.entries(notes).map(([c, n]) => t("sx.su957.flag." + c, { n }))],
+        wave
+      };
+    },
+    partFull({ y, D: D3 }) {
+      return partFull(y, D3);
+    }
+  };
+
   // vendor/civilcraft/host.js
-  var EPS2 = 3e-3;
+  var EPS3 = 3e-3;
   var count = 0;
   var Laid = class {
     constructor(base) {
@@ -10994,16 +14378,16 @@ var civil = (() => {
       byKey.set(r.id, { r, al, pr: buildProfile(r.pvis || []) });
       if (al.ok && r.corridor.join !== false) recs.push({ key: r.id, alId: r.id, al, from: al.start, to: al.end, w: nominalWidths(__spreadValues(__spreadValues({}, defaultAssembly(U)), r.corridor), U) });
     }
-    const jn = findJunctions(recs, { units: U }), order = [], mark = /* @__PURE__ */ new Map();
+    const jn = findJunctions(recs, { units: U }), order2 = [], mark = /* @__PURE__ */ new Map();
     const visit = (id) => {
       if (mark.has(id)) return;
       mark.set(id, 1);
       for (const j of jn) if (j.minor === id && mark.get(j.major) !== 1) visit(j.major);
       mark.set(id, 2);
-      order.push(id);
+      order2.push(id);
     };
     for (const r of roads) visit(r.id);
-    return { recs, byKey, jn, order };
+    return { recs, byKey, jn, order: order2 };
   }
   function levelOf2(info, al) {
     const exact = roadZAt(info, al), secs = info.sections;
@@ -11105,11 +14489,11 @@ var civil = (() => {
       };
     },
     /** The ground along any line. */
-    along({ key, line }) {
+    along({ key, line: line2 }) {
       const s = grounds.get(key), out = [];
       let d = 0;
-      for (let i = 1; i < line.length; i++) {
-        const a = { x: line[i - 1][0], y: line[i - 1][1] }, b = { x: line[i][0], y: line[i][1] }, L = Math.hypot(b.x - a.x, b.y - a.y);
+      for (let i = 1; i < line2.length; i++) {
+        const a = { x: line2[i - 1][0], y: line2[i - 1][1] }, b = { x: line2[i][0], y: line2[i][1] }, L = Math.hypot(b.x - a.x, b.y - a.y);
         for (const run of surfaceSection(s, a, b, d, d + L)) out.push(run.map((q) => [q.o, q.z]));
         d += L;
       }
@@ -11117,8 +14501,8 @@ var civil = (() => {
     },
     /** The levels of each road where it meets one laid before it: there it is at the other's. { road: [[station, level, curve, the other or null]] } */
     levels({ roads }) {
-      const { byKey, jn, order } = network(roads), done = /* @__PURE__ */ new Map(), out = {};
-      for (const id of order) {
+      const { byKey, jn, order: order2 } = network(roads), done = /* @__PURE__ */ new Map(), out = {};
+      for (const id of order2) {
         const { r, al } = byKey.get(id), P = (r.pvis || []).map((p) => [p.sta, p.z, p.L || 0, null]), last = P.length - 1;
         if (al.ok && P.length > 1) {
           for (const j of jn) {
@@ -11145,7 +14529,7 @@ var civil = (() => {
     site({ key, stamp = "", roads = [], pads = [] }) {
       var _a, _b, _c, _d;
       const surf = new Laid(grounds.get(key)), out = [];
-      const { recs, byKey, jn, order } = network(roads), done = /* @__PURE__ */ new Map();
+      const { recs, byKey, jn, order: order2 } = network(roads), done = /* @__PURE__ */ new Map();
       const padHits = recs.flatMap((q) => padEnds(q, pads.filter((p) => p.pts.length >= 3), { units: U }).map((h) => __spreadValues({ road: q.key }, h)));
       for (const p of pads) {
         const t2 = padPatch(surf, __spreadProps(__spreadValues({}, p), { pts: p.pts.map((q) => __spreadValues({}, q)) }));
@@ -11160,7 +14544,7 @@ var civil = (() => {
         });
         if (t2.region && !t2.problems.length) surf.lay(t2.region, t2.points, t2.breaklines, JSON.stringify(p));
       }
-      for (const id of order) {
+      for (const id of order2) {
         const { r, al, pr } = byKey.get(id), c = r.corridor;
         const widenOf = (k) => {
           const q = recs.find((x2) => x2.key === k), x = byKey.get(k);
@@ -11232,7 +14616,7 @@ var civil = (() => {
         }
         const body = bodyOf(t2.info), dir = (i) => {
           const p = al.pointAt(S[i].sta), k = i ? 1 : -1;
-          return [Math.cos(p.dir) * EPS2 * k, Math.sin(p.dir) * EPS2 * k];
+          return [Math.cos(p.dir) * EPS3 * k, Math.sin(p.dir) * EPS3 * k];
         };
         Object.assign(item, {
           region: t2.region && t2.region.map(xyz),
@@ -11249,7 +14633,7 @@ var civil = (() => {
           ties: (t2.info.ties || []).map((q) => ({ kind: q.kind, id: q.id, from: q.from, to: q.to, dz: q.dz, len: q.len })),
           courses: courseQuantities(t2.info).map((q) => ({ side: q.side, part: q.part, name: q.name, t: q.t, area: q.area, volume: q.volume }))
         });
-        if (!wrong.length && order.indexOf(id) < order.length - 1) {
+        if (!wrong.length && order2.indexOf(id) < order2.length - 1) {
           const o = remembered("laid" + name, () => surf.made(t2.region, t2.points, t2.breaklines, name));
           if (o) surf.over.push(o);
         }
@@ -11372,7 +14756,7 @@ var civil = (() => {
       return { pts: f ? f.pts.map(xyz) : [], tris: f ? f.faces : [], issues: r.issues };
     }
   };
-  Object.assign(API, host_road_default);
+  Object.assign(API, host_road_default, host_water_default);
   function call(name, args) {
     return JSON.stringify(API[name](JSON.parse(args)));
   }

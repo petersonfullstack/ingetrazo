@@ -66,6 +66,8 @@ def _study(terrain, group) -> list:
             tr("Show…"), "study_show")))
     facts += [Row("", "", button=(tr(words), "study_do:" + method))
               for words, method in kind.buttons]
+    facts += [Row("", "", button=(tr(words), "study_file:" + method))
+              for words, _ext, method in kind.files]
     out.append(Section("results", tr("Results"), facts))
     if made.notes:
         out.insert(0, Section("wrong", tr("To put right"),

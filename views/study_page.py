@@ -253,3 +253,18 @@ def said(field, value) -> str:
         return next((tr(words) for key, words in field.choices
                      if key == value), str(value))
     return said_value(value, field.kind)
+
+
+def write_file(window, group, method: str) -> None:
+    """One of the files a study writes, where the user says."""
+    from core import roads
+    from views.filedialogs import file_dialogs
+    kind = studies.kind_of(group)
+    words, ext, _m = next(f for f in kind.files if f[2] == method)
+    path, _kind = file_dialogs.getSaveFileName(
+        window, tr(words), f"{group.name}.{ext}", f"{ext.upper()} (*.{ext})")
+    if path:
+        text = getattr(kind, method)(roads.terrain_of(
+            window.viewport.scene, group), group)
+        with open(path, "w", encoding="utf-8", newline="") as out:
+            out.write(text)

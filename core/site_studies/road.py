@@ -77,10 +77,10 @@ class SweptPath(Study):
         whole = shapely.make_valid(rings[0])
         for ring in rings[1:]:
             whole = whole.symmetric_difference(shapely.make_valid(ring))
-        out = Made(solids=[(shapes.draped(on, whole, 0.05), shapes.paint(
+        out = Made(flat=[(shapes.draped(on, whole, 0.05), shapes.paint(
             "Swept path", (0.95, 0.62, 0.15), opacity=0.45))])
         if d["margin"] > 0:
-            out.solids.append((shapes.draped(on, shapely.difference(
+            out.flat.append((shapes.draped(on, shapely.difference(
                 whole.buffer(d["margin"]), whole), 0.05), shapes.paint(
                     "Room at the sides", (0.95, 0.85, 0.35), opacity=0.35)))
         out.lines += [shapes.on_ground(on, shapely.get_coordinates(

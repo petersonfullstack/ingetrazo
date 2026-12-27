@@ -13,6 +13,7 @@ import copy
 import importlib
 import json
 from dataclasses import dataclass, field
+from functools import cached_property
 
 import numpy as np
 
@@ -66,6 +67,8 @@ class Made:
 
     #: ``[(triangles (N, 3, 3), paint)]``
     solids: list = field(default_factory=list)
+    #: The same, of what is only a colour on the ground: no line round it.
+    flat: list = field(default_factory=list)
     #: ``[[(x, y, z), ...]]``
     lines: list = field(default_factory=list)
     #: ``[(text, (x, y, z))]``
@@ -106,9 +109,15 @@ class Ground:
                         *(at[known] - at[k]).T).argmin())]]
         return got
 
-    def outside(self, spots) -> bool:
-        return any(z is None for z in civil.call(
-            "heights", key=self.key, at=[list(p[:2]) for p in spots]))
+    @cached_property
+    def outline(self):
+        """What the terrain covers, in plan."""
+        import shapely
+
+        from core import roads
+        tris, _owner = roads.built(self.terrain)
+        return shapely.union_all(shapely.polygons(
+            tris[:, :, :2]), grid_size=1e-4).buffer(1e-3)
 
     def road(self, uid):
         """``(the road, as the calculation takes it)``, or None."""
@@ -145,6 +154,9 @@ class Study:
     def digs(self) -> bool:
         return type(self).dig is not Study.dig
 
+    #: ``((words, extension, method), ...)``: files it writes; the method
+    #: takes ``(terrain, group)`` and gives the text.
+    files: tuple = ()
     #: ``((words, method), ...)``: buttons in its Properties; the method takes
     #: ``(scene, terrain, group)`` and gives the command, or None.
     buttons: tuple = ()
@@ -230,9 +242,12 @@ def mesh_of(out: Made):
 
     from core.mesh import Mesh
     mesh = Mesh()
-    sets = [(np.asarray(t, float).reshape(-1, 3, 3), paint)
-            for t, paint in out.solids if len(t)]
-    if sets:
+    for parts, plain in ((out.flat, True), (out.solids, False)):
+        sets = [(np.asarray(t, float).reshape(-1, 3, 3), paint)
+                for t, paint in parts if len(t)]
+        if not sets:
+            continue
+        before = set(mesh.edges)
         tris = np.concatenate([t for t, _p in sets])
         paints = [paint for t, paint in sets for _k in range(len(t))]
         side = np.linalg.norm(np.cross(tris[:, 1] - tris[:, 0],
@@ -244,7 +259,11 @@ def mesh_of(out: Made):
                               for k, v in paints[n].items()}
                              for n in good.tolist()])
         for e in mesh.edges:
-            if len(e.faces) > 1:
+            if e in before:
+                continue
+            if plain:
+                e.soft = e.hidden = True
+            elif len(e.faces) > 1:
                 e.soft = float(np.dot(*(f.normal().toTuple()
                                         for f in e.faces[:2]))) > 0.8
     for line in out.lines:

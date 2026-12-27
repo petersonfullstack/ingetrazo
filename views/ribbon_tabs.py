@@ -118,7 +118,7 @@ TABS = (
                 "tool:terrain_points",
                 "menu:Topography>Terrain from the Map (3D)")),
             (LIST, "open", "Import and Export", (
-                "menu:Topography>Import", "do:landxml_in",
+                "menu:Topography>Import", "do:landxml_in", "do:epanet_in",
                 "do:landxml_out")),
             ("menu:Topography>Search a place…", "search", "Search a place…",
              SMALL),
@@ -152,6 +152,13 @@ TABS = (
             ("tool:lots", "property-line", "Lots", BIG),
             ("do:lots_table", "property-line-table", "Table of Lots",
              BIG))),
+        ("Water", (
+            ("do:study_drains", "pipe", "Storm Drains", BIG),
+            ("do:study_rain", "plumbing-plan", "Make It Rain", BIG),
+            ("do:study_sewer", "pipe", "Sewer", SMALL),
+            ("do:study_mains", "valve", "Water Mains", SMALL),
+            ("do:study_basin", "pad", "Retention Basin", SMALL),
+            ("do:study_river", "draw-spline", "River and Flood", SMALL))),
         ("Earthwork", (
             ("do:earthwork", "schedule", "Cut and Fill", BIG),
             ("do:earth_colours", "fill-patterns", "Colours of Cut and Fill",
