@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel,
                                QLineEdit, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
 
-from core import bim_link, bim_sheet, bim_types, bim_walls
+from core import bim_link, bim_sheet, bim_types, bim_walls, road_sheet
 from core.i18n import tr
 from views import ribbon_icons, theme
 from views.property_table import PropertyTable
@@ -194,6 +194,8 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
         return self._window._active_view().drawing_view
 
     def concerns(self) -> bool:
+        if road_sheet.the_work(self._scene()) is not None:
+            return True
         link = self._scene().bim
         return link is not None and bool(
             self._groups() or link.picked is not None or self._making()
@@ -214,6 +216,10 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
     def refresh(self) -> None:
         if not self.concerns():
             self._seen = None
+            return
+        work = road_sheet.the_work(self._scene())
+        if work is not None:
+            self._show_work(work)
             return
         link = self._scene().bim
         if not link.awake:
@@ -250,6 +256,20 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
         self.emblem.update()
         self.title.setText(title)
         self.about.setText(about)
+
+    def _show_work(self, work) -> None:
+        """A road or a platform of a terrain: none of the engine's."""
+        seen = id(work), self._scene().content_version
+        if seen == self._seen:
+            return
+        self._seen = seen
+        for part in (self.wait, self._type_row, self._actions):
+            part.hide()
+        for part in (self.emblem, self.title, self.about, self.table):
+            part.show()
+        icon, about = road_sheet.look(work)
+        self._head(icon, work.name, about)
+        self.table.show_sections(road_sheet.sections(self._scene(), work))
 
     def _show_elements(self, link, groups) -> None:
         ids = [bim_link.element_id(g) for g in groups]
@@ -332,6 +352,10 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
 
     # ---- doing ----------------------------------------------------------------
     def run(self, command) -> bool:
+        if command is None:               # not a value it can have
+            self._seen = None
+            self.refresh()
+            return False
         return self._window.run_bim(command)
 
     def _choose(self, index: int) -> None:
@@ -363,7 +387,9 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
             self.run(dialog.command(groups))
 
     def _asked(self, action: str) -> None:
-        if action == "opening":
+        if action == "road_profile":
+            self._window.show_road(road_sheet.the_work(self._scene()), 0)
+        elif action == "opening":
             self._window._activate_tool("bim_hole")
         elif action.startswith("block_"):
             from views import block_list

@@ -66,6 +66,8 @@ HINTS: dict = {
              "Click the end point, or type the length and Enter."),
     "wall_convert": "Click a mass to turn it into walls.",
     "wall_split": "Click the point where the wall divides.",
+    "road": ("Click on the terrain where the road starts.",
+             "Click each bend, or type the length; Enter ends the road."),
     "bim_door": "Click the point of a wall where the door goes.",
     "bim_window": "Click the point of a wall where the window goes.",
     "bim_wall_opening": "Click the point of a wall where the opening goes.",

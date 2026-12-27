@@ -49,8 +49,10 @@ class RibbonMode:
                                 "the ribbon."))
         classic.triggered.connect(self.go_classic)
         from views.bim_actions import BimActions
+        from views.site_actions import SiteActions
         window.ribbon_actions = {"classic": classic,
-                                 **BimActions(window).actions}
+                                 **BimActions(window).actions,
+                                 **SiteActions(window).actions}
         every = QAction(tr("All menus"), window)
         every.setStatusTip(tr("Everything the program does, menu by menu."))
         every.setMenu(all_menus(window))

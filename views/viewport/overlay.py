@@ -399,7 +399,7 @@ class OverlayMixin:
         from core.scale_bar import short_length
         from core.terrain_contours import MAJOR
         from core.units import model_unit
-        rows, there, step = shown[0]
+        rows, there, step, *earth = shown[0]
         unit = model_unit()
 
         def said(metres):
@@ -409,7 +409,7 @@ class OverlayMixin:
                  for low, high, colour in reversed(rows)]
         lines += [(QColor.fromRgbF(*colour), name)
                   for colour, name in there]
-        curves = [(2.2, tr("Main contour every {size}",
+        curves = [] if earth else [(2.2, tr("Main contour every {size}",
                            size=short_length(step * MAJOR, unit))),
                   (1.0, tr("Contour every {size}",
                            size=short_length(step, unit)))]
@@ -423,7 +423,8 @@ class OverlayMixin:
         fm = painter.fontMetrics()
         tall = max(fm.height() + 5, 20)
         wide = 46 + max(fm.horizontalAdvance(t) for _c, t in lines + curves)
-        title = tr("Heights of the terrain")
+        title = (tr("Fill (+) and cut (−)") if earth
+                 else tr("Heights of the terrain"))
         painter.setFont(head)
         wide = max(wide, 28 + painter.fontMetrics().horizontalAdvance(title))
         high = 40 + tall * (len(lines) + len(curves)) + 10

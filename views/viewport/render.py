@@ -2789,14 +2789,17 @@ class RenderMixin:
     def contour_runs(self) -> list:
         """The contour lines of the terrains that show theirs, but the one
         being sculpted. Each kept while its ground stands still."""
+        from core import roads
         from core import terrain_contours as tc
+        from core.roads import shows_earth
         from core.terrain_sculpt import Ground
         kept = getattr(self, "_contour_cache", {})
         live = getattr(self, "_preview_groups", None) or ()
         cache, out = {}, []
         for g in self.scene.groups:
             wanted = tc.setting(g)
-            if wanted is None or id(g) in live \
+            earth = shows_earth(g)
+            if (wanted is None and not earth) or id(g) in live \
                     or not self.scene.entity_visible(g):
                 continue
             place = getattr(g, "xform", None)
@@ -2809,8 +2812,13 @@ class RenderMixin:
             if run is None:
                 ground = Ground(g.mesh, place)
                 run = (self._contour_run(ground, wanted)
-                       if ground.ok else (b"", b"", []))
-                if ground.ok and tc.dressed(g):
+                       if ground.ok and wanted is not None
+                       else (b"", b"", []))
+                if ground.ok and earth:
+                    step = tc.interval(ground.points[:, 2], wanted)
+                    run = (*run, (roads.earth_bands(
+                        roads.depths(g, ground.points)), [], step, True))
+                elif ground.ok and tc.dressed(g):
                     step = tc.interval(ground.points[:, 2], wanted)
                     run = (*run, (tc.bands(ground.points[:, 2], step,
                                            tc.watered(g)),

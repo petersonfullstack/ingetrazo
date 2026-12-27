@@ -1,0 +1,9513 @@
+// What Qt's JavaScript engine does not have yet.
+var globalThis = this, window = undefined;
+function _have(o, n, f) { if (!o[n]) Object.defineProperty(o, n, { value: f, writable: true, configurable: true }); }
+_have(Array.prototype,'flat',function(d){d=d===undefined?1:d;var o=[];this.forEach(function(x){if(Array.isArray(x)&&d>0)o.push.apply(o,x.flat(d-1));else o.push(x)});return o});
+_have(Array.prototype,'flatMap',function(f,t){return this.map(f,t).flat()});
+_have(Array.prototype,'at',function(i){return this[i<0?this.length+i:i]});
+_have(Array.prototype,'findLast',function(f){for(var i=this.length-1;i>=0;i--)if(f(this[i],i,this))return this[i]});
+_have(Array.prototype,'findLastIndex',function(f){for(var i=this.length-1;i>=0;i--)if(f(this[i],i,this))return i;return -1});
+_have(Array.prototype,'toSorted',function(f){return this.slice().sort(f)});
+_have(Object,'fromEntries',function(it){var o={};for(var e of it)o[e[0]]=e[1];return o});
+_have(Object,'hasOwn',function(o,k){return Object.prototype.hasOwnProperty.call(o,k)});
+_have(String.prototype,'replaceAll',function(a,b){return a instanceof RegExp?this.replace(a,b):this.split(a).join(b)});
+_have(String.prototype,'matchAll',function(r){var o=[],m;r=new RegExp(r.source,r.flags);while((m=r.exec(this))){o.push(m);if(m[0]==='')r.lastIndex++}return o});
+_have(String.prototype,'trimStart',function(){return this.replace(/^\s+/,'')});_have(String.prototype,'trimEnd',function(){return this.replace(/\s+$/,'')});
+_have(globalThis,'structuredClone',function(o){return JSON.parse(JSON.stringify(o))});
+_have(globalThis,'queueMicrotask',function(f){f()});
+var civil = (() => {
+  var __defProp = Object.defineProperty;
+  var __defProps = Object.defineProperties;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropDescs = Object.getOwnPropertyDescriptors;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __getOwnPropSymbols = Object.getOwnPropertySymbols;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __propIsEnum = Object.prototype.propertyIsEnumerable;
+  var __pow = Math.pow;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __spreadValues = (a, b) => {
+    for (var prop in b || (b = {}))
+      if (__hasOwnProp.call(b, prop))
+        __defNormalProp(a, prop, b[prop]);
+    if (__getOwnPropSymbols)
+      for (var prop of __getOwnPropSymbols(b)) {
+        if (__propIsEnum.call(b, prop))
+          __defNormalProp(a, prop, b[prop]);
+      }
+    return a;
+  };
+  var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
+  var __objRest = (source, exclude) => {
+    var target = {};
+    for (var prop in source)
+      if (__hasOwnProp.call(source, prop) && exclude.indexOf(prop) < 0)
+        target[prop] = source[prop];
+    if (source != null && __getOwnPropSymbols)
+      for (var prop of __getOwnPropSymbols(source)) {
+        if (exclude.indexOf(prop) < 0 && __propIsEnum.call(source, prop))
+          target[prop] = source[prop];
+      }
+    return target;
+  };
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+  var __async = (__this, __arguments, generator) => {
+    return new Promise((resolve, reject) => {
+      var fulfilled = (value) => {
+        try {
+          step(generator.next(value));
+        } catch (e) {
+          reject(e);
+        }
+      };
+      var rejected = (value) => {
+        try {
+          step(generator.throw(value));
+        } catch (e) {
+          reject(e);
+        }
+      };
+      var step = (x) => x.done ? resolve(x.value) : Promise.resolve(x.value).then(fulfilled, rejected);
+      step((generator = generator.apply(__this, __arguments)).next());
+    });
+  };
+
+  // vendor/civilcraft/host.js
+  var host_exports = {};
+  __export(host_exports, {
+    call: () => call
+  });
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/i18n.js
+  var FILL_RE = /\{\{|\}\}|\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
+  var DEFAULT_LOCALE = "en";
+  var RTL = /* @__PURE__ */ new Set(["ar", "arc", "ckb", "dv", "fa", "ha", "he", "khw", "ks", "ku", "ps", "sd", "ug", "ur", "yi"]);
+  var isRtl = (loc = locale()) => RTL.has(String(loc).split("-")[0]);
+  var state = null;
+  var missingKeys = /* @__PURE__ */ new Set();
+  var pluralCache = /* @__PURE__ */ new Map();
+  function init({ locale: locale2 = DEFAULT_LOCALE, chain: chain2 = null, strings = {}, deferred = null, loader = null } = {}) {
+    state = { locale: locale2, chain: chain2 || [locale2], strings: strings || {}, deferred: deferred && typeof deferred === "object" && Object.keys(deferred).length ? __spreadValues({}, deferred) : null, loaded: /* @__PURE__ */ new Set(), loader, syncLoads: 0 };
+    missingKeys.clear();
+    if (typeof document !== "undefined" && document.documentElement) {
+      if (document.documentElement.lang !== locale2) document.documentElement.lang = locale2;
+      const dir = RTL.has(locale2.split("-")[0]) ? "rtl" : "ltr";
+      if (document.documentElement.dir !== dir) document.documentElement.dir = dir;
+    }
+    return state;
+  }
+  function boot() {
+    if (state) return state;
+    let data = null;
+    try {
+      const tag = typeof document !== "undefined" ? document.getElementById("cc-lang") : null;
+      if (tag) data = JSON.parse(tag.textContent || "null");
+    } catch (e) {
+      data = null;
+    }
+    if (!data || typeof data !== "object" || typeof data.strings !== "object") data = { locale: DEFAULT_LOCALE, strings: {} };
+    return init(data);
+  }
+  var groupOf = (key) => {
+    const i = String(key).indexOf(".");
+    return i > 0 ? key.slice(0, i) : null;
+  };
+  function lay(s, group, data) {
+    s.loaded.add(group);
+    if (!data || typeof data !== "object") return;
+    for (const k of Object.keys(data)) if (!Object.prototype.hasOwnProperty.call(s.strings, k)) s.strings[k] = data[k];
+  }
+  function layFile(s, url, group, data) {
+    lay(s, group, data);
+    for (const g of Object.keys(s.deferred)) if (s.deferred[g] === url) s.loaded.add(g);
+  }
+  function loadGroup(s, group) {
+    if (s.loaded.has(group)) return;
+    const url = s.deferred[group];
+    let data = null;
+    try {
+      if (s.loader) data = s.loader(url, group);
+      else if (typeof XMLHttpRequest !== "undefined") {
+        const x = new XMLHttpRequest();
+        x.open("GET", url, false);
+        x.send(null);
+        if (x.status === 200) data = JSON.parse(x.responseText);
+      }
+    } catch (e) {
+      data = null;
+    }
+    s.syncLoads++;
+    layFile(s, url, group, data);
+  }
+  function need(s, key) {
+    if (!s.deferred || Object.prototype.hasOwnProperty.call(s.strings, key)) return;
+    const g = groupOf(key);
+    if (g !== null && s.deferred[g] !== void 0 && !s.loaded.has(g)) loadGroup(s, g);
+  }
+  function pending() {
+    const s = boot();
+    return s.deferred ? Object.keys(s.deferred).filter((g) => !s.loaded.has(g)) : [];
+  }
+  function loadStats() {
+    const s = boot();
+    return { groups: s.deferred ? Object.keys(s.deferred).length : 0, loaded: s.loaded.size, syncLoads: s.syncLoads };
+  }
+  function preload(groups) {
+    const s = boot();
+    const want = (Array.isArray(groups) ? groups : [groups]).filter((g) => s.deferred && s.deferred[g] !== void 0 && !s.loaded.has(g));
+    return Promise.all(want.map((g) => __async(null, null, function* () {
+      try {
+        const r = s.loader ? yield s.loader(s.deferred[g], g) : yield fetch(s.deferred[g], { credentials: "same-origin" }).then((x) => x.ok ? x.json() : null);
+        layFile(s, s.deferred[g], g, r);
+      } catch (e) {
+        layFile(s, s.deferred[g], g, null);
+      }
+    }))).then(() => void 0);
+  }
+  function locale() {
+    return boot().locale;
+  }
+  function has(key) {
+    const s = boot();
+    need(s, key);
+    return Object.prototype.hasOwnProperty.call(s.strings, key);
+  }
+  function catalog() {
+    const s = boot();
+    if (s.deferred) for (const g of Object.keys(s.deferred)) loadGroup(s, g);
+    return { locale: s.locale, chain: [...s.chain], strings: s.strings };
+  }
+  function lazyStrings() {
+    const s = boot();
+    if (!s.deferred) return s.strings;
+    return new Proxy(s.strings, {
+      get(t2, k) {
+        if (typeof k === "string") need(s, k);
+        return t2[k];
+      },
+      has(t2, k) {
+        if (typeof k === "string") need(s, k);
+        return k in t2;
+      }
+    });
+  }
+  function missing() {
+    return [...missingKeys];
+  }
+  function pluralCategory(n, loc = locale()) {
+    let pr = pluralCache.get(loc);
+    if (!pr) {
+      try {
+        pr = new Intl.PluralRules(loc);
+      } catch (e) {
+        pr = { select: () => "other" };
+      }
+      pluralCache.set(loc, pr);
+    }
+    const x = Number(n);
+    return Number.isFinite(x) ? pr.select(x) : "other";
+  }
+  function choosePlural(forms, n, loc = locale()) {
+    if (n !== void 0 && n !== null && Object.prototype.hasOwnProperty.call(forms, "=" + n)) return forms["=" + n];
+    const cat3 = n === void 0 || n === null ? "other" : pluralCategory(n, loc);
+    return typeof forms[cat3] === "string" ? forms[cat3] : forms.other;
+  }
+  function fill(text, vars = {}) {
+    return String(text).replace(FILL_RE, (m, name) => {
+      if (m === "{{") return "{";
+      if (m === "}}") return "}";
+      return Object.prototype.hasOwnProperty.call(vars, name) && vars[name] !== void 0 && vars[name] !== null ? String(vars[name]) : m;
+    });
+  }
+  function t(key, vars = {}) {
+    const s = boot();
+    let v2 = s.strings[key];
+    if (v2 === void 0 && s.deferred) {
+      need(s, key);
+      v2 = s.strings[key];
+    }
+    if (v2 === void 0) {
+      missingKeys.add(key);
+      return key;
+    }
+    const text = typeof v2 === "string" ? v2 : choosePlural(v2, vars.n, s.locale);
+    return fill(text != null ? text : key, vars);
+  }
+  function setLocale(loc) {
+    if (typeof document === "undefined") return;
+    const v2 = loc ? encodeURIComponent(loc) : "";
+    document.cookie = "cc_lang=" + v2 + "; path=/; SameSite=Lax; max-age=" + (loc ? 31536e3 : 0);
+  }
+  var api = { t, has, locale, missing, init, setLocale, fill, choosePlural, pluralCategory, catalog, isRtl, preload, pending, loadStats, lazyStrings };
+  if (typeof globalThis !== "undefined" && !globalThis.ccI18n) globalThis.ccI18n = api;
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/libs/node_modules/robust-predicates/esm/util.js
+  var epsilon = 11102230246251565e-32;
+  var splitter = 134217729;
+  var resulterrbound = (3 + 8 * epsilon) * epsilon;
+  function sum(elen, e, flen, f, h) {
+    let Q, Qnew, hh, bvirt;
+    let enow = e[0];
+    let fnow = f[0];
+    let eindex = 0;
+    let findex = 0;
+    if (fnow > enow === fnow > -enow) {
+      Q = enow;
+      enow = e[++eindex];
+    } else {
+      Q = fnow;
+      fnow = f[++findex];
+    }
+    let hindex = 0;
+    if (eindex < elen && findex < flen) {
+      if (fnow > enow === fnow > -enow) {
+        Qnew = enow + Q;
+        hh = Q - (Qnew - enow);
+        enow = e[++eindex];
+      } else {
+        Qnew = fnow + Q;
+        hh = Q - (Qnew - fnow);
+        fnow = f[++findex];
+      }
+      Q = Qnew;
+      if (hh !== 0) {
+        h[hindex++] = hh;
+      }
+      while (eindex < elen && findex < flen) {
+        if (fnow > enow === fnow > -enow) {
+          Qnew = Q + enow;
+          bvirt = Qnew - Q;
+          hh = Q - (Qnew - bvirt) + (enow - bvirt);
+          enow = e[++eindex];
+        } else {
+          Qnew = Q + fnow;
+          bvirt = Qnew - Q;
+          hh = Q - (Qnew - bvirt) + (fnow - bvirt);
+          fnow = f[++findex];
+        }
+        Q = Qnew;
+        if (hh !== 0) {
+          h[hindex++] = hh;
+        }
+      }
+    }
+    while (eindex < elen) {
+      Qnew = Q + enow;
+      bvirt = Qnew - Q;
+      hh = Q - (Qnew - bvirt) + (enow - bvirt);
+      enow = e[++eindex];
+      Q = Qnew;
+      if (hh !== 0) {
+        h[hindex++] = hh;
+      }
+    }
+    while (findex < flen) {
+      Qnew = Q + fnow;
+      bvirt = Qnew - Q;
+      hh = Q - (Qnew - bvirt) + (fnow - bvirt);
+      fnow = f[++findex];
+      Q = Qnew;
+      if (hh !== 0) {
+        h[hindex++] = hh;
+      }
+    }
+    if (Q !== 0 || hindex === 0) {
+      h[hindex++] = Q;
+    }
+    return hindex;
+  }
+  function sum_three(alen, a, blen, b, clen, c, tmp, out) {
+    return sum(sum(alen, a, blen, b, tmp), tmp, clen, c, out);
+  }
+  function scale(elen, e, b, h) {
+    let Q, sum2, hh, product1, product0;
+    let bvirt, c, ahi, alo, bhi, blo;
+    c = splitter * b;
+    bhi = c - (c - b);
+    blo = b - bhi;
+    let enow = e[0];
+    Q = enow * b;
+    c = splitter * enow;
+    ahi = c - (c - enow);
+    alo = enow - ahi;
+    hh = alo * blo - (Q - ahi * bhi - alo * bhi - ahi * blo);
+    let hindex = 0;
+    if (hh !== 0) {
+      h[hindex++] = hh;
+    }
+    for (let i = 1; i < elen; i++) {
+      enow = e[i];
+      product1 = enow * b;
+      c = splitter * enow;
+      ahi = c - (c - enow);
+      alo = enow - ahi;
+      product0 = alo * blo - (product1 - ahi * bhi - alo * bhi - ahi * blo);
+      sum2 = Q + product0;
+      bvirt = sum2 - Q;
+      hh = Q - (sum2 - bvirt) + (product0 - bvirt);
+      if (hh !== 0) {
+        h[hindex++] = hh;
+      }
+      Q = product1 + sum2;
+      hh = sum2 - (Q - product1);
+      if (hh !== 0) {
+        h[hindex++] = hh;
+      }
+    }
+    if (Q !== 0 || hindex === 0) {
+      h[hindex++] = Q;
+    }
+    return hindex;
+  }
+  function estimate(elen, e) {
+    let Q = e[0];
+    for (let i = 1; i < elen; i++) Q += e[i];
+    return Q;
+  }
+  function vec(n) {
+    return new Float64Array(n);
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/libs/node_modules/robust-predicates/esm/orient2d.js
+  var ccwerrboundA = (3 + 16 * epsilon) * epsilon;
+  var ccwerrboundB = (2 + 12 * epsilon) * epsilon;
+  var ccwerrboundC = (9 + 64 * epsilon) * epsilon * epsilon;
+  var B = vec(4);
+  var C1 = vec(8);
+  var C2 = vec(12);
+  var D = vec(16);
+  var u = vec(4);
+  function orient2dadapt(ax, ay, bx, by, cx, cy, detsum) {
+    let acxtail, acytail, bcxtail, bcytail;
+    let bvirt, c, ahi, alo, bhi, blo, _i, _j, _0, s1, s0, t1, t0, u32;
+    const acx = ax - cx;
+    const bcx = bx - cx;
+    const acy = ay - cy;
+    const bcy = by - cy;
+    s1 = acx * bcy;
+    c = splitter * acx;
+    ahi = c - (c - acx);
+    alo = acx - ahi;
+    c = splitter * bcy;
+    bhi = c - (c - bcy);
+    blo = bcy - bhi;
+    s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+    t1 = acy * bcx;
+    c = splitter * acy;
+    ahi = c - (c - acy);
+    alo = acy - ahi;
+    c = splitter * bcx;
+    bhi = c - (c - bcx);
+    blo = bcx - bhi;
+    t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+    _i = s0 - t0;
+    bvirt = s0 - _i;
+    B[0] = s0 - (_i + bvirt) + (bvirt - t0);
+    _j = s1 + _i;
+    bvirt = _j - s1;
+    _0 = s1 - (_j - bvirt) + (_i - bvirt);
+    _i = _0 - t1;
+    bvirt = _0 - _i;
+    B[1] = _0 - (_i + bvirt) + (bvirt - t1);
+    u32 = _j + _i;
+    bvirt = u32 - _j;
+    B[2] = _j - (u32 - bvirt) + (_i - bvirt);
+    B[3] = u32;
+    let det = estimate(4, B);
+    let errbound = ccwerrboundB * detsum;
+    if (det >= errbound || -det >= errbound) {
+      return det;
+    }
+    bvirt = ax - acx;
+    acxtail = ax - (acx + bvirt) + (bvirt - cx);
+    bvirt = bx - bcx;
+    bcxtail = bx - (bcx + bvirt) + (bvirt - cx);
+    bvirt = ay - acy;
+    acytail = ay - (acy + bvirt) + (bvirt - cy);
+    bvirt = by - bcy;
+    bcytail = by - (bcy + bvirt) + (bvirt - cy);
+    if (acxtail === 0 && acytail === 0 && bcxtail === 0 && bcytail === 0) {
+      return det;
+    }
+    errbound = ccwerrboundC * detsum + resulterrbound * Math.abs(det);
+    det += acx * bcytail + bcy * acxtail - (acy * bcxtail + bcx * acytail);
+    if (det >= errbound || -det >= errbound) return det;
+    s1 = acxtail * bcy;
+    c = splitter * acxtail;
+    ahi = c - (c - acxtail);
+    alo = acxtail - ahi;
+    c = splitter * bcy;
+    bhi = c - (c - bcy);
+    blo = bcy - bhi;
+    s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+    t1 = acytail * bcx;
+    c = splitter * acytail;
+    ahi = c - (c - acytail);
+    alo = acytail - ahi;
+    c = splitter * bcx;
+    bhi = c - (c - bcx);
+    blo = bcx - bhi;
+    t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+    _i = s0 - t0;
+    bvirt = s0 - _i;
+    u[0] = s0 - (_i + bvirt) + (bvirt - t0);
+    _j = s1 + _i;
+    bvirt = _j - s1;
+    _0 = s1 - (_j - bvirt) + (_i - bvirt);
+    _i = _0 - t1;
+    bvirt = _0 - _i;
+    u[1] = _0 - (_i + bvirt) + (bvirt - t1);
+    u32 = _j + _i;
+    bvirt = u32 - _j;
+    u[2] = _j - (u32 - bvirt) + (_i - bvirt);
+    u[3] = u32;
+    const C1len = sum(4, B, 4, u, C1);
+    s1 = acx * bcytail;
+    c = splitter * acx;
+    ahi = c - (c - acx);
+    alo = acx - ahi;
+    c = splitter * bcytail;
+    bhi = c - (c - bcytail);
+    blo = bcytail - bhi;
+    s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+    t1 = acy * bcxtail;
+    c = splitter * acy;
+    ahi = c - (c - acy);
+    alo = acy - ahi;
+    c = splitter * bcxtail;
+    bhi = c - (c - bcxtail);
+    blo = bcxtail - bhi;
+    t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+    _i = s0 - t0;
+    bvirt = s0 - _i;
+    u[0] = s0 - (_i + bvirt) + (bvirt - t0);
+    _j = s1 + _i;
+    bvirt = _j - s1;
+    _0 = s1 - (_j - bvirt) + (_i - bvirt);
+    _i = _0 - t1;
+    bvirt = _0 - _i;
+    u[1] = _0 - (_i + bvirt) + (bvirt - t1);
+    u32 = _j + _i;
+    bvirt = u32 - _j;
+    u[2] = _j - (u32 - bvirt) + (_i - bvirt);
+    u[3] = u32;
+    const C2len = sum(C1len, C1, 4, u, C2);
+    s1 = acxtail * bcytail;
+    c = splitter * acxtail;
+    ahi = c - (c - acxtail);
+    alo = acxtail - ahi;
+    c = splitter * bcytail;
+    bhi = c - (c - bcytail);
+    blo = bcytail - bhi;
+    s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+    t1 = acytail * bcxtail;
+    c = splitter * acytail;
+    ahi = c - (c - acytail);
+    alo = acytail - ahi;
+    c = splitter * bcxtail;
+    bhi = c - (c - bcxtail);
+    blo = bcxtail - bhi;
+    t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+    _i = s0 - t0;
+    bvirt = s0 - _i;
+    u[0] = s0 - (_i + bvirt) + (bvirt - t0);
+    _j = s1 + _i;
+    bvirt = _j - s1;
+    _0 = s1 - (_j - bvirt) + (_i - bvirt);
+    _i = _0 - t1;
+    bvirt = _0 - _i;
+    u[1] = _0 - (_i + bvirt) + (bvirt - t1);
+    u32 = _j + _i;
+    bvirt = u32 - _j;
+    u[2] = _j - (u32 - bvirt) + (_i - bvirt);
+    u[3] = u32;
+    const Dlen = sum(C2len, C2, 4, u, D);
+    return D[Dlen - 1];
+  }
+  function orient2d(ax, ay, bx, by, cx, cy) {
+    const detleft = (ay - cy) * (bx - cx);
+    const detright = (ax - cx) * (by - cy);
+    const det = detleft - detright;
+    const detsum = Math.abs(detleft + detright);
+    if (Math.abs(det) >= ccwerrboundA * detsum) return det;
+    return -orient2dadapt(ax, ay, bx, by, cx, cy, detsum);
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/libs/node_modules/robust-predicates/esm/orient3d.js
+  var o3derrboundA = (7 + 56 * epsilon) * epsilon;
+  var o3derrboundB = (3 + 28 * epsilon) * epsilon;
+  var o3derrboundC = (26 + 288 * epsilon) * epsilon * epsilon;
+  var bc = vec(4);
+  var ca = vec(4);
+  var ab = vec(4);
+  var at_b = vec(4);
+  var at_c = vec(4);
+  var bt_c = vec(4);
+  var bt_a = vec(4);
+  var ct_a = vec(4);
+  var ct_b = vec(4);
+  var bct = vec(8);
+  var cat = vec(8);
+  var abt = vec(8);
+  var u2 = vec(4);
+  var _8 = vec(8);
+  var _8b = vec(8);
+  var _16 = vec(16);
+  var _12 = vec(12);
+  var fin = vec(192);
+  var fin2 = vec(192);
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/libs/node_modules/robust-predicates/esm/incircle.js
+  var iccerrboundA = (10 + 96 * epsilon) * epsilon;
+  var iccerrboundB = (4 + 48 * epsilon) * epsilon;
+  var iccerrboundC = (44 + 576 * epsilon) * epsilon * epsilon;
+  var bc2 = vec(4);
+  var ca2 = vec(4);
+  var ab2 = vec(4);
+  var aa = vec(4);
+  var bb = vec(4);
+  var cc = vec(4);
+  var u3 = vec(4);
+  var v = vec(4);
+  var axtbc = vec(8);
+  var aytbc = vec(8);
+  var bxtca = vec(8);
+  var bytca = vec(8);
+  var cxtab = vec(8);
+  var cytab = vec(8);
+  var abt2 = vec(8);
+  var bct2 = vec(8);
+  var cat2 = vec(8);
+  var abtt = vec(4);
+  var bctt = vec(4);
+  var catt = vec(4);
+  var _82 = vec(8);
+  var _162 = vec(16);
+  var _16b = vec(16);
+  var _16c = vec(16);
+  var _32 = vec(32);
+  var _32b = vec(32);
+  var _48 = vec(48);
+  var _64 = vec(64);
+  var fin3 = vec(1152);
+  var fin22 = vec(1152);
+  function finadd(finlen, a, alen) {
+    finlen = sum(finlen, fin3, a, alen, fin22);
+    const tmp = fin3;
+    fin3 = fin22;
+    fin22 = tmp;
+    return finlen;
+  }
+  function incircleadapt(ax, ay, bx, by, cx, cy, dx, dy, permanent) {
+    let finlen;
+    let adxtail, bdxtail, cdxtail, adytail, bdytail, cdytail;
+    let axtbclen, aytbclen, bxtcalen, bytcalen, cxtablen, cytablen;
+    let abtlen, bctlen, catlen;
+    let abttlen, bcttlen, cattlen;
+    let n1, n0;
+    let bvirt, c, ahi, alo, bhi, blo, _i, _j, _0, s1, s0, t1, t0, u32;
+    const adx = ax - dx;
+    const bdx = bx - dx;
+    const cdx = cx - dx;
+    const ady = ay - dy;
+    const bdy = by - dy;
+    const cdy = cy - dy;
+    s1 = bdx * cdy;
+    c = splitter * bdx;
+    ahi = c - (c - bdx);
+    alo = bdx - ahi;
+    c = splitter * cdy;
+    bhi = c - (c - cdy);
+    blo = cdy - bhi;
+    s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+    t1 = cdx * bdy;
+    c = splitter * cdx;
+    ahi = c - (c - cdx);
+    alo = cdx - ahi;
+    c = splitter * bdy;
+    bhi = c - (c - bdy);
+    blo = bdy - bhi;
+    t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+    _i = s0 - t0;
+    bvirt = s0 - _i;
+    bc2[0] = s0 - (_i + bvirt) + (bvirt - t0);
+    _j = s1 + _i;
+    bvirt = _j - s1;
+    _0 = s1 - (_j - bvirt) + (_i - bvirt);
+    _i = _0 - t1;
+    bvirt = _0 - _i;
+    bc2[1] = _0 - (_i + bvirt) + (bvirt - t1);
+    u32 = _j + _i;
+    bvirt = u32 - _j;
+    bc2[2] = _j - (u32 - bvirt) + (_i - bvirt);
+    bc2[3] = u32;
+    s1 = cdx * ady;
+    c = splitter * cdx;
+    ahi = c - (c - cdx);
+    alo = cdx - ahi;
+    c = splitter * ady;
+    bhi = c - (c - ady);
+    blo = ady - bhi;
+    s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+    t1 = adx * cdy;
+    c = splitter * adx;
+    ahi = c - (c - adx);
+    alo = adx - ahi;
+    c = splitter * cdy;
+    bhi = c - (c - cdy);
+    blo = cdy - bhi;
+    t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+    _i = s0 - t0;
+    bvirt = s0 - _i;
+    ca2[0] = s0 - (_i + bvirt) + (bvirt - t0);
+    _j = s1 + _i;
+    bvirt = _j - s1;
+    _0 = s1 - (_j - bvirt) + (_i - bvirt);
+    _i = _0 - t1;
+    bvirt = _0 - _i;
+    ca2[1] = _0 - (_i + bvirt) + (bvirt - t1);
+    u32 = _j + _i;
+    bvirt = u32 - _j;
+    ca2[2] = _j - (u32 - bvirt) + (_i - bvirt);
+    ca2[3] = u32;
+    s1 = adx * bdy;
+    c = splitter * adx;
+    ahi = c - (c - adx);
+    alo = adx - ahi;
+    c = splitter * bdy;
+    bhi = c - (c - bdy);
+    blo = bdy - bhi;
+    s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+    t1 = bdx * ady;
+    c = splitter * bdx;
+    ahi = c - (c - bdx);
+    alo = bdx - ahi;
+    c = splitter * ady;
+    bhi = c - (c - ady);
+    blo = ady - bhi;
+    t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+    _i = s0 - t0;
+    bvirt = s0 - _i;
+    ab2[0] = s0 - (_i + bvirt) + (bvirt - t0);
+    _j = s1 + _i;
+    bvirt = _j - s1;
+    _0 = s1 - (_j - bvirt) + (_i - bvirt);
+    _i = _0 - t1;
+    bvirt = _0 - _i;
+    ab2[1] = _0 - (_i + bvirt) + (bvirt - t1);
+    u32 = _j + _i;
+    bvirt = u32 - _j;
+    ab2[2] = _j - (u32 - bvirt) + (_i - bvirt);
+    ab2[3] = u32;
+    finlen = sum(
+      sum(
+        sum(
+          scale(scale(4, bc2, adx, _82), _82, adx, _162),
+          _162,
+          scale(scale(4, bc2, ady, _82), _82, ady, _16b),
+          _16b,
+          _32
+        ),
+        _32,
+        sum(
+          scale(scale(4, ca2, bdx, _82), _82, bdx, _162),
+          _162,
+          scale(scale(4, ca2, bdy, _82), _82, bdy, _16b),
+          _16b,
+          _32b
+        ),
+        _32b,
+        _64
+      ),
+      _64,
+      sum(
+        scale(scale(4, ab2, cdx, _82), _82, cdx, _162),
+        _162,
+        scale(scale(4, ab2, cdy, _82), _82, cdy, _16b),
+        _16b,
+        _32
+      ),
+      _32,
+      fin3
+    );
+    let det = estimate(finlen, fin3);
+    let errbound = iccerrboundB * permanent;
+    if (det >= errbound || -det >= errbound) {
+      return det;
+    }
+    bvirt = ax - adx;
+    adxtail = ax - (adx + bvirt) + (bvirt - dx);
+    bvirt = ay - ady;
+    adytail = ay - (ady + bvirt) + (bvirt - dy);
+    bvirt = bx - bdx;
+    bdxtail = bx - (bdx + bvirt) + (bvirt - dx);
+    bvirt = by - bdy;
+    bdytail = by - (bdy + bvirt) + (bvirt - dy);
+    bvirt = cx - cdx;
+    cdxtail = cx - (cdx + bvirt) + (bvirt - dx);
+    bvirt = cy - cdy;
+    cdytail = cy - (cdy + bvirt) + (bvirt - dy);
+    if (adxtail === 0 && bdxtail === 0 && cdxtail === 0 && adytail === 0 && bdytail === 0 && cdytail === 0) {
+      return det;
+    }
+    errbound = iccerrboundC * permanent + resulterrbound * Math.abs(det);
+    det += (adx * adx + ady * ady) * (bdx * cdytail + cdy * bdxtail - (bdy * cdxtail + cdx * bdytail)) + 2 * (adx * adxtail + ady * adytail) * (bdx * cdy - bdy * cdx) + ((bdx * bdx + bdy * bdy) * (cdx * adytail + ady * cdxtail - (cdy * adxtail + adx * cdytail)) + 2 * (bdx * bdxtail + bdy * bdytail) * (cdx * ady - cdy * adx)) + ((cdx * cdx + cdy * cdy) * (adx * bdytail + bdy * adxtail - (ady * bdxtail + bdx * adytail)) + 2 * (cdx * cdxtail + cdy * cdytail) * (adx * bdy - ady * bdx));
+    if (det >= errbound || -det >= errbound) {
+      return det;
+    }
+    if (bdxtail !== 0 || bdytail !== 0 || cdxtail !== 0 || cdytail !== 0) {
+      s1 = adx * adx;
+      c = splitter * adx;
+      ahi = c - (c - adx);
+      alo = adx - ahi;
+      s0 = alo * alo - (s1 - ahi * ahi - (ahi + ahi) * alo);
+      t1 = ady * ady;
+      c = splitter * ady;
+      ahi = c - (c - ady);
+      alo = ady - ahi;
+      t0 = alo * alo - (t1 - ahi * ahi - (ahi + ahi) * alo);
+      _i = s0 + t0;
+      bvirt = _i - s0;
+      aa[0] = s0 - (_i - bvirt) + (t0 - bvirt);
+      _j = s1 + _i;
+      bvirt = _j - s1;
+      _0 = s1 - (_j - bvirt) + (_i - bvirt);
+      _i = _0 + t1;
+      bvirt = _i - _0;
+      aa[1] = _0 - (_i - bvirt) + (t1 - bvirt);
+      u32 = _j + _i;
+      bvirt = u32 - _j;
+      aa[2] = _j - (u32 - bvirt) + (_i - bvirt);
+      aa[3] = u32;
+    }
+    if (cdxtail !== 0 || cdytail !== 0 || adxtail !== 0 || adytail !== 0) {
+      s1 = bdx * bdx;
+      c = splitter * bdx;
+      ahi = c - (c - bdx);
+      alo = bdx - ahi;
+      s0 = alo * alo - (s1 - ahi * ahi - (ahi + ahi) * alo);
+      t1 = bdy * bdy;
+      c = splitter * bdy;
+      ahi = c - (c - bdy);
+      alo = bdy - ahi;
+      t0 = alo * alo - (t1 - ahi * ahi - (ahi + ahi) * alo);
+      _i = s0 + t0;
+      bvirt = _i - s0;
+      bb[0] = s0 - (_i - bvirt) + (t0 - bvirt);
+      _j = s1 + _i;
+      bvirt = _j - s1;
+      _0 = s1 - (_j - bvirt) + (_i - bvirt);
+      _i = _0 + t1;
+      bvirt = _i - _0;
+      bb[1] = _0 - (_i - bvirt) + (t1 - bvirt);
+      u32 = _j + _i;
+      bvirt = u32 - _j;
+      bb[2] = _j - (u32 - bvirt) + (_i - bvirt);
+      bb[3] = u32;
+    }
+    if (adxtail !== 0 || adytail !== 0 || bdxtail !== 0 || bdytail !== 0) {
+      s1 = cdx * cdx;
+      c = splitter * cdx;
+      ahi = c - (c - cdx);
+      alo = cdx - ahi;
+      s0 = alo * alo - (s1 - ahi * ahi - (ahi + ahi) * alo);
+      t1 = cdy * cdy;
+      c = splitter * cdy;
+      ahi = c - (c - cdy);
+      alo = cdy - ahi;
+      t0 = alo * alo - (t1 - ahi * ahi - (ahi + ahi) * alo);
+      _i = s0 + t0;
+      bvirt = _i - s0;
+      cc[0] = s0 - (_i - bvirt) + (t0 - bvirt);
+      _j = s1 + _i;
+      bvirt = _j - s1;
+      _0 = s1 - (_j - bvirt) + (_i - bvirt);
+      _i = _0 + t1;
+      bvirt = _i - _0;
+      cc[1] = _0 - (_i - bvirt) + (t1 - bvirt);
+      u32 = _j + _i;
+      bvirt = u32 - _j;
+      cc[2] = _j - (u32 - bvirt) + (_i - bvirt);
+      cc[3] = u32;
+    }
+    if (adxtail !== 0) {
+      axtbclen = scale(4, bc2, adxtail, axtbc);
+      finlen = finadd(finlen, sum_three(
+        scale(axtbclen, axtbc, 2 * adx, _162),
+        _162,
+        scale(scale(4, cc, adxtail, _82), _82, bdy, _16b),
+        _16b,
+        scale(scale(4, bb, adxtail, _82), _82, -cdy, _16c),
+        _16c,
+        _32,
+        _48
+      ), _48);
+    }
+    if (adytail !== 0) {
+      aytbclen = scale(4, bc2, adytail, aytbc);
+      finlen = finadd(finlen, sum_three(
+        scale(aytbclen, aytbc, 2 * ady, _162),
+        _162,
+        scale(scale(4, bb, adytail, _82), _82, cdx, _16b),
+        _16b,
+        scale(scale(4, cc, adytail, _82), _82, -bdx, _16c),
+        _16c,
+        _32,
+        _48
+      ), _48);
+    }
+    if (bdxtail !== 0) {
+      bxtcalen = scale(4, ca2, bdxtail, bxtca);
+      finlen = finadd(finlen, sum_three(
+        scale(bxtcalen, bxtca, 2 * bdx, _162),
+        _162,
+        scale(scale(4, aa, bdxtail, _82), _82, cdy, _16b),
+        _16b,
+        scale(scale(4, cc, bdxtail, _82), _82, -ady, _16c),
+        _16c,
+        _32,
+        _48
+      ), _48);
+    }
+    if (bdytail !== 0) {
+      bytcalen = scale(4, ca2, bdytail, bytca);
+      finlen = finadd(finlen, sum_three(
+        scale(bytcalen, bytca, 2 * bdy, _162),
+        _162,
+        scale(scale(4, cc, bdytail, _82), _82, adx, _16b),
+        _16b,
+        scale(scale(4, aa, bdytail, _82), _82, -cdx, _16c),
+        _16c,
+        _32,
+        _48
+      ), _48);
+    }
+    if (cdxtail !== 0) {
+      cxtablen = scale(4, ab2, cdxtail, cxtab);
+      finlen = finadd(finlen, sum_three(
+        scale(cxtablen, cxtab, 2 * cdx, _162),
+        _162,
+        scale(scale(4, bb, cdxtail, _82), _82, ady, _16b),
+        _16b,
+        scale(scale(4, aa, cdxtail, _82), _82, -bdy, _16c),
+        _16c,
+        _32,
+        _48
+      ), _48);
+    }
+    if (cdytail !== 0) {
+      cytablen = scale(4, ab2, cdytail, cytab);
+      finlen = finadd(finlen, sum_three(
+        scale(cytablen, cytab, 2 * cdy, _162),
+        _162,
+        scale(scale(4, aa, cdytail, _82), _82, bdx, _16b),
+        _16b,
+        scale(scale(4, bb, cdytail, _82), _82, -adx, _16c),
+        _16c,
+        _32,
+        _48
+      ), _48);
+    }
+    if (adxtail !== 0 || adytail !== 0) {
+      if (bdxtail !== 0 || bdytail !== 0 || cdxtail !== 0 || cdytail !== 0) {
+        s1 = bdxtail * cdy;
+        c = splitter * bdxtail;
+        ahi = c - (c - bdxtail);
+        alo = bdxtail - ahi;
+        c = splitter * cdy;
+        bhi = c - (c - cdy);
+        blo = cdy - bhi;
+        s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+        t1 = bdx * cdytail;
+        c = splitter * bdx;
+        ahi = c - (c - bdx);
+        alo = bdx - ahi;
+        c = splitter * cdytail;
+        bhi = c - (c - cdytail);
+        blo = cdytail - bhi;
+        t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+        _i = s0 + t0;
+        bvirt = _i - s0;
+        u3[0] = s0 - (_i - bvirt) + (t0 - bvirt);
+        _j = s1 + _i;
+        bvirt = _j - s1;
+        _0 = s1 - (_j - bvirt) + (_i - bvirt);
+        _i = _0 + t1;
+        bvirt = _i - _0;
+        u3[1] = _0 - (_i - bvirt) + (t1 - bvirt);
+        u32 = _j + _i;
+        bvirt = u32 - _j;
+        u3[2] = _j - (u32 - bvirt) + (_i - bvirt);
+        u3[3] = u32;
+        s1 = cdxtail * -bdy;
+        c = splitter * cdxtail;
+        ahi = c - (c - cdxtail);
+        alo = cdxtail - ahi;
+        c = splitter * -bdy;
+        bhi = c - (c - -bdy);
+        blo = -bdy - bhi;
+        s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+        t1 = cdx * -bdytail;
+        c = splitter * cdx;
+        ahi = c - (c - cdx);
+        alo = cdx - ahi;
+        c = splitter * -bdytail;
+        bhi = c - (c - -bdytail);
+        blo = -bdytail - bhi;
+        t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+        _i = s0 + t0;
+        bvirt = _i - s0;
+        v[0] = s0 - (_i - bvirt) + (t0 - bvirt);
+        _j = s1 + _i;
+        bvirt = _j - s1;
+        _0 = s1 - (_j - bvirt) + (_i - bvirt);
+        _i = _0 + t1;
+        bvirt = _i - _0;
+        v[1] = _0 - (_i - bvirt) + (t1 - bvirt);
+        u32 = _j + _i;
+        bvirt = u32 - _j;
+        v[2] = _j - (u32 - bvirt) + (_i - bvirt);
+        v[3] = u32;
+        bctlen = sum(4, u3, 4, v, bct2);
+        s1 = bdxtail * cdytail;
+        c = splitter * bdxtail;
+        ahi = c - (c - bdxtail);
+        alo = bdxtail - ahi;
+        c = splitter * cdytail;
+        bhi = c - (c - cdytail);
+        blo = cdytail - bhi;
+        s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+        t1 = cdxtail * bdytail;
+        c = splitter * cdxtail;
+        ahi = c - (c - cdxtail);
+        alo = cdxtail - ahi;
+        c = splitter * bdytail;
+        bhi = c - (c - bdytail);
+        blo = bdytail - bhi;
+        t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+        _i = s0 - t0;
+        bvirt = s0 - _i;
+        bctt[0] = s0 - (_i + bvirt) + (bvirt - t0);
+        _j = s1 + _i;
+        bvirt = _j - s1;
+        _0 = s1 - (_j - bvirt) + (_i - bvirt);
+        _i = _0 - t1;
+        bvirt = _0 - _i;
+        bctt[1] = _0 - (_i + bvirt) + (bvirt - t1);
+        u32 = _j + _i;
+        bvirt = u32 - _j;
+        bctt[2] = _j - (u32 - bvirt) + (_i - bvirt);
+        bctt[3] = u32;
+        bcttlen = 4;
+      } else {
+        bct2[0] = 0;
+        bctlen = 1;
+        bctt[0] = 0;
+        bcttlen = 1;
+      }
+      if (adxtail !== 0) {
+        const len2 = scale(bctlen, bct2, adxtail, _16c);
+        finlen = finadd(finlen, sum(
+          scale(axtbclen, axtbc, adxtail, _162),
+          _162,
+          scale(len2, _16c, 2 * adx, _32),
+          _32,
+          _48
+        ), _48);
+        const len22 = scale(bcttlen, bctt, adxtail, _82);
+        finlen = finadd(finlen, sum_three(
+          scale(len22, _82, 2 * adx, _162),
+          _162,
+          scale(len22, _82, adxtail, _16b),
+          _16b,
+          scale(len2, _16c, adxtail, _32),
+          _32,
+          _32b,
+          _64
+        ), _64);
+        if (bdytail !== 0) {
+          finlen = finadd(finlen, scale(scale(4, cc, adxtail, _82), _82, bdytail, _162), _162);
+        }
+        if (cdytail !== 0) {
+          finlen = finadd(finlen, scale(scale(4, bb, -adxtail, _82), _82, cdytail, _162), _162);
+        }
+      }
+      if (adytail !== 0) {
+        const len2 = scale(bctlen, bct2, adytail, _16c);
+        finlen = finadd(finlen, sum(
+          scale(aytbclen, aytbc, adytail, _162),
+          _162,
+          scale(len2, _16c, 2 * ady, _32),
+          _32,
+          _48
+        ), _48);
+        const len22 = scale(bcttlen, bctt, adytail, _82);
+        finlen = finadd(finlen, sum_three(
+          scale(len22, _82, 2 * ady, _162),
+          _162,
+          scale(len22, _82, adytail, _16b),
+          _16b,
+          scale(len2, _16c, adytail, _32),
+          _32,
+          _32b,
+          _64
+        ), _64);
+      }
+    }
+    if (bdxtail !== 0 || bdytail !== 0) {
+      if (cdxtail !== 0 || cdytail !== 0 || adxtail !== 0 || adytail !== 0) {
+        s1 = cdxtail * ady;
+        c = splitter * cdxtail;
+        ahi = c - (c - cdxtail);
+        alo = cdxtail - ahi;
+        c = splitter * ady;
+        bhi = c - (c - ady);
+        blo = ady - bhi;
+        s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+        t1 = cdx * adytail;
+        c = splitter * cdx;
+        ahi = c - (c - cdx);
+        alo = cdx - ahi;
+        c = splitter * adytail;
+        bhi = c - (c - adytail);
+        blo = adytail - bhi;
+        t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+        _i = s0 + t0;
+        bvirt = _i - s0;
+        u3[0] = s0 - (_i - bvirt) + (t0 - bvirt);
+        _j = s1 + _i;
+        bvirt = _j - s1;
+        _0 = s1 - (_j - bvirt) + (_i - bvirt);
+        _i = _0 + t1;
+        bvirt = _i - _0;
+        u3[1] = _0 - (_i - bvirt) + (t1 - bvirt);
+        u32 = _j + _i;
+        bvirt = u32 - _j;
+        u3[2] = _j - (u32 - bvirt) + (_i - bvirt);
+        u3[3] = u32;
+        n1 = -cdy;
+        n0 = -cdytail;
+        s1 = adxtail * n1;
+        c = splitter * adxtail;
+        ahi = c - (c - adxtail);
+        alo = adxtail - ahi;
+        c = splitter * n1;
+        bhi = c - (c - n1);
+        blo = n1 - bhi;
+        s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+        t1 = adx * n0;
+        c = splitter * adx;
+        ahi = c - (c - adx);
+        alo = adx - ahi;
+        c = splitter * n0;
+        bhi = c - (c - n0);
+        blo = n0 - bhi;
+        t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+        _i = s0 + t0;
+        bvirt = _i - s0;
+        v[0] = s0 - (_i - bvirt) + (t0 - bvirt);
+        _j = s1 + _i;
+        bvirt = _j - s1;
+        _0 = s1 - (_j - bvirt) + (_i - bvirt);
+        _i = _0 + t1;
+        bvirt = _i - _0;
+        v[1] = _0 - (_i - bvirt) + (t1 - bvirt);
+        u32 = _j + _i;
+        bvirt = u32 - _j;
+        v[2] = _j - (u32 - bvirt) + (_i - bvirt);
+        v[3] = u32;
+        catlen = sum(4, u3, 4, v, cat2);
+        s1 = cdxtail * adytail;
+        c = splitter * cdxtail;
+        ahi = c - (c - cdxtail);
+        alo = cdxtail - ahi;
+        c = splitter * adytail;
+        bhi = c - (c - adytail);
+        blo = adytail - bhi;
+        s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+        t1 = adxtail * cdytail;
+        c = splitter * adxtail;
+        ahi = c - (c - adxtail);
+        alo = adxtail - ahi;
+        c = splitter * cdytail;
+        bhi = c - (c - cdytail);
+        blo = cdytail - bhi;
+        t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+        _i = s0 - t0;
+        bvirt = s0 - _i;
+        catt[0] = s0 - (_i + bvirt) + (bvirt - t0);
+        _j = s1 + _i;
+        bvirt = _j - s1;
+        _0 = s1 - (_j - bvirt) + (_i - bvirt);
+        _i = _0 - t1;
+        bvirt = _0 - _i;
+        catt[1] = _0 - (_i + bvirt) + (bvirt - t1);
+        u32 = _j + _i;
+        bvirt = u32 - _j;
+        catt[2] = _j - (u32 - bvirt) + (_i - bvirt);
+        catt[3] = u32;
+        cattlen = 4;
+      } else {
+        cat2[0] = 0;
+        catlen = 1;
+        catt[0] = 0;
+        cattlen = 1;
+      }
+      if (bdxtail !== 0) {
+        const len2 = scale(catlen, cat2, bdxtail, _16c);
+        finlen = finadd(finlen, sum(
+          scale(bxtcalen, bxtca, bdxtail, _162),
+          _162,
+          scale(len2, _16c, 2 * bdx, _32),
+          _32,
+          _48
+        ), _48);
+        const len22 = scale(cattlen, catt, bdxtail, _82);
+        finlen = finadd(finlen, sum_three(
+          scale(len22, _82, 2 * bdx, _162),
+          _162,
+          scale(len22, _82, bdxtail, _16b),
+          _16b,
+          scale(len2, _16c, bdxtail, _32),
+          _32,
+          _32b,
+          _64
+        ), _64);
+        if (cdytail !== 0) {
+          finlen = finadd(finlen, scale(scale(4, aa, bdxtail, _82), _82, cdytail, _162), _162);
+        }
+        if (adytail !== 0) {
+          finlen = finadd(finlen, scale(scale(4, cc, -bdxtail, _82), _82, adytail, _162), _162);
+        }
+      }
+      if (bdytail !== 0) {
+        const len2 = scale(catlen, cat2, bdytail, _16c);
+        finlen = finadd(finlen, sum(
+          scale(bytcalen, bytca, bdytail, _162),
+          _162,
+          scale(len2, _16c, 2 * bdy, _32),
+          _32,
+          _48
+        ), _48);
+        const len22 = scale(cattlen, catt, bdytail, _82);
+        finlen = finadd(finlen, sum_three(
+          scale(len22, _82, 2 * bdy, _162),
+          _162,
+          scale(len22, _82, bdytail, _16b),
+          _16b,
+          scale(len2, _16c, bdytail, _32),
+          _32,
+          _32b,
+          _64
+        ), _64);
+      }
+    }
+    if (cdxtail !== 0 || cdytail !== 0) {
+      if (adxtail !== 0 || adytail !== 0 || bdxtail !== 0 || bdytail !== 0) {
+        s1 = adxtail * bdy;
+        c = splitter * adxtail;
+        ahi = c - (c - adxtail);
+        alo = adxtail - ahi;
+        c = splitter * bdy;
+        bhi = c - (c - bdy);
+        blo = bdy - bhi;
+        s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+        t1 = adx * bdytail;
+        c = splitter * adx;
+        ahi = c - (c - adx);
+        alo = adx - ahi;
+        c = splitter * bdytail;
+        bhi = c - (c - bdytail);
+        blo = bdytail - bhi;
+        t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+        _i = s0 + t0;
+        bvirt = _i - s0;
+        u3[0] = s0 - (_i - bvirt) + (t0 - bvirt);
+        _j = s1 + _i;
+        bvirt = _j - s1;
+        _0 = s1 - (_j - bvirt) + (_i - bvirt);
+        _i = _0 + t1;
+        bvirt = _i - _0;
+        u3[1] = _0 - (_i - bvirt) + (t1 - bvirt);
+        u32 = _j + _i;
+        bvirt = u32 - _j;
+        u3[2] = _j - (u32 - bvirt) + (_i - bvirt);
+        u3[3] = u32;
+        n1 = -ady;
+        n0 = -adytail;
+        s1 = bdxtail * n1;
+        c = splitter * bdxtail;
+        ahi = c - (c - bdxtail);
+        alo = bdxtail - ahi;
+        c = splitter * n1;
+        bhi = c - (c - n1);
+        blo = n1 - bhi;
+        s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+        t1 = bdx * n0;
+        c = splitter * bdx;
+        ahi = c - (c - bdx);
+        alo = bdx - ahi;
+        c = splitter * n0;
+        bhi = c - (c - n0);
+        blo = n0 - bhi;
+        t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+        _i = s0 + t0;
+        bvirt = _i - s0;
+        v[0] = s0 - (_i - bvirt) + (t0 - bvirt);
+        _j = s1 + _i;
+        bvirt = _j - s1;
+        _0 = s1 - (_j - bvirt) + (_i - bvirt);
+        _i = _0 + t1;
+        bvirt = _i - _0;
+        v[1] = _0 - (_i - bvirt) + (t1 - bvirt);
+        u32 = _j + _i;
+        bvirt = u32 - _j;
+        v[2] = _j - (u32 - bvirt) + (_i - bvirt);
+        v[3] = u32;
+        abtlen = sum(4, u3, 4, v, abt2);
+        s1 = adxtail * bdytail;
+        c = splitter * adxtail;
+        ahi = c - (c - adxtail);
+        alo = adxtail - ahi;
+        c = splitter * bdytail;
+        bhi = c - (c - bdytail);
+        blo = bdytail - bhi;
+        s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+        t1 = bdxtail * adytail;
+        c = splitter * bdxtail;
+        ahi = c - (c - bdxtail);
+        alo = bdxtail - ahi;
+        c = splitter * adytail;
+        bhi = c - (c - adytail);
+        blo = adytail - bhi;
+        t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+        _i = s0 - t0;
+        bvirt = s0 - _i;
+        abtt[0] = s0 - (_i + bvirt) + (bvirt - t0);
+        _j = s1 + _i;
+        bvirt = _j - s1;
+        _0 = s1 - (_j - bvirt) + (_i - bvirt);
+        _i = _0 - t1;
+        bvirt = _0 - _i;
+        abtt[1] = _0 - (_i + bvirt) + (bvirt - t1);
+        u32 = _j + _i;
+        bvirt = u32 - _j;
+        abtt[2] = _j - (u32 - bvirt) + (_i - bvirt);
+        abtt[3] = u32;
+        abttlen = 4;
+      } else {
+        abt2[0] = 0;
+        abtlen = 1;
+        abtt[0] = 0;
+        abttlen = 1;
+      }
+      if (cdxtail !== 0) {
+        const len2 = scale(abtlen, abt2, cdxtail, _16c);
+        finlen = finadd(finlen, sum(
+          scale(cxtablen, cxtab, cdxtail, _162),
+          _162,
+          scale(len2, _16c, 2 * cdx, _32),
+          _32,
+          _48
+        ), _48);
+        const len22 = scale(abttlen, abtt, cdxtail, _82);
+        finlen = finadd(finlen, sum_three(
+          scale(len22, _82, 2 * cdx, _162),
+          _162,
+          scale(len22, _82, cdxtail, _16b),
+          _16b,
+          scale(len2, _16c, cdxtail, _32),
+          _32,
+          _32b,
+          _64
+        ), _64);
+        if (adytail !== 0) {
+          finlen = finadd(finlen, scale(scale(4, bb, cdxtail, _82), _82, adytail, _162), _162);
+        }
+        if (bdytail !== 0) {
+          finlen = finadd(finlen, scale(scale(4, aa, -cdxtail, _82), _82, bdytail, _162), _162);
+        }
+      }
+      if (cdytail !== 0) {
+        const len2 = scale(abtlen, abt2, cdytail, _16c);
+        finlen = finadd(finlen, sum(
+          scale(cytablen, cytab, cdytail, _162),
+          _162,
+          scale(len2, _16c, 2 * cdy, _32),
+          _32,
+          _48
+        ), _48);
+        const len22 = scale(abttlen, abtt, cdytail, _82);
+        finlen = finadd(finlen, sum_three(
+          scale(len22, _82, 2 * cdy, _162),
+          _162,
+          scale(len22, _82, cdytail, _16b),
+          _16b,
+          scale(len2, _16c, cdytail, _32),
+          _32,
+          _32b,
+          _64
+        ), _64);
+      }
+    }
+    return fin3[finlen - 1];
+  }
+  function incircle(ax, ay, bx, by, cx, cy, dx, dy) {
+    const adx = ax - dx;
+    const bdx = bx - dx;
+    const cdx = cx - dx;
+    const ady = ay - dy;
+    const bdy = by - dy;
+    const cdy = cy - dy;
+    const bdxcdy = bdx * cdy;
+    const cdxbdy = cdx * bdy;
+    const alift = adx * adx + ady * ady;
+    const cdxady = cdx * ady;
+    const adxcdy = adx * cdy;
+    const blift = bdx * bdx + bdy * bdy;
+    const adxbdy = adx * bdy;
+    const bdxady = bdx * ady;
+    const clift = cdx * cdx + cdy * cdy;
+    const det = alift * (bdxcdy - cdxbdy) + blift * (cdxady - adxcdy) + clift * (adxbdy - bdxady);
+    const permanent = (Math.abs(bdxcdy) + Math.abs(cdxbdy)) * alift + (Math.abs(cdxady) + Math.abs(adxcdy)) * blift + (Math.abs(adxbdy) + Math.abs(bdxady)) * clift;
+    const errbound = iccerrboundA * permanent;
+    if (det > errbound || -det > errbound) {
+      return det;
+    }
+    return incircleadapt(ax, ay, bx, by, cx, cy, dx, dy, permanent);
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/libs/node_modules/robust-predicates/esm/insphere.js
+  var isperrboundA = (16 + 224 * epsilon) * epsilon;
+  var isperrboundB = (5 + 72 * epsilon) * epsilon;
+  var isperrboundC = (71 + 1408 * epsilon) * epsilon * epsilon;
+  var ab3 = vec(4);
+  var bc3 = vec(4);
+  var cd = vec(4);
+  var de = vec(4);
+  var ea = vec(4);
+  var ac = vec(4);
+  var bd = vec(4);
+  var ce = vec(4);
+  var da = vec(4);
+  var eb = vec(4);
+  var abc = vec(24);
+  var bcd = vec(24);
+  var cde = vec(24);
+  var dea = vec(24);
+  var eab = vec(24);
+  var abd = vec(24);
+  var bce = vec(24);
+  var cda = vec(24);
+  var deb = vec(24);
+  var eac = vec(24);
+  var adet = vec(1152);
+  var bdet = vec(1152);
+  var cdet = vec(1152);
+  var ddet = vec(1152);
+  var edet = vec(1152);
+  var abdet = vec(2304);
+  var cddet = vec(2304);
+  var cdedet = vec(3456);
+  var deter = vec(5760);
+  var _83 = vec(8);
+  var _8b2 = vec(8);
+  var _8c = vec(8);
+  var _163 = vec(16);
+  var _24 = vec(24);
+  var _482 = vec(48);
+  var _48b = vec(48);
+  var _96 = vec(96);
+  var _192 = vec(192);
+  var _384x = vec(384);
+  var _384y = vec(384);
+  var _384z = vec(384);
+  var _768 = vec(768);
+  var xdet = vec(96);
+  var ydet = vec(96);
+  var zdet = vec(96);
+  var fin4 = vec(1152);
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/libs/node_modules/delaunator/index.js
+  var EPSILON = Math.pow(2, -52);
+  var EDGE_STACK = new Uint32Array(512);
+  var Delaunator = class _Delaunator {
+    /**
+     * Constructs a delaunay triangulation object given an array of points (`[x, y]` by default).
+     * `getX` and `getY` are optional functions of the form `(point) => value` for custom point formats.
+     *
+     * @template P
+     * @param {P[]} points
+     * @param {(p: P) => number} [getX]
+     * @param {(p: P) => number} [getY]
+     */
+    // @ts-expect-error TS2322
+    static from(points, getX = defaultGetX, getY = defaultGetY) {
+      const n = points.length;
+      const coords = new Float64Array(n * 2);
+      for (let i = 0; i < n; i++) {
+        const p = points[i];
+        coords[2 * i] = getX(p);
+        coords[2 * i + 1] = getY(p);
+      }
+      return new _Delaunator(coords);
+    }
+    /**
+     * Constructs a delaunay triangulation object given an array of point coordinates of the form:
+     * `[x0, y0, x1, y1, ...]` (use a typed array for best performance). Duplicate points are skipped.
+     *
+     * @param {T} coords
+     */
+    constructor(coords) {
+      const n = coords.length >> 1;
+      if (n > 0 && typeof coords[0] !== "number") throw new Error("Expected coords to contain numbers.");
+      this.coords = coords;
+      const maxTriangles = Math.max(2 * n - 5, 0);
+      this._triangles = new Uint32Array(maxTriangles * 3);
+      this._halfedges = new Int32Array(maxTriangles * 3);
+      this._hashSize = Math.ceil(Math.sqrt(n));
+      this._hullPrev = new Uint32Array(n);
+      this._hullNext = new Uint32Array(n);
+      this._hullTri = new Uint32Array(n);
+      this._hullHash = new Int32Array(this._hashSize);
+      this._ids = new Uint32Array(n);
+      this._dists = new Float64Array(n);
+      this.trianglesLen = 0;
+      this._cx = 0;
+      this._cy = 0;
+      this._hullStart = 0;
+      this.hull = this._triangles;
+      this.triangles = this._triangles;
+      this.halfedges = this._halfedges;
+      this.update();
+    }
+    /**
+     * Updates the triangulation if you modified `delaunay.coords` values in place, avoiding expensive memory allocations.
+     * Useful for iterative relaxation algorithms such as Lloyd's.
+     */
+    update() {
+      const { coords, _hullPrev: hullPrev, _hullNext: hullNext, _hullTri: hullTri, _hullHash: hullHash } = this;
+      const n = coords.length >> 1;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let i = 0; i < n; i++) {
+        const x = coords[2 * i];
+        const y = coords[2 * i + 1];
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+        this._ids[i] = i;
+      }
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      let i0 = 0, i1 = 0, i2 = 0;
+      for (let i = 0, minDist = Infinity; i < n; i++) {
+        const d = dist(cx, cy, coords[2 * i], coords[2 * i + 1]);
+        if (d < minDist) {
+          i0 = i;
+          minDist = d;
+        }
+      }
+      const i0x = coords[2 * i0];
+      const i0y = coords[2 * i0 + 1];
+      for (let i = 0, minDist = Infinity; i < n; i++) {
+        if (i === i0) continue;
+        const d = dist(i0x, i0y, coords[2 * i], coords[2 * i + 1]);
+        if (d < minDist && d > 0) {
+          i1 = i;
+          minDist = d;
+        }
+      }
+      let i1x = coords[2 * i1];
+      let i1y = coords[2 * i1 + 1];
+      let minRadius = Infinity;
+      for (let i = 0; i < n; i++) {
+        if (i === i0 || i === i1) continue;
+        const r = circumradius(i0x, i0y, i1x, i1y, coords[2 * i], coords[2 * i + 1]);
+        if (r < minRadius) {
+          i2 = i;
+          minRadius = r;
+        }
+      }
+      let i2x = coords[2 * i2];
+      let i2y = coords[2 * i2 + 1];
+      if (minRadius === Infinity) {
+        for (let i = 0; i < n; i++) {
+          this._dists[i] = coords[2 * i] - coords[0] || coords[2 * i + 1] - coords[1];
+        }
+        quicksort(this._ids, this._dists, 0, n - 1);
+        const hull = new Uint32Array(n);
+        let j = 0;
+        for (let i = 0, d0 = -Infinity; i < n; i++) {
+          const id = this._ids[i];
+          const d = this._dists[id];
+          if (d > d0) {
+            hull[j++] = id;
+            d0 = d;
+          }
+        }
+        this.hull = hull.subarray(0, j);
+        this.triangles = new Uint32Array(0);
+        this.halfedges = new Int32Array(0);
+        return;
+      }
+      if (orient2d(i0x, i0y, i1x, i1y, i2x, i2y) < 0) {
+        const i = i1;
+        const x = i1x;
+        const y = i1y;
+        i1 = i2;
+        i1x = i2x;
+        i1y = i2y;
+        i2 = i;
+        i2x = x;
+        i2y = y;
+      }
+      const center = circumcenter(i0x, i0y, i1x, i1y, i2x, i2y);
+      this._cx = center.x;
+      this._cy = center.y;
+      for (let i = 0; i < n; i++) {
+        this._dists[i] = dist(coords[2 * i], coords[2 * i + 1], center.x, center.y);
+      }
+      quicksort(this._ids, this._dists, 0, n - 1);
+      this._hullStart = i0;
+      let hullSize = 3;
+      hullNext[i0] = hullPrev[i2] = i1;
+      hullNext[i1] = hullPrev[i0] = i2;
+      hullNext[i2] = hullPrev[i1] = i0;
+      hullTri[i0] = 0;
+      hullTri[i1] = 1;
+      hullTri[i2] = 2;
+      hullHash.fill(-1);
+      hullHash[this._hashKey(i0x, i0y)] = i0;
+      hullHash[this._hashKey(i1x, i1y)] = i1;
+      hullHash[this._hashKey(i2x, i2y)] = i2;
+      this.trianglesLen = 0;
+      this._addTriangle(i0, i1, i2, -1, -1, -1);
+      for (let k = 0, xp = 0, yp = 0; k < this._ids.length; k++) {
+        const i = this._ids[k];
+        const x = coords[2 * i];
+        const y = coords[2 * i + 1];
+        if (k > 0 && Math.abs(x - xp) <= EPSILON && Math.abs(y - yp) <= EPSILON) continue;
+        xp = x;
+        yp = y;
+        if (i === i0 || i === i1 || i === i2) continue;
+        let start = 0;
+        for (let j = 0, key = this._hashKey(x, y); j < this._hashSize; j++) {
+          start = hullHash[(key + j) % this._hashSize];
+          if (start !== -1 && start !== hullNext[start]) break;
+        }
+        start = hullPrev[start];
+        let e = start, q;
+        while (q = hullNext[e], orient2d(x, y, coords[2 * e], coords[2 * e + 1], coords[2 * q], coords[2 * q + 1]) >= 0) {
+          e = q;
+          if (e === start) {
+            e = -1;
+            break;
+          }
+        }
+        if (e === -1) continue;
+        let t2 = this._addTriangle(e, i, hullNext[e], -1, -1, hullTri[e]);
+        hullTri[i] = this._legalize(t2 + 2);
+        hullTri[e] = t2;
+        hullSize++;
+        let n2 = hullNext[e];
+        while (q = hullNext[n2], orient2d(x, y, coords[2 * n2], coords[2 * n2 + 1], coords[2 * q], coords[2 * q + 1]) < 0) {
+          t2 = this._addTriangle(n2, i, q, hullTri[i], -1, hullTri[n2]);
+          hullTri[i] = this._legalize(t2 + 2);
+          hullNext[n2] = n2;
+          hullSize--;
+          n2 = q;
+        }
+        if (e === start) {
+          while (q = hullPrev[e], orient2d(x, y, coords[2 * q], coords[2 * q + 1], coords[2 * e], coords[2 * e + 1]) < 0) {
+            t2 = this._addTriangle(q, i, e, -1, hullTri[e], hullTri[q]);
+            this._legalize(t2 + 2);
+            hullTri[q] = t2;
+            hullNext[e] = e;
+            hullSize--;
+            e = q;
+          }
+        }
+        this._hullStart = hullPrev[i] = e;
+        hullNext[e] = hullPrev[n2] = i;
+        hullNext[i] = n2;
+        hullHash[this._hashKey(x, y)] = i;
+        hullHash[this._hashKey(coords[2 * e], coords[2 * e + 1])] = e;
+      }
+      this.hull = new Uint32Array(hullSize);
+      for (let i = 0, e = this._hullStart; i < hullSize; i++) {
+        this.hull[i] = e;
+        e = hullNext[e];
+      }
+      this.triangles = this._triangles.subarray(0, this.trianglesLen);
+      this.halfedges = this._halfedges.subarray(0, this.trianglesLen);
+    }
+    /**
+     * Calculate an angle-based key for the edge hash used for advancing convex hull.
+     *
+     * @param {number} x
+     * @param {number} y
+     * @private
+     */
+    _hashKey(x, y) {
+      return Math.floor(pseudoAngle(x - this._cx, y - this._cy) * this._hashSize) % this._hashSize;
+    }
+    /**
+     * Flip an edge in a pair of triangles if it doesn't satisfy the Delaunay condition.
+     *
+     * @param {number} a
+     * @private
+     */
+    _legalize(a) {
+      const { _triangles: triangles, _halfedges: halfedges, coords } = this;
+      let i = 0;
+      let ar = 0;
+      while (true) {
+        const b = halfedges[a];
+        const a0 = a - a % 3;
+        ar = a0 + (a + 2) % 3;
+        if (b === -1) {
+          if (i === 0) break;
+          a = EDGE_STACK[--i];
+          continue;
+        }
+        const b0 = b - b % 3;
+        const al = a0 + (a + 1) % 3;
+        const bl = b0 + (b + 2) % 3;
+        const p0 = triangles[ar];
+        const pr = triangles[a];
+        const pl = triangles[al];
+        const p1 = triangles[bl];
+        const illegal = inCircle(
+          coords[2 * p0],
+          coords[2 * p0 + 1],
+          coords[2 * pr],
+          coords[2 * pr + 1],
+          coords[2 * pl],
+          coords[2 * pl + 1],
+          coords[2 * p1],
+          coords[2 * p1 + 1]
+        );
+        if (illegal) {
+          triangles[a] = p1;
+          triangles[b] = p0;
+          const hbl = halfedges[bl];
+          if (hbl === -1) {
+            let e = this._hullStart;
+            do {
+              if (this._hullTri[e] === bl) {
+                this._hullTri[e] = a;
+                break;
+              }
+              e = this._hullPrev[e];
+            } while (e !== this._hullStart);
+          }
+          this._link(a, hbl);
+          this._link(b, halfedges[ar]);
+          this._link(ar, bl);
+          const br = b0 + (b + 1) % 3;
+          if (i < EDGE_STACK.length) {
+            EDGE_STACK[i++] = br;
+          }
+        } else {
+          if (i === 0) break;
+          a = EDGE_STACK[--i];
+        }
+      }
+      return ar;
+    }
+    /**
+     * Link two half-edges to each other.
+     * @param {number} a
+     * @param {number} b
+     * @private
+     */
+    _link(a, b) {
+      this._halfedges[a] = b;
+      if (b !== -1) this._halfedges[b] = a;
+    }
+    /**
+     * Add a new triangle given vertex indices and adjacent half-edge ids.
+     *
+     * @param {number} i0
+     * @param {number} i1
+     * @param {number} i2
+     * @param {number} a
+     * @param {number} b
+     * @param {number} c
+     * @private
+     */
+    _addTriangle(i0, i1, i2, a, b, c) {
+      const t2 = this.trianglesLen;
+      this._triangles[t2] = i0;
+      this._triangles[t2 + 1] = i1;
+      this._triangles[t2 + 2] = i2;
+      this._link(t2, a);
+      this._link(t2 + 1, b);
+      this._link(t2 + 2, c);
+      this.trianglesLen += 3;
+      return t2;
+    }
+  };
+  function pseudoAngle(dx, dy) {
+    const p = dx / (Math.abs(dx) + Math.abs(dy));
+    return (dy > 0 ? 3 - p : 1 + p) / 4;
+  }
+  function dist(ax, ay, bx, by) {
+    const dx = ax - bx;
+    const dy = ay - by;
+    return dx * dx + dy * dy;
+  }
+  function inCircle(ax, ay, bx, by, cx, cy, px, py) {
+    const dx = ax - px;
+    const dy = ay - py;
+    const ex = bx - px;
+    const ey = by - py;
+    const fx = cx - px;
+    const fy = cy - py;
+    const ap = dx * dx + dy * dy;
+    const bp = ex * ex + ey * ey;
+    const cp = fx * fx + fy * fy;
+    return dx * (ey * cp - bp * fy) - dy * (ex * cp - bp * fx) + ap * (ex * fy - ey * fx) < 0;
+  }
+  function circumradius(ax, ay, bx, by, cx, cy) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const ex = cx - ax;
+    const ey = cy - ay;
+    const bl = dx * dx + dy * dy;
+    const cl = ex * ex + ey * ey;
+    const d = 0.5 / (dx * ey - dy * ex);
+    const x = (ey * bl - dy * cl) * d;
+    const y = (dx * cl - ex * bl) * d;
+    return x * x + y * y;
+  }
+  function circumcenter(ax, ay, bx, by, cx, cy) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const ex = cx - ax;
+    const ey = cy - ay;
+    const bl = dx * dx + dy * dy;
+    const cl = ex * ex + ey * ey;
+    const d = 0.5 / (dx * ey - dy * ex);
+    const x = ax + (ey * bl - dy * cl) * d;
+    const y = ay + (dx * cl - ex * bl) * d;
+    return { x, y };
+  }
+  function quicksort(ids, dists, left, right) {
+    if (right - left <= 20) {
+      for (let i = left + 1; i <= right; i++) {
+        const temp = ids[i];
+        const tempDist = dists[temp];
+        let j = i - 1;
+        while (j >= left && dists[ids[j]] > tempDist) ids[j + 1] = ids[j--];
+        ids[j + 1] = temp;
+      }
+    } else {
+      const median = left + right >> 1;
+      let i = left + 1;
+      let j = right;
+      swap(ids, median, i);
+      if (dists[ids[left]] > dists[ids[right]]) swap(ids, left, right);
+      if (dists[ids[i]] > dists[ids[right]]) swap(ids, i, right);
+      if (dists[ids[left]] > dists[ids[i]]) swap(ids, left, i);
+      const temp = ids[i];
+      const tempDist = dists[temp];
+      while (true) {
+        do
+          i++;
+        while (dists[ids[i]] < tempDist);
+        do
+          j--;
+        while (dists[ids[j]] > tempDist);
+        if (j < i) break;
+        swap(ids, i, j);
+      }
+      ids[left + 1] = ids[j];
+      ids[j] = temp;
+      if (right - i + 1 >= j - left) {
+        quicksort(ids, dists, i, right);
+        quicksort(ids, dists, left, j - 1);
+      } else {
+        quicksort(ids, dists, left, j - 1);
+        quicksort(ids, dists, i, right);
+      }
+    }
+  }
+  function swap(arr, i, j) {
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  function defaultGetX(p) {
+    return p[0];
+  }
+  function defaultGetY(p) {
+    return p[1];
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/tin.js
+  var SNAP = 1e-4;
+  var next = (e) => e % 3 === 2 ? e - 2 : e + 1;
+  var prev = (e) => e % 3 === 0 ? e + 2 : e - 1;
+  function buildSurface({ points = [], breaklines = [], boundary = null, maxEdge = 0 } = {}) {
+    const report = { notes: [], errors: [], skippedNoZ: 0, merged: 0, crossings: 0, zConflicts: 0, constraintFailures: 0 };
+    let clipped = null;
+    if (boundary && boundary.length >= 3) {
+      const first = triangulate(points, breaklines, null, 0, { notes: [], errors: [], skippedNoZ: 0, merged: 0, crossings: 0, zConflicts: 0, constraintFailures: 0 });
+      if (!first.surface) {
+        report.errors.push(...first.report.errors);
+        return { surface: null, report };
+      }
+      const hull = first.surface.hull();
+      clipped = clipConvex(ccw(boundary), hull);
+      if (clipped.length < 3) {
+        report.errors.push(t("tin.err.bndy"));
+        return { surface: null, report };
+      }
+      if (clipped.length !== boundary.length || clipped.some((p, i) => {
+        var _a, _b;
+        return Math.hypot(p.x - ((_a = boundary[i]) == null ? void 0 : _a.x), p.y - ((_b = boundary[i]) == null ? void 0 : _b.y)) > 1e-9;
+      })) {
+        if (boundary.some((p) => !pointInPoly(p.x, p.y, hull))) report.notes.push(t("tin.bndy.cut"));
+      }
+      clipped = clipped.map((p) => ({ x: p.x, y: p.y, z: first.surface.elevationAt(p.x, p.y, 1e-6) }));
+      if (clipped.some((p) => p.z === null)) {
+        report.errors.push(t("tin.err.bndyz"));
+        return { surface: null, report };
+      }
+    }
+    const r = triangulate(points, breaklines, clipped, maxEdge, report);
+    return r;
+  }
+  function triangulate(points, breaklines, boundary, maxEdge, report) {
+    let ox = Infinity, oy = Infinity;
+    for (const p of points) if (p.z !== null && p.z !== void 0 && Number.isFinite(p.z)) {
+      if (p.x < ox) ox = p.x;
+      if (p.y < oy) oy = p.y;
+    }
+    for (const b of breaklines) for (const p of b.pts) {
+      if (p.x < ox) ox = p.x;
+      if (p.y < oy) oy = p.y;
+    }
+    if (!Number.isFinite(ox)) {
+      report.errors.push(t("tin.err.noz"));
+      return { surface: null, report };
+    }
+    ox = Math.floor(ox);
+    oy = Math.floor(oy);
+    let mx = 0, my = 0;
+    for (const p of points) if (p.z !== null && p.z !== void 0 && Number.isFinite(p.z)) {
+      if (p.x - ox > mx) mx = p.x - ox;
+      if (p.y - oy > my) my = p.y - oy;
+    }
+    for (const b of breaklines) for (const p of b.pts) {
+      if (p.x - ox > mx) mx = p.x - ox;
+      if (p.y - oy > my) my = p.y - oy;
+    }
+    const KO = 4, KM = Math.round(my / SNAP) + 2 * KO + 2, KX = Math.round(mx / SNAP) + 2 * KO + 2, INT = Number.isFinite(KM * KX) && KM * KX < __pow(2, 52);
+    const X = [], Y = [], Z = [], key = /* @__PURE__ */ new Map();
+    const kOf = (x, y) => {
+      const kx = Math.round(x / SNAP), ky = Math.round(y / SNAP);
+      if (INT && kx >= -KO && ky >= -KO && kx < KX - KO && ky < KM - KO) return (kx + KO) * KM + (ky + KO);
+      return kx + "," + ky;
+    };
+    const addV = (x, y, z, hard) => {
+      const lx = x - ox, ly = y - oy, k = kOf(lx, ly);
+      const at = key.get(k);
+      if (at !== void 0) {
+        if (Math.abs(Z[at] - z) > 1e-3) {
+          report.zConflicts++;
+          if (hard) Z[at] = z;
+        } else if (!hard) report.merged++;
+        return at;
+      }
+      key.set(k, X.length);
+      X.push(lx);
+      Y.push(ly);
+      Z.push(z);
+      return X.length - 1;
+    };
+    for (const p of points) {
+      if (p.z === null || p.z === void 0 || !Number.isFinite(p.z)) {
+        report.skippedNoZ++;
+        continue;
+      }
+      addV(p.x, p.y, p.z, false);
+    }
+    const segs = [];
+    for (const b of breaklines) {
+      for (let i = 0; i + 1 < b.pts.length; i++) {
+        const a = addV(b.pts[i].x, b.pts[i].y, b.pts[i].z, true), c = addV(b.pts[i + 1].x, b.pts[i + 1].y, b.pts[i + 1].z, true);
+        if (a !== c) segs.push([a, c, true]);
+      }
+    }
+    const nBreak = segs.length;
+    if (boundary) {
+      const before = report.merged;
+      const ids = boundary.map((p) => addV(p.x, p.y, p.z, false));
+      report.merged = before;
+      for (let i = 0; i < ids.length; i++) {
+        const a = ids[i], c = ids[(i + 1) % ids.length];
+        if (a !== c) segs.push([a, c]);
+      }
+    }
+    const pieces = splitCrossings(X, Y, Z, segs, key, kOf, report);
+    if (X.length < 3) {
+      report.errors.push(t("tin.err.three"));
+      return { surface: null, report };
+    }
+    const coords = new Float64Array(X.length * 2);
+    for (let i = 0; i < X.length; i++) {
+      coords[2 * i] = X[i];
+      coords[2 * i + 1] = -Y[i];
+    }
+    const del = new Delaunator(coords);
+    if (!del.triangles.length) {
+      report.errors.push(t("tin.err.line"));
+      return { surface: null, report };
+    }
+    const mesh = new Mesh(X, Y, Z, Int32Array.from(del.triangles), Int32Array.from(del.halfedges));
+    for (const [a, b] of pieces) if (!mesh.constrain(a, b)) report.constraintFailures++;
+    if (pieces.length) mesh.legalizeAll();
+    if (report.constraintFailures) report.notes.push(t("tin.constraint", { n: report.constraintFailures }));
+    const keep = new Uint8Array(mesh.tri.length / 3).fill(1);
+    if (boundary) {
+      const poly = boundary.map((p) => ({ x: p.x - ox, y: p.y - oy }));
+      for (let t2 = 0; t2 < keep.length; t2++) {
+        const a = mesh.tri[3 * t2], b = mesh.tri[3 * t2 + 1], c = mesh.tri[3 * t2 + 2];
+        if (!pointInPoly((X[a] + X[b] + X[c]) / 3, (Y[a] + Y[b] + Y[c]) / 3, poly)) keep[t2] = 0;
+      }
+    }
+    if (maxEdge > 0) mesh.peel(keep, maxEdge);
+    const tris = [];
+    for (let t2 = 0; t2 < keep.length; t2++) if (keep[t2]) tris.push(mesh.tri[3 * t2], mesh.tri[3 * t2 + 1], mesh.tri[3 * t2 + 2]);
+    if (!tris.length) {
+      report.errors.push(t("tin.err.inside"));
+      return { surface: null, report };
+    }
+    if (report.merged) report.notes.push(t("tin.merged", { n: report.merged }));
+    if (report.zConflicts) report.notes.push(t("tin.zconflict", { n: report.zConflicts }));
+    if (report.skippedNoZ) report.notes.push(t("tin.noz", { n: report.skippedNoZ }));
+    report.breaklineSegments = nBreak;
+    const surface = new Surface(Float64Array.from(X), Float64Array.from(Y), Float64Array.from(Z), Int32Array.from(tris), ox, oy);
+    surface.constrainedEdges = mesh.constrainedPairs();
+    return { surface, report };
+  }
+  function surfaceFromFaces({ pts, faces: faces2 }) {
+    const report = { notes: [], errors: [] };
+    let ox = Infinity, oy = Infinity;
+    for (const p of pts) if (p) {
+      ox = Math.min(ox, p.x);
+      oy = Math.min(oy, p.y);
+    }
+    if (!Number.isFinite(ox)) {
+      report.errors.push(t("tin.err.nopts"));
+      return { surface: null, report };
+    }
+    ox = Math.floor(ox);
+    oy = Math.floor(oy);
+    const X = new Float64Array(pts.length), Y = new Float64Array(pts.length), Z = new Float64Array(pts.length);
+    pts.forEach((p, i) => {
+      if (p) {
+        X[i] = p.x - ox;
+        Y[i] = p.y - oy;
+        Z[i] = p.z;
+      }
+    });
+    const tris = [];
+    let bad = 0;
+    for (const f of faces2) {
+      if (f.some((i) => !Number.isInteger(i) || i < 0 || i >= pts.length || !pts[i]) || f[0] === f[1] || f[1] === f[2] || f[0] === f[2]) {
+        bad++;
+        continue;
+      }
+      let [a, b, c] = f;
+      const o = (X[b] - X[a]) * (Y[c] - Y[a]) - (Y[b] - Y[a]) * (X[c] - X[a]);
+      if (o === 0) {
+        bad++;
+        continue;
+      }
+      if (o < 0) [b, c] = [c, b];
+      tris.push(a, b, c);
+    }
+    if (bad) report.notes.push(t("tin.badfaces", { n: bad }));
+    if (!tris.length) {
+      report.errors.push(t("tin.err.nofaces"));
+      return { surface: null, report };
+    }
+    return { surface: new Surface(X, Y, Z, Int32Array.from(tris), ox, oy), report };
+  }
+  function splitCrossings(X, Y, Z, segs, key, kOf, report) {
+    const n = segs.length;
+    const cuts = segs.map(() => []);
+    const minX = new Float64Array(n), maxX = new Float64Array(n);
+    const minY = new Float64Array(n), maxY = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const [a, b] = segs[i];
+      minX[i] = Math.min(X[a], X[b]);
+      maxX[i] = Math.max(X[a], X[b]);
+      minY[i] = Math.min(Y[a], Y[b]);
+      maxY[i] = Math.max(Y[a], Y[b]);
+    }
+    const order = segs.map((_, i) => i).sort((i, j) => minX[i] - minX[j]);
+    const active = [];
+    for (const i of order) {
+      const [a, b] = segs[i], left = minX[i] - SNAP;
+      for (let k = active.length - 1; k >= 0; k--) if (maxX[active[k]] < left) active.splice(k, 1);
+      for (const j of active) {
+        if (maxY[j] < minY[i] || maxY[i] < minY[j]) continue;
+        const [c, d] = segs[j];
+        if (a === c || a === d || b === c || b === d) continue;
+        const hit = segHit(X[a], Y[a], X[b], Y[b], X[c], Y[c], X[d], Y[d]);
+        if (!hit) continue;
+        const x = X[a] + (X[b] - X[a]) * hit.t, y = Y[a] + (Y[b] - Y[a]) * hit.t;
+        const zi = Z[a] + (Z[b] - Z[a]) * hit.t, zj = Z[c] + (Z[d] - Z[c]) * hit.u;
+        const k = kOf(x, y);
+        let v2 = key.get(k);
+        const z = segs[i][2] && segs[j][2] ? i < j ? zi : zj : segs[i][2] ? zi : segs[j][2] ? zj : zi;
+        if (v2 === void 0) {
+          v2 = X.length;
+          key.set(k, v2);
+          X.push(x);
+          Y.push(y);
+          Z.push(z);
+        }
+        if (segs[i][2] && segs[j][2] && Math.abs(zi - zj) > 0.01) report.zConflicts++;
+        report.crossings++;
+        cuts[i].push({ t: hit.t, v: v2 });
+        cuts[j].push({ t: hit.u, v: v2 });
+      }
+      active.push(i);
+    }
+    const out = [];
+    segs.forEach(([a, b], i) => {
+      const c = cuts[i].sort((p, q) => p.t - q.t);
+      let from = a;
+      for (const { v: v2 } of c) {
+        if (v2 !== from) out.push([from, v2]);
+        from = v2;
+      }
+      if (from !== b) out.push([from, b]);
+    });
+    return out;
+  }
+  function segHit(ax, ay, bx, by, cx, cy, dx, dy) {
+    const rx = bx - ax, ry = by - ay, sx = dx - cx, sy = dy - cy;
+    const den = rx * sy - ry * sx;
+    if (Math.abs(den) < 1e-12) return null;
+    const t2 = ((cx - ax) * sy - (cy - ay) * sx) / den, u4 = ((cx - ax) * ry - (cy - ay) * rx) / den;
+    const eps = 1e-9;
+    if (t2 <= eps || t2 >= 1 - eps || u4 <= eps || u4 >= 1 - eps) return null;
+    return { t: t2, u: u4 };
+  }
+  var Mesh = class {
+    constructor(X, Y, Z, tri, he) {
+      this.X = X;
+      this.Y = Y;
+      this.Z = Z;
+      this.tri = tri;
+      this.he = he;
+      this.con = new Uint8Array(he.length);
+      this.vmap = new Int32Array(X.length).fill(-1);
+      for (let e = 0; e < tri.length; e++) this.vmap[tri[e]] = e;
+    }
+    orient(a, b, c) {
+      const { X, Y } = this;
+      return -orient2d(X[a], Y[a], X[b], Y[b], X[c], Y[c]);
+    }
+    // > 0: counter-clockwise (y up)
+    mark(e) {
+      this.con[e] = 1;
+      const o = this.he[e];
+      if (o >= 0) this.con[o] = 1;
+    }
+    /** Every half-edge leaving vertex v. */
+    around(v2) {
+      const out = [], start = this.vmap[v2];
+      if (start < 0) return out;
+      let e = start, open = false;
+      do {
+        out.push(e);
+        const o = this.he[prev(e)];
+        if (o < 0) {
+          open = true;
+          break;
+        }
+        e = o;
+      } while (e !== start);
+      if (open) {
+        e = start;
+        for (; ; ) {
+          const o = this.he[e];
+          if (o < 0) break;
+          e = next(o);
+          if (e === start) break;
+          out.push(e);
+        }
+      }
+      return out;
+    }
+    /** Forces the edge a–b in. Returns false when it cannot (it would cross another breakline). */
+    constrain(a0, b0) {
+      const todo = [[a0, b0]];
+      let guard = 0;
+      while (todo.length) {
+        if (++guard > 1e5) return false;
+        const [p, q] = todo.pop();
+        if (p === q) continue;
+        if (this.vmap[p] < 0 || this.vmap[q] < 0) return false;
+        const r = this.walk(p, q);
+        if (r === null) return false;
+        if (r.edge !== void 0) {
+          this.mark(r.edge);
+          if (r.rest) todo.push(r.rest);
+          continue;
+        }
+        if (!this.flipOut(p, q, r.crossed)) return false;
+        if (r.rest) todo.push(r.rest);
+      }
+      return true;
+    }
+    /**
+     * From p toward q: the existing edge p–q ({edge}), or p–v along an edge with v on the line
+     * ({edge, rest:[v,q]}), or the edges the segment crosses up to q or to a vertex on the line
+     * ({crossed, rest}). null when a crossed edge is already a constraint.
+     */
+    walk(p, q) {
+      const { tri, he } = this;
+      let first = -1;
+      for (const e2 of this.around(p)) {
+        const b = tri[next(e2)], c = tri[prev(e2)];
+        if (b === q) return { edge: e2 };
+        if (c === q) return { edge: prev(e2) };
+        const ob = this.side(p, q, b), oc = this.side(p, q, c);
+        if (ob === 0 && this.ahead(p, q, b)) return { edge: e2, rest: [b, q] };
+        if (oc === 0 && this.ahead(p, q, c)) return { edge: prev(e2), rest: [c, q] };
+        if (ob < 0 && oc > 0) {
+          first = next(e2);
+          break;
+        }
+      }
+      if (first < 0) return null;
+      const crossed = [];
+      let e = first;
+      for (let guard = 0; guard < 1e6; guard++) {
+        if (this.con[e]) return null;
+        crossed.push(e);
+        const o = he[e];
+        if (o < 0) return null;
+        const v2 = tri[prev(o)];
+        if (v2 === q) return { crossed, rest: null };
+        const ov = this.side(p, q, v2);
+        if (ov === 0) return { crossed, rest: [v2, q], to: v2 };
+        e = ov > 0 ? next(o) : prev(o);
+      }
+      return null;
+    }
+    /** Which side of p→q v is on (1 left, -1 right), 0 when it is within a hair of the line. */
+    side(p, q, v2) {
+      const { X, Y } = this;
+      const o = this.orient(p, q, v2);
+      if (o === 0) return 0;
+      const L = Math.hypot(X[q] - X[p], Y[q] - Y[p]);
+      if (Math.abs(o) / L < 1e-7 * (1 + L)) return 0;
+      return o > 0 ? 1 : -1;
+    }
+    ahead(p, q, v2) {
+      const { X, Y } = this;
+      const dx = X[q] - X[p], dy = Y[q] - Y[p];
+      const t2 = ((X[v2] - X[p]) * dx + (Y[v2] - Y[p]) * dy) / (dx * dx + dy * dy);
+      return t2 > 0 && t2 < 1;
+    }
+    /** Sloan's flips: swap crossed diagonals until none crosses p–end, then restore Delaunay. */
+    flipOut(p, q0, crossed) {
+      const { tri } = this;
+      let q = q0;
+      {
+        const last = crossed[crossed.length - 1], o = this.he[last];
+        q = tri[prev(o)];
+      }
+      const queue = crossed.slice(), made = [];
+      let guard = 0;
+      while (queue.length) {
+        if (++guard > 50 * (crossed.length + 10) * (crossed.length + 10)) return false;
+        const e = queue.shift();
+        if (!this.convex(e)) {
+          queue.push(e);
+          continue;
+        }
+        const o = this.he[e], bot = prev(e), top = prev(o);
+        for (let i = 0; i < queue.length; i++) {
+          if (queue[i] === bot) queue[i] = o;
+          else if (queue[i] === top) queue[i] = e;
+        }
+        const ne2 = this.flip(e);
+        const u4 = tri[ne2], v2 = tri[next(ne2)];
+        if (u4 !== p && u4 !== q && v2 !== p && v2 !== q && this.crosses(p, q, u4, v2)) queue.push(ne2);
+        else made.push(ne2);
+      }
+      let found = false;
+      for (const e of this.around(p)) {
+        if (tri[next(e)] === q) {
+          this.mark(e);
+          found = true;
+          break;
+        }
+        if (tri[prev(e)] === q) {
+          this.mark(prev(e));
+          found = true;
+          break;
+        }
+      }
+      if (!found) return false;
+      const stack = [];
+      for (const e of made) {
+        const o = this.he[e];
+        for (const f of [e, next(e), prev(e)]) stack.push([tri[f], tri[next(f)]]);
+        if (o >= 0) for (const f of [next(o), prev(o)]) stack.push([tri[f], tri[next(f)]]);
+      }
+      let n = 0;
+      while (stack.length && n++ < 2e5) {
+        const [u4, v2] = stack.pop();
+        const e = this.findEdge(u4, v2);
+        if (e < 0 || this.con[e] || this.he[e] < 0 || !this.illegal(e)) continue;
+        const ne2 = this.flip(e), o = this.he[ne2];
+        for (const f of [next(ne2), prev(ne2), next(o), prev(o)]) stack.push([tri[f], tri[next(f)]]);
+      }
+      return true;
+    }
+    /** Lawson flips over the whole mesh until every edge that is not a constraint is locally Delaunay. */
+    legalizeAll() {
+      const { tri } = this;
+      const stack = [];
+      for (let e = 0; e < tri.length; e++) if (this.he[e] > e) stack.push([tri[e], tri[next(e)]]);
+      let n = 0;
+      while (stack.length && n++ < 50 * tri.length) {
+        const [u4, v2] = stack.pop();
+        const e = this.findEdge(u4, v2);
+        if (e < 0 || this.con[e] || this.he[e] < 0 || !this.illegal(e)) continue;
+        const ne2 = this.flip(e), o = this.he[ne2];
+        for (const f of [next(ne2), prev(ne2), next(o), prev(o)]) stack.push([tri[f], tri[next(f)]]);
+      }
+    }
+    findEdge(u4, v2) {
+      for (const e of this.around(u4)) {
+        if (this.tri[next(e)] === v2) return e;
+        if (this.tri[prev(e)] === v2) return prev(e);
+      }
+      return -1;
+    }
+    crosses(p, q, u4, v2) {
+      const a = this.orient(p, q, u4), b = this.orient(p, q, v2), c = this.orient(u4, v2, p), d = this.orient(u4, v2, q);
+      return (a > 0 && b < 0 || a < 0 && b > 0) && (c > 0 && d < 0 || c < 0 && d > 0);
+    }
+    /** The two triangles on e make a strictly convex quadrilateral (so e can be flipped). */
+    convex(e) {
+      const o = this.he[e];
+      if (o < 0) return false;
+      const { tri } = this;
+      const a = tri[e], b = tri[next(e)], c = tri[prev(e)], d = tri[prev(o)];
+      const s1 = this.orient(c, d, a), s2 = this.orient(c, d, b);
+      return s1 > 0 && s2 < 0 || s1 < 0 && s2 > 0;
+    }
+    illegal(e) {
+      const o = this.he[e];
+      if (o < 0) return false;
+      const { tri, X, Y } = this;
+      const a = tri[e], b = tri[next(e)], c = tri[prev(e)], d = tri[prev(o)];
+      return incircle(X[a], Y[a], X[b], Y[b], X[c], Y[c], X[d], Y[d]) > 0 && this.convex(e);
+    }
+    /** Flips the diagonal e; returns the new diagonal's half-edge in e's old triangle. */
+    flip(e) {
+      const { tri, he, con } = this;
+      const o = he[e];
+      const bot = prev(e), lft = next(e), top = prev(o), rgt = next(o);
+      const adjBot = he[bot], adjTop = he[top];
+      const cBot = con[bot], cTop = con[top];
+      tri[e] = tri[top];
+      he[e] = adjTop;
+      if (adjTop >= 0) he[adjTop] = e;
+      con[e] = cTop;
+      tri[o] = tri[bot];
+      he[o] = adjBot;
+      if (adjBot >= 0) he[adjBot] = o;
+      con[o] = cBot;
+      he[bot] = top;
+      he[top] = bot;
+      con[bot] = 0;
+      con[top] = 0;
+      this.vmap[tri[e]] = e;
+      this.vmap[tri[lft]] = lft;
+      this.vmap[tri[o]] = o;
+      this.vmap[tri[rgt]] = rgt;
+      return bot;
+    }
+    /** Removes outside triangles whose outer edge is longer than maxEdge, working inward. */
+    peel(keep, maxEdge) {
+      const { tri, he, X, Y, con } = this;
+      const len2 = (e) => Math.hypot(X[tri[next(e)]] - X[tri[e]], Y[tri[next(e)]] - Y[tri[e]]);
+      const outer = (e) => {
+        const o = he[e];
+        return o < 0 || !keep[o / 3 | 0];
+      };
+      const stack = [];
+      for (let e = 0; e < tri.length; e++) if (keep[e / 3 | 0] && outer(e)) stack.push(e);
+      while (stack.length) {
+        const e = stack.pop(), t2 = e / 3 | 0;
+        if (!keep[t2] || con[e] || !outer(e) || len2(e) <= maxEdge) continue;
+        keep[t2] = 0;
+        for (const f of [3 * t2, 3 * t2 + 1, 3 * t2 + 2]) {
+          const o = he[f];
+          if (o >= 0 && keep[o / 3 | 0]) stack.push(o);
+        }
+      }
+    }
+    constrainedPairs() {
+      const out = [];
+      for (let e = 0; e < this.tri.length; e++) if (this.con[e] && (this.he[e] < 0 || e < this.he[e])) out.push([this.tri[e], this.tri[next(e)]]);
+      return out;
+    }
+  };
+  var Surface = class {
+    constructor(X, Y, Z, tris, ox, oy) {
+      this.X = X;
+      this.Y = Y;
+      this.Z = Z;
+      this.tris = tris;
+      this.ox = ox;
+      this.oy = oy;
+      this.nT = tris.length / 3;
+      this.constrainedEdges = [];
+      this._grid = null;
+      this._stats = null;
+      this._outline = null;
+    }
+    /** Vertices used by triangles. */
+    usedVertices() {
+      const used = new Uint8Array(this.X.length);
+      for (const i of this.tris) used[i] = 1;
+      return used;
+    }
+    stats() {
+      if (this._stats) return this._stats;
+      const { X, Y, Z, tris, ox, oy } = this;
+      const used = this.usedVertices();
+      let n = 0, minZ = Infinity, maxZ = -Infinity, sum2 = 0, minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (let i = 0; i < X.length; i++) {
+        if (!used[i]) continue;
+        n++;
+        sum2 += Z[i];
+        if (Z[i] < minZ) minZ = Z[i];
+        if (Z[i] > maxZ) maxZ = Z[i];
+        if (X[i] < minX) minX = X[i];
+        if (X[i] > maxX) maxX = X[i];
+        if (Y[i] < minY) minY = Y[i];
+        if (Y[i] > maxY) maxY = Y[i];
+      }
+      let a2 = 0, a3 = 0;
+      for (let t2 = 0; t2 < tris.length; t2 += 3) {
+        const a = tris[t2], b = tris[t2 + 1], c = tris[t2 + 2];
+        const ux = X[b] - X[a], uy = Y[b] - Y[a], uz = Z[b] - Z[a], vx = X[c] - X[a], vy = Y[c] - Y[a], vz = Z[c] - Z[a];
+        const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+        a2 += Math.abs(cz) / 2;
+        a3 += Math.hypot(cx, cy, cz) / 2;
+      }
+      this._stats = { points: n, triangles: this.nT, minZ, maxZ, meanZ: sum2 / n, area2d: a2, area3d: a3, bounds: { minX: minX + ox, minY: minY + oy, maxX: maxX + ox, maxY: maxY + oy } };
+      return this._stats;
+    }
+    get bounds() {
+      return this.stats().bounds;
+    }
+    /** The convex hull of the used vertices, counter-clockwise, in project coordinates. */
+    hull() {
+      const used = this.usedVertices(), pts = [];
+      for (let i = 0; i < this.X.length; i++) if (used[i]) pts.push({ x: this.X[i] + this.ox, y: this.Y[i] + this.oy });
+      return convexHull(pts);
+    }
+    grid() {
+      if (this._grid) return this._grid;
+      const { X, Y, tris, nT } = this;
+      const s = this.stats(), b = { minX: s.bounds.minX - this.ox, minY: s.bounds.minY - this.oy, maxX: s.bounds.maxX - this.ox, maxY: s.bounds.maxY - this.oy };
+      const n = Math.max(1, Math.round(Math.sqrt(nT / 2)));
+      const w = Math.max(b.maxX - b.minX, 1e-9), h = Math.max(b.maxY - b.minY, 1e-9);
+      const nx = Math.max(1, Math.round(n * Math.sqrt(w / h))), ny = Math.max(1, Math.round(n * Math.sqrt(h / w)));
+      const cw = w / nx, ch = h / ny;
+      const counts = new Int32Array(nx * ny + 1);
+      const cells = (t2, f) => {
+        const a = tris[3 * t2], c = tris[3 * t2 + 1], d = tris[3 * t2 + 2];
+        const x0 = Math.min(X[a], X[c], X[d]), x1 = Math.max(X[a], X[c], X[d]), y0 = Math.min(Y[a], Y[c], Y[d]), y1 = Math.max(Y[a], Y[c], Y[d]);
+        const i0 = clampI((x0 - b.minX) / cw, nx), i1 = clampI((x1 - b.minX) / cw, nx), j0 = clampI((y0 - b.minY) / ch, ny), j1 = clampI((y1 - b.minY) / ch, ny);
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) f(j * nx + i);
+      };
+      for (let t2 = 0; t2 < nT; t2++) cells(t2, (k) => counts[k + 1]++);
+      for (let k = 1; k < counts.length; k++) counts[k] += counts[k - 1];
+      const items = new Int32Array(counts[counts.length - 1]), fill2 = counts.slice(0, -1);
+      for (let t2 = 0; t2 < nT; t2++) cells(t2, (k) => {
+        items[fill2[k]++] = t2;
+      });
+      this._grid = { b, nx, ny, cw, ch, start: counts, items };
+      return this._grid;
+    }
+    /** The triangle under (local) x, y and its barycentric weights, or null. */
+    locate(lx, ly, tol = 1e-9) {
+      const g = this.grid(), { X, Y, tris } = this;
+      if (lx < g.b.minX - tol || lx > g.b.maxX + tol || ly < g.b.minY - tol || ly > g.b.maxY + tol) return null;
+      const i = clampI((lx - g.b.minX) / g.cw, g.nx), j = clampI((ly - g.b.minY) / g.ch, g.ny), k = j * g.nx + i;
+      let best = null, bestMin = -Infinity;
+      for (let s = g.start[k]; s < g.start[k + 1]; s++) {
+        const t2 = g.items[s], a = tris[3 * t2], b = tris[3 * t2 + 1], c = tris[3 * t2 + 2];
+        const d = (Y[b] - Y[c]) * (X[a] - X[c]) + (X[c] - X[b]) * (Y[a] - Y[c]);
+        if (d === 0) continue;
+        const w1 = ((Y[b] - Y[c]) * (lx - X[c]) + (X[c] - X[b]) * (ly - Y[c])) / d;
+        const w2 = ((Y[c] - Y[a]) * (lx - X[c]) + (X[a] - X[c]) * (ly - Y[c])) / d;
+        const w3 = 1 - w1 - w2, m = Math.min(w1, w2, w3);
+        if (m >= 0) return { t: t2, w: [w1, w2, w3] };
+        if (m > bestMin) {
+          bestMin = m;
+          best = { t: t2, w: [w1, w2, w3] };
+        }
+      }
+      if (best && tol > 0) {
+        const t2 = best.t, a = tris[3 * t2], b = tris[3 * t2 + 1], c = tris[3 * t2 + 2];
+        const scale2 = Math.max(Math.hypot(X[b] - X[a], Y[b] - Y[a]), Math.hypot(X[c] - X[b], Y[c] - Y[b]), Math.hypot(X[a] - X[c], Y[a] - Y[c]));
+        if (-bestMin * scale2 <= tol) {
+          const w = best.w.map((v2) => Math.max(0, v2));
+          const s = w[0] + w[1] + w[2];
+          return { t: t2, w: w.map((v2) => v2 / s) };
+        }
+      }
+      return null;
+    }
+    elevationAt(x, y, tol = 1e-9) {
+      const r = this.locate(x - this.ox, y - this.oy, tol);
+      if (!r) return null;
+      const { tris, Z } = this, t2 = r.t;
+      return r.w[0] * Z[tris[3 * t2]] + r.w[1] * Z[tris[3 * t2 + 1]] + r.w[2] * Z[tris[3 * t2 + 2]];
+    }
+    /** Triangle t's plane: slope (rise/run), downhill direction (radians), gradient. */
+    slopeOf(t2) {
+      const { X, Y, Z, tris } = this;
+      const a = tris[3 * t2], b = tris[3 * t2 + 1], c = tris[3 * t2 + 2];
+      const ux = X[b] - X[a], uy = Y[b] - Y[a], uz = Z[b] - Z[a], vx = X[c] - X[a], vy = Y[c] - Y[a], vz = Z[c] - Z[a];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const gx = -nx / nz, gy = -ny / nz;
+      return { slope: Math.hypot(gx, gy), dir: Math.atan2(-gy, -gx), gx, gy };
+    }
+    slopes() {
+      const { X, Y, tris, nT, ox, oy } = this, out = [];
+      for (let t2 = 0; t2 < nT; t2++) {
+        const a = tris[3 * t2], b = tris[3 * t2 + 1], c = tris[3 * t2 + 2];
+        const s = this.slopeOf(t2);
+        out.push({ x: (X[a] + X[b] + X[c]) / 3 + ox, y: (Y[a] + Y[b] + Y[c]) / 3 + oy, slope: s.slope, dir: s.dir, size: Math.sqrt(Math.abs((X[b] - X[a]) * (Y[c] - Y[a]) - (Y[b] - Y[a]) * (X[c] - X[a])) / 2) });
+      }
+      return out;
+    }
+    /** Contour polylines every `interval` (levels at base + k·interval), joined across triangles. */
+    contours(interval, { base = 0, maxLevels = 2e3, keys = false } = {}) {
+      if (!(interval > 0)) return [];
+      const { X, Y, Z, tris, ox, oy } = this, s = this.stats();
+      const k0 = Math.ceil((s.minZ - base) / interval - 1e-9), k1 = Math.floor((s.maxZ - base) / interval + 1e-9);
+      if (k1 - k0 > maxLevels) return null;
+      const out = [];
+      const eps = interval * 1e-7;
+      const tiny = 1e-6 * Math.hypot(s.bounds.maxX - s.bounds.minX, s.bounds.maxY - s.bounds.minY);
+      for (let k = k0; k <= k1; k++) {
+        const L = base + k * interval;
+        const zv = (i) => Math.abs(Z[i] - L) < eps ? L + eps : Z[i];
+        const segs = [];
+        const cross2 = (i, j) => {
+          const zi = zv(i), zj = zv(j);
+          if (zi > L === zj > L) return null;
+          const t2 = (L - zi) / (zj - zi);
+          return { k: i < j ? i + "_" + j : j + "_" + i, x: X[i] + (X[j] - X[i]) * t2, y: Y[i] + (Y[j] - Y[i]) * t2, i, j };
+        };
+        for (let t2 = 0; t2 < tris.length; t2 += 3) {
+          const a = tris[t2], b = tris[t2 + 1], c = tris[t2 + 2];
+          const za = zv(a), zb = zv(b), zc = zv(c);
+          if (za > L && zb > L && zc > L || za < L && zb < L && zc < L) continue;
+          const hits = [cross2(a, b), cross2(b, c), cross2(c, a)].filter(Boolean);
+          if (hits.length === 2) segs.push(hits);
+        }
+        for (const line of chain(segs)) if (extent(line.pts) > tiny) out.push({ z: L, pts: line.pts.map((p) => keys ? { x: p.x + ox, y: p.y + oy, e: [p.i, p.j] } : { x: p.x + ox, y: p.y + oy }), closed: line.closed });
+      }
+      return out;
+    }
+    /** Elevation band pieces: levels ascending [l0, l1, …]; band i is l(i) ≤ z < l(i+1) (below l0 = -1). */
+    bands(levels) {
+      const { X, Y, Z, tris, ox, oy } = this, out = [];
+      for (let t2 = 0; t2 < tris.length; t2 += 3) {
+        const v2 = [tris[t2], tris[t2 + 1], tris[t2 + 2]].map((i) => [X[i] + ox, Y[i] + oy, Z[i]]);
+        const zmin = Math.min(v2[0][2], v2[1][2], v2[2][2]), zmax = Math.max(v2[0][2], v2[1][2], v2[2][2]);
+        let bi = bandIndex(levels, zmin);
+        const bj = bandIndex(levels, zmax);
+        if (bi === bj) {
+          out.push({ band: bi, loop: v2.flatMap((p) => [p[0], p[1]]) });
+          continue;
+        }
+        for (; bi <= bj; bi++) {
+          let poly = v2;
+          if (bi >= 0) poly = clipZ(poly, levels[bi], 1);
+          if (bi + 1 < levels.length) poly = clipZ(poly, levels[bi + 1], -1);
+          if (poly.length >= 3) out.push({ band: bi, loop: poly.flatMap((p) => [p[0], p[1]]) });
+        }
+      }
+      return out;
+    }
+    *triangles() {
+      const { X, Y, Z, tris, ox, oy } = this;
+      for (let t2 = 0; t2 < tris.length; t2 += 3) {
+        const a = tris[t2], b = tris[t2 + 1], c = tris[t2 + 2];
+        yield [X[a] + ox, Y[a] + oy, Z[a], X[b] + ox, Y[b] + oy, Z[b], X[c] + ox, Y[c] + oy, Z[c]];
+      }
+    }
+    /** Unique edges as vertex pairs (for drawing the triangles once). */
+    edges() {
+      const { tris } = this, seen = /* @__PURE__ */ new Set(), out = [];
+      for (let t2 = 0; t2 < tris.length; t2 += 3) for (let k = 0; k < 3; k++) {
+        const a = tris[t2 + k], b = tris[t2 + (k + 1) % 3], key = a < b ? a * 4294967296 + b : b * 4294967296 + a;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(a, b);
+      }
+      return out;
+    }
+    /**
+     * The outer edge(s) of the surface as closed loops (project coordinates). 0.10 PERF.31: integer edge lists instead of 3M string keys
+     * (20 to 30 s at 1 M triangles, 7 s in Node), and the answer is kept on the surface (like stats() and the grid) because the plan scene asks
+     * for it at every zoom step. The loops are the same, in the same order, as the string-keyed version gave. Do not change the returned arrays.
+     */
+    outline() {
+      if (this._outline) return this._outline;
+      const { tris, X, Y, ox, oy } = this, nV = X.length;
+      const start = new Int32Array(nV + 1);
+      for (let i = 0; i < tris.length; i++) start[tris[i] + 1]++;
+      for (let v2 = 0; v2 < nV; v2++) start[v2 + 1] += start[v2];
+      const fill2 = start.slice(0, nV), ends = new Int32Array(tris.length), slot = new Int32Array(tris.length);
+      for (let t2 = 0; t2 < tris.length; t2 += 3) for (let k = 0; k < 3; k++) {
+        const a = tris[t2 + k], b = tris[t2 + (k + 1) % 3], s = fill2[a]++;
+        ends[s] = b;
+        slot[t2 + k] = s;
+      }
+      const has2 = (a, b, upTo) => {
+        for (let s = start[a]; s < upTo; s++) if (ends[s] === b) return true;
+        return false;
+      };
+      const nextOf = /* @__PURE__ */ new Map();
+      for (let t2 = 0; t2 < tris.length; t2 += 3) for (let k = 0; k < 3; k++) {
+        const a = tris[t2 + k], b = tris[t2 + (k + 1) % 3], s = slot[t2 + k];
+        if (has2(a, b, s)) continue;
+        if (has2(b, a, start[b + 1])) continue;
+        nextOf.set(a, b);
+      }
+      const loops = [];
+      while (nextOf.size) {
+        const [s] = nextOf.keys();
+        const loop = [];
+        let v2 = s;
+        for (let g = 0; g < 1e7 && nextOf.has(v2); g++) {
+          loop.push({ x: X[v2] + ox, y: Y[v2] + oy });
+          const n = nextOf.get(v2);
+          nextOf.delete(v2);
+          v2 = n;
+        }
+        if (loop.length >= 3) loops.push(loop);
+      }
+      return this._outline = loops;
+    }
+    /**
+     * 0.13 PERF.79: the same vertices and faces as toFaces(), as two typed arrays (no object per point, no array per triangle: at 5,000,000 points those are
+     * 5 million objects and 10 million small arrays). pos = x, y, z of each used vertex (project coordinates, Float64), idx = three vertex numbers per triangle (Uint32),
+     * in the order toFaces() lists them.
+     */
+    toMesh() {
+      const used = this.usedVertices(), map = new Int32Array(this.X.length).fill(-1);
+      let n = 0;
+      for (let i = 0; i < this.X.length; i++) if (used[i]) map[i] = n++;
+      const pos = new Float64Array(n * 3), idx = new Uint32Array(this.tris.length);
+      for (let i = 0; i < this.X.length; i++) if (map[i] >= 0) {
+        const k = map[i] * 3;
+        pos[k] = this.X[i] + this.ox;
+        pos[k + 1] = this.Y[i] + this.oy;
+        pos[k + 2] = this.Z[i];
+      }
+      for (let t2 = 0; t2 < this.tris.length; t2++) idx[t2] = map[this.tris[t2]];
+      return { pos, idx };
+    }
+    /** Vertices in project coordinates [{x,y,z}] and faces [[i,j,k]] (for LandXML). */
+    toFaces() {
+      const used = this.usedVertices(), map = new Int32Array(this.X.length).fill(-1), pts = [];
+      for (let i = 0; i < this.X.length; i++) if (used[i]) {
+        map[i] = pts.length;
+        pts.push({ x: this.X[i] + this.ox, y: this.Y[i] + this.oy, z: this.Z[i] });
+      }
+      const faces2 = [];
+      for (let t2 = 0; t2 < this.tris.length; t2 += 3) faces2.push([map[this.tris[t2]], map[this.tris[t2 + 1]], map[this.tris[t2 + 2]]]);
+      return { pts, faces: faces2 };
+    }
+  };
+  function extent(pts) {
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    for (const p of pts) {
+      a = Math.min(a, p.x);
+      b = Math.min(b, p.y);
+      c = Math.max(c, p.x);
+      d = Math.max(d, p.y);
+    }
+    return Math.max(c - a, d - b);
+  }
+  function clampI(v2, n) {
+    const i = Math.floor(v2);
+    return i < 0 ? 0 : i >= n ? n - 1 : i;
+  }
+  function bandIndex(levels, z) {
+    let i = -1;
+    while (i + 1 < levels.length && z >= levels[i + 1]) i++;
+    return i;
+  }
+  function clipZ(poly, L, sign) {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      const fp = sign * (p[2] - L), fq = sign * (q[2] - L);
+      if (fp >= 0) out.push(p);
+      if (fp >= 0 !== fq >= 0) {
+        const t2 = fp / (fp - fq);
+        out.push([p[0] + (q[0] - p[0]) * t2, p[1] + (q[1] - p[1]) * t2, L]);
+      }
+    }
+    return out;
+  }
+  function chain(segs) {
+    const at = /* @__PURE__ */ new Map();
+    segs.forEach((s, i) => {
+      for (const h of s) {
+        const a = at.get(h.k);
+        if (a) a.push(i);
+        else at.set(h.k, [i]);
+      }
+    });
+    const used = new Uint8Array(segs.length), out = [];
+    const follow = (i, fromKey) => {
+      const pts = [];
+      let cur = i, k = fromKey;
+      for (; ; ) {
+        used[cur] = 1;
+        const s = segs[cur];
+        const nextH = s[0].k === k ? s[1] : s[0];
+        pts.push(nextH);
+        const list2 = at.get(nextH.k) || [];
+        const n = list2.find((j) => !used[j]);
+        if (n === void 0) return { pts, end: nextH.k };
+        cur = n;
+        k = nextH.k;
+      }
+    };
+    for (const [k, list2] of at) {
+      if (list2.length !== 1 || used[list2[0]]) continue;
+      const s = segs[list2[0]], startH = s[0].k === k ? s[0] : s[1];
+      const r = follow(list2[0], k);
+      out.push({ pts: [startH, ...r.pts], closed: false });
+    }
+    for (let i = 0; i < segs.length; i++) {
+      if (used[i]) continue;
+      const s = segs[i];
+      const r = follow(i, s[0].k);
+      out.push({ pts: [s[0], ...r.pts], closed: true });
+    }
+    return out;
+  }
+  function convexHull(pts) {
+    const p = pts.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+    if (p.length < 3) return p;
+    const cr = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const lo = [], hi = [];
+    for (const q of p) {
+      while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop();
+      lo.push(q);
+    }
+    for (let i = p.length - 1; i >= 0; i--) {
+      const q = p[i];
+      while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop();
+      hi.push(q);
+    }
+    lo.pop();
+    hi.pop();
+    return lo.concat(hi);
+  }
+  function polyArea(pts) {
+    let a = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      a += p.x * q.y - q.x * p.y;
+    }
+    return a / 2;
+  }
+  function ccw(pts) {
+    return polyArea(pts) < 0 ? pts.slice().reverse() : pts.slice();
+  }
+  function pointInPoly(x, y, pts) {
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const a = pts[i], b = pts[j];
+      if (a.y > y !== b.y > y && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+    }
+    return inside;
+  }
+  function clipConvex(subject, clip) {
+    let out = subject;
+    for (let i = 0; i < clip.length && out.length; i++) {
+      const a = clip[i], b = clip[(i + 1) % clip.length];
+      const inside = (p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= -1e-9;
+      const inp = out;
+      out = [];
+      for (let k = 0; k < inp.length; k++) {
+        const p = inp[k], q = inp[(k + 1) % inp.length];
+        const ip = inside(p), iq = inside(q);
+        if (ip) out.push(p);
+        if (ip !== iq) {
+          const dx = q.x - p.x, dy = q.y - p.y, ex = b.x - a.x, ey = b.y - a.y;
+          const t2 = ((a.x - p.x) * ey - (a.y - p.y) * ex) / (dx * ey - dy * ex);
+          out.push({ x: p.x + dx * t2, y: p.y + dy * t2 });
+        }
+      }
+    }
+    return out.filter((p, i) => {
+      const q = out[(i + 1) % out.length];
+      return Math.hypot(p.x - q.x, p.y - q.y) > 1e-9;
+    });
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/alignment.js
+  var TAU = Math.PI * 2;
+  var normAng = (a) => {
+    a %= TAU;
+    if (a <= -Math.PI) a += TAU;
+    if (a > Math.PI) a -= TAU;
+    return a;
+  };
+  function clothoid(l, R, Ls) {
+    const th = l * l / (2 * R * Ls), t2 = th * th;
+    let x = 0, y = 0, fx = 1, fy = th;
+    for (let n = 0; n < 24; n++) {
+      x += fx / (4 * n + 1);
+      y += fy / (4 * n + 3);
+      fx *= -t2 / ((2 * n + 1) * (2 * n + 2));
+      fy *= -t2 / ((2 * n + 2) * (2 * n + 3));
+    }
+    return { x: l * x, y: l * y, th };
+  }
+  function spiralConstants(R, Ls, kind = "clothoid") {
+    if (!(Ls > 0) || !(R > 0)) return { th: 0, Xc: 0, Yc: 0, p: 0, k: 0, len: 0 };
+    const len2 = transitionLength(kind, R, Ls), c = transitionAt(kind, len2, R, Ls);
+    return { th: c.th, Xc: c.x, Yc: c.y, p: c.y - R * (1 - Math.cos(c.th)), k: c.x - R * Math.sin(c.th), len: len2 };
+  }
+  var TRANSITIONS = ["clothoid", "cubic", "bloss", "helmert", "sinehalf", "sine"];
+  var trOf = (v2) => TRANSITIONS.includes(v2) ? v2 : "clothoid";
+  var SHAPES = {
+    bloss: { f: (u4) => u4 * u4 * (3 - 2 * u4), F: (u4) => __pow(u4, 3) - __pow(u4, 4) / 2 },
+    helmert: { f: (u4) => u4 <= 0.5 ? 2 * u4 * u4 : 1 - 2 * __pow(1 - u4, 2), F: (u4) => u4 <= 0.5 ? 2 * __pow(u4, 3) / 3 : u4 - 0.5 + 2 / 3 * __pow(1 - u4, 3) },
+    sinehalf: { f: (u4) => (1 - Math.cos(Math.PI * u4)) / 2, F: (u4) => u4 / 2 - Math.sin(Math.PI * u4) / (2 * Math.PI) },
+    sine: { f: (u4) => u4 - Math.sin(2 * Math.PI * u4) / (2 * Math.PI), F: (u4) => u4 * u4 / 2 + (Math.cos(2 * Math.PI * u4) - 1) / (4 * Math.PI * Math.PI) }
+  };
+  var GX = [-0.9602898564975363, -0.7966664774136267, -0.525532409916329, -0.1834346424956498, 0.1834346424956498, 0.525532409916329, 0.7966664774136267, 0.9602898564975363];
+  var GW = [0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.362683783378362, 0.362683783378362, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763];
+  function gauss(f, a, b, panels = 8) {
+    let s = 0;
+    const h = (b - a) / panels;
+    for (let p = 0; p < panels; p++) {
+      const m = a + h * (p + 0.5);
+      for (let k = 0; k < 8; k++) s += GW[k] * f(m + h / 2 * GX[k]);
+    }
+    return s * h / 2;
+  }
+  var cubicArc = (x, R, Ls) => gauss((v2) => Math.hypot(1, v2 * v2 / (2 * R * Ls)), 0, x, 4);
+  function transitionLength(kind, R, Ls) {
+    return kind === "cubic" && R > 0 && Ls > 0 ? cubicArc(Ls, R, Ls) : Ls;
+  }
+  function cubicParamFor(R, len2) {
+    let L = len2;
+    for (let i = 0; i < 30; i++) {
+      const d = cubicArc(L, R, L) - len2;
+      if (Math.abs(d) < 1e-12 * Math.max(1, len2)) break;
+      L -= d / Math.hypot(1, L / (2 * R));
+    }
+    return L;
+  }
+  function transitionAt(kind, l, R, Ls) {
+    if (kind === "cubic") {
+      let x = l;
+      for (let i = 0; i < 30; i++) {
+        const d = cubicArc(x, R, Ls) - l;
+        if (Math.abs(d) < 1e-13 * Math.max(1, l)) break;
+        x -= d / Math.hypot(1, x * x / (2 * R * Ls));
+      }
+      return { x, y: __pow(x, 3) / (6 * R * Ls), th: Math.atan(x * x / (2 * R * Ls)) };
+    }
+    if (!SHAPES[kind]) return clothoid(l, R, Ls);
+    const F = SHAPES[kind].F, th = (s) => Ls * F(Math.min(1, Math.max(0, s / Ls))) / R;
+    if (!(l > 0)) return { x: 0, y: 0, th: 0 };
+    const n = Math.max(4, Math.ceil(16 * (l / Ls)));
+    return { x: gauss((s) => Math.cos(th(s)), 0, l, n), y: gauss((s) => Math.sin(th(s)), 0, l, n), th: th(l) };
+  }
+  var finPos = (v2) => typeof v2 === "number" && Number.isFinite(v2) && v2 > 0 ? v2 : 0;
+  function buildAlignment({ pis, start = 0 }) {
+    var _a, _b, _c, _d;
+    const errors = [], elements = [];
+    const P = (pis || []).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+    const Q = P.filter((p, i) => i === 0 || Math.hypot(p.x - P[i - 1].x, p.y - P[i - 1].y) > 1e-9);
+    if (Q.length < 2) return new Alignment([], start, [t("al.err.two")]);
+    const n = Q.length;
+    const curves = new Array(n).fill(null);
+    const compNext = new Array(n).fill(false);
+    for (let i = 1; i < n - 2; i++) compNext[i] = finPos(Q[i].lsc) > 0 && Number(Q[i].r) > 0 && Number(Q[i + 1].r) > 0;
+    for (let i = 1; i < n - 1; i++) {
+      const r = Number(Q[i].r) || 0;
+      const a1 = Math.atan2(Q[i].y - Q[i - 1].y, Q[i].x - Q[i - 1].x), a2 = Math.atan2(Q[i + 1].y - Q[i].y, Q[i + 1].x - Q[i].x);
+      const d = normAng(a2 - a1);
+      if (r <= 0 || Math.abs(d) < 1e-9) {
+        curves[i] = { r: 0, d, T: 0, T1: 0, T2: 0, a1, a2 };
+        continue;
+      }
+      if (Math.abs(Math.abs(d) - Math.PI) < 1e-6) {
+        errors.push(t("al.err.back", { pi: i + 1 }));
+        curves[i] = { r: 0, d, T: 0, T1: 0, T2: 0, a1, a2 };
+        continue;
+      }
+      const ls1 = compNext[i - 1] ? 0 : finPos(Q[i].ls1) || finPos(Q[i].ls), ls2 = compNext[i] ? 0 : finPos(Q[i].ls2) || finPos(Q[i].ls);
+      if (!ls1 && !ls2) {
+        const T = r * Math.tan(Math.abs(d) / 2);
+        curves[i] = { r, d, T, T1: T, T2: T, a1, a2, ls1: 0, ls2: 0 };
+        continue;
+      }
+      const tr = trOf(Q[i].tr), S1 = spiralConstants(r, ls1, tr), S2 = spiralConstants(r, ls2, tr);
+      if (S1.th + S2.th > Math.abs(d) + 1e-12) {
+        errors.push(t("al.err.spiral", { pi: i + 1, ls: +(ls1 + ls2).toFixed(2) }));
+        curves[i] = { r: 0, d, T: 0, T1: 0, T2: 0, a1, a2 };
+        continue;
+      }
+      const sg = d > 0 ? 1 : -1, u1 = { x: Math.cos(a1), y: Math.sin(a1) }, u22 = { x: Math.cos(a2), y: Math.sin(a2) };
+      const n1 = { x: -sg * u1.y, y: sg * u1.x }, n2 = { x: -sg * u22.y, y: sg * u22.x };
+      const det = n1.x * n2.y - n1.y * n2.x, b1 = r + S1.p, b2 = r + S2.p;
+      const cx = (b1 * n2.y - n1.y * b2) / det, cy = (n1.x * b2 - b1 * n2.x) / det;
+      const T1 = S1.k - (u1.x * cx + u1.y * cy), T2 = u22.x * cx + u22.y * cy + S2.k;
+      curves[i] = { r, d, T: Math.max(T1, T2), T1, T2, a1, a2, ls1, ls2, S1, S2, cx, cy, tr };
+    }
+    for (let i = 0; i < n - 1; i++) {
+      const L = Math.hypot(Q[i + 1].x - Q[i].x, Q[i + 1].y - Q[i].y);
+      const need2 = (((_a = curves[i]) == null ? void 0 : _a.T2) || 0) + (((_b = curves[i + 1]) == null ? void 0 : _b.T1) || 0);
+      if (compNext[i]) {
+        if (!(((_c = curves[i]) == null ? void 0 : _c.r) > 0 && ((_d = curves[i + 1]) == null ? void 0 : _d.r) > 0)) errors.push(t("al.err.comp.pair", { a: i + 1, b: i + 2 }));
+        continue;
+      }
+      if (need2 > L + 1e-9) errors.push(t("al.err.overlap", { a: i + 1, b: i + 2, need: need2.toFixed(2), dist: L.toFixed(2) }));
+    }
+    if (errors.length) return new Alignment([], start, errors, Q);
+    let sta = start, cur = { x: Q[0].x, y: Q[0].y };
+    const records = [];
+    let afterComp = false;
+    for (let i = 1; i < n; i++) {
+      const c = i < n - 1 ? curves[i] : null;
+      const dir = Math.atan2(Q[i].y - Q[i - 1].y, Q[i].x - Q[i - 1].x);
+      const ux = Math.cos(dir), uy = Math.sin(dir);
+      const T = (c == null ? void 0 : c.T1) || 0;
+      const end = { x: Q[i].x - ux * T, y: Q[i].y - uy * T };
+      if (afterComp && (end.x - cur.x) * ux + (end.y - cur.y) * uy < -1e-6) {
+        errors.push(t("al.err.comp.fit", { a: i, b: i + 1 }));
+        break;
+      }
+      afterComp = false;
+      const len2 = Math.hypot(end.x - cur.x, end.y - cur.y);
+      if (len2 > 1e-9) {
+        elements.push({ type: "line", p0: cur, p1: end, dir, sta, len: len2 });
+        sta += len2;
+      }
+      if (compNext[i]) {
+        const k = compoundBlock({ start: end, a1: dir, c1: c, c2: curves[i + 1], Q1: Q[i], Q2: Q[i + 1], Q3: Q[i + 2], lsc: finPos(Q[i].lsc), tr: trOf(Q[i].tr), tr2: trOf(Q[i + 1].tr), sta, i });
+        if (k.error) {
+          errors.push(k.error);
+          break;
+        }
+        elements.push(...k.elements);
+        records.push(...k.records);
+        sta = k.sta;
+        cur = k.end;
+        i++;
+        afterComp = true;
+        continue;
+      }
+      if (c && c.r > 0 && !(c.ls1 || c.ls2)) {
+        const ccw2 = c.d > 0, r = c.r, delta = Math.abs(c.d);
+        const nx = ccw2 ? -uy : uy, ny = ccw2 ? ux : -ux;
+        const ctr = { x: end.x + nx * r, y: end.y + ny * r };
+        const dir2 = c.a2, pt = { x: Q[i].x + Math.cos(dir2) * T, y: Q[i].y + Math.sin(dir2) * T };
+        const a0 = Math.atan2(end.y - ctr.y, end.x - ctr.x);
+        const L = r * delta;
+        elements.push({
+          type: "arc",
+          p0: end,
+          p1: pt,
+          c: ctr,
+          r,
+          ccw: ccw2,
+          delta,
+          a0,
+          sta,
+          len: L,
+          pi: { x: Q[i].x, y: Q[i].y },
+          piIndex: i,
+          T,
+          E: r * (1 / Math.cos(delta / 2) - 1),
+          M: r * (1 - Math.cos(delta / 2)),
+          chord: 2 * r * Math.sin(delta / 2),
+          dirIn: dir,
+          dirOut: dir2
+        });
+        records.push({ piIndex: i, r, ccw: ccw2, d: c.d, ls1: 0, ls2: 0, theta1: 0, theta2: 0, Lc: L, T1: T, T2: T, Es: r * (1 / Math.cos(delta / 2) - 1), ts: sta, sc: sta, cs: sta + L, st: sta + L });
+        sta += L;
+        cur = pt;
+      } else if (c && c.r > 0) {
+        const ccw2 = c.d > 0, sg = ccw2 ? 1 : -1, r = c.r, ts = sta;
+        const st = { x: Q[i].x + Math.cos(c.a2) * c.T2, y: Q[i].y + Math.sin(c.a2) * c.T2 };
+        const rec = { piIndex: i, r, ccw: ccw2, d: c.d, ls1: c.S1.len, ls2: c.S2.len, lp1: c.ls1, lp2: c.ls2, tr: c.tr, theta1: c.S1.th, theta2: c.S2.th, T1: c.T1, T2: c.T2, Es: Math.hypot(c.cx, c.cy) - r, ts };
+        let p = end, dirNow = dir;
+        if (c.ls1 > 0) {
+          const sp = spiralElement("in", { p0: end, dir0: dir, r, Ls: c.ls1, ccw: ccw2, sta, piIndex: i, tr: c.tr });
+          elements.push(sp);
+          sta += sp.len;
+          p = sp.p1;
+          dirNow = sp.dir1;
+        }
+        const delta = Math.abs(c.d) - c.S1.th - c.S2.th, sc = { sta, x: p.x, y: p.y };
+        rec.sc = sta;
+        let outStart = p;
+        if (delta > 1e-12) {
+          const nx = ccw2 ? -Math.sin(dirNow) : Math.sin(dirNow), ny = ccw2 ? Math.cos(dirNow) : -Math.cos(dirNow);
+          const ctr = { x: p.x + nx * r, y: p.y + ny * r }, a0 = Math.atan2(p.y - ctr.y, p.x - ctr.x), L = r * delta;
+          const a1 = a0 + sg * delta, pe = { x: ctr.x + Math.cos(a1) * r, y: ctr.y + Math.sin(a1) * r };
+          const dirOut2 = dirNow + sg * delta, Tc = r * Math.tan(delta / 2);
+          elements.push({
+            type: "arc",
+            p0: p,
+            p1: pe,
+            c: ctr,
+            r,
+            ccw: ccw2,
+            delta,
+            a0,
+            sta,
+            len: L,
+            pi: { x: p.x + Math.cos(dirNow) * Tc, y: p.y + Math.sin(dirNow) * Tc },
+            piIndex: i,
+            T: Tc,
+            E: r * (1 / Math.cos(delta / 2) - 1),
+            M: r * (1 - Math.cos(delta / 2)),
+            chord: 2 * r * Math.sin(delta / 2),
+            dirIn: dirNow,
+            dirOut: dirOut2,
+            spIn: c.ls1,
+            spOut: c.ls2
+          });
+          sta += L;
+          outStart = pe;
+        }
+        rec.Lc = Math.max(0, delta) * r;
+        rec.cs = sta;
+        if (c.ls2 > 0) {
+          const so = spiralElement("out", { p1: st, dir1: c.a2, r, Ls: c.ls2, ccw: ccw2, sta, piIndex: i, tr: c.tr });
+          elements.push(so);
+          sta += so.len;
+        }
+        rec.st = sta;
+        records.push(rec);
+        cur = st;
+        void outStart;
+        void sc;
+      } else cur = { x: Q[i].x, y: Q[i].y };
+    }
+    if (errors.length) return new Alignment([], start, errors, Q);
+    const al = new Alignment(elements, start, [], Q);
+    al.curves = records;
+    return al;
+  }
+  var GP = (n) => Math.max(8, Math.ceil(n));
+  function linearCurvatureAt(p, h, k1, k2, L, s) {
+    const th = (u4) => h + k1 * u4 + (k2 - k1) * u4 * u4 / (2 * L);
+    const panels = GP(Math.abs(th(s) - h) * 8 + 1);
+    return { x: p.x + gauss((u4) => Math.cos(th(u4)), 0, s, panels), y: p.y + gauss((u4) => Math.sin(th(u4)), 0, s, panels), dir: th(s) };
+  }
+  function outEnd(p, h, r, Ls, sg, tr) {
+    const K = spiralConstants(r, Ls, tr), th = (s) => h + sg * (K.th - transitionAt(tr, Math.max(0, K.len - s), r, Ls).th);
+    const panels = GP(K.th * 8 + 1);
+    return { x: p.x + gauss((u4) => Math.cos(th(u4)), 0, K.len, panels), y: p.y + gauss((u4) => Math.sin(th(u4)), 0, K.len, panels), dir: h + sg * K.th, len: K.len, th: K.th };
+  }
+  function arcEl(p, h, r, sg, m, sta, piIndex) {
+    const ccw2 = sg > 0, nx = ccw2 ? -Math.sin(h) : Math.sin(h), ny = ccw2 ? Math.cos(h) : -Math.cos(h);
+    const ctr = { x: p.x + nx * r, y: p.y + ny * r }, a0 = Math.atan2(p.y - ctr.y, p.x - ctr.x), a1 = a0 + sg * m;
+    const p1 = { x: ctr.x + Math.cos(a1) * r, y: ctr.y + Math.sin(a1) * r }, dirOut2 = h + sg * m, Tc = r * Math.tan(m / 2);
+    return { type: "arc", p0: p, p1, c: ctr, r, ccw: ccw2, delta: m, a0, sta, len: r * m, pi: { x: p.x + Math.cos(h) * Tc, y: p.y + Math.sin(h) * Tc }, piIndex, T: Tc, E: r * (1 / Math.cos(m / 2) - 1), M: r * (1 - Math.cos(m / 2)), chord: 2 * r * Math.sin(m / 2), dirIn: h, dirOut: dirOut2 };
+  }
+  function compoundBlock({ start, a1, c1, c2, Q1, Q2, Q3, lsc, tr, tr2, sta, i }) {
+    var _a, _b;
+    const sg1 = c1.d > 0 ? 1 : -1, sg2 = c2.d > 0 ? 1 : -1, r1 = c1.r, r2 = c2.r, k1 = sg1 / r1, k2 = sg2 / r2;
+    const D3 = c1.d + c2.d, a3 = a1 + D3, thC = (k1 + k2) / 2 * lsc;
+    const S1 = c1.ls1 > 0 ? spiralConstants(r1, c1.ls1, tr) : { th: 0 }, S2 = c2.ls2 > 0 ? spiralConstants(r2, c2.ls2, tr2) : { th: 0 };
+    const u32 = { x: Math.cos(a3), y: Math.sin(a3) };
+    const run = (m1, build) => {
+      const els2 = [];
+      let p = start, h = a1, s = sta;
+      const push = (e, len2, p1, h1) => {
+        if (build) els2.push(e);
+        p = p1;
+        h = h1;
+        s += len2;
+      };
+      if (c1.ls1 > 0) {
+        const sp = spiralElement("in", { p0: p, dir0: h, r: r1, Ls: c1.ls1, ccw: sg1 > 0, sta: s, piIndex: i, tr });
+        push(sp, sp.len, sp.p1, sp.dir1);
+      }
+      const m2 = sg2 * (D3 - sg1 * (S1.th + m1) - thC - sg2 * S2.th);
+      if (!(m1 >= -1e-12) || !(m2 >= -1e-12)) return null;
+      const A = arcEl(p, h, r1, sg1, Math.max(0, m1), s, i);
+      push(A, A.len, A.p1, A.dirOut);
+      const arc1 = A;
+      const cs = { type: "spiral", io: "cs", ccw: sg1 > 0, r: r1, r1, r2, k1, k2, Ls: lsc, Lp: lsc, tr: "clothoid", len: lsc, sta: s, piIndex: i, p0: p, dir0: h, dirIn: h, delta: Math.abs(thC), theta: Math.abs(thC) };
+      const e1 = linearCurvatureAt(p, h, k1, k2, lsc, lsc);
+      cs.p1 = { x: e1.x, y: e1.y };
+      cs.dir1 = e1.dir;
+      push(cs, lsc, cs.p1, cs.dir1);
+      const B2 = arcEl(p, h, r2, sg2, Math.max(0, m2), s, i + 1);
+      push(B2, B2.len, B2.p1, B2.dirOut);
+      let out = null;
+      if (c2.ls2 > 0) {
+        const q2 = outEnd(p, h, r2, c2.ls2, sg2, tr2);
+        out = { start: p, h, len: q2.len };
+        p = { x: q2.x, y: q2.y };
+        h = q2.dir;
+        s += q2.len;
+      }
+      return { els: els2, end: p, h, s, arc1, cs, arc2: B2, out, m1, m2 };
+    };
+    const f = (m1) => {
+      const q2 = run(m1, false);
+      return q2 ? (q2.end.x - Q2.x) * u32.y - (q2.end.y - Q2.y) * u32.x : NaN;
+    };
+    const same = sg1 === sg2, lo = same ? 0 : Math.max(0, S2.th - S1.th - sg2 * (D3 - thC)), hi = same ? sg1 * (D3 - thC) - S1.th - S2.th : lo + Math.PI;
+    const guess = Math.max(0, Math.abs(c1.d) - S1.th);
+    const N = 2e3;
+    let best = null, prev2 = null;
+    for (let k = 0; k <= N; k++) {
+      const m = lo + (hi - lo) * k / N, v2 = f(m);
+      if (Number.isFinite(v2)) {
+        if (prev2 && Math.sign(prev2.v) !== Math.sign(v2)) {
+          const root = { a: prev2.m, b: m, va: prev2.v };
+          if (!best || Math.abs((root.a + root.b) / 2 - guess) < Math.abs((best.a + best.b) / 2 - guess)) best = root;
+        }
+        prev2 = { m, v: v2 };
+      } else prev2 = null;
+    }
+    if (!best) return { error: t("al.err.comp.none", { a: i + 1, b: i + 2 }) };
+    let { a, b, va } = best;
+    for (let k = 0; k < 80; k++) {
+      const m = (a + b) / 2, v2 = f(m);
+      if (Math.sign(v2) === Math.sign(va)) {
+        a = m;
+        va = v2;
+      } else b = m;
+    }
+    const q = run((a + b) / 2, true);
+    const els = q.els, recs = [];
+    const th1 = c1.ls1 > 0 ? S1.th : 0;
+    recs.push({ piIndex: i, r: r1, ccw: sg1 > 0, d: c1.d, ls1: c1.ls1 || 0, ls2: 0, lp1: c1.ls1 || 0, lp2: 0, theta1: th1, theta2: 0, tr, T1: c1.T1, T2: c1.T2, Es: (_a = c1.Es) != null ? _a : 0, Lc: q.arc1.len, ts: sta, sc: q.arc1.sta, cs: q.arc1.sta + q.arc1.len, st: q.arc1.sta + q.arc1.len, lsc });
+    recs.push({ piIndex: i + 1, r: r2, ccw: sg2 > 0, d: c2.d, ls1: 0, ls2: c2.ls2 || 0, lp1: 0, lp2: c2.ls2 || 0, theta1: 0, theta2: c2.ls2 > 0 ? S2.th : 0, tr: tr2, T1: c2.T1, T2: c2.T2, Es: (_b = c2.Es) != null ? _b : 0, Lc: q.arc2.len, ts: q.arc2.sta, sc: q.arc2.sta, cs: q.arc2.sta + q.arc2.len, st: q.s, lsc, compoundWith: i });
+    if (q.out) {
+      const so = spiralElement("out", { p1: q.end, dir1: a3, r: r2, Ls: c2.ls2, ccw: sg2 > 0, sta: q.arc2.sta + q.arc2.len, piIndex: i + 1, tr: tr2 });
+      els.push(so);
+    }
+    return { elements: els, records: recs, end: q.end, sta: q.s, error: null };
+  }
+  function spiralElement(io, { p0, dir0, p1, dir1, r, Ls, ccw: ccw2, sta, piIndex, tr = "clothoid" }) {
+    const sg = ccw2 ? 1 : -1, K = spiralConstants(r, Ls, tr), e = { type: "spiral", io, ccw: ccw2, r, Ls, Lp: Ls, tr, len: K.len, sta, piIndex, theta: K.th, delta: K.th, Xc: K.Xc, Yc: K.Yc, p: K.p, k: K.k };
+    if (io === "in") {
+      e.p0 = p0;
+      e.dir0 = dir0;
+      e.dirIn = dir0;
+      e.dir1 = dir0 + sg * K.th;
+    } else {
+      e.p1 = p1;
+      e.dir1 = dir1;
+      e.dir0 = dir1 - sg * K.th;
+      e.dirIn = e.dir0;
+    }
+    const at = (s) => spiralAt(e, s);
+    if (io === "in") e.p1 = at(e.len);
+    else e.p0 = at(0);
+    const tl = K.Xc - K.Yc / Math.tan(K.th), ts = K.Yc / Math.sin(K.th);
+    e.tanLong = tl;
+    e.tanShort = ts;
+    e.pi = io === "in" ? { x: e.p0.x + Math.cos(e.dir0) * tl, y: e.p0.y + Math.sin(e.dir0) * tl } : { x: e.p1.x - Math.cos(e.dir1) * tl, y: e.p1.y - Math.sin(e.dir1) * tl };
+    return e;
+  }
+  function spiralAt(e, s) {
+    var _a, _b;
+    const sg = e.ccw ? 1 : -1;
+    if (e.io === "cs") return linearCurvatureAt(e.p0, e.dir0, e.k1, e.k2, e.len, s);
+    if (e.io === "in") {
+      const c2 = transitionAt(e.tr, s, e.r, (_a = e.Lp) != null ? _a : e.Ls), co2 = Math.cos(e.dir0), si2 = Math.sin(e.dir0);
+      return { x: e.p0.x + c2.x * co2 - sg * c2.y * si2, y: e.p0.y + c2.x * si2 + sg * c2.y * co2, dir: e.dir0 + sg * c2.th };
+    }
+    const l = Math.max(0, e.len - s), c = transitionAt(e.tr, l, e.r, (_b = e.Lp) != null ? _b : e.Ls), db = e.dir1 + Math.PI, co = Math.cos(db), si = Math.sin(db);
+    return { x: e.p1.x + c.x * co + sg * c.y * si, y: e.p1.y + c.x * si - sg * c.y * co, dir: e.dir1 - sg * c.th };
+  }
+  function spiralNearest(e, x, y) {
+    const N = 32, P = [];
+    let k = 0, best = Infinity;
+    for (let i = 0; i <= N; i++) {
+      const q = spiralAt(e, e.len * i / N), d = __pow(q.x - x, 2) + __pow(q.y - y, 2);
+      P.push(q);
+      if (d < best) {
+        best = d;
+        k = i;
+      }
+    }
+    const g = (s2) => {
+      const q = spiralAt(e, s2);
+      return (q.x - x) * Math.cos(q.dir) + (q.y - y) * Math.sin(q.dir);
+    };
+    let lo = e.len * Math.max(0, k - 1) / N, hi = e.len * Math.min(N, k + 1) / N;
+    const glo = g(lo), ghi = g(hi);
+    let s;
+    if (glo >= 0) s = lo;
+    else if (ghi <= 0) s = hi;
+    else {
+      for (let i = 0; i < 70; i++) {
+        const m = (lo + hi) / 2;
+        if (g(m) < 0) lo = m;
+        else hi = m;
+      }
+      s = (lo + hi) / 2;
+    }
+    return __spreadValues({ s }, spiralAt(e, s));
+  }
+  var Alignment = class {
+    constructor(elements, start, errors, pis = []) {
+      this.elements = elements;
+      this.start = start;
+      this.errors = errors;
+      this.pis = pis;
+      this.curves = [];
+      this.length = elements.reduce((s, e) => s + e.len, 0);
+      this.end = start + this.length;
+    }
+    get ok() {
+      return this.elements.length > 0 && !this.errors.length;
+    }
+    elementAt(sta) {
+      const els = this.elements;
+      if (!els.length) return null;
+      for (const e of els) if (sta <= e.sta + e.len + 1e-9) return e;
+      return els[els.length - 1];
+    }
+    pointAt(sta) {
+      const e = this.elementAt(sta);
+      if (!e) return null;
+      const s = sta - e.sta;
+      if (e.type === "line") return { x: e.p0.x + Math.cos(e.dir) * s, y: e.p0.y + Math.sin(e.dir) * s, dir: e.dir };
+      if (e.type === "spiral") return spiralAt(e, Math.min(e.len, Math.max(0, s)));
+      const sw = (e.ccw ? 1 : -1) * s / e.r, a = e.a0 + sw;
+      return { x: e.c.x + Math.cos(a) * e.r, y: e.c.y + Math.sin(a) * e.r, dir: a + (e.ccw ? Math.PI / 2 : -Math.PI / 2) };
+    }
+    /** Nearest station and offset (right = +). `outside` is true when the point is beyond either end. */
+    stationOffset(x, y) {
+      let best = null;
+      for (const e of this.elements) {
+        let s, px, py, dir;
+        if (e.type === "line") {
+          const ux = Math.cos(e.dir), uy = Math.sin(e.dir);
+          s = Math.max(0, Math.min(e.len, (x - e.p0.x) * ux + (y - e.p0.y) * uy));
+          px = e.p0.x + ux * s;
+          py = e.p0.y + uy * s;
+          dir = e.dir;
+        } else if (e.type === "spiral") {
+          const q = spiralNearest(e, x, y);
+          s = q.s;
+          px = q.x;
+          py = q.y;
+          dir = q.dir;
+        } else {
+          const a = Math.atan2(y - e.c.y, x - e.c.x);
+          let sw = (a - e.a0) * (e.ccw ? 1 : -1) % TAU;
+          if (sw < 0) sw += TAU;
+          if (sw > e.delta) sw = sw - e.delta < TAU - sw ? e.delta : 0;
+          s = sw * e.r;
+          const aa2 = e.a0 + (e.ccw ? sw : -sw);
+          px = e.c.x + Math.cos(aa2) * e.r;
+          py = e.c.y + Math.sin(aa2) * e.r;
+          dir = aa2 + (e.ccw ? Math.PI / 2 : -Math.PI / 2);
+        }
+        const d = Math.hypot(x - px, y - py);
+        if (!best || d < best.d - 1e-12) {
+          const off = (x - px) * Math.sin(dir) - (y - py) * Math.cos(dir);
+          best = { d, sta: e.sta + s, off, x: px, y: py, dir };
+        }
+      }
+      if (!best) return null;
+      const along = (p, dir) => (x - p.x) * Math.cos(dir) + (y - p.y) * Math.sin(dir);
+      const p0 = this.pointAt(this.start), p1 = this.pointAt(this.end);
+      best.outside = best.sta <= this.start + 1e-9 && along(p0, p0.dir) < -1e-9 || best.sta >= this.end - 1e-9 && along(p1, p1.dir) > 1e-9;
+      return { sta: best.sta, off: best.off, x: best.x, y: best.y, outside: best.outside, dist: best.d };
+    }
+    polyline(maxSeg = Infinity, maxTurn = Math.PI / 360) {
+      const out = [];
+      for (const e of this.elements) {
+        if (!out.length) out.push({ x: e.p0.x, y: e.p0.y, sta: e.sta });
+        if (e.type === "line") {
+          out.push({ x: e.p1.x, y: e.p1.y, sta: e.sta + e.len });
+          continue;
+        }
+        const n = Math.max(1, Math.ceil(e.delta / maxTurn), e.type === "spiral" ? 4 : 1, Number.isFinite(maxSeg) ? Math.ceil(e.len / maxSeg) : 1);
+        for (let k = 1; k <= n; k++) {
+          const s = e.sta + e.len * k / n;
+          const p = this.pointAt(s);
+          out.push({ x: p.x, y: p.y, sta: s });
+        }
+      }
+      return out;
+    }
+    ticks(step) {
+      if (!(step > 0) || !this.elements.length) return [];
+      const out = [];
+      const k0 = Math.ceil(this.start / step - 1e-9), k1 = Math.floor(this.end / step + 1e-9);
+      if (k1 - k0 > 2e4) return [];
+      for (let k = k0; k <= k1; k++) {
+        const sta = k * step;
+        const p = this.pointAt(sta);
+        out.push(__spreadValues({ sta }, p));
+      }
+      return out;
+    }
+    /** Key stations: start, TS / SC / CS / ST of a curve with spirals, PC / PT of a plain one, end (for labels and tables). */
+    keyStations() {
+      const out = [{ sta: this.start, kind: "Start" }];
+      for (const c of this.curves || []) {
+        if (c.ls1 || c.ls2) out.push({ sta: c.ts, kind: c.ls1 ? "TS" : "PC" }, ...c.ls1 ? [{ sta: c.sc, kind: "SC" }] : [], ...c.ls2 ? [{ sta: c.cs, kind: "CS" }] : [], { sta: c.st, kind: c.ls2 ? "ST" : "PT" });
+        else out.push({ sta: c.ts, kind: "PC" }, { sta: c.st, kind: "PT" });
+      }
+      out.push({ sta: this.end, kind: "End" });
+      return out;
+    }
+    /** The elements with each spiral cut into straight pieces no more than `maxTurn` of turn apiece (lines and arcs as they are). */
+    pieces(maxTurn = Math.PI / 720) {
+      if (this._pieces && this._pieces.maxTurn === maxTurn) return this._pieces.list;
+      const list2 = [];
+      for (const e of this.elements) {
+        if (e.type !== "spiral") {
+          list2.push(e);
+          continue;
+        }
+        const n = Math.max(4, Math.ceil(e.delta / maxTurn));
+        let q = this.pointAt(e.sta);
+        for (let k = 1; k <= n; k++) {
+          const sta = e.sta + e.len * k / n, p = this.pointAt(sta), len2 = Math.hypot(p.x - q.x, p.y - q.y);
+          list2.push({ type: "line", p0: { x: q.x, y: q.y }, p1: { x: p.x, y: p.y }, dir: Math.atan2(p.y - q.y, p.x - q.x), sta: sta - e.len / n, len: e.len / n, chordLen: len2 });
+          q = p;
+        }
+      }
+      this._pieces = { maxTurn, list: list2 };
+      return list2;
+    }
+  };
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/profile.js
+  function sampleSurface(surface, alignment, { step } = {}) {
+    if (!surface || !(alignment == null ? void 0 : alignment.ok)) return [];
+    const st = step > 0 ? step : Math.max(0.5, alignment.length / 1e3);
+    const stas = /* @__PURE__ */ new Set();
+    for (let s = alignment.start; s < alignment.end; s += st) stas.add(Number(s.toFixed(6)));
+    stas.add(alignment.end);
+    for (const k of alignment.keyStations()) stas.add(k.sta);
+    return [...stas].sort((a, b) => a - b).map((sta) => {
+      const p = alignment.pointAt(sta);
+      return { sta, z: surface.elevationAt(p.x, p.y, 1e-6) };
+    });
+  }
+  function buildProfile(pvisIn) {
+    const errors = [];
+    const pvis = (pvisIn || []).filter((p) => Number.isFinite(p.sta) && Number.isFinite(p.z)).map((p) => __spreadValues({}, p)).sort((a, b) => a.sta - b.sta);
+    for (let i = 1; i < pvis.length; i++) if (pvis[i].sta - pvis[i - 1].sta < 1e-6) errors.push(t("prof.err.two", { sta: pvis[i].sta }));
+    const grades = [];
+    for (let i = 0; i + 1 < pvis.length; i++) grades.push({ from: pvis[i].sta, to: pvis[i + 1].sta, g: (pvis[i + 1].z - pvis[i].z) / (pvis[i + 1].sta - pvis[i].sta) });
+    const curves = [];
+    for (let i = 1; i + 1 < pvis.length; i++) {
+      const v2 = pvis[i], g1 = grades[i - 1].g, g2 = grades[i].g, A = (g2 - g1) * 100;
+      let L = Number(v2.L) || 0;
+      if (!L && Number(v2.K) > 0) L = Number(v2.K) * Math.abs(A);
+      const R = Number(v2.R) > 0 ? Number(v2.R) : 0;
+      if (R > 0 && Math.abs(A) >= 1e-9) {
+        const th1 = Math.atan(g1), th2 = Math.atan(g2), T = R * Math.tan(Math.abs(th2 - th1) / 2);
+        const bvc2 = v2.sta - T * Math.cos(th1), evc2 = v2.sta + T * Math.cos(th2);
+        L = evc2 - bvc2;
+        v2.L = L;
+        const sag = g2 > g1, zBvc = v2.z - g1 * (v2.sta - bvc2), zEvc = v2.z + g2 * (evc2 - v2.sta);
+        const cx = bvc2 + (sag ? -1 : 1) * R * Math.sin(th1), cz = zBvc + (sag ? 1 : -1) * R * Math.cos(th1);
+        const c2 = { i, pvi: v2.sta, zPvi: v2.z, bvc: bvc2, evc: evc2, L, R, T, circ: true, cx, cz, sg: sag ? -1 : 1, g1, g2, A, K: L / Math.abs(A), zBvc, zEvc, kind: sag ? "sag" : "crest" };
+        if (g1 * g2 < 0 && cx > bvc2 && cx < evc2) {
+          const pt = { sta: cx, z: sag ? cz - R : cz + R };
+          if (sag) c2.low = pt;
+          else c2.high = pt;
+        }
+        curves.push(c2);
+        continue;
+      }
+      v2.L = L;
+      if (L <= 0 || Math.abs(A) < 1e-9) continue;
+      const bvc = v2.sta - L / 2, evc = v2.sta + L / 2;
+      const c = { i, pvi: v2.sta, zPvi: v2.z, bvc, evc, L, g1, g2, A, K: L / Math.abs(A), zBvc: v2.z - g1 * L / 2, zEvc: v2.z + g2 * L / 2, kind: g2 < g1 ? "crest" : "sag" };
+      if (g1 * g2 < 0) {
+        const x = -g1 * L / (g2 - g1);
+        const pt = { sta: bvc + x, z: c.zBvc + g1 * x + (g2 - g1) * x * x / (2 * L) };
+        if (c.kind === "crest") c.high = pt;
+        else c.low = pt;
+      }
+      curves.push(c);
+    }
+    for (let k = 0; k < curves.length; k++) {
+      const c = curves[k], prevEnd = k ? curves[k - 1].evc : pvis[0].sta;
+      const left = pvis[c.i - 1].sta, right = pvis[c.i + 1].sta;
+      if (c.bvc < left - 1e-9 || c.bvc < prevEnd - 1e-9) errors.push(t("prof.err.before", { pvi: c.i + 1, len: c.L.toFixed(2) }));
+      if (c.evc > right + 1e-9) errors.push(t("prof.err.past", { pvi: c.i + 1, len: c.L.toFixed(2) }));
+    }
+    return new Profile(pvis, grades, curves, errors);
+  }
+  var circleZ = (c, sta) => c.cz + c.sg * Math.sqrt(Math.max(0, c.R * c.R - __pow(sta - c.cx, 2)));
+  var Profile = class {
+    constructor(pvis, grades, curves, errors) {
+      this.pvis = pvis;
+      this.grades = grades;
+      this.curves = curves;
+      this.errors = errors;
+      this.start = pvis.length ? pvis[0].sta : 0;
+      this.end = pvis.length ? pvis[pvis.length - 1].sta : 0;
+    }
+    get ok() {
+      return this.pvis.length >= 2 && !this.errors.length;
+    }
+    elevationAt(sta) {
+      const P = this.pvis;
+      if (P.length < 2 || sta < this.start - 1e-9 || sta > this.end + 1e-9) return null;
+      for (const c of this.curves) if (sta >= c.bvc && sta <= c.evc) {
+        if (c.circ) return circleZ(c, sta);
+        const x = sta - c.bvc;
+        return c.zBvc + c.g1 * x + (c.g2 - c.g1) * x * x / (2 * c.L);
+      }
+      for (let i = 0; i + 1 < P.length; i++) if (sta <= P[i + 1].sta + 1e-9) return P[i].z + this.grades[i].g * (sta - P[i].sta);
+      return null;
+    }
+    gradeAt(sta) {
+      for (const c of this.curves) if (sta >= c.bvc && sta <= c.evc) return c.circ ? -(sta - c.cx) / (circleZ(c, sta) - c.cz) : c.g1 + (c.g2 - c.g1) * (sta - c.bvc) / c.L;
+      for (const g of this.grades) if (sta <= g.to + 1e-9) return g.g;
+      return null;
+    }
+    /** Stations to draw at: every step plus curve ends and PVIs. */
+    sample(step) {
+      const s = new Set(this.pvis.map((p) => p.sta));
+      for (const c of this.curves) {
+        const n = Math.max(8, Math.ceil(c.L / (step || c.L / 32)));
+        for (let k = 0; k <= n; k++) s.add(c.bvc + c.L * k / n);
+      }
+      return [...s].sort((a, b) => a - b).map((sta) => ({ sta, z: this.elevationAt(sta) }));
+    }
+  };
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/lencalc.js
+  var MINUS = /* @__PURE__ */ new Set(["-", "\u2212", "\u2013"]);
+  var OPS = /* @__PURE__ */ new Set(["+", "*", "/", "(", ")", "\xD7", "\xF7", ...MINUS]);
+  var FUNCS = Object.assign(/* @__PURE__ */ Object.create(null), {
+    abs: Math.abs,
+    round: (x) => x < 0 ? -Math.floor(-x + 0.5) : Math.floor(x + 0.5),
+    ceil: (x) => Math.ceil(x - 1e-9 * Math.max(1, Math.abs(x))),
+    floor: (x) => Math.floor(x + 1e-9 * Math.max(1, Math.abs(x)))
+  });
+  var CALC_ERRORS = Object.freeze(["char", "end", "paren", "extra", "length", "divide", "deep", "long", "area", "ratio", "function", "number"]);
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/unit-table.js
+  var KINDS = Object.freeze(["length", "area", "volume", "mass", "temperature", "angle", "slope"]);
+  var BASE = Object.freeze({ length: "m", area: "m2", volume: "m3", mass: "kg", temperature: "kelvin", angle: "rad", slope: "riserun" });
+  var ROWS = [
+    // ---- length (metre) ----
+    ["nm", "length", "nm", 1, 1e9, { dec: 0, ins: 12, sys: "metric", marks: ["nanometre", "nanometres", "nanometer", "nanometers"], src: "SI prefix nano 10^-9 (SI Brochure, 9th ed.)" }],
+    ["um", "length", "\xB5m", 1, 1e6, { on: true, dec: 1, ins: 13, sys: "metric", marks: ["\u03BCm", "um", "micron", "microns", "micrometre", "micrometres", "micrometer", "micrometers"], src: "SI prefix micro 10^-6" }],
+    ["mm", "length", "mm", 1, 1e3, { on: true, dec: 1, ins: 4, sys: "metric", marks: ["millimetre", "millimetres", "millimeter", "millimeters"], src: "SI prefix milli 10^-3" }],
+    ["cm", "length", "cm", 1, 100, { on: true, dec: 2, ins: 5, sys: "metric", marks: ["centimetre", "centimetres", "centimeter", "centimeters"], src: "SI prefix centi 10^-2" }],
+    ["dm", "length", "dm", 1, 10, { dec: 2, ins: 14, sys: "metric", marks: ["decimetre", "decimetres", "decimeter", "decimeters"], src: "SI prefix deci 10^-1" }],
+    ["m", "length", "m", 1, 1, { on: true, dec: 3, ins: 6, sys: "metric", marks: ["metre", "metres", "meter", "meters"], src: "SI base unit" }],
+    ["dam", "length", "dam", 10, 1, { dec: 3, ins: 15, sys: "metric", marks: ["decametre", "decametres", "decameter", "decameters"], src: "SI prefix deca 10^1" }],
+    ["hm", "length", "hm", 100, 1, { dec: 3, ins: 16, sys: "metric", marks: ["hectometre", "hectometres", "hectometer", "hectometers"], src: "SI prefix hecto 10^2" }],
+    ["km", "length", "km", 1e3, 1, { on: true, dec: 3, ins: 7, sys: "metric", marks: ["kilometre", "kilometres", "kilometer", "kilometers"], src: "SI prefix kilo 10^3" }],
+    ["mil", "length", "mil", 254, 1e7, { on: true, dec: 1, ins: 9, sys: "imperial", marks: ["mils", "thou"], src: "1/1000 in" }],
+    ["in", "length", "in", 254, 1e4, { on: true, dec: 3, ins: 1, sys: "imperial", marks: ['"', "inch", "inches"], src: "25.4 mm exactly (International Yard and Pound Agreement, 1959)" }],
+    ["ft", "length", "ft", 3048, 1e4, { on: true, dec: 2, ins: 2, sys: "imperial", marks: ["'", "foot", "feet"], src: "12 in = 0.3048 m (1959)" }],
+    ["ft-in", "length", "ft-in", 3048, 1e4, { on: true, dec: 0, sys: "imperial", bare: "in", src: `feet and inches (the international foot): 12'-6 1/2"` }],
+    ["usft", "length", "US ft", 1200, 3937, { on: true, dec: 2, ins: 21, sys: "us", marks: ["usft", "ftUS", "ft US", "sft", "US survey ft", "US survey foot", "US survey feet", "survey ft", "survey foot", "survey feet"], src: "1200/3937 m (Mendenhall Order, 1893; kept for surveys, Federal Register 85 FR 62698)" }],
+    ["yd", "length", "yd", 9144, 1e4, { on: true, dec: 2, ins: 10, sys: "imperial", marks: ["yard", "yards"], src: "0.9144 m exactly (1959) = 3 ft" }],
+    ["rod", "length", "rd", 50292, 1e4, { dec: 2, sys: "imperial", marks: ["rod", "rods", "pole", "perch"], src: "16.5 ft (NIST Handbook 44, 2023, App. C)" }],
+    ["link", "length", "li", 201168, 1e6, { dec: 2, sys: "imperial", marks: ["lk", "link", "links"], src: "0.66 ft = 1/100 chain (NIST HB 44 App. C)" }],
+    ["chain", "length", "ch", 201168, 1e4, { dec: 2, sys: "imperial", marks: ["chain", "chains"], src: "66 ft = 4 rods (NIST HB 44 App. C)" }],
+    ["fur", "length", "fur", 201168, 1e3, { dec: 3, sys: "imperial", marks: ["furlong", "furlongs"], src: "660 ft = 10 chains (NIST HB 44 App. C)" }],
+    ["mi", "length", "mi", 1609344, 1e3, { on: true, dec: 3, ins: 3, sys: "imperial", marks: ["mile", "miles"], src: "5280 ft = 1609.344 m" }],
+    ["usmi", "length", "US mi", 6336e3, 3937, { dec: 3, ins: 24, sys: "us", marks: ["usmi", "mi US", "US survey mi", "US survey mile", "US survey miles", "survey mi", "survey mile", "survey miles"], src: "5280 US survey ft" }],
+    ["nmi", "length", "nmi", 1852, 1, { dec: 3, sys: "nautical", marks: ["NM", "n mile", "nautical mile", "nautical miles"], cs: true, src: "1852 m exactly (International Hydrographic Conference, 1929; NIST SP 811)" }],
+    ["fathom", "length", "ftm", 18288, 1e4, { dec: 2, sys: "imperial", marks: ["fathom", "fathoms"], src: "6 ft = 2 yd (NIST HB 44 App. C)" }],
+    ["pt", "length", "pt", 254, 72e4, { dec: 1, sys: "any", marks: ["point", "points"], src: "1/72 in (the desktop / PDF point)" }],
+    ["pc", "length", "pc", 254, 6e4, { dec: 2, sys: "any", marks: ["pica", "picas"], src: "12 points = 1/6 in" }],
+    // ---- area (square metre) ----
+    ["mm2", "area", "mm\xB2", 1, 1e6, { dec: 0, sys: "metric", sq: "mm", src: "(10^-3 m)^2" }],
+    ["cm2", "area", "cm\xB2", 1, 1e4, { dec: 1, sys: "metric", sq: "cm", src: "(10^-2 m)^2" }],
+    ["m2", "area", "m\xB2", 1, 1, { on: true, dec: 2, sys: "metric", sq: "m", marks: ["sqm"], src: "SI derived unit" }],
+    ["are", "area", "a", 100, 1, { dec: 2, sys: "metric", marks: ["are", "ares"], src: "100 m\xB2 (SI Brochure, Table 8)" }],
+    ["ha", "area", "ha", 1e4, 1, { on: true, dec: 3, sys: "metric", marks: ["hectare", "hectares"], src: "100 a = 10^4 m\xB2 (SI Brochure, Table 8)" }],
+    ["km2", "area", "km\xB2", 1e6, 1, { dec: 4, sys: "metric", sq: "km", src: "(10^3 m)^2" }],
+    ["in2", "area", "in\xB2", 16129, 25e6, { dec: 1, sys: "imperial", sq: "in", marks: ["sqin"], src: "(0.0254 m)^2 = 0.00064516 m\xB2" }],
+    ["ft2", "area", "ft\xB2", 9290304, 1e8, { on: true, dec: 1, sys: "imperial", sq: "ft", marks: ["sqft", "SF", "sf"], src: "(0.3048 m)^2 = 0.09290304 m\xB2" }],
+    ["yd2", "area", "yd\xB2", 52257960, 625e5, { on: true, dec: 2, sys: "imperial", sq: "yd", marks: ["sqyd", "SY", "sy"], src: "9 ft\xB2 = 0.83612736 m\xB2" }],
+    ["square", "area", "sq", 9290304, 1e6, { on: true, dec: 2, sys: "imperial", marks: ["SQ", "square", "squares"], src: "100 ft\xB2 (roofing)" }],
+    ["rood", "area", "ro", 10117141056, 1e7, { dec: 3, sys: "imperial", marks: ["rood", "roods"], src: "1/4 acre = 1210 yd\xB2" }],
+    ["acre", "area", "ac", 40468564224, 1e7, { on: true, dec: 3, sys: "imperial", marks: ["acre", "acres"], src: "43 560 ft\xB2 = 10 square chains (international foot)" }],
+    ["mi2", "area", "mi\xB2", 2589988110336, 1e6, { dec: 4, sys: "imperial", sq: "mi", marks: ["sqmi"], src: "640 acres = (1609.344 m)^2" }],
+    // ---- volume (cubic metre) ----
+    ["mm3", "volume", "mm\xB3", 1, 1e9, { dec: 0, sys: "metric", cu: "mm", src: "(10^-3 m)^3" }],
+    ["cm3", "volume", "cm\xB3", 1, 1e6, { dec: 1, sys: "metric", cu: "cm", marks: ["cc", "ccm"], src: "(10^-2 m)^3" }],
+    ["ml", "volume", "mL", 1, 1e6, { dec: 0, sys: "metric", marks: ["ml", "millilitre", "millilitres", "milliliter", "milliliters"], src: "1 cm\xB3 (CGPM 1964)" }],
+    ["l", "volume", "L", 1, 1e3, { on: true, dec: 2, sys: "metric", marks: ["l", "litre", "litres", "liter", "liters"], src: "1 dm\xB3 (CGPM 1964)" }],
+    ["m3", "volume", "m\xB3", 1, 1, { on: true, dec: 3, sys: "metric", cu: "m", src: "SI derived unit" }],
+    ["in3", "volume", "in\xB3", 2048383, 125e9, { dec: 1, sys: "imperial", cu: "in", src: "(0.0254 m)^3 = 16.387064 cm\xB3" }],
+    ["ft3", "volume", "ft\xB3", 3539605824, 125e9, { on: true, dec: 2, sys: "imperial", cu: "ft", marks: ["CF", "cf"], src: "(0.3048 m)^3 = 0.028316846592 m\xB3" }],
+    ["yd3", "volume", "yd\xB3", 95569357248, 125e9, { on: true, dec: 2, sys: "imperial", cu: "yd", marks: ["CY", "cy", "cubic yards"], src: "27 ft\xB3 = 0.764554857984 m\xB3" }],
+    ["gal", "volume", "US gal", 473176473, 125e9, { on: true, dec: 2, sys: "us", marks: ["gal", "USgal", "gallon", "gallons", "US gallon", "US gallons"], src: "231 in\xB3 (US liquid gallon) = 3.785411784 L" }],
+    ["impgal", "volume", "imp gal", 454609, 1e8, { dec: 2, sys: "imperial", marks: ["impgal", "UK gal", "imperial gallon", "imperial gallons"], src: "4.54609 L exactly (UK Weights and Measures Act 1985)" }],
+    ["bf", "volume", "FBM", 294967152, 125e9, { dec: 1, sys: "us", marks: ["fbm", "BF", "bf", "bd ft", "bdft", "board foot", "board feet"], src: "144 in\xB3 (1 ft \xD7 1 ft \xD7 1 in)" }],
+    ["acft", "volume", "ac-ft", 15418522969344, 125e8, { dec: 3, sys: "us", marks: ["ac ft", "acre-ft", "acre-foot", "acre-feet", "AF", "af"], src: "43 560 ft\xB3 (an acre one foot deep)" }],
+    // ---- mass (kilogram) ----
+    ["mg", "mass", "mg", 1, 1e6, { dec: 1, sys: "metric", marks: ["milligram", "milligrams"], src: "SI prefix milli of the gram, 10^-6 kg" }],
+    ["g", "mass", "g", 1, 1e3, { on: true, dec: 1, sys: "metric", marks: ["gram", "grams", "gm"], src: "1/1000 kg (SI)" }],
+    ["kg", "mass", "kg", 1, 1, { on: true, dec: 2, sys: "metric", marks: ["kilogram", "kilograms", "kilo", "kilos", "kgs"], src: "SI base unit" }],
+    ["tonne", "mass", "t", 1e3, 1, { on: true, dec: 3, sys: "metric", marks: ["tonne", "tonnes", "metric ton", "metric tons", "mt"], src: "1000 kg (SI Brochure, Table 8)" }],
+    ["oz", "mass", "oz", 28349523125, 1e12, { on: true, dec: 2, sys: "imperial", marks: ["ounce", "ounces"], src: "1/16 lb (avoirdupois)" }],
+    ["lb", "mass", "lb", 45359237, 1e8, { on: true, dec: 2, sys: "imperial", marks: ["lbs", "pound", "pounds", "#"], src: "0.45359237 kg exactly (International Yard and Pound Agreement, 1959)" }],
+    ["ton", "mass", "ton", 90718474, 1e5, { on: true, dec: 3, sys: "us", marks: ["tons", "short ton", "short tons", "US ton", "US tons", "tn"], src: "2000 lb (US short ton, NIST Handbook 44 App. C)" }],
+    ["lton", "mass", "long ton", 10160469088, 1e7, { dec: 3, sys: "imperial", marks: ["long ton", "long tons", "UK ton", "UK tons", "imperial ton", "imperial tons"], src: "2240 lb (UK long ton, NIST Handbook 44 App. C)" }],
+    // ---- temperature (kelvin; pre = what is added to the value before the scale factor) ----
+    ["kelvin", "temperature", "K", 1, 1, { dec: 2, sys: "metric", cs: true, marks: ["kelvin", "kelvins"], src: "SI base unit" }],
+    ["degc", "temperature", "\xB0C", 1, 1, { on: true, dec: 1, sys: "metric", pre: 27315 / 100, marks: ["C", "degC", "deg C", "\u2103", "celsius", "centigrade", "degrees C", "degrees celsius"], src: "K \u2212 273.15 (SI Brochure, 9th ed.)" }],
+    ["degf", "temperature", "\xB0F", 5, 9, { on: true, dec: 1, sys: "us", pre: 45967 / 100, marks: ["F", "degF", "deg F", "\u2109", "fahrenheit", "degrees F", "degrees fahrenheit"], src: "(\xB0F + 459.67) \xD7 5/9 K" }],
+    ["degr", "temperature", "\xB0R", 5, 9, { dec: 1, sys: "us", marks: ["R", "degR", "deg R", "rankine"], src: "5/9 K, zero at absolute zero" }],
+    // ---- angle (radian) ----
+    ["deg", "angle", "\xB0", 1, 180, { on: true, pi: true, dec: 2, sys: "any", marks: ["deg", "degree", "degrees"], src: "\u03C0/180 rad" }],
+    ["dms", "angle", `\xB0'"`, 1, 180, { on: true, pi: true, dec: 0, sys: "any", bare: "deg", src: "degrees, minutes (1/60\xB0) and seconds (1/3600\xB0)" }],
+    ["gon", "angle", "gon", 1, 200, { pi: true, dec: 3, sys: "any", marks: ["gons", "grad", "grads", "g", "\u1D4D"], src: "\u03C0/200 rad (ISO 80000-3)" }],
+    ["rad", "angle", "rad", 1, 1, { on: true, dec: 4, sys: "any", marks: ["radian", "radians"], src: "SI derived unit" }],
+    // ---- slope (rise / run; H:V and rise:run read and write a ratio) ----
+    ["pct", "slope", "%", 1, 100, { on: true, dec: 2, sys: "any", src: "rise / run \xD7 100" }],
+    ["hv", "slope", "H:V", 1, 1, { on: true, dec: 2, sys: "any", src: "run : rise (3:1 = 3 across for 1 up)" }],
+    ["riserun", "slope", "rise:run", 1, 1, { dec: 2, sys: "any", src: "rise : run (1:3, 2:1, a roof pitch 6:12)" }]
+  ];
+  var UNITS = Object.freeze(ROWS.map(([id, kind, mark, n, d, x]) => {
+    var _a, _b;
+    return Object.freeze({
+      id,
+      kind,
+      mark,
+      n,
+      d,
+      pi: !!x.pi,
+      factor: (x.pi ? Math.PI : 1) * n / d,
+      on: !!x.on,
+      dec: (_a = x.dec) != null ? _a : 2,
+      ins: (_b = x.ins) != null ? _b : null,
+      sys: x.sys || "any",
+      pre: x.pre || 0,
+      bare: x.bare || null,
+      src: x.src || "",
+      cs: !!x.cs,
+      marks: Object.freeze([
+        mark,
+        ...x.marks || [],
+        ...x.sq ? [x.sq + "2", x.sq + "^2", "sq " + x.sq, "sq. " + x.sq, "square " + x.sq] : [],
+        ...x.cu ? [x.cu + "3", x.cu + "^3", "cu " + x.cu, "cu. " + x.cu, "cubic " + x.cu] : []
+      ])
+    });
+  }));
+  var BY_ID = new Map(UNITS.map((u4) => [u4.id, u4]));
+  var EXACT = /* @__PURE__ */ new Map();
+  var LOWER = /* @__PURE__ */ new Map();
+  for (const u4 of UNITS) {
+    for (const m of u4.marks) {
+      const k = u4.kind + "|" + norm(m);
+      if (!EXACT.has(k)) EXACT.set(k, u4.id);
+      const lk = k.toLowerCase();
+      if (!LOWER.has(lk)) LOWER.set(lk, /* @__PURE__ */ new Set());
+      LOWER.get(lk).add(u4.id);
+    }
+  }
+  function norm(m) {
+    return String(m).replace(/\s+/g, " ").replace(/\s*\.$/, "").trim();
+  }
+  var NUM = "(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?";
+  var MIXED = new RegExp("^(" + NUM + ")(?:(?:\\s+|\\s*-\\s*)(\\d+)\\s*/\\s*(\\d+))?$|^(\\d+)\\s*/\\s*(\\d+)$");
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/units.js
+  var TABLE_ID = Object.freeze({ ft: "usft", m: "m" });
+  var M_PER_UNIT = { ft: 1200 / 3937, m: 1 };
+  var METRES_PER = { USSurveyFoot: 1200 / 3937, foot: 0.3048, ft: 0.3048, meter: 1, m: 1, metre: 1, millimeter: 1e-3, centimeter: 0.01, kilometer: 1e3 };
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/point-table.js
+  var BLOCK = 4096;
+  var MAX_BLOCK = 2 * BLOCK;
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/points.js
+  function groupKey(desc) {
+    const w = String(desc || "").trim().split(/\s+/)[0];
+    return w ? w.toUpperCase() : "(no description)";
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/dwg/model.js
+  var ACI = (() => {
+    const t2 = new Uint32Array(256);
+    const fixed2 = [0, 16711680, 16776960, 65280, 65535, 255, 16711935, 16777215, 8421504, 12632256];
+    for (let i = 0; i < 10; i++) t2[i] = fixed2[i];
+    const bright = [1, 0.65, 0.5, 0.3, 0.15];
+    for (let i = 10; i < 250; i++) {
+      const hue = Math.floor(i / 10) - 1, k = i % 10;
+      const v2 = bright[k >> 1], s = k & 1 ? 0.5 : 1;
+      const h = hue * 15 / 60, f = h - Math.floor(h), sector = Math.floor(h) % 6;
+      const p = v2 * (1 - s), q = v2 * (1 - s * f), u4 = v2 * (1 - s * (1 - f));
+      const [r, g, b] = [[v2, u4, p], [q, v2, p], [p, v2, u4], [p, q, v2], [u4, p, v2], [v2, p, q]][sector];
+      t2[i] = Math.floor(r * 255) << 16 | Math.floor(g * 255) << 8 | Math.floor(b * 255);
+    }
+    const greys = [51, 80, 105, 130, 190, 255];
+    for (let i = 0; i < 6; i++) t2[250 + i] = greys[i] * 65793;
+    return t2;
+  })();
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/element-styles.js
+  var VIEWS = ["plan", "profile", "section", "view3d"];
+  var VIEW_HEAD = { plan: "Plan", profile: "Profile", section: "Cross section", view3d: "3d" };
+  var COLUMNS = [
+    "layer",
+    "color",
+    "line type",
+    "line weight",
+    "point layer",
+    "point node symbol",
+    "point block symbol",
+    "point scale",
+    "point rotation",
+    "point rotation relative to element",
+    "fill on",
+    "fill color",
+    "fill transparency",
+    "shape pattern",
+    "text layer",
+    "text font",
+    "text font height",
+    "text font width",
+    "text line spacing",
+    "text justification",
+    "text style",
+    "leader layer",
+    "leader arrowhead height",
+    "leader arrowhead width",
+    "leader arrowhead type (closed,open,hollow,dot,none)",
+    "leader arrowhead block symbol",
+    "leader arrowhead block scale",
+    "leader arrowhead block rotation relative to leader",
+    "leader margin",
+    "leader tail length",
+    "leader under first line (on,off)"
+  ];
+  var D2 = "Default";
+  var list = (s) => s.split(";");
+  var ABC = (w) => [D2, ..."ABCDE".split("").map((c) => w + " " + c)];
+  var only = (...types) => types.map((t2) => [t2, [D2]]);
+  var SURF = [D2, "Surface A", "Surface B", "Surface C"];
+  var surfaceTypes = (p) => [
+    [p + " boundary"],
+    [p + " breaklines"],
+    [p + " contour depression"],
+    [p + " contour major"],
+    [p + " contour minor"],
+    [p + " contour supplementary"],
+    [p + " cross section display", SURF],
+    [p + " points"],
+    [p + " profile display", SURF],
+    [p + " slope arrows"],
+    [p + " triangles", SURF]
+  ].map(([t2, n]) => [t2, n || [D2]]);
+  var CATALOG = [
+    ["alignment", [...only("Alignment curve data"), ["Alignment line", ABC("Alignment")], ...only(
+      "Alignment PC data",
+      "Alignment PC point",
+      "Alignment PI data",
+      "Alignment PI point",
+      "Alignment PI tangent line",
+      "Alignment POB data",
+      "Alignment POB point",
+      "Alignment POE data",
+      "Alignment POE point",
+      "Alignment PT data",
+      "Alignment PT point",
+      "Alignment station major tick",
+      "Alignment station minor tick",
+      "Alignment tangent data"
+    ), ["Offset alignment", ABC("Offset Alignment")]]],
+    ["section", only(
+      "Cross section",
+      "Cross section grid elevation",
+      "Cross section grid extra data",
+      "Cross section grid major",
+      "Cross section grid minor",
+      "Cross section grid offset",
+      "Cross section grid tick",
+      "Cross section grid title",
+      "Cross section label cross slope",
+      "Cross section label point"
+    )],
+    ["erosion", [
+      ["Erosion Line", list("Silt fence;Fiber roll;Diversion berm;Limit of disturbance")],
+      ["Erosion Point", list("Inlet protection;Stabilized entrance;Check dam;Sediment trap;Concrete washout")],
+      ["Erosion Area", list("Erosion matting;Seeding;Mulch;Stockpile")]
+    ]],
+    ["linear", [["Linear feature", list("Approach edge;Approach field;Approach rural;Approach urban;Barrier;Barrier bottom face;Barrier mid face;Barrier top face;Base top;Berm toe;Berm top;Binder top;Boundary exterior;Boundary interior;Breakline;Breakline hidden;Concrete crown;Concrete edge;Concrete top;Curb bottom back;Curb bottom face;Curb flowline;Curb lip of gutter;Curb top back;Curb top face;Default;Ditch bottom;Ditch top;DNC;Driveway edge;Gravel crown;Gravel edge;Gravel top;Guardrail;Guardrail post face;Guardrail rail face;Guardrail terminal face;Gutter flowline;Gutter lip;Null;Pad breakline;Pad daylight;Pad edge;Parcel line;Path edge;Pavement breakline;Pavement crown;Pavement edge;Pavement lane;Property line;Ramp edge;Right-of-way line;Right-of-way line type A;Right-of-way line type B;Right-of-way line type C;Road edge;Section line;Section quarter line;Section sixteenth line;Sidewalk back;Sidewalk face;Sidewalk ramp;Sidewalk stairs;Slope cut;Slope fill;Slope hinge;Slope toe;Slope top;Subbase top;Subgrade;Trail edge;Transverse line;Wall;Wall back bottom;Wall back top;Wall coping bottom;Wall coping top;Wall face bottom;Wall face grade line;Wall face top;Wall footing bottom;Wall footing top")]]],
+    ["ownership", [
+      ["Ownership parcel", ["Parcel line"]],
+      ["Ownership property", ["Property line"]],
+      ["Ownership right-of-way", list("Right-of-way line;Right-of-way line type A;Right-of-way line type B;Right-of-way line type C")],
+      ["Ownership sections", list("Section line;Section quarter line;Section sixteenth line")],
+      ["Ownership easement", list("Easement permanent line;Easement temporary line;Easement construction line;Easement utility line")]
+    ]],
+    ["component", [["Template Component", list("Barrier block;Barrier concrete;Barrier noisewall;Base;Base type A;Base type B;Base type C;Binder course;Cement stabilized soil;Concrete;Curb;Curb asphalt;Curb concrete;Cut;Default;DNC component;Embankment borrow;Embankment fill;Excavation;Fill;Gutter concrete;Null component;Pavement filling;Pavement milling;Piles sheet;Removal base;Removal pavement;Removal structure;Removal subbase;Removal topsoil;RipRap;Rock cut;Sidewalk concrete;Sidewalk hma;Slope armor;Slope paving;Structural backfill;Structural base;Structural concrete;Structural excavation;Structural steel;Subbase;Subbase type A;Subbase type B;Subbase type C;Surface course;Surface course concrete;Surface course hma;Unsuitable;Wall;Wall base;Wall block;Wall concrete;Wall coping;Wall footing")]]],
+    ["pad", [["Pad top", list("Default;Pad;Pad top;Pad top gravel;Pad top pavement;Pad top concrete")], ["Pad daylight", list("Default;Pad;Pad daylight;Pad daylight dashed")]]],
+    ["points", [
+      ...only("Point description", "Point elevation", "Point leader", "Point name"),
+      ["Point node", list("As-built point;Boundary point;Control point;Default;DNC point;Survey point")]
+    ]],
+    ["profile", [
+      ...only("Profile curve data", "Profile grid elevation", "Profile grid extra data", "Profile grid major", "Profile grid minor", "Profile grid station", "Profile grid tick"),
+      ["Profile line", [...ABC("Alignment"), ...list("Wall top;Wall bottom;Wall grade;Ditch right;Ditch left")]],
+      ...only(
+        "Profile tangent data",
+        "Profile VPC data",
+        "Profile VPC point",
+        "Profile VPI data",
+        "Profile VPI point",
+        "Profile VPI tangent line",
+        "Profile VPOB data",
+        "Profile VPOB point",
+        "Profile VPOE data",
+        "Profile VPOE point",
+        "Profile VPT data",
+        "Profile VPT point"
+      )
+    ]],
+    ["surface", surfaceTypes("Surface")],
+    ["terrain", surfaceTypes("Terrain")],
+    ["labels", only("Label point", "Label slope", "Label station offset", "Label element")]
+  ];
+  var CATEGORIES = CATALOG.map((c) => c[0]);
+  var TYPES = CATALOG.flatMap((c) => c[1].map((t2) => t2[0]));
+  var headOf = (side, view, col) => (side === "existing" ? "Existing " : "") + VIEW_HEAD[view] + " " + col;
+  var COLS = ["design", "existing"].flatMap((side) => VIEWS.flatMap((view) => COLUMNS.map((col) => ({ side, view, col, head: headOf(side, view, col) }))));
+  var CSV_HEAD = ["Element type", "Name", ...COLS.map((c) => c.head)];
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/element-scene.js
+  var PX_MM = 96 / 25.4;
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/scene.js
+  var LAYERS = [
+    { name: "C-TOPO-MINR", token: "minor", aci: 8, get label() {
+      return t("scene.layer.minr");
+    } },
+    { name: "C-TOPO-MAJR", token: "major", aci: 7, get label() {
+      return t("scene.layer.majr");
+    } },
+    { name: "C-TOPO-TEXT", token: "major", aci: 7, get label() {
+      return t("scene.layer.topotext");
+    } },
+    { name: "C-TOPO-TINN", token: "tin", aci: 8, get label() {
+      return t("scene.layer.tin");
+    } },
+    { name: "C-TOPO-BRKL", token: "orange", aci: 30, get label() {
+      return t("scene.layer.brkl");
+    } },
+    { name: "C-TOPO-BNDY", token: "ink2", aci: 7, get label() {
+      return t("scene.layer.bndy");
+    } },
+    { name: "C-TOPO-SLOP", token: "cyan", aci: 4, get label() {
+      return t("scene.layer.slop");
+    } },
+    { name: "V-NODE", token: "green", aci: 3, get label() {
+      return t("scene.layer.node");
+    } },
+    { name: "V-NODE-TEXT", token: "green", aci: 3, get label() {
+      return t("scene.layer.nodetext");
+    } },
+    { name: "V-NODE-LINE", token: "green", aci: 3, get label() {
+      return t("scene.layer.figure");
+    } },
+    // 0.4 V16 lines from line codes (codes-ui.js)
+    { name: "C-ROAD-CNTR", token: "red", aci: 1, get label() {
+      return t("scene.layer.cntr");
+    } },
+    { name: "C-ROAD-STAN", token: "red", aci: 1, get label() {
+      return t("scene.layer.stan");
+    } },
+    { name: "C-ROAD-CORR", token: "ochre", aci: 2, get label() {
+      return t("scene.layer.corr");
+    } },
+    { name: "C-ROAD-SCTN", token: "ink2", aci: 8, get label() {
+      return t("scene.layer.sctn");
+    } },
+    // 0.4 V13 sample lines (sections-ui.js adds them)
+    { name: "C-GRAD-PADS", token: "blue", aci: 5, get label() {
+      return t("scene.layer.pads");
+    } },
+    { name: "C-GRAD-DAYL", token: "magenta", aci: 6, get label() {
+      return t("scene.layer.dayl");
+    } },
+    { name: "C-GRAD-SLOP", token: "magenta", aci: 6, get label() {
+      return t("scene.layer.gradslop");
+    } },
+    { name: "C-GRAD-FEAT", token: "green", aci: 3, get label() {
+      return t("scene.layer.feat");
+    } },
+    { name: "C-GRAD-CONS", token: "#7b3fb8", aci: 200, get label() {
+      return t("scene.layer.cons");
+    } },
+    // 0.13 FX.800 construction elements (features-ui.js adds them, dashed; left out of sheets and exports unless asked)
+    { name: "C-ROAD-SWPT", token: "orange", aci: 30, get label() {
+      return t("scene.layer.swpt");
+    } },
+    // 0.6 WL.28 swept paths (swept-ui.js adds them)   // 0.4 V14 feature lines (features-ui.js adds them)
+    { name: "V-PROP", token: "ink2", aci: 7, get label() {
+      return t("scene.layer.prop");
+    } },
+    // 0.4 V21 parcels (parcels-ui.js adds them)
+    { name: "V-PROP-TEXT", token: "ink2", aci: 7, get label() {
+      return t("scene.layer.proptext");
+    } },
+    { name: "V-PROP-TABL", token: "ink2", aci: 7, get label() {
+      return t("scene.layer.proptable");
+    } },
+    // 0.15 MW.835: parcel and course tables (plan-tables-ui.js)
+    { name: "V-NODE-TABL", token: "green", aci: 3, get label() {
+      return t("scene.layer.nodetable");
+    } },
+    // 0.15 MW.835: point tables
+    { name: "A-MASS", token: "ink2", aci: 7, get label() {
+      return t("scene.layer.mass");
+    } },
+    // 0.7 LC.1 building masses (massing-ui.js adds them)
+    { name: "A-MASS-ENVL", token: "orange", aci: 30, get label() {
+      return t("scene.layer.massenvl");
+    } },
+    // 0.7 LC.1 M3 the setback envelope
+    { name: "A-MASS-TEXT", token: "ink2", aci: 7, get label() {
+      return t("scene.layer.masstext");
+    } },
+    { name: "C-STRM-PIPE", token: "blue", aci: 5, get label() {
+      return t("scene.layer.pipe");
+    } },
+    { name: "C-STRM-STRC", token: "blue", aci: 5, get label() {
+      return t("scene.layer.strc");
+    } },
+    { name: "C-STRM-TEXT", token: "blue", aci: 5, get label() {
+      return t("scene.layer.strmtext");
+    } },
+    { name: "C-STRM-PROB", token: "red", aci: 1, get label() {
+      return t("scene.layer.prob");
+    } }
+  ];
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/sides.js
+  if (!LAYERS.some((l) => l.name === "C-GRAD-WALL")) LAYERS.push({ name: "C-GRAD-WALL", token: "major", aci: 7, get label() {
+    return t("scene.layer.gradwall");
+  } });
+  function wallRuns(rays) {
+    const runs = [];
+    let cur = null;
+    for (const r of rays) {
+      if (r.kind !== "wall") {
+        cur = null;
+        continue;
+      }
+      if (!cur) runs.push(cur = { k: [], pts: [] });
+      if (!cur.k.includes(r.k)) cur.k.push(r.k);
+      const zPad = r.z0, zGround = r.z;
+      cur.pts.push({ x: r.x0, y: r.y0, ox: r.x, oy: r.y, zPad, zGround, top: Math.max(zPad, zGround), bottom: Math.min(zPad, zGround), h: Math.abs(zPad - zGround) });
+    }
+    if (runs.length > 1 && rays.length && rays[0].kind === "wall" && rays[rays.length - 1].kind === "wall") {
+      const first = runs.shift(), last = runs[runs.length - 1];
+      last.pts.push(...first.pts);
+      for (const k of first.k) if (!last.k.includes(k)) last.k.push(k);
+    } else if (runs.length === 1 && rays.every((r) => r.kind === "wall")) runs[0].closed = true;
+    return runs;
+  }
+  function wallQuantities(walls) {
+    let length = 0, faceArea = 0, maxH = 0;
+    for (const w of walls || []) {
+      const P = w.pts, n = P.length, m = w.closed ? n : n - 1;
+      for (let i = 0; i < m; i++) {
+        const a = P[i], b = P[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y);
+        length += l;
+        faceArea += l * (a.h + b.h) / 2;
+      }
+      for (const p of P) maxH = Math.max(maxH, p.h);
+    }
+    return { n: (walls || []).length, length, faceArea, maxH, avgH: length > 0 ? faceArea / length : 0 };
+  }
+  function sideWarnings(dl, pad) {
+    var _a, _b;
+    const S = pad.sides, out = [], u4 = (S == null ? void 0 : S.u) || "ft", name = pad.name || t("scene.pad.default"), ref = (_a = pad.id) != null ? _a : null;
+    if (!S) return out;
+    for (const w of dl.walls || []) {
+      const h = Math.max(0, ...w.pts.map((p) => p.h));
+      const vars = { name, h: h.toFixed(2), limit: S.wallLimit.toFixed(2), u: u4 };
+      if (h > S.wallLimit + 1e-9) out.push({ code: "grade.wall.tall", text: t("sides.w.tall", vars), hard: false, severity: "warning", msg: { key: "sides.w.tall", vars }, ref, about: pad.about || null, k: w.k, h, limit: S.wallLimit });
+    }
+    if (S.maxSlope > 0) {
+      const steep = /* @__PURE__ */ new Map();
+      for (const r of dl.rays) {
+        if (r.kind !== "cut" && r.kind !== "fill" || !(r.k >= 0) || !(r.d > 1e-6)) continue;
+        const e = (_b = S.edges) == null ? void 0 : _b[r.k], H = r.kind === "cut" ? (e == null ? void 0 : e.cut) || Number(pad.cut) : (e == null ? void 0 : e.fill) || Number(pad.fill);
+        if (H < S.maxSlope - 1e-9 && !steep.has(r.k + r.kind)) steep.set(r.k + r.kind, { k: r.k, kind: r.kind, H });
+      }
+      for (const s of steep.values()) {
+        const vars = { name, side: s.k + 1, h: s.H.toFixed(2), max: S.maxSlope.toFixed(2) };
+        out.push({ code: "grade.slope.steep", text: t("sides.w.steep." + s.kind, vars), hard: false, severity: "warning", msg: { key: "sides.w.steep." + s.kind, vars }, ref, about: pad.about || null, k: [s.k], kind: s.kind, H: s.H, limit: S.maxSlope });
+      }
+    }
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/grading.js
+  function daylightPad(surface, pad, { spacing, fanStep = Math.PI / 18, maxDist } = {}) {
+    const problems = [];
+    const kept = pad.pts.map((p, k) => __spreadProps(__spreadValues({}, p), { _k: k })).filter((p, i, a) => i === 0 || Math.hypot(p.x - a[i - 1].x, p.y - a[i - 1].y) > 1e-9);
+    const rev = polyArea(kept) < 0;
+    const poly = ccw(kept);
+    if (poly.length > 2 && Math.hypot(poly[0].x - poly[poly.length - 1].x, poly[0].y - poly[poly.length - 1].y) < 1e-9) poly.pop();
+    if (poly.length >= 4 && selfCrosses(poly)) return { rays: [], daylight: [], problems: [t("grade.err.cross")], poly };
+    if (poly.length < 3 || Math.abs(polyArea(poly)) < 1e-9) return { rays: [], daylight: [], problems: [t("grade.err.three")], poly };
+    const cut = Number(pad.cut), fill2 = Number(pad.fill), z = Number(pad.z);
+    const zv = (p) => Number.isFinite(p.z) ? p.z : z;
+    if (!(cut > 0) || !(fill2 > 0)) return { rays: [], daylight: [], problems: [t("grade.err.slopes")], poly };
+    const S = pad.sides || null, wallT = Number(S == null ? void 0 : S.wallT) > 0 ? Number(S.wallT) : 0;
+    const sideOf = (i) => {
+      var _a;
+      const a = poly[i], b = poly[(i + 1) % poly.length], k = rev ? b._k : a._k, e = ((_a = S == null ? void 0 : S.edges) == null ? void 0 : _a[k]) || null;
+      return { k, wall: !!(e == null ? void 0 : e.wall) && wallT > 0, cut: Number(e == null ? void 0 : e.cut) > 0 ? Number(e.cut) : cut, fill: Number(e == null ? void 0 : e.fill) > 0 ? Number(e.fill) : fill2 };
+    };
+    let size = 0;
+    for (const p of poly) for (const q of poly) size = Math.max(size, Math.hypot(p.x - q.x, p.y - q.y));
+    const sp = spacing > 0 ? spacing : Math.max(size / 20, 0.5);
+    const sb = surface.bounds, far = maxDist || 2 * Math.hypot(sb.maxX - sb.minX, sb.maxY - sb.minY);
+    const n = poly.length, rays = [], concave = [];
+    const edgeN = (i) => {
+      const a = poly[i], b = poly[(i + 1) % n], L = Math.hypot(b.x - a.x, b.y - a.y);
+      return { x: (b.y - a.y) / L, y: -(b.x - a.x) / L, L };
+    };
+    for (let i = 0; i < n; i++) {
+      const v2 = poly[i], nIn = edgeN((i - 1 + n) % n), nOut = edgeN(i);
+      const sIn = sideOf((i - 1 + n) % n), sOut = sideOf(i);
+      const turn = Math.atan2(nIn.x * nOut.y - nIn.y * nOut.x, nIn.x * nOut.x + nIn.y * nOut.y);
+      if (sIn.wall && sOut.wall && Math.abs(turn) > 1e-9) {
+        const bx = nIn.x + nOut.x, by = nIn.y + nOut.y, L = Math.hypot(bx, by);
+        rays.push(wall(v2, bx / L, by / L, wallT / Math.max(0.25, Math.cos(Math.abs(turn) / 2)), zv(v2), sOut.k));
+      } else if (turn > 1e-9) {
+        const a0 = Math.atan2(nIn.y, nIn.x), k = Math.max(1, Math.ceil(turn / fanStep));
+        if (sIn.wall) rays.push(wall(v2, nIn.x, nIn.y, wallT, zv(v2), sIn.k));
+        for (let j = sIn.wall ? 1 : 0; j <= (sOut.wall ? k - 1 : k); j++) {
+          const a = a0 + turn * j / k;
+          rays.push(cast(v2, Math.cos(a), Math.sin(a), 1, zv(v2), j * 2 <= k ? sIn.wall ? sOut : sIn : sOut.wall ? sIn : sOut));
+        }
+        if (sOut.wall) rays.push(wall(v2, nOut.x, nOut.y, wallT, zv(v2), sOut.k));
+      } else if (turn < -1e-9) {
+        const bx = nIn.x + nOut.x, by = nIn.y + nOut.y, L = Math.hypot(bx, by);
+        rays.push(cast(v2, bx / L, by / L, Math.cos(Math.abs(turn) / 2), zv(v2), sIn.wall ? sOut : sIn));
+        concave.push({ i, v: v2, bx: bx / L, by: by / L });
+      } else rays.push(sOut.wall || sIn.wall ? wall(v2, nOut.x, nOut.y, wallT, zv(v2), sOut.wall ? sOut.k : sIn.k) : cast(v2, nOut.x, nOut.y, 1, zv(v2), sOut));
+      const b = poly[(i + 1) % n], m = Math.max(1, Math.ceil(nOut.L / sp));
+      for (let j = 1; j < m; j++) {
+        const t2 = j / m, p = { x: v2.x + (b.x - v2.x) * t2, y: v2.y + (b.y - v2.y) * t2 }, ze = zv(v2) + (zv(b) - zv(v2)) * t2;
+        const r = sOut.wall ? wall(p, nOut.x, nOut.y, wallT, ze, sOut.k) : cast(p, nOut.x, nOut.y, 1, ze, sOut);
+        r.edge = i;
+        rays.push(r);
+      }
+    }
+    for (const c of concave) {
+      const side = (x, y) => c.bx * (y - c.v.y) - c.by * (x - c.v.x);
+      for (let k = rays.length - 1; k >= 0; k--) {
+        const r = rays[k];
+        if (r.edge !== c.i && r.edge !== (c.i - 1 + n) % n) continue;
+        const s0 = side(r.x0, r.y0), s1 = side(r.x, r.y);
+        if (s0 > 1e-9 && s1 < -1e-9 || s0 < -1e-9 && s1 > 1e-9) rays.splice(k, 1);
+      }
+    }
+    const bad = rays.filter((r) => r.kind === "off");
+    if (bad.length) problems.push(t("grade.off", { n: bad.length }));
+    const daylight = rays.map((r) => ({ x: r.x, y: r.y, z: r.z }));
+    if (!bad.length && selfCrosses(daylight)) problems.push(t("grade.daycross"));
+    const out = { rays, daylight, problems, poly };
+    if (S) {
+      out.walls = wallRuns(rays);
+      out.warnings = sideWarnings(out, pad);
+    }
+    return out;
+    function cast(p0, ux, uy, rate, z0 = z, sd = null) {
+      const r = castSlope(surface, p0, ux, uy, z0, sd ? sd.cut : cut, sd ? sd.fill : fill2, { rate, step: Math.max(sp / 4, 0.05), far });
+      r.z0 = z0;
+      if (sd) r.k = sd.k;
+      return r;
+    }
+    function wall(p0, ux, uy, d, z0, k) {
+      const x = p0.x + ux * d, y = p0.y + uy * d, g = surface.elevationAt(x, y, 1e-6);
+      return { x0: p0.x, y0: p0.y, x, y, z: g != null ? g : z0, d, kind: g === null ? "off" : "wall", z0, k };
+    }
+  }
+  function castSlope(surface, p0, ux, uy, z, cut, fill2, { rate = 1, step = 0.25, far = 1e4 } = {}) {
+    const z0 = surface.elevationAt(p0.x, p0.y, 1e-6);
+    if (z0 === null) return { x0: p0.x, y0: p0.y, x: p0.x, y: p0.y, z, d: 0, kind: "off" };
+    if (Math.abs(z0 - z) < 1e-9) return { x0: p0.x, y0: p0.y, x: p0.x, y: p0.y, z, d: 0, kind: "flat" };
+    const kind = z0 > z ? "cut" : "fill";
+    const g = kind === "cut" ? rate / cut : -rate / fill2;
+    const f = (d2) => {
+      const e = surface.elevationAt(p0.x + ux * d2, p0.y + uy * d2, 1e-6);
+      return e === null ? null : z + g * d2 - e;
+    };
+    const s0 = Math.sign(f(0));
+    let a = 0, b = step, fb = f(b);
+    while (fb !== null && Math.sign(fb) === s0 && b < far) {
+      a = b;
+      b += step;
+      fb = f(b);
+    }
+    if (fb === null || b >= far) return { x0: p0.x, y0: p0.y, x: p0.x + ux * a, y: p0.y + uy * a, z: z + g * a, d: a, kind: "off" };
+    for (let it = 0; it < 60 && b - a > 1e-7; it++) {
+      const m = (a + b) / 2, fm = f(m);
+      if (fm !== null && Math.sign(fm) === s0) a = m;
+      else b = m;
+    }
+    const d = (a + b) / 2;
+    return { x0: p0.x, y0: p0.y, x: p0.x + ux * d, y: p0.y + uy * d, z: z + g * d, d, kind };
+  }
+  function padPatch(surf, pad) {
+    var _a;
+    const dl = daylightPad(surf, pad, pad.options || {});
+    if (dl.problems.length || !dl.rays.length) return { problems: dl.problems.length ? dl.problems : [t("grade.none")], region: null, points: [], breaklines: [], info: dl };
+    const region = dl.daylight, padZ = Number(pad.z), bl = [], zv = (p) => Number.isFinite(p.z) ? p.z : padZ;
+    bl.push({ name: t("grade.bl.edge", { name: pad.name || t("scene.pad.default") }), pts: [...dl.poly, dl.poly[0]].map((p) => ({ x: p.x, y: p.y, z: zv(p) })) });
+    bl.push({ name: t("grade.bl.daylight", { name: pad.name || t("scene.pad.default") }), pts: [...region, region[0]].map((p) => ({ x: p.x, y: p.y, z: p.z })) });
+    for (const r of dl.rays) if (r.d > 1e-6) bl.push({ name: "slope", pts: [{ x: r.x0, y: r.y0, z: (_a = r.z0) != null ? _a : padZ }, { x: r.x, y: r.y, z: r.z }] });
+    return { problems: [], region, points: [], breaklines: bl, info: dl };
+  }
+  function selfCrosses(pts) {
+    const n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % n];
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        const c = pts[j], d = pts[(j + 1) % n];
+        if (properCross(a, b, c, d)) return true;
+      }
+    }
+    return false;
+  }
+  function properCross(a, b, c, d) {
+    const o = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    const d1 = o(a, b, c), d2 = o(a, b, d), d3 = o(c, d, a), d4 = o(c, d, b);
+    return (d1 > 1e-12 && d2 < -1e-12 || d1 < -1e-12 && d2 > 1e-12) && (d3 > 1e-12 && d4 < -1e-12 || d3 < -1e-12 && d4 > 1e-12);
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/superelev.js
+  function rateFor(R, rate) {
+    for (const [r, e] of rate) if (R >= r) return e;
+    return rate.length ? rate[rate.length - 1][1] : null;
+  }
+  function superPlan(al, { super: sp, nc = 0.02, lane = 12 } = {}) {
+    var _a;
+    const curves = [], problems = [];
+    if (!(al == null ? void 0 : al.ok) || !(sp == null ? void 0 : sp.on)) return { curves, problems };
+    const cvs = ((_a = al.curves) == null ? void 0 : _a.length) ? al.curves : al.elements.filter((e) => e.type === "arc").map((e) => ({ r: e.r, ccw: e.ccw, ls1: 0, ls2: 0, ts: e.sta, sc: e.sta, cs: e.sta + e.len, st: e.sta + e.len }));
+    cvs.forEach((c, i) => {
+      const e = rateFor(c.r, sp.rate);
+      if (e === null || !(e > 0)) return;
+      const dir = c.ccw ? "left" : "right";
+      const full = lane * e / sp.delta;
+      const Lr1 = c.ls1 > 0 ? c.ls1 : full, Lr2 = c.ls2 > 0 ? c.ls2 : full;
+      const Lt1 = nc / Math.max(e, 1e-9) * Lr1, Lt2 = nc / Math.max(e, 1e-9) * Lr2;
+      const st = {};
+      if (c.ls1 > 0) {
+        st.lc0 = c.ts;
+        st.fs0 = c.sc;
+      } else {
+        st.lc0 = c.ts - 2 * Lr1 / 3;
+        st.fs0 = c.ts + Lr1 / 3;
+      }
+      if (c.ls2 > 0) {
+        st.lc1 = c.st;
+        st.fs1 = c.cs;
+      } else {
+        st.lc1 = c.st + 2 * Lr2 / 3;
+        st.fs1 = c.st - Lr2 / 3;
+      }
+      st.nc0 = st.lc0 - Lt1;
+      st.nc1 = st.lc1 + Lt2;
+      st.rc0 = st.lc0 + Lr1 * Math.min(1, nc / e);
+      st.rc1 = st.lc1 - Lr2 * Math.min(1, nc / e);
+      if (st.fs1 < st.fs0) problems.push(t("se.short", { n: i + 1, r: +c.r.toFixed(2) }));
+      for (const [k, ls] of [[1, c.ls1], [2, c.ls2]]) if (ls > 0 && ls < full - 1e-9) problems.push(t("se.spiral.steep", { n: i + 1, end: k === 1 ? "TS" : "ST", ls: +ls.toFixed(2), need: +full.toFixed(2) }));
+      curves.push({ i: i + 1, R: c.r, dir, outside: dir === "right" ? "L" : "R", e, Lr: Lr1, Lt: Lt1, Lr1, Lr2, Lt1, Lt2, pc: c.ts, pt: c.st, spirals: c.ls1 > 0 || c.ls2 > 0, stations: st });
+    });
+    for (let k = 1; k < curves.length; k++) if (curves[k].stations.nc0 < curves[k - 1].stations.nc1) problems.push(t("se.overlap", { a: curves[k - 1].i, b: curves[k].i }));
+    return { curves, problems };
+  }
+  function outsideAt(c, sta, nc) {
+    const s = c.stations, e = c.e;
+    const up = (x) => {
+      if (x <= s.nc0) return nc;
+      if (x <= s.lc0) return nc - nc * (x - s.nc0) / Math.max(c.Lt1, 1e-9);
+      return -(e * (x - s.lc0)) / Math.max(c.Lr1, 1e-9);
+    };
+    const down = (x) => {
+      if (x >= s.nc1) return nc;
+      if (x >= s.lc1) return nc - nc * (s.nc1 - x) / Math.max(c.Lt2, 1e-9);
+      return -(e * (s.lc1 - x)) / Math.max(c.Lr2, 1e-9);
+    };
+    return Math.max(up(sta), down(sta), -e);
+  }
+  function slopesAt(plan, sta, nc = 0.02) {
+    let L = nc, R = nc;
+    for (const c of (plan == null ? void 0 : plan.curves) || []) {
+      if (sta <= c.stations.nc0 || sta >= c.stations.nc1) continue;
+      const o = outsideAt(c, sta, nc);
+      const inside = Math.max(nc, -o);
+      if (c.outside === "L") {
+        L = o;
+        R = inside;
+      } else {
+        R = o;
+        L = inside;
+      }
+    }
+    return { L, R };
+  }
+  function keyStations(plan) {
+    const out = [];
+    for (const c of (plan == null ? void 0 : plan.curves) || []) for (const v2 of Object.values(c.stations)) out.push(v2);
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/rail-clearance.js
+  if (!LAYERS.some((l) => l.name === "C-RAIL-CLRN")) LAYERS.push({ name: "C-RAIL-CLRN", token: "cyan", aci: 4, get label() {
+    return t("scene.layer.railclrn");
+  } });
+  var M_PER_FT = 1200 / 3937;
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/rail.js
+  if (!LAYERS.some((l) => l.name === "C-RAIL-TRAK")) LAYERS.push({ name: "C-RAIL-TRAK", token: "major", aci: 7, get label() {
+    return t("scene.layer.railtrak");
+  } }, { name: "C-RAIL-CNTR", token: "red", aci: 1, get label() {
+    return t("scene.layer.railcntr");
+  } });
+  var RAIL_PROFILES = {
+    "60E1": { h: 172, head: 72, foot: 150, web: 16.5, kg: 60.21 },
+    "54E1": { h: 159, head: 70, foot: 140, web: 16, kg: 54.77 },
+    "49E1": { h: 149, head: 67, foot: 125, web: 14, kg: 49.39 },
+    "115RE": { h: 168.3, head: 69.1, foot: 139.7, web: 15.9, kg: 56.9 },
+    "136RE": { h: 185.7, head: 74.6, foot: 152.4, web: 17.5, kg: 67.6 }
+  };
+  var G = 9.81;
+  var M_PER_FT2 = 1200 / 3937;
+  var MORE_LIMITS = { m: { grade: 12.5, vRadius: 0.35, vLength: 20, radius: 0, elementTime: 1.8, defRate: 55 }, ft: { grade: 10, vRadius: 0.35, vLength: 100, radius: 0, elementTime: 1.8, defRate: 55 } };
+  function railDefaults(units = "ft") {
+    const m = units === "m";
+    return {
+      on: true,
+      gauge: 1435,
+      base: null,
+      tracks: 1,
+      centres: m ? 4 : 14,
+      pivot: "low",
+      rail: m ? "60E1" : "115RE",
+      pad: 10,
+      sleeper: m ? { material: "concrete", length: 2.6, width: 0.28, depth: 0.22, spacing: 0.6 } : { material: "timber", length: 8.5, width: 0.75, depth: 0.583, spacing: 1.625 },
+      ballast: m ? { depth: 0.3, shoulder: 0.4, slope: 1.5, crib: 0.03 } : { depth: 1, shoulder: 1, slope: 1.5, crib: 0.1 },
+      sub: m ? { depth: 0.2, cess: 0.6, fall: 0.03 } : { depth: 0.5, cess: 2, fall: 0.03 },
+      limits: m ? __spreadValues({ cant: 160, deficiency: 130, excess: 110, gradient: 2.25, rate: 55 }, MORE_LIMITS.m) : __spreadValues({ cant: 152, deficiency: 76, excess: 76, gradient: 2.1, rate: 50 }, MORE_LIMITS.ft),
+      minSpeed: null,
+      std: "none",
+      cites: {}
+    };
+  }
+  var fin5 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var baseOf = (rail) => {
+    var _a;
+    return fin5(rail == null ? void 0 : rail.base) ? rail.base : ((rail == null ? void 0 : rail.gauge) || 1435) + (((_a = RAIL_PROFILES[rail == null ? void 0 : rail.rail]) == null ? void 0 : _a.head) || 72);
+  };
+  var toM = (v2, units) => units === "m" ? v2 : v2 * M_PER_FT2;
+  var toProj = (m, units) => units === "m" ? m : m / M_PER_FT2;
+  var mmTo = (v2, units) => units === "m" ? v2 / 1e3 : v2 / 1e3 / M_PER_FT2;
+  function equilibriumCant(vKmh, Rm, base = 1500) {
+    if (!(vKmh > 0) || !(Rm > 0)) return 0;
+    const v2 = vKmh / 3.6;
+    return base * v2 * v2 / (G * Rm);
+  }
+  function rampShape(kind) {
+    switch (kind) {
+      case "bloss":
+        return (u4) => u4 * u4 * (3 - 2 * u4);
+      case "helmert":
+        return (u4) => u4 <= 0.5 ? 2 * u4 * u4 : 1 - 2 * __pow(1 - u4, 2);
+      case "sinehalf":
+        return (u4) => (1 - Math.cos(Math.PI * u4)) / 2;
+      case "sine":
+        return (u4) => u4 - Math.sin(2 * Math.PI * u4) / (2 * Math.PI);
+      default:
+        return (u4) => u4;
+    }
+  }
+  var RAMP_PEAK = { linear: 1, bloss: 1.5, helmert: 2, sinehalf: Math.PI / 2, sine: 2 };
+  var SHAPE_OF = { clothoid: "linear", cubic: "linear", bloss: "bloss", helmert: "helmert", sinehalf: "sinehalf", sine: "sine" };
+  var CANT_TYPES = { linear: "LINEARTRANSITION", bloss: "BLOSSCURVE", helmert: "HELMERTCURVE", sinehalf: "COSINECURVE", sine: "SINECURVE" };
+  function heights(E, high, pivot) {
+    const c = high === "R" ? E : -E;
+    if (pivot === "centre") return { L: -c / 2, R: c / 2 };
+    if (pivot === "inner") return high === "R" ? { L: 0, R: E } : { L: E, R: 0 };
+    return { L: Math.max(0, -c), R: Math.max(0, c) };
+  }
+  function cantPlan(al, rail, { speed = null, minSpeed = null, units = "m", id = "", name = "", t: t2 = t } = {}) {
+    var _a;
+    const curves = [], warnings = [], segments = [], stations = [];
+    if (!(al == null ? void 0 : al.ok) || !(rail == null ? void 0 : rail.on)) return { curves, segments, warnings, stations };
+    const L = rail.limits || railDefaults(units).limits, base = baseOf(rail), U2 = units === "m" ? "m" : "ft";
+    const v2 = speed > 0 ? speed / 3.6 : null;
+    const n1 = (x) => String(Math.round(x * 10) / 10), n2 = (x) => String(Math.round(x * 100) / 100);
+    const warn = (code, severity, part, vars, extra = {}) => {
+      const msg = { key: code, vars: __spreadValues({ name }, vars) };
+      warnings.push(__spreadValues({ code, severity, text: t2(code, msg.vars), hard: false, msg, ref: id, about: { kind: "alignment", id }, part }, extra));
+    };
+    const recs = al.curves || [];
+    recs.forEach((c, k) => {
+      var _a2;
+      const pi = ((_a2 = al.pis) == null ? void 0 : _a2[c.piIndex]) || {}, E = fin5(pi.cant) ? pi.cant : 0, kind = c.tr || "clothoid";
+      const dir = c.ccw ? "left" : "right", high = c.ccw ? "R" : "L";
+      const Rm = toM(c.r, units), eq = v2 ? equilibriumCant(speed, Rm, base) : null, eqMin = minSpeed > 0 ? equilibriumCant(minSpeed, Rm, base) : null;
+      const rec = { i: k + 1, piIndex: c.piIndex, R: c.r, dir, high, cant: E, eq, deficiency: eq === null ? null : eq - E, excess: eqMin === null ? null : E - eqMin, tr: kind, ts: c.ts, sc: c.sc, cs: c.cs, st: c.st, rampIn: null, rampOut: null };
+      const part = "pi" + (c.piIndex + 1);
+      if (E !== 0) {
+        const ramp = (end, on, from, to) => {
+          const len2 = to - from, shape = on ? SHAPE_OF[kind] || "linear" : "linear";
+          const gradient = len2 > 1e-9 ? Math.abs(E) / toM(len2, units) * RAMP_PEAK[shape] : Infinity;
+          return { end, from, to, len: len2, shape, onTransition: on, gradient, rate: v2 ? gradient * v2 : null };
+        };
+        rec.rampIn = c.ls1 > 0 ? ramp("in", true, c.ts, c.sc) : ramp("in", false, c.ts - toProj(Math.abs(E) / L.gradient, units), c.ts);
+        rec.rampOut = c.ls2 > 0 ? ramp("out", true, c.cs, c.st) : ramp("out", false, c.st, c.st + toProj(Math.abs(E) / L.gradient, units));
+        for (const r of [rec.rampIn, rec.rampOut]) {
+          stations.push(r.from, r.to);
+          if (!r.onTransition) warn("rail.cant.notransition", "warning", part + "-" + r.end, { pi: c.piIndex + 1, cant: n1(E), len: n2(r.len), u: U2, end: r.end === "in" ? "TS" : "ST" });
+          if (r.gradient > L.gradient + 1e-9) warn("rail.cant.gradient", "warning", part + "-" + r.end, { pi: c.piIndex + 1, end: r.end === "in" ? "TS" : "ST", g: n2(r.gradient), max: n2(L.gradient) }, { limit: L.gradient, value: r.gradient, unit: "mm/m" });
+          if (r.rate !== null && r.rate > L.rate + 1e-9) warn("rail.cant.rate", "warning", part + "-" + r.end, { pi: c.piIndex + 1, end: r.end === "in" ? "TS" : "ST", r: n1(r.rate), max: n1(L.rate) }, { limit: L.rate, value: r.rate, unit: "mm/s" });
+        }
+      }
+      if (Math.abs(E) > L.cant + 1e-9) warn("rail.cant.max", "warning", part, { pi: c.piIndex + 1, cant: n1(E), max: n1(L.cant) }, { limit: L.cant, value: Math.abs(E), unit: "mm" });
+      if (rec.deficiency !== null && rec.deficiency > L.deficiency + 1e-9) warn("rail.cant.deficiency", "warning", part, { pi: c.piIndex + 1, d: n1(rec.deficiency), max: n1(L.deficiency), eq: n1(eq), cant: n1(E) }, { limit: L.deficiency, value: rec.deficiency, unit: "mm" });
+      if (rec.excess !== null && rec.excess > L.excess + 1e-9) warn("rail.cant.excess", "warning", part, { pi: c.piIndex + 1, x: n1(rec.excess), max: n1(L.excess), eq: n1(eqMin), cant: n1(E) }, { limit: L.excess, value: rec.excess, unit: "mm" });
+      curves.push(rec);
+    });
+    if (!v2 && curves.length) warn("rail.speed.none", "note", "", {});
+    for (let k = 1; k < curves.length; k++) {
+      const a = curves[k - 1], b = curves[k], aEnd = a.rampOut ? a.rampOut.to : a.st, bStart = b.rampIn ? b.rampIn.from : b.ts;
+      if ((a.cant || b.cant) && bStart < aEnd - 1e-9) warn("rail.cant.overlap", "warning", "pi" + (a.piIndex + 1) + "-" + (b.piIndex + 1), { a: a.piIndex + 1, b: b.piIndex + 1 });
+    }
+    const plan = { curves, segments, warnings, stations, pivot: rail.pivot || "low", start: al.start, end: al.end };
+    const pieces = [];
+    for (const c of curves) {
+      if (!c.cant) continue;
+      const ri = c.rampIn, ro = c.rampOut;
+      pieces.push({ from: ri.from, to: ri.to, shape: ri.shape, e0: 0, e1: c.cant, c }, { from: ri.to, to: ro.from, shape: null, e0: c.cant, e1: c.cant, c }, { from: ro.from, to: ro.to, shape: ro.shape, e0: c.cant, e1: 0, c });
+    }
+    let at = al.start;
+    const seg = (from, to, type, e0, e1, high) => {
+      const a = Math.max(from, al.start), b = Math.min(to, al.end);
+      if (!(b - a > 1e-9)) return;
+      const h0 = heights(e0, high, plan.pivot), h1 = heights(e1, high, plan.pivot);
+      segments.push({ start: a, length: b - a, type, startCant: e0, endCant: e1, startLeft: h0.L, startRight: h0.R, endLeft: h1.L, endRight: h1.R, high });
+    };
+    for (const p of pieces) {
+      const from = Math.max(p.from, at);
+      if (from > at + 1e-9) seg(at, from, "CONSTANTCANT", 0, 0, p.c.high);
+      if (p.to - from > 1e-9) {
+        const g = p.shape ? rampShape(p.shape) : null, val = (s) => g ? p.e0 + (p.e1 - p.e0) * g(Math.min(1, Math.max(0, (s - p.from) / (p.to - p.from)))) : p.e0;
+        seg(from, p.to, p.shape ? CANT_TYPES[p.shape] : "CONSTANTCANT", val(from), val(p.to), p.c.high);
+      }
+      at = Math.max(at, p.to);
+    }
+    if (al.end > at + 1e-9) seg(at, al.end, "CONSTANTCANT", 0, 0, ((_a = curves[curves.length - 1]) == null ? void 0 : _a.high) || "L");
+    return plan;
+  }
+  function cantAt(plan, sta) {
+    for (const s of (plan == null ? void 0 : plan.segments) || []) {
+      if (sta < s.start - 1e-9 || sta > s.start + s.length + 1e-9) continue;
+      if (s.type === "CONSTANTCANT") return { E: s.startCant, L: s.startLeft, R: s.startRight };
+      const shape = Object.keys(CANT_TYPES).find((k) => CANT_TYPES[k] === s.type), g = rampShape(shape);
+      const c = plan.curves.find((x) => x.rampIn && sta >= x.rampIn.from - 1e-9 && sta <= x.rampIn.to + 1e-9 && CANT_TYPES[x.rampIn.shape] === s.type) || plan.curves.find((x) => x.rampOut && sta >= x.rampOut.from - 1e-9 && sta <= x.rampOut.to + 1e-9 && CANT_TYPES[x.rampOut.shape] === s.type);
+      let E;
+      if (c) {
+        const inn = c.rampIn && sta >= c.rampIn.from - 1e-9 && sta <= c.rampIn.to + 1e-9, r = inn ? c.rampIn : c.rampOut, u4 = (sta - r.from) / Math.max(r.len, 1e-12);
+        E = c.cant * (inn ? g(u4) : 1 - g(u4));
+      } else E = s.startCant + (s.endCant - s.startCant) * (sta - s.start) / Math.max(s.length, 1e-12);
+      const h = heights(E, s.high, plan.pivot);
+      return { E, L: h.L, R: h.R };
+    }
+    return { E: 0, L: 0, R: 0 };
+  }
+  function trackShape(rail, { hL = 0, hR = 0 } = {}, units = "m") {
+    const mm = (v2) => mmTo(v2, units), P = RAIL_PROFILES[rail.rail] || RAIL_PROFILES["60E1"];
+    const base = mm(baseOf(rail)), n = rail.tracks || 1, S = rail.sleeper, B2 = rail.ballast, SB = rail.sub;
+    const below = mm(P.h + (rail.pad || 0));
+    const slope = (mm(hR) - mm(hL)) / base;
+    const tracks = [];
+    for (let k = 0; k < n; k++) {
+      const c = (k - (n - 1) / 2) * rail.centres;
+      const zl = mm(hL), plane = (o) => zl + (o - (c - base / 2)) * slope - below;
+      const a = c - S.length / 2, b = c + S.length / 2;
+      const lowO = hL <= hR ? c - base / 2 : c + base / 2;
+      tracks.push({ c, slope, below, rails: [{ o: c - base / 2, z: mm(hL) }, { o: c + base / 2, z: mm(hR) }], sleeper: [{ o: a, z: plane(a) }, { o: b, z: plane(b) }, { o: b, z: plane(b) - S.depth }, { o: a, z: plane(a) - S.depth }], plane, lowO, under: plane(lowO) - S.depth });
+    }
+    const z0 = Math.min(...tracks.map((k) => k.under - B2.depth + Math.abs(k.lowO) * SB.fall));
+    const sbTop = (o) => z0 - Math.abs(o) * SB.fall;
+    const crib = B2.crib || 0;
+    const ends = tracks.flatMap((k) => [{ o: k.sleeper[0].o, z: k.sleeper[0].z - crib }, { o: k.sleeper[1].o, z: k.sleeper[1].z - crib }]);
+    const topAt0 = () => {
+      const on = tracks.find((k) => k.sleeper[0].o <= 1e-9 && k.sleeper[1].o >= -1e-9);
+      if (on) return on.plane(0) - crib;
+      const l = ends.filter((e) => e.o < 0).sort((p, q) => q.o - p.o)[0], r = ends.filter((e) => e.o > 0).sort((p, q) => p.o - q.o)[0];
+      return l && r ? l.z + (r.z - l.z) * (0 - l.o) / (r.o - l.o) : (l || r).z;
+    };
+    const top = {}, tz = topAt0();
+    for (const [side, sx] of [["L", -1], ["R", 1]]) {
+      const out = [{ o: 0, z: tz, code: "CL" }];
+      const mine = ends.filter((e) => e.o * sx > 1e-9).sort((p, q) => Math.abs(p.o) - Math.abs(q.o));
+      mine.forEach((e, i) => out.push({ o: e.o, z: e.z, code: i ? "SLP" + (i + 1) : "SLP" }));
+      const last = mine.length ? mine[mine.length - 1] : { o: 0, z: tz };
+      const bsh = { o: last.o + sx * B2.shoulder, z: last.z, code: "BSH" };
+      const d = Math.max(0, (bsh.z - z0 + Math.abs(bsh.o) * SB.fall) / Math.max(1 / B2.slope - SB.fall, 1e-6));
+      const toe = { o: bsh.o + sx * d, z: sbTop(bsh.o + sx * d), code: "BTOE" };
+      const cess = { o: toe.o + sx * SB.cess, z: sbTop(toe.o + sx * SB.cess), code: "CESS" };
+      out.push(bsh, toe, cess);
+      top[side] = out;
+    }
+    const Lr = top.L.slice().reverse(), Rr = top.R;
+    const tL = Lr.filter((q) => q.code !== "CESS"), tR = Rr.filter((q) => q.code !== "CESS" && q.code !== "CL");
+    const ballast = [...tL.map(({ o, z }) => ({ o, z })), ...tR.map(({ o, z }) => ({ o, z }))];
+    const toeL = top.L.find((q) => q.code === "BTOE"), toeR = top.R.find((q) => q.code === "BTOE");
+    ballast.push({ o: 0, z: z0 });
+    const cL = top.L.find((q) => q.code === "CESS"), cR = top.R.find((q) => q.code === "CESS");
+    const sub = [{ o: cL.o, z: cL.z }, { o: 0, z: z0 }, { o: cR.o, z: cR.z }, { o: cR.o, z: cR.z - SB.depth }, { o: 0, z: z0 - SB.depth }, { o: cL.o, z: cL.z - SB.depth }];
+    void toeL;
+    void toeR;
+    return { tracks: tracks.map((_a) => {
+      var _b = _a, { plane, lowO, under } = _b, k = __objRest(_b, ["plane", "lowO", "under"]);
+      return k;
+    }), top, ballast, sub, areas: { ballast: Math.abs(area(ballast)), sub: Math.abs(area(sub)) }, z0 };
+  }
+  function area(P) {
+    let s = 0;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i], b = P[(i + 1) % P.length];
+      s += a.o * b.z - b.o * a.z;
+    }
+    return s / 2;
+  }
+  function trackQuantities(sections, rail, units = "m") {
+    var _a;
+    const secs = (sections || []).filter((s) => s.track);
+    const n = (rail == null ? void 0 : rail.tracks) || 1, out = { length: 0, tracks: [], sleepers: 0, railLength: 0, sleeperVolume: 0, ballastGross: 0, ballast: 0, sub: 0 };
+    if (secs.length < 2) return out;
+    out.length = secs[secs.length - 1].sta - secs[0].sta;
+    for (let i = 1; i < secs.length; i++) {
+      const a = secs[i - 1].track, b = secs[i].track, ds = secs[i].sta - secs[i - 1].sta;
+      out.ballastGross += (a.shape.areas.ballast + b.shape.areas.ballast) / 2 * ds;
+      out.sub += (a.shape.areas.sub + b.shape.areas.sub) / 2 * ds;
+    }
+    const S = rail.sleeper, world = (sec, o) => ({ x: sec.track.p.x + sec.track.r.x * o, y: sec.track.p.y + sec.track.r.y * o });
+    for (let k = 0; k < n; k++) {
+      let len2 = 0, rl = 0;
+      for (let i = 1; i < secs.length; i++) {
+        const A = secs[i - 1].track.shape.tracks[k], B2 = secs[i].track.shape.tracks[k];
+        const p = world(secs[i - 1], A.c), q = world(secs[i], B2.c);
+        len2 += Math.hypot(q.x - p.x, q.y - p.y);
+        for (let j = 0; j < 2; j++) {
+          const u4 = world(secs[i - 1], A.rails[j].o), w = world(secs[i], B2.rails[j].o);
+          rl += Math.hypot(w.x - u4.x, w.y - u4.y);
+        }
+      }
+      const sleepers = Math.floor(len2 / S.spacing + 1e-9) + 1;
+      out.tracks.push({ c: secs[0].track.shape.tracks[k].c, length: len2, sleepers, rail: rl });
+      out.sleepers += sleepers;
+      out.railLength += rl;
+    }
+    out.sleeperVolume = out.sleepers * S.length * S.width * S.depth;
+    out.ballast = Math.max(0, out.ballastGross - out.sleepers * S.length * S.width * Math.max(0, S.depth - (((_a = rail.ballast) == null ? void 0 : _a.crib) || 0)));
+    void units;
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/geom2d.js
+  function pointInPolygon(x, y, pts) {
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const p = pts[i], q = pts[j];
+      if (p.y > y !== q.y > y && x < (q.x - p.x) * (y - p.y) / (q.y - p.y) + p.x) inside = !inside;
+    }
+    return inside;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/point-controls.js
+  var fin6 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var CONTROL_KINDS = /* @__PURE__ */ new Set(["slope", "delta", "vertical"]);
+  function rateValueAt(rate, sta) {
+    const R = (rate == null ? void 0 : rate.rows) || [];
+    if (!R.length) return null;
+    if (sta <= R[0].sta) return R[0].v;
+    if (sta >= R[R.length - 1].sta) return R[R.length - 1].v;
+    let i = 0;
+    while (R[i + 1].sta < sta) i++;
+    const a = R[i], b = R[i + 1], u4 = (sta - a.sta) / (b.sta - a.sta);
+    if (b.tr === "hold") return sta < b.sta ? a.v : b.v;
+    const w = b.tr === "curve" ? u4 * u4 * (3 - 2 * u4) : u4;
+    return a.v + (b.v - a.v) * w;
+  }
+  function rateStations(pc) {
+    const out = [];
+    for (const r of (pc == null ? void 0 : pc.rates) || []) for (const q of r.rows) out.push(q.sta);
+    return out;
+  }
+  var newLog = () => /* @__PURE__ */ new Map();
+  var entry = (log, key, init2) => {
+    let e = log.get(key);
+    if (!e) {
+      e = __spreadProps(__spreadValues({}, init2), { n: 0, used: 0, fb: [], nfb: 0, why: {}, minRate: Infinity, maxRate: -Infinity });
+      log.set(key, e);
+    }
+    return e;
+  };
+  var fallback = (e, sta, why) => {
+    e.nfb++;
+    e.why[why] = (e.why[why] || 0) + 1;
+    if (e.fb.length < 6) e.fb.push(sta);
+  };
+  function makeControl({ resolved, rates, sec, log, tplId = "" }) {
+    if (!resolved || !Object.keys(resolved).length) return null;
+    return (q, nat, base, pts) => {
+      const r = resolved[q.code];
+      if (!r || !CONTROL_KINDS.has(q.kind)) return null;
+      const out = {}, sx = sec.sx;
+      const key = sec.side + "|" + sec.region + "|" + sec.use + "|" + q.code;
+      const init2 = { side: sec.side, region: sec.region, use: sec.use, code: q.code, tpl: tplId };
+      let mark = "";
+      const a = r.spec.a;
+      if (a) {
+        const e = entry(log, key + "|a", __spreadProps(__spreadValues({}, init2), { type: "a", hz: !!a.hz, vt: !!a.vt, src: r.srcId, srcName: r.srcName, ho: a.ho || 0, vo: a.vo || 0 }));
+        e.n++;
+        const c = r.src ? r.src.at(sec, sx * nat.o) : { why: "gone" };
+        if (c.why) {
+          if (a.hz) fallback(e, sec.sta, c.why);
+          else if (a.vt) fallback(e, sec.sta, c.why);
+        } else {
+          let ok = true;
+          if (a.hz) {
+            const o = sx * (c.t + (a.ho || 0));
+            if (o < -1e-9) {
+              fallback(e, sec.sta, "side");
+              ok = false;
+            } else {
+              out.o = o;
+              mark = "a";
+            }
+          }
+          if (a.vt) {
+            if (c.z === null || c.z === void 0) {
+              fallback(e, sec.sta, "noz");
+              ok = false;
+            } else {
+              out.z = c.z + (a.vo || 0);
+              mark = "a";
+            }
+          }
+          if (ok) e.used++;
+        }
+      }
+      const s = r.spec.s;
+      if (s) {
+        const e = entry(log, key + "|s", __spreadProps(__spreadValues({}, init2), { type: "s", rate: s.rate, ref: s.ref || "CL" }));
+        e.n++;
+        const rate = (rates || []).find((x) => x.key === s.rate), slope = rate ? rateValueAt(rate, sec.sta) : null;
+        const ref = (s.ref || "CL") === "CL" ? { o: 0, z: sec.z0 } : pts.get(s.ref);
+        if (slope === null) fallback(e, sec.sta, "norate");
+        else if (!ref || !fin6(ref.z)) fallback(e, sec.sta, "noref");
+        else {
+          const o = out.o !== void 0 ? out.o : nat.o;
+          out.z = ref.z + slope * sx * (o - ref.o);
+          mark = mark ? "as" : "s";
+          e.used++;
+          e.minRate = Math.min(e.minRate, slope);
+          e.maxRate = Math.max(e.maxRate, slope);
+        }
+      }
+      if (out.o === void 0 && out.z === void 0) return null;
+      out.mark = mark;
+      return out;
+    };
+  }
+  function logRows(log) {
+    const rows = [...log.values()].map((e) => __spreadProps(__spreadValues({}, e), { minRate: e.minRate === Infinity ? null : e.minRate, maxRate: e.maxRate === -Infinity ? null : e.maxRate }));
+    rows.sort((p, q) => p.side < q.side ? -1 : p.side > q.side ? 1 : p.region - q.region || String(p.use).localeCompare(String(q.use)) || p.code.localeCompare(q.code) || p.type.localeCompare(q.type));
+    return rows;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/templates.js
+  var ORIGIN = "0";
+  var END_KINDS = /* @__PURE__ */ new Set(["daylight", "ground", "wall"]);
+  var fin7 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  function paramValue(tpl, v2, overrides = {}) {
+    var _a;
+    if (fin7(v2)) return v2;
+    if (typeof v2 !== "string") return NaN;
+    const neg = v2.startsWith("-"), k = neg ? v2.slice(1) : v2, sg = neg ? -1 : 1;
+    if (overrides && fin7(overrides[k])) return sg * overrides[k];
+    const p = (_a = tpl.params) == null ? void 0 : _a.find((x) => x.key === k);
+    return p ? sg * p.value : NaN;
+  }
+  function namedValueAt(n, sta) {
+    const rows = (n == null ? void 0 : n.rows) || [];
+    if (!rows.length) return null;
+    if (sta <= rows[0].sta0) return rows[0].v0;
+    let held = rows[0].v0;
+    for (const r of rows) {
+      if (sta < r.sta0) return held;
+      if (sta <= r.sta1) return r.sta1 > r.sta0 ? r.v0 + (r.v1 - r.v0) * (sta - r.sta0) / (r.sta1 - r.sta0) : r.v1;
+      held = r.v1;
+    }
+    return held;
+  }
+  function namedAt(named, sta) {
+    const out = {};
+    for (const n of named || []) {
+      const v2 = namedValueAt(n, sta);
+      if (v2 !== null) out[n.key] = v2;
+    }
+    return out;
+  }
+  function endKind(tpl) {
+    const tops = ((tpl == null ? void 0 : tpl.points) || []).filter((p) => p.top);
+    const last = tops[tops.length - 1];
+    return last && END_KINDS.has(last.kind) ? last.kind : null;
+  }
+  function evalTemplate(tpl, { params = {}, origin = { o: 0, z: 0 }, ground = null, cast = null, hit = null, control = null } = {}) {
+    const pts = /* @__PURE__ */ new Map([[ORIGIN, { o: origin.o, z: origin.z, code: ORIGIN, kind: "origin" }]]);
+    const top = [], problems = [], comps = [];
+    let hits = 0;
+    const V = (v2) => paramValue(tpl, v2, params);
+    const wallComps = [];
+    for (const q of tpl.points || []) {
+      const b = pts.get(q.from);
+      if (!b || !Number.isFinite(b.z)) {
+        problems.push("from");
+        continue;
+      }
+      let o = b.o, z = b.z, kind = q.kind;
+      const h = q.target && hit ? hit(q.code, q.target) : null;
+      if (h) hits++;
+      if (q.kind === "slope" || q.kind === "delta") {
+        const dx = V(q.dx);
+        o = h && q.target === "width" && Number.isFinite(h.o) ? h.o : b.o + dx;
+        z = q.kind === "slope" ? b.z + (o - b.o) * V(q.slope) : b.z + V(q.dz);
+        if (h && q.target === "elev" && Number.isFinite(h.z)) z = h.z;
+      } else if (q.kind === "vertical") {
+        z = h && q.target === "elev" && Number.isFinite(h.z) ? h.z : b.z + V(q.dz);
+      } else if (q.kind === "daylight") {
+        const cut = V(q.cut), fill2 = V(q.fill);
+        if (cast) {
+          const r = cast(b, cut, fill2);
+          o = r.o;
+          z = r.z;
+          kind = r.kind === "off" ? "off" : "daylight";
+        } else {
+          o = b.o + fill2;
+          z = b.z - 1;
+          kind = "preview";
+        }
+      } else if (q.kind === "ground") {
+        o = b.o + V(q.dx);
+        const g = ground ? ground(o) : null;
+        if (g === null || g === void 0) {
+          z = ground ? b.z : b.z - 1;
+          kind = ground ? "off" : "preview";
+        } else z = g;
+      } else if (q.kind === "wall") {
+        const T = Math.max(0, V(q.dx));
+        const gi = ground ? ground(b.o) : b.z - 3, go = ground ? ground(b.o + T) : b.z - 3;
+        if (gi === null || go === null || gi === void 0 || go === void 0) {
+          const off = { o: b.o + T, z: b.z, code: q.code, kind: "off" };
+          pts.set(q.code + "_I", { o: b.o + T, z: b.z, code: q.code + "_I", kind: "wall" });
+          pts.set(q.code, off);
+          if (q.top) top.push(pts.get(q.code + "_I"), off);
+          continue;
+        }
+        const cut = go > b.z;
+        const inner = cut ? { o: b.o, z: gi } : { o: b.o + T, z: b.z };
+        const outer = { o: b.o + T, z: go };
+        pts.set(q.code + "_I", __spreadProps(__spreadValues({}, inner), { code: q.code + "_I", kind: "wall" }));
+        pts.set(q.code, __spreadProps(__spreadValues({}, outer), { code: q.code, kind: ground ? "wall" : "preview" }));
+        top.push(pts.get(q.code + "_I"), pts.get(q.code));
+        const poly = cut ? [{ o: b.o, z: b.z }, { o: b.o, z: gi }, { o: b.o + T, z: go }, { o: b.o + T, z: b.z }] : [{ o: b.o, z: b.z }, { o: b.o + T, z: b.z }, { o: b.o + T, z: go }, { o: b.o, z: gi }];
+        wallComps.push({ name: q.name || "", material: q.material || "", kind: "wall", poly, wall: q.code, h: Math.abs(go - b.z) });
+        continue;
+      }
+      let mark = "";
+      if (control && (q.kind === "slope" || q.kind === "delta" || q.kind === "vertical")) {
+        const c = control(q, { o, z }, b, pts);
+        if (c) {
+          if (c.o !== void 0 && Number.isFinite(c.o)) {
+            o = c.o;
+            if (q.kind === "slope") z = b.z + (o - b.o) * V(q.slope);
+          }
+          if (c.z !== void 0 && Number.isFinite(c.z)) z = c.z;
+          mark = c.mark || "";
+        }
+      }
+      if (!Number.isFinite(o) || !Number.isFinite(z)) {
+        problems.push("number");
+        continue;
+      }
+      const p = __spreadValues({ o, z, code: q.code, kind }, mark ? { ctl: mark } : {});
+      pts.set(q.code, p);
+      if (q.top) top.push(p);
+    }
+    (tpl.components || []).forEach((c, k) => {
+      const poly = c.pts.map((code) => pts.get(code)).filter(Boolean);
+      if (poly.length !== c.pts.length || poly.length < 3) return;
+      comps.push({ k, name: c.name, material: c.material, kind: c.kind, poly: poly.map((p) => ({ o: p.o, z: p.z })), area: Math.abs(polyArea2(poly)) });
+    });
+    wallComps.forEach((w, i) => comps.push(__spreadProps(__spreadValues({ k: (tpl.components || []).length + i }, w), { area: Math.abs(polyArea2(w.poly)) })));
+    const last = top[top.length - 1];
+    const end = endKind(tpl) !== null;
+    return { pts, top, attach: last || pts.get(ORIGIN), end, comps, problems, hits };
+  }
+  function polyArea2(poly) {
+    var _a, _b, _c, _d;
+    let a = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      const px = (_a = p.o) != null ? _a : p.x, pz = (_b = p.z) != null ? _b : p.y, qx = (_c = q.o) != null ? _c : q.x, qz = (_d = q.z) != null ? _d : q.y;
+      a += px * qz - qx * pz;
+    }
+    return a / 2;
+  }
+  function regionAt(regions, sta) {
+    let k = -1;
+    for (let i = 0; i < (regions || []).length; i++) if (regions[i].from <= sta + 1e-9) k = i;
+    return k;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/junction.js
+  var hyp = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  var MIN_SIN = 0.34;
+  function nominalWidths(asm, units = "ft") {
+    var _a, _b;
+    const simple = () => {
+      const lane = (asm == null ? void 0 : asm.lane) > 0 ? asm.lane : units === "m" ? 3.6 : 12, sh = (asm == null ? void 0 : asm.shoulder) >= 0 ? asm.shoulder : 0;
+      return { pave: lane, body: lane + sh };
+    };
+    const tplOn = Array.isArray(asm == null ? void 0 : asm.regions) && asm.regions.length > 0;
+    const side = (parts) => {
+      if (tplOn || !Array.isArray(parts) || !parts.length) return simple();
+      let pave = 0, body = 0, inPave = true, lanes = 0;
+      for (const q of parts) {
+        if (q.type === "daylight") break;
+        const w = Number(q.w) > 0 ? Number(q.w) : 0;
+        body += w;
+        if (inPave && (q.type === "lane" || (q.type === "gutter" || q.type === "curb") && lanes > 0)) {
+          pave += w;
+          if (q.type === "lane") lanes++;
+        } else inPave = false;
+      }
+      return pave > 0 ? { pave, body } : simple();
+    };
+    return { L: side((_a = asm == null ? void 0 : asm.parts) == null ? void 0 : _a.L), R: side((_b = asm == null ? void 0 : asm.parts) == null ? void 0 : _b.R) };
+  }
+  var maxPave = (r) => Math.max(r.w.L.pave, r.w.R.pave);
+  var maxBody = (r) => Math.max(r.w.L.body, r.w.R.body);
+  var sinBetween = (d1, d2) => Math.abs(Math.sin(d1 - d2));
+  function tangentCross(A, staA, B2, staB) {
+    const pa = A.al.pointAt(staA), pb = B2.al.pointAt(staB);
+    if (!pa || !pb) return null;
+    const ax = Math.cos(pa.dir), ay = Math.sin(pa.dir), bx = Math.cos(pb.dir), by = Math.sin(pb.dir), den = ax * by - ay * bx;
+    if (Math.abs(den) < 1e-9) return null;
+    const dx = pb.x - pa.x, dy = pb.y - pa.y, t2 = (dx * by - dy * bx) / den, s = (dx * ay - dy * ax) / den;
+    return { staA: staA + t2, staB: staB + s, x: pa.x + ax * t2, y: pa.y + ay * t2 };
+  }
+  var MIN_ANGLE = Math.PI / 4;
+  function endsOn(minor, major, minTol) {
+    const out = [], tol = Math.max(maxPave(minor), minTol), len2 = minor.to - minor.from;
+    if (!(len2 > 1e-6)) return out;
+    for (const end of ["start", "end"]) {
+      const sta = end === "start" ? minor.from : minor.to, p = minor.al.pointAt(sta);
+      if (!p) continue;
+      const q = major.al.stationOffset(p.x, p.y);
+      if (!q || q.outside || q.sta < major.from - tol || q.sta > major.to + tol) continue;
+      const pm = major.al.pointAt(q.sta), sn = sinBetween(p.dir, pm.dir);
+      if (sn < MIN_SIN) continue;
+      const inward = end === "start" ? p.dir : p.dir + Math.PI;
+      const side = Math.cos(inward) * Math.sin(pm.dir) - Math.sin(inward) * Math.cos(pm.dir) > 0 ? "R" : "L";
+      const body = major.w[side].body;
+      if (Math.abs(q.off) > Math.max(major.w.L.body, major.w.R.body) + tol) continue;
+      const sgn = end === "start" ? 1 : -1, offAt = (s) => {
+        const pt = minor.al.pointAt(s), o = major.al.stationOffset(pt.x, pt.y);
+        return o ? side === "R" ? o.off : -o.off : null;
+      };
+      let sEdge = sta;
+      const o0 = offAt(sta);
+      if (o0 !== null && o0 < body) {
+        let a = sta, b = sta;
+        const reach = Math.min(len2, (body + tol) / sn + tol);
+        for (let k = 1; k <= 16; k++) {
+          b = sta + sgn * (reach * k) / 16;
+          const o = offAt(b);
+          if (o === null || o >= body) break;
+          a = b;
+        }
+        const ob = offAt(b);
+        if (ob !== null && ob >= body) {
+          for (let it = 0; it < 40 && Math.abs(b - a) > 1e-5; it++) {
+            const m = (a + b) / 2, o = offAt(m);
+            if (o !== null && o < body) a = m;
+            else b = m;
+          }
+          sEdge = b;
+        }
+      }
+      const pe = minor.al.pointAt(sEdge), qe = major.al.stationOffset(pe.x, pe.y), h = maxPave(minor) / Math.max(sn, MIN_SIN);
+      const X = tangentCross(major, qe ? qe.sta : q.sta, minor, sEdge), hp = major.w[side].pave / Math.max(sn, MIN_SIN);
+      const cl = X ? { staMajor: X.staA, staMinor: X.staB } : { staMajor: qe ? qe.sta : q.sta, staMinor: sEdge };
+      const mouth = { major: { before: cl.staMajor - h, after: cl.staMajor + h }, minor: end === "end" ? { before: cl.staMinor - hp, after: null } : { before: null, after: cl.staMinor + hp } };
+      out.push({ major: major.key, minor: minor.key, end, at: { x: pe.x, y: pe.y }, staMajor: qe ? qe.sta : q.sta, staMinor: sEdge, angle: Math.asin(Math.min(1, sn)), openings: [{ side, from: (qe ? qe.sta : q.sta) - h, to: (qe ? qe.sta : q.sta) + h }], cl, mouth });
+    }
+    return out;
+  }
+  function crossings(A, B2, minTol) {
+    const out = [], seg = Math.max(0.5, Math.min(maxBody(A), maxBody(B2)) / 2);
+    const pa = A.al.polyline(seg).filter((p) => p.sta >= A.from - 1e-9 && p.sta <= A.to + 1e-9), pb = B2.al.polyline(seg).filter((p) => p.sta >= B2.from - 1e-9 && p.sta <= B2.to + 1e-9);
+    for (let i = 0; i + 1 < pa.length; i++) for (let j = 0; j + 1 < pb.length; j++) {
+      const a = pa[i], b = pa[i + 1], c = pb[j], d = pb[j + 1];
+      const dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y, den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-15) continue;
+      const u4 = ((c.x - a.x) * ey - (c.y - a.y) * ex) / den, v2 = ((c.x - a.x) * dy - (c.y - a.y) * dx) / den;
+      if (u4 < 0 || u4 >= 1 || v2 < 0 || v2 >= 1) continue;
+      const sA = a.sta + u4 * (b.sta - a.sta), sB = c.sta + v2 * (d.sta - c.sta), sn = sinBetween(Math.atan2(dy, dx), Math.atan2(ey, ex));
+      if (sn < MIN_SIN) continue;
+      const h = maxPave(B2) / Math.max(sn, MIN_SIN);
+      const dirA = Math.atan2(dy, dx), dirB = Math.atan2(ey, ex);
+      const cr = Math.cos(dirB) * Math.sin(dirA) - Math.sin(dirB) * Math.cos(dirA) > 0 ? "L" : "R", cf = cr === "R" ? "L" : "R";
+      const mouth = { major: { before: sA - h, after: sA + h }, minor: { before: sB - A.w[cr].pave / Math.max(sn, MIN_SIN), after: sB + A.w[cf].pave / Math.max(sn, MIN_SIN) } };
+      out.push({ major: A.key, minor: B2.key, end: null, at: { x: a.x + u4 * dx, y: a.y + u4 * dy }, staMajor: sA, staMinor: sB, angle: Math.asin(Math.min(1, sn)), openings: [{ side: "L", from: sA - h, to: sA + h }, { side: "R", from: sA - h, to: sA + h }], cl: { staMajor: sA, staMinor: sB }, mouth });
+    }
+    return out;
+  }
+  function findJunctions(roads, { units = "ft" } = {}) {
+    const out = [], minTol = units === "m" ? 2 : 6;
+    const list2 = (roads || []).filter((r) => {
+      var _a;
+      return ((_a = r == null ? void 0 : r.al) == null ? void 0 : _a.ok) && r.to - r.from > 1e-6;
+    });
+    for (let i = 0; i < list2.length; i++) for (let j = i + 1; j < list2.length; j++) {
+      const A = list2[i], B2 = list2[j];
+      if (A.alId === B2.alId) continue;
+      const near = (p, q) => hyp(p, q) < maxBody(A) + maxBody(B2) + minTol;
+      const found = endsOn(B2, A, minTol);
+      for (const k of endsOn(A, B2, minTol)) if (!found.some((f) => near(f.at, k.at))) found.push(k);
+      for (const k of crossings(A, B2, minTol)) if (!found.some((f) => near(f.at, k.at))) found.push(k);
+      out.push(...found);
+    }
+    const seen = /* @__PURE__ */ new Map();
+    for (const j of out) {
+      const base = j.major + "|" + j.minor + "|" + (j.end || "x"), n = (seen.get(base) || 0) + 1;
+      seen.set(base, n);
+      j.id = n > 1 ? base + "#" + n : base;
+    }
+    return out;
+  }
+  function padEnds(road, pads, { units = "ft" } = {}) {
+    const out = [], tol = Math.max(maxPave(road), units === "m" ? 2 : 6);
+    for (const end of ["start", "end"]) {
+      const p = road.al.pointAt(end === "start" ? road.from : road.to);
+      if (!p) continue;
+      for (const pad of pads || []) {
+        const P = pad.pts || [];
+        if (P.length < 3) continue;
+        let hit = pointInPoly(p.x, p.y, P);
+        for (let i = 0; i < P.length && !hit; i++) {
+          const a = P[i], b = P[(i + 1) % P.length], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+          const u4 = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0;
+          if (Math.hypot(p.x - a.x - dx * u4, p.y - a.y - dy * u4) <= tol) hit = true;
+        }
+        if (hit) {
+          out.push({ pad: pad.id, end });
+          break;
+        }
+      }
+    }
+    return out;
+  }
+  var bodySide = (s, side) => {
+    const a = s.det ? s.det[side] : s[side];
+    return a.slice(0, a.length - 1);
+  };
+  function bodyOf(info) {
+    const secs = (info == null ? void 0 : info.sections) || [];
+    if (secs.length < 2) return null;
+    const edge = (side) => secs.map((s) => {
+      const a = bodySide(s, side), q = a[a.length - 1];
+      return { x: q.x, y: q.y, z: q.z };
+    });
+    const eop = (side) => secs.map((s) => {
+      const q = s[side][1];
+      return { x: q.x, y: q.y, z: q.z };
+    });
+    const L = edge("L"), R = edge("R"), cl = secs.map((s) => {
+      const q = s.L[0];
+      return { x: q.x, y: q.y, z: q.z };
+    });
+    return { poly: [...L, ...R.slice().reverse()].map((q) => ({ x: q.x, y: q.y })), lines: [cl, eop("L"), eop("R"), L, R] };
+  }
+  function roadZAt(info, al) {
+    const secs = (info == null ? void 0 : info.sections) || [], n = secs.length;
+    if (n < 2 || !(al == null ? void 0 : al.ok)) return () => null;
+    const across = (s, off) => {
+      const a = bodySide(s, off >= 0 ? "R" : "L"), o = Math.abs(off), c = a[0];
+      let d0 = 0;
+      for (let k = 1; k < a.length; k++) {
+        const d1 = hyp(a[k], c);
+        if (o <= d1 + 1e-9) return d1 - d0 > 1e-9 ? a[k - 1].z + (Math.max(o, d0) - d0) / (d1 - d0) * (a[k].z - a[k - 1].z) : a[k].z;
+        d0 = d1;
+      }
+      return a.length === 1 && o < 1e-9 ? c.z : null;
+    };
+    return (x, y) => {
+      const q = al.stationOffset(x, y);
+      if (!q || q.outside || q.sta < secs[0].sta - 1e-6 || q.sta > secs[n - 1].sta + 1e-6) return null;
+      let lo = 0, hi = n - 1;
+      while (hi - lo > 1) {
+        const m = lo + hi >> 1;
+        if (secs[m].sta <= q.sta) lo = m;
+        else hi = m;
+      }
+      const za = across(secs[lo], q.off), zb = across(secs[hi], q.off);
+      if (za === null || zb === null) return null;
+      const L = secs[hi].sta - secs[lo].sta, f = L > 1e-9 ? Math.min(1, Math.max(0, (q.sta - secs[lo].sta) / L)) : 0;
+      return za + f * (zb - za);
+    };
+  }
+  function padZAt(pad) {
+    const P = (pad == null ? void 0 : pad.pts) || [], z0 = Number(pad == null ? void 0 : pad.z);
+    if (P.length < 3) return () => null;
+    const zs = P.map((p) => Number.isFinite(p.z) ? p.z : z0), flat = P.every((p) => !Number.isFinite(p.z));
+    return (x, y) => {
+      if (!pointInPoly(x, y, P)) {
+        for (let i = 0; i < P.length; i++) {
+          const a = P[i], b = P[(i + 1) % P.length], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+          const u4 = L ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L)) : 0;
+          if (Math.hypot(x - a.x - dx * u4, y - a.y - dy * u4) <= 1e-6) return zs[i] + u4 * (zs[(i + 1) % P.length] - zs[i]);
+        }
+        return null;
+      }
+      if (flat) return Number.isFinite(z0) ? z0 : null;
+      const n = P.length, r = P.map((p) => Math.hypot(p.x - x, p.y - y));
+      for (let i = 0; i < n; i++) if (r[i] < 1e-9) return zs[i];
+      const tanHalf = [];
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, ax = P[i].x - x, ay = P[i].y - y, bx = P[j].x - x, by = P[j].y - y, cr = ax * by - ay * bx, dt = ax * bx + ay * by;
+        if (Math.abs(cr) < 1e-12 && dt < 0) {
+          const u4 = r[i] / (r[i] + r[j]);
+          return zs[i] + u4 * (zs[j] - zs[i]);
+        }
+        tanHalf.push(Math.abs(cr) < 1e-12 ? 0 : (r[i] * r[j] - dt) / cr);
+      }
+      let W = 0, Z = 0;
+      for (let i = 0; i < n; i++) {
+        const w = (tanHalf[(i - 1 + n) % n] + tanHalf[i]) / r[i];
+        W += w;
+        Z += w * zs[i];
+      }
+      return Math.abs(W) > 1e-12 ? Z / W : z0;
+    };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/corridor.js
+  function defaultAssembly(units = "ft") {
+    return units === "m" ? { lane: 3.6, laneSlope: 0.02, shoulder: 1.2, shoulderSlope: 0.04, cut: 2, fill: 3, step: 5 } : { lane: 12, laneSlope: 0.02, shoulder: 4, shoulderSlope: 0.04, cut: 2, fill: 3, step: 10 };
+  }
+  var PART_CODES = { lane: "LANE", shoulder: "SH", gutter: "FL", strip: "STRIP", walk: "WALK" };
+  function defaultPart(type, units = "ft") {
+    const m = units === "m";
+    switch (type) {
+      case "lane":
+        return { type, w: m ? 3.6 : 12, slope: 0.02 };
+      case "shoulder":
+        return { type, w: m ? 1.2 : 4, slope: 0.04 };
+      case "gutter":
+        return { type, w: m ? 0.6 : 2, slope: 0.08 };
+      case "curb":
+        return { type, h: m ? 0.15 : 0.5, w: m ? 0.15 : 0.5, drop: 0 };
+      case "strip":
+        return { type, w: m ? 1.5 : 5, slope: -0.02 };
+      case "walk":
+        return { type, w: m ? 1.8 : 5, slope: -0.02 };
+      case "daylight":
+        return { type, cut: 2, fill: 3 };
+      default:
+        return null;
+    }
+  }
+  function presetParts(name, units = "ft") {
+    const P = (type, o = {}) => __spreadValues(__spreadValues({}, defaultPart(type, units)), o);
+    if (name === "urban") return [P("lane"), P("lane"), P("gutter"), P("curb"), P("strip"), P("walk"), P("daylight")];
+    return [P("lane"), P("shoulder"), P("daylight")];
+  }
+  function ncOf(asm) {
+    var _a;
+    const q = (asm == null ? void 0 : asm.parts) && ["L", "R"].map((k) => {
+      var _a2;
+      return (_a2 = asm.parts[k]) == null ? void 0 : _a2.find((x) => x.type === "lane");
+    }).find(Boolean);
+    return q ? q.slope : (_a = asm == null ? void 0 : asm.laneSlope) != null ? _a : defaultAssembly().laneSlope;
+  }
+  function laneRunWidth(asm) {
+    var _a, _b;
+    if (!(asm == null ? void 0 : asm.parts)) return (_a = asm == null ? void 0 : asm.lane) != null ? _a : defaultAssembly().lane;
+    const run = (L) => {
+      let w = 0;
+      for (const q of L || []) {
+        if (q.type !== "lane") break;
+        w += q.w;
+      }
+      return w;
+    };
+    return Math.max(run(asm.parts.L), run(asm.parts.R)) || ((_b = asm.lane) != null ? _b : defaultAssembly().lane);
+  }
+  var TARGET_SIDES = ["L", "R"];
+  var TARGET_WHAT = ["width", "elev"];
+  var TARGET_PARTS = ["eop", "sh"];
+  function sectionHit(p, ux, uy, line) {
+    let best = null;
+    for (let i = 1; i < ((line == null ? void 0 : line.length) || 0); i++) {
+      const a = line[i - 1], b = line[i], dx = b.x - a.x, dy = b.y - a.y, den = ux * dy - uy * dx;
+      if (Math.abs(den) < 1e-15) continue;
+      const wx = a.x - p.x, wy = a.y - p.y;
+      const t2 = (wx * dy - wy * dx) / den, u4 = (wx * uy - wy * ux) / den;
+      if (t2 <= 1e-9 || u4 < -1e-12 || u4 > 1 + 1e-12) continue;
+      if (!best || t2 < best.t) best = { t: t2, z: a.z + Math.min(1, Math.max(0, u4)) * (b.z - a.z) };
+    }
+    return best;
+  }
+  function edgeEnd(last, ux, uy, eps) {
+    return { x: last.x + ux * eps, y: last.y + uy * eps, z: last.z, kind: "flat", code: "DL" };
+  }
+  function walkSide(parts, c) {
+    var _a;
+    const { p, ux, uy, z0, cl, dsl, A, surface, step, far, eps, tg } = c;
+    const day = parts.find((q) => q.type === "daylight");
+    const body = parts.filter((q) => q.type !== "daylight");
+    let run = 0;
+    while (run < body.length && body[run].type === "lane") run++;
+    const hW = tg("width", "eop"), hE = tg("elev", "eop"), hSW = tg("width", "sh"), hSE = tg("elev", "sh");
+    let lw = -1;
+    body.forEach((q, i) => {
+      if (q.type !== "curb" && q.w > 1e-9) lw = i;
+    });
+    const det = [cl], seen = {};
+    const code = (base) => {
+      seen[base] = (seen[base] || 0) + 1;
+      return seen[base] > 1 ? base + seen[base] : base;
+    };
+    let t2 = 0, z = z0, eop = cl, prev2 = null;
+    const push = (cd2) => {
+      const q = { x: p.x + ux * t2, y: p.y + uy * t2, z, code: cd2 };
+      det.push(q);
+      return q;
+    };
+    body.forEach((q, i) => {
+      var _a2;
+      if (q.type === "curb") {
+        t2 += eps;
+        z += q.h;
+        push(code("TOC"));
+        t2 += q.w;
+        push(code("BOC"));
+        if (q.drop > 0) {
+          t2 += eps;
+          z -= q.drop;
+          push(code("BC"));
+        }
+        return;
+      }
+      let w = q.w;
+      if (hW && i === run - 1) w = Math.max(0, hW.t - t2);
+      if (hSW && i === lw) w = Math.max(0, hSW.t - t2);
+      if (!(w > 1e-9)) return;
+      let slope = q.slope;
+      if (q.type === "lane") slope = q.slope + dsl;
+      else if (q.type === "shoulder" && i === run && prev2 !== null) slope = prev2 > q.slope ? prev2 : q.slope;
+      if (q.type === "lane" && hE && i === run - 1) {
+        const total = t2 + w;
+        slope = total > 1e-9 ? (z0 - hE.z) / total : slope;
+        z = z0 - t2 * slope;
+        for (const d of det) if (d.code && /^LANE/.test(d.code)) d.z = z0 - Math.hypot(d.x - p.x, d.y - p.y) * slope;
+      }
+      t2 += w;
+      z -= w * slope;
+      const pt = push(q.type === "lane" ? i === run - 1 ? "EOP" : code("LANE") : code(PART_CODES[q.type]));
+      if ((_a2 = q.layers) == null ? void 0 : _a2.length) {
+        pt.part = q.type;
+        pt.layers = q.layers;
+      }
+      if (q.type === "lane") {
+        prev2 = slope;
+        if (i === run - 1) eop = pt;
+      }
+      if (hSE && i === lw) {
+        z = hSE.z;
+        pt.z = z;
+      }
+    });
+    const sh = det[det.length - 1];
+    let dl;
+    if ((_a = A.noEnd) == null ? void 0 : _a[c.side]) dl = edgeEnd(sh, ux, uy, eps);
+    else {
+      const r = castSlope(surface, sh, ux, uy, sh.z, (day == null ? void 0 : day.cut) || A.cut, (day == null ? void 0 : day.fill) || A.fill, { step: Math.max(0.1, step / 20), far });
+      dl = { x: r.x, y: r.y, z: r.z, kind: r.kind, code: "DL" };
+    }
+    det.push(dl);
+    return { det, eop, sh, dl };
+  }
+  function walkTemplates(sideDef, c) {
+    var _a;
+    const { p, ux, uy, z0, cl, A, surface, step, far, tplMiss, eps, sta } = c;
+    const rx0 = Math.sin(p.dir), ry0 = -Math.cos(p.dir);
+    const named = ((_a = A.named) == null ? void 0 : _a.length) ? namedAt(A.named, sta) : null;
+    const W = (o) => ({ x: p.x + ux * o, y: p.y + uy * o });
+    const ground = (o) => {
+      const q = W(o), z = surface.elevationAt(q.x, q.y, 1e-6);
+      return z === null || !Number.isFinite(z) ? null : z;
+    };
+    const cast = (b, cut, fill2) => {
+      const q = W(b.o), r = castSlope(surface, q, ux, uy, b.z, cut, fill2, { step: Math.max(0.1, step / 20), far });
+      return { o: b.o + r.d, z: r.z, kind: r.kind };
+    };
+    const det = [cl], comps = [], seen = {};
+    const code = (base2) => {
+      seen[base2] = (seen[base2] || 0) + 1;
+      return seen[base2] > 1 ? base2 + seen[base2] : base2;
+    };
+    let base = { o: 0, z: z0 }, eop = cl, dl = null, lastO = 0;
+    const uses = [...((sideDef == null ? void 0 : sideDef.uses) || []).map((u4) => ({ u: u4, end: false })), ...(sideDef == null ? void 0 : sideDef.end) ? [{ u: sideDef.end, end: true }] : []];
+    uses.forEach(({ u: u4, end }, k) => {
+      var _a2, _b;
+      if (dl) return;
+      const tpl = A.templates.get(u4.tpl);
+      if (!tpl) {
+        tplMiss.add(u4.tpl);
+        return;
+      }
+      const hit = (cd2, what) => {
+        var _a3;
+        const line = (_a3 = u4.lines) == null ? void 0 : _a3[cd2];
+        if (!line || line.length < 2) return null;
+        const h = sectionHit(p, ux, uy, line);
+        return h ? what === "width" ? { o: h.t } : Number.isFinite(h.z) ? { z: h.z } : null : null;
+      };
+      const control = u4.ctlRes && c.ctlLog ? makeControl({ resolved: u4.ctlRes, rates: (_a2 = A.pc) == null ? void 0 : _a2.rates, log: c.ctlLog, tplId: u4.tpl, sec: { sta, px: p.x, py: p.y, dir: p.dir, rx: rx0, ry: ry0, sx: c.sx, z0, side: c.side, region: c.ri, use: end ? "E" : k } }) : null;
+      const r = evalTemplate(tpl, __spreadValues({ params: named ? __spreadValues(__spreadValues({}, u4.params || {}), named) : u4.params || {}, origin: base, ground, cast, hit }, control ? { control } : {}));
+      for (const q of r.top) {
+        const o = Math.max(q.o, lastO + eps);
+        lastO = o;
+        const w = W(o);
+        det.push(__spreadValues(__spreadValues({ x: w.x, y: w.y, z: q.z, code: code(q.code) }, q.kind === "off" ? { kind: "off" } : {}), q.ctl ? { ctl: q.ctl } : {}));
+      }
+      for (const cp of r.comps) comps.push(__spreadValues({ key: (end ? "E" : "P" + k) + ":" + u4.tpl + ":" + cp.k, use: k, end, tpl: u4.tpl, name: cp.name, material: cp.material, kind: cp.kind, poly: cp.poly, area: cp.area }, cp.wall ? { wall: true, h: cp.h } : {}));
+      if (r.end) {
+        dl = det[det.length - 1];
+        const lk = (_b = r.top[r.top.length - 1]) == null ? void 0 : _b.kind;
+        dl.code = "DL";
+        dl.kind = lk === "off" ? "off" : dl.z > base.z + 1e-9 ? "cut" : dl.z < base.z - 1e-9 ? "fill" : "flat";
+        return;
+      }
+      base = { o: r.attach.o, z: r.attach.z };
+      if (!end) eop = det[det.length - 1];
+    });
+    if (!dl) {
+      const sh0 = det[det.length - 1];
+      if (sideDef == null ? void 0 : sideDef.noEnd) dl = edgeEnd(sh0, ux, uy, eps);
+      else {
+        const r = castSlope(surface, sh0, ux, uy, sh0.z, A.cut, A.fill, { step: Math.max(0.1, step / 20), far });
+        dl = { x: r.x, y: r.y, z: r.z, kind: r.kind, code: "DL" };
+      }
+      det.push(dl);
+    }
+    const sh = det.length >= 2 ? det[det.length - 2] : cl;
+    return { det, eop, sh, dl, comps };
+  }
+  function componentQuantities(sections) {
+    var _a, _b, _c;
+    const out = /* @__PURE__ */ new Map();
+    for (let i = 1; i < sections.length; i++) {
+      const a = sections[i - 1], b = sections[i], L = b.sta - a.sta;
+      if (!(L > 0)) continue;
+      for (const side of ["L", "R"]) {
+        const A = ((_a = a.comps) == null ? void 0 : _a[side]) || [], B2 = ((_b = b.compsBefore) == null ? void 0 : _b[side]) || ((_c = b.comps) == null ? void 0 : _c[side]) || [];
+        const keys = /* @__PURE__ */ new Set([...A.map((c) => c.key), ...B2.map((c) => c.key)]);
+        for (const key of keys) {
+          const ca3 = A.find((c) => c.key === key), cb = B2.find((c) => c.key === key), cc2 = ca3 || cb;
+          const id = side + "|" + a.region + "|" + key;
+          let r = out.get(id);
+          if (!r) {
+            r = __spreadValues({ side, region: a.region, key, tpl: cc2.tpl, name: cc2.name, material: cc2.material, kind: cc2.kind, from: a.sta, to: b.sta, length: 0, volume: 0 }, cc2.wall ? { wall: true, maxH: 0 } : {});
+            out.set(id, r);
+          }
+          r.volume += (((ca3 == null ? void 0 : ca3.area) || 0) + ((cb == null ? void 0 : cb.area) || 0)) / 2 * L;
+          r.to = b.sta;
+          r.length = r.to - r.from;
+          if (r.wall) r.maxH = Math.max(r.maxH, (ca3 == null ? void 0 : ca3.h) || 0, (cb == null ? void 0 : cb.h) || 0);
+        }
+      }
+    }
+    return [...out.values()];
+  }
+  function corridorPatch(surface, alignment, profile, asm, { targets = [], units = "ft", ties = [], openings = [], widen = [] } = {}) {
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _q, _r;
+    const problems = [];
+    const empty = (msg) => ({ problems: [msg], region: null, points: [], breaklines: [], info: { sections: [], lines: {} } });
+    if (!(alignment == null ? void 0 : alignment.ok)) return empty(t("corr.err.al"));
+    if (!(profile == null ? void 0 : profile.ok)) return empty(t("corr.err.prof"));
+    const A = __spreadValues(__spreadValues({}, defaultAssembly()), asm);
+    if (!(A.cut > 0 && A.fill > 0)) return empty(t("corr.err.slopes"));
+    const tplOn = !((_a = A.rail) == null ? void 0 : _a.on) && Array.isArray(A.regions) && A.regions.length > 0 && A.templates instanceof Map;
+    let from = Math.max(alignment.start, profile.start), to = Math.min(alignment.end, profile.end);
+    if (Number.isFinite(A.from)) from = Math.max(from, A.from);
+    if (Number.isFinite(A.to)) to = Math.min(to, A.to);
+    if (tplOn) from = Math.max(from, A.regions[0].from);
+    if (!(to - from > 1e-6)) return empty(t("corr.err.overlap"));
+    const st = /* @__PURE__ */ new Set([from, to]);
+    const step = A.step > 0 ? A.step : 10;
+    const gridStep = A.stationStep > 0 ? A.stationStep : step;
+    for (let s = Math.ceil(from / gridStep) * gridStep; s < to; s += gridStep) st.add(Number(s.toFixed(6)));
+    for (const k of alignment.keyStations()) if (k.sta > from && k.sta < to) st.add(k.sta);
+    for (const c of profile.curves) for (const s of [c.bvc, c.evc]) if (s > from && s < to) st.add(s);
+    if (Array.isArray(A.extraStations)) {
+      const tol = units === "m" ? 3e-3 : 0.01;
+      for (const s of A.extraStations) {
+        if (!Number.isFinite(s) || !(s > from + tol) || !(s < to - tol)) continue;
+        for (const x of [...st]) if (x !== from && x !== to && Math.abs(x - s) < tol) st.delete(x);
+        st.add(Number(s.toFixed(6)));
+      }
+    }
+    if (tplOn) {
+      for (const n of A.named || []) for (const r of n.rows) for (const q of [r.sta0, r.sta1]) if (q > from && q < to) st.add(q);
+    }
+    if (tplOn && A.pc) {
+      for (const s of rateStations(A.pc)) if (s > from && s < to) st.add(Number(s.toFixed(6)));
+    }
+    if (tplOn) {
+      for (const r of A.regions) for (const sd of [r.L, r.R]) for (const u4 of [...sd.uses || [], sd.end]) for (const cs of Object.values((u4 == null ? void 0 : u4.ctlRes) || {})) for (const s of ((_c = (_b = cs.src) == null ? void 0 : _b.stations) == null ? void 0 : _c.call(_b)) || []) if (s > from && s < to) st.add(Number(s.toFixed(6)));
+    }
+    if (tplOn) {
+      for (const r of A.regions) if (r.from > from && r.from < to) {
+        st.add(r.from);
+        const e = Math.min((A.step > 0 ? A.step : 10) * 0.01, units === "m" ? 0.1 : 0.3);
+        if (r.from - e > from) st.add(Number((r.from - e).toFixed(6)));
+      }
+    }
+    const railOn = !!((_d = A.rail) == null ? void 0 : _d.on);
+    const rp = railOn ? cantPlan(alignment, A.rail, { speed: A.rail.speed, minSpeed: A.rail.minSpeed, units, id: A.rail.id, name: A.rail.name }) : null;
+    if (rp) {
+      for (const s of rp.stations) if (s > from && s < to) st.add(Number(s.toFixed(6)));
+    }
+    const custom = !railOn && !tplOn && !!(A.parts && (((_e = A.parts.L) == null ? void 0 : _e.length) || ((_f = A.parts.R) == null ? void 0 : _f.length)));
+    const nc = custom ? ncOf(A) : A.laneSlope;
+    const sp = !railOn && !tplOn && ((_g = A.super) == null ? void 0 : _g.on) ? superPlan(alignment, { super: A.super, nc, lane: custom ? laneRunWidth(A) : A.lane }) : null;
+    if (sp) {
+      for (const s of keyStations(sp)) if (s > from && s < to) st.add(Number(s.toFixed(6)));
+      problems.push(...sp.problems);
+    }
+    const opens = railOn ? [] : (openings || []).filter((o) => ((o == null ? void 0 : o.side) === "L" || (o == null ? void 0 : o.side) === "R") && o.to > o.from && o.to > from && o.from < to);
+    const addSta = (s) => {
+      for (const x of st) if (Math.abs(x - s) < 1e-3) return x;
+      const v2 = Number(s.toFixed(6));
+      if (v2 > from && v2 < to) st.add(v2);
+      return v2;
+    };
+    for (const o of opens) {
+      const e = Math.min(step * 0.01, units === "m" ? 0.1 : 0.3);
+      for (const [s, d] of [[o.from, -e], [o.to, e]]) if (s > from && s < to) {
+        addSta(s);
+        if (s + d > from && s + d < to) addSta(s + d);
+      }
+    }
+    const wid = railOn ? [] : (widen || []).filter((w) => ((w == null ? void 0 : w.side) === "L" || (w == null ? void 0 : w.side) === "R") && Array.isArray(w.knots) && w.knots.length >= 2);
+    for (const w of wid) for (const [s] of w.knots) if (s > from && s < to) addSta(s);
+    const tieList = railOn ? [] : (ties || []).filter((g) => g && typeof g.inside === "function" && typeof g.zAt === "function").map((g) => __spreadProps(__spreadValues({}, g), { edges: [] }));
+    if (tieList.length) {
+      const fine = Math.max(step / 8, (to - from) / 4e3), n = Math.max(2, Math.ceil((to - from) / fine));
+      const cl = [];
+      for (let k = 0; k <= n; k++) {
+        const s = from + (to - from) * k / n, p = alignment.pointAt(s);
+        cl.push({ s, x: p.x, y: p.y });
+      }
+      for (const g of tieList) {
+        let was = g.inside(cl[0].x, cl[0].y);
+        for (let k = 1; k <= n; k++) {
+          const now = g.inside(cl[k].x, cl[k].y);
+          if (now !== was) {
+            let a = cl[k - 1].s, b = cl[k].s;
+            for (let it = 0; it < 40 && b - a > 1e-5; it++) {
+              const m = (a + b) / 2, p = alignment.pointAt(m);
+              if (g.inside(p.x, p.y) === was) a = m;
+              else b = m;
+            }
+            g.edges.push(addSta(was ? a : b));
+          }
+          was = now;
+        }
+        let extra = 0;
+        for (const line2 of g.lines || []) for (let i = 0; i + 1 < line2.length && extra < 64; i++) for (let k = 1; k <= n; k++) {
+          const a = cl[k - 1], b = cl[k], c = line2[i], d = line2[i + 1], dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y, den = dx * ey - dy * ex;
+          if (Math.abs(den) < 1e-15) continue;
+          const u4 = ((c.x - a.x) * ey - (c.y - a.y) * ex) / den, v2 = ((c.x - a.x) * dy - (c.y - a.y) * dx) / den;
+          if (u4 < 0 || u4 >= 1 || v2 < 0 || v2 > 1) continue;
+          addSta(a.s + u4 * (b.s - a.s));
+          extra++;
+        }
+        if (((_h = g.lines) == null ? void 0 : _h.length) && !tplOn) {
+          const nw = nominalWidths(A, units);
+          let more = 0;
+          for (const side of ["L", "R"]) for (const off2 of [nw[side].pave, nw[side].body]) {
+            const sg = side === "L" ? -1 : 1, os = cl.map((q) => {
+              const p = alignment.pointAt(q.s);
+              return { s: q.s, x: p.x + Math.sin(p.dir) * sg * off2, y: p.y - Math.cos(p.dir) * sg * off2 };
+            });
+            for (const line2 of g.lines) for (let i = 0; i + 1 < line2.length && more < 256; i++) for (let k = 1; k <= n; k++) {
+              const a = os[k - 1], b = os[k], c = line2[i], d = line2[i + 1], dx = b.x - a.x, dy = b.y - a.y, ex = d.x - c.x, ey = d.y - c.y, den = dx * ey - dy * ex;
+              if (Math.abs(den) < 1e-15) continue;
+              const u4 = ((c.x - a.x) * ey - (c.y - a.y) * ex) / den, v2 = ((c.x - a.x) * dy - (c.y - a.y) * dx) / den;
+              if (u4 < 0 || u4 >= 1 || v2 < 0 || v2 > 1) continue;
+              addSta(a.s + u4 * (b.s - a.s));
+              more++;
+            }
+          }
+        }
+      }
+    }
+    const stations = [...st].sort((a, b) => a - b).filter((s, i, a) => !i || s - a[i - 1] > 1e-6);
+    const sb = surface.bounds, far = 2 * Math.hypot(sb.maxX - sb.minX, sb.maxY - sb.minY);
+    const sections = [];
+    const tgs = (targets || []).filter((g) => TARGET_SIDES.includes(g.side) && TARGET_WHAT.includes(g.what) && TARGET_PARTS.includes(g.part)).map((g) => __spreadProps(__spreadValues({}, g), { found: 0, of: 0 }));
+    for (const g of tgs) g.missing = !g.line || g.line.length < 2;
+    const tgOf = (side, what, part) => tgs.find((g) => {
+      var _a2;
+      return g.side === side && g.what === what && g.part === part && ((_a2 = g.line) == null ? void 0 : _a2.length) >= 2;
+    }) || null;
+    const hitOf = (g, p, ux, uy) => {
+      if (!g) return null;
+      g.of++;
+      let h = sectionHit(p, ux, uy, g.line);
+      if (h && g.what === "elev" && !Number.isFinite(h.z)) {
+        h = null;
+        g.noz = (g.noz || 0) + 1;
+      }
+      if (h) g.found++;
+      return h;
+    };
+    let off = 0;
+    const tplMiss = /* @__PURE__ */ new Set();
+    const ctlLog = tplOn ? newLog() : null;
+    for (const sta of stations) {
+      const p = alignment.pointAt(sta), z0 = profile.elevationAt(sta);
+      if (z0 === null) continue;
+      const rx = Math.sin(p.dir), ry = -Math.cos(p.dir);
+      const sec = { sta };
+      const sl = sp ? slopesAt(sp, sta, nc) : { L: nc, R: nc };
+      if (sp) sec.slopes = sl;
+      const tk = rp ? (() => {
+        const h = cantAt(rp, sta);
+        return { E: h.E, hL: h.L, hR: h.R, shape: trackShape(A.rail, { hL: h.L, hR: h.R }, units), p: { x: p.x, y: p.y }, r: { x: rx, y: ry }, z0 };
+      })() : null;
+      if (tk) sec.track = tk;
+      for (const [side, sx] of [["L", -1], ["R", 1]]) {
+        const ux = rx * sx, uy = ry * sx;
+        const cl = { x: p.x, y: p.y, z: z0 };
+        if (tk) {
+          const det = tk.shape.top[side].map((q) => ({ x: p.x + rx * q.o, y: p.y + ry * q.o, z: z0 + q.z, code: q.code }));
+          const sh2 = det[det.length - 1];
+          const r2 = castSlope(surface, sh2, ux, uy, sh2.z, A.cut, A.fill, { step: Math.max(0.1, step / 20), far });
+          if (r2.kind === "off") off++;
+          const dl = { x: r2.x, y: r2.y, z: r2.z, kind: r2.kind, code: "DL" };
+          det.push(dl);
+          sec[side] = [det[0], det.find((q) => q.code === "BSH"), sh2, dl];
+          (sec.det || (sec.det = {}))[side] = det;
+          continue;
+        }
+        if (tplOn) {
+          cl.code = "CL";
+          const ri = Math.max(0, regionAt(A.regions, sta));
+          const side0 = { side, p, ux, uy, z0, cl, A, surface, step, far, tplMiss, sta, eps: units === "m" ? 3e-3 : 0.01, sx, ri, ctlLog };
+          const r2 = walkTemplates(A.regions[ri][side], side0);
+          if (r2.dl.kind === "off") off++;
+          sec[side] = [cl, r2.eop, r2.sh, r2.dl];
+          (sec.det || (sec.det = {}))[side] = r2.det;
+          (sec.comps || (sec.comps = {}))[side] = r2.comps;
+          sec.region = ri;
+          if (ri > 0 && Math.abs(A.regions[ri].from - sta) < 1e-6) (sec.compsBefore || (sec.compsBefore = {}))[side] = walkTemplates(A.regions[ri - 1][side], __spreadProps(__spreadValues({}, side0), { ctlLog: null })).comps;
+          continue;
+        }
+        if (custom) {
+          cl.code = "CL";
+          const r2 = walkSide(((_i = A.parts[side]) == null ? void 0 : _i.length) ? A.parts[side] : presetParts("rural", units), { side, p, ux, uy, z0, cl, dsl: sl[side] - nc, A, surface, step, far, eps: units === "m" ? 3e-3 : 0.01, tg: (what, part) => hitOf(tgOf(side, what, part), p, ux, uy) });
+          if (r2.dl.kind === "off") off++;
+          sec[side] = [cl, r2.eop, r2.sh, r2.dl];
+          (sec.det || (sec.det = {}))[side] = r2.det;
+          continue;
+        }
+        const hW = hitOf(tgOf(side, "width", "eop"), p, ux, uy), hE = hitOf(tgOf(side, "elev", "eop"), p, ux, uy);
+        const laneW = hW ? hW.t : A.lane;
+        const eopZ = hE ? hE.z : z0 - laneW * sl[side];
+        const ls = laneW > 1e-9 ? (z0 - eopZ) / laneW : sl[side];
+        const ss = ls > A.shoulderSlope ? ls : A.shoulderSlope;
+        const eop = { x: p.x + ux * laneW, y: p.y + uy * laneW, z: eopZ };
+        const hSW = hitOf(tgOf(side, "width", "sh"), p, ux, uy), hSE = hitOf(tgOf(side, "elev", "sh"), p, ux, uy);
+        const shW = hSW ? Math.max(0, hSW.t - laneW) : A.shoulder;
+        const sh = { x: eop.x + ux * shW, y: eop.y + uy * shW, z: hSE ? hSE.z : eop.z - shW * ss };
+        const r = ((_j = A.noEnd) == null ? void 0 : _j[side]) ? edgeEnd(sh, ux, uy, units === "m" ? 3e-3 : 0.01) : castSlope(surface, sh, ux, uy, sh.z, A.cut, A.fill, { step: Math.max(0.1, step / 20), far });
+        if (r.kind === "off") off++;
+        sec[side] = [cl, eop, sh, { x: r.x, y: r.y, z: r.z, kind: r.kind }];
+      }
+      sections.push(sec);
+    }
+    const sidePts = (s, side) => s.det ? s.det[side] : s[side];
+    const recast = (s, side) => {
+      var _a2, _b2, _c2, _d2;
+      const pts = sidePts(s, side), sh = pts[pts.length - 2], dl = pts[pts.length - 1], p = alignment.pointAt(s.sta), sx = side === "L" ? -1 : 1;
+      const day = custom ? (A.parts[side] || []).find((q) => q.type === "daylight") : null;
+      const noEnd = !!(((_a2 = A.noEnd) == null ? void 0 : _a2[side]) || tplOn && ((_d2 = (_c2 = A.regions[(_b2 = s.region) != null ? _b2 : 0]) == null ? void 0 : _c2[side]) == null ? void 0 : _d2.noEnd));
+      if (noEnd) {
+        const e = units === "m" ? 3e-3 : 0.01;
+        dl.x = sh.x + Math.sin(p.dir) * sx * e;
+        dl.y = sh.y - Math.cos(p.dir) * sx * e;
+        dl.z = sh.z;
+        dl.kind = "flat";
+        return;
+      }
+      const r = castSlope(surface, sh, Math.sin(p.dir) * sx, -Math.cos(p.dir) * sx, sh.z, (day == null ? void 0 : day.cut) || A.cut, (day == null ? void 0 : day.fill) || A.fill, { step: Math.max(0.1, step / 20), far });
+      dl.x = r.x;
+      dl.y = r.y;
+      dl.z = r.z;
+      dl.kind = r.kind;
+    };
+    for (const s of sections) for (const w of wid) {
+      let e = 0;
+      {
+        const K = w.knots;
+        if (s.sta >= K[0][0] && s.sta <= K[K.length - 1][0]) for (let i = 1; i < K.length; i++) {
+          const [s0, w0] = K[i - 1], [s1, w1] = K[i];
+          if (s.sta <= s1) {
+            e = s1 - s0 < 1e-9 ? Math.max(w0, w1) : w0 + (s.sta - s0) / (s1 - s0) * (w1 - w0);
+            break;
+          }
+        }
+      }
+      if (!(e > 1e-9)) continue;
+      const pts = sidePts(s, w.side), eop = s[w.side][1], ie = pts.indexOf(eop), cl0 = pts[0];
+      if (ie < 1 || ie >= pts.length - 1) continue;
+      const d0 = Math.hypot(eop.x - cl0.x, eop.y - cl0.y), sl = d0 > 1e-9 ? (cl0.z - eop.z) / d0 : 0, p = alignment.pointAt(s.sta), sx = w.side === "L" ? -1 : 1;
+      const ux = Math.sin(p.dir) * sx, uy = -Math.cos(p.dir) * sx;
+      for (let k = ie; k < pts.length - 1; k++) {
+        pts[k].x += ux * e;
+        pts[k].y += uy * e;
+        pts[k].z -= e * sl;
+      }
+      (s.widen || (s.widen = {}))[w.side] = (s.widen[w.side] || 0) + e;
+      recast(s, w.side);
+    }
+    for (const s of sections) for (const o of opens) {
+      if (s.sta < o.from - 1e-6 || s.sta > o.to + 1e-6) continue;
+      const pts = sidePts(s, o.side), cl = pts[0], eop = s[o.side][1], ie = pts.indexOf(eop);
+      if (ie < 0 || ie >= pts.length - 2) continue;
+      const d0 = Math.hypot(eop.x - cl.x, eop.y - cl.y), sl = d0 > 1e-9 ? (cl.z - eop.z) / d0 : 0;
+      for (let k = ie + 1; k < pts.length - 1; k++) {
+        pts[k].z = eop.z - Math.hypot(pts[k].x - eop.x, pts[k].y - eop.y) * sl;
+        pts[k].open = true;
+      }
+      (s.open || (s.open = {}))[o.side] = true;
+      recast(s, o.side);
+    }
+    const tieInfo = [];
+    if (tieList.length && sections.length >= 2) {
+      const N = sections.length, ease2 = (u4) => u4 <= 0 ? 0 : u4 >= 1 ? 1 : u4 * u4 * (3 - 2 * u4);
+      const zOf = (g, q) => {
+        const z = g.zAt(q.x, q.y);
+        return z === null || z === void 0 || !Number.isFinite(z) ? null : z;
+      };
+      const taken = new Uint8Array(N);
+      for (const g of tieList) {
+        const inZone = sections.map((s) => {
+          const c = sidePts(s, "L")[0];
+          return g.inside(c.x, c.y) || g.edges.some((e) => Math.abs(e - s.sta) < 1e-5);
+        });
+        if (!inZone.some(Boolean)) {
+          if (g.end === "start") inZone[0] = true;
+          else if (g.end === "end") inZone[N - 1] = true;
+          else continue;
+        }
+        for (let i0 = 0; i0 < N; i0++) {
+          if (!inZone[i0]) continue;
+          let i1 = i0;
+          while (i1 + 1 < N && inZone[i1 + 1]) i1++;
+          const snap = (i) => {
+            const m = {};
+            for (const side of ["L", "R"]) sidePts(sections[i], side).slice(0, -1).forEach((q, k) => {
+              const z = zOf(g, q);
+              if (z !== null) m[side + (k ? q.code || k : "CL")] = z - q.z;
+            });
+            return m;
+          };
+          const dA = snap(i0), dB = snap(i1), clA = (_l = (_k = dA.LCL) != null ? _k : dA.RCL) != null ? _l : 0, clB = (_n = (_m = dB.LCL) != null ? _m : dB.RCL) != null ? _n : 0;
+          const cap = 0.45 * (to - from), base = units === "m" ? 10 : 30;
+          const lenOf = (d) => Math.min(cap, A.tieLen > 0 ? A.tieLen : Math.max(base, 20 * Math.abs(d)));
+          const LA = lenOf(clA), LB = lenOf(clB), sA = sections[i0].sta, sB = sections[i1].sta;
+          for (let i = i0; i <= i1; i++) {
+            const s = sections[i];
+            for (const side of ["L", "R"]) {
+              const pts = sidePts(s, side), c = zOf(g, pts[0]), dc = c !== null ? c - pts[0].z : i - i0 <= i1 - i ? clA : clB;
+              for (let k = 0; k < pts.length - 1; k++) {
+                const z = zOf(g, pts[k]);
+                pts[k].z = z !== null ? z : pts[k].z + dc;
+              }
+              recast(s, side);
+            }
+            s.tie = { kind: g.kind, id: g.id };
+            taken[i] = 1;
+          }
+          const blend = (i, w, d, dcl) => {
+            var _a2;
+            const s = sections[i];
+            if (taken[i] || !(w > 0)) return;
+            for (const side of ["L", "R"]) {
+              const pts = sidePts(s, side);
+              for (let k = 0; k < pts.length - 1; k++) pts[k].z += w * ((_a2 = d[side + (k ? pts[k].code || k : "CL")]) != null ? _a2 : dcl);
+              for (let k = 0; k < pts.length - 1; k++) if (g.inside(pts[k].x, pts[k].y)) {
+                const z = zOf(g, pts[k]);
+                if (z !== null) pts[k].z = z;
+              }
+              recast(s, side);
+            }
+            s.blend = Math.max(s.blend || 0, w);
+          };
+          for (let i = i0 - 1; i >= 0 && sA - sections[i].sta < LA; i--) blend(i, ease2(1 - (sA - sections[i].sta) / LA), dA, clA);
+          for (let i = i1 + 1; i < N && sections[i].sta - sB < LB; i++) blend(i, ease2(1 - (sections[i].sta - sB) / LB), dB, clB);
+          tieInfo.push(__spreadProps(__spreadValues({ kind: g.kind, id: g.id, name: g.name || "" }, g.end ? { end: g.end } : {}), { from: sA, to: sB, dz: i0 > 0 ? clA : clB, len: i0 > 0 ? LA : LB }));
+          i0 = i1;
+        }
+      }
+    }
+    if (sections.length < 2) return empty(t("corr.err.two"));
+    if (off) problems.push(t("corr.off", { n: off }));
+    if (tplMiss.size) problems.push(t("tpl.err.missing", { n: tplMiss.size }));
+    const tgInfo = tgs.map((_o) => {
+      var _p = _o, { line: line2 } = _p, g = __objRest(_p, ["line"]);
+      return g;
+    });
+    const line = (side, k) => sections.map((s) => s[side][k]);
+    const lines = { CL: line("L", 0), EOP_L: line("L", 1), SH_L: line("L", 2), DL_L: line("L", 3), EOP_R: line("R", 1), SH_R: line("R", 2), DL_R: line("R", 3) };
+    if (tplOn) {
+      for (const side of ["L", "R"]) {
+        const codes = new Set(sections.flatMap((s) => {
+          var _a2;
+          return (((_a2 = s.det) == null ? void 0 : _a2[side]) || []).map((q) => q.code);
+        }).filter((cd2) => cd2 && cd2 !== "DL" && cd2 !== "CL"));
+        for (const cd2 of codes) {
+          let run = [], n = 0;
+          const flush = () => {
+            if (run.length >= 2) {
+              n++;
+              const key = cd2 + "_" + side + (n > 1 ? "." + n : "");
+              if (!lines[key]) lines[key] = run;
+            }
+            run = [];
+          };
+          for (const s of sections) {
+            const q = s.det[side].find((x) => x.code === cd2);
+            if (q) run.push(q);
+            else flush();
+          }
+          flush();
+        }
+      }
+    }
+    if (custom || railOn) {
+      for (const side of ["L", "R"]) {
+        const codes = (((_q = sections[0].det) == null ? void 0 : _q[side]) || []).map((q) => q.code).filter((cd2) => cd2 && cd2 !== "DL" && cd2 !== "EOP");
+        for (const cd2 of new Set(codes)) {
+          const key = cd2 + "_" + side;
+          if (!lines[key]) lines[key] = sections.map((s) => s.det[side].find((q) => q.code === cd2)).filter(Boolean);
+        }
+      }
+    }
+    const detOf = (s, side) => s.det ? s.det[side] : s[side];
+    const region = [...lines.DL_L, ...lines.DL_R.slice().reverse()].map((q) => ({ x: q.x, y: q.y, z: q.z }));
+    let crossing = false;
+    for (let i = 0; i + 1 < sections.length && !crossing; i++) for (const side of ["L", "R"]) {
+      const a = sections[i][side], b = sections[i + 1][side];
+      if (cross(a[0], a[3], b[0], b[3])) {
+        crossing = true;
+        break;
+      }
+    }
+    if (crossing || !problems.length && selfCrosses(region)) problems.push(t("corr.cross"));
+    const points = [];
+    for (const s of sections) for (const side of ["L", "R"]) for (const q of detOf(s, side).slice(side === "L" ? 0 : 1)) points.push({ x: q.x, y: q.y, z: q.z });
+    const breaklines = Object.entries(lines).map(([name, pts]) => ({ name, pts: pts.map((q) => ({ x: q.x, y: q.y, z: q.z })) }));
+    for (const s of sections) breaklines.push({ name: "section", pts: [...detOf(s, "L").slice().reverse(), ...detOf(s, "R").slice(1)].map((q) => ({ x: q.x, y: q.y, z: q.z })) });
+    const courses2 = [];
+    if (custom) for (const side of ["L", "R"]) {
+      const det0 = ((_r = sections[0].det) == null ? void 0 : _r[side]) || [];
+      det0.forEach((q, k) => {
+        var _a2;
+        if (!q.layers || k === 0) return;
+        const inner = det0[k - 1].code, edges = [];
+        for (const sc of sections) {
+          const D3 = ((_a2 = sc.det) == null ? void 0 : _a2[side]) || [], o = D3.find((x) => x.code === q.code), i = D3.find((x) => x.code === inner);
+          if (o && i) edges.push({ sta: sc.sta, i: { x: i.x, y: i.y, z: i.z }, o: { x: o.x, y: o.y, z: o.z } });
+        }
+        if (edges.length >= 2) courses2.push({ side, code: q.code, part: q.part, layers: q.layers, edges });
+      });
+    }
+    const rail = rp ? { plan: rp, rail: A.rail, units, quantities: trackQuantities(sections, A.rail, units), at: (sta) => {
+      const z0 = profile.elevationAt(sta);
+      if (z0 === null) return null;
+      const h = cantAt(rp, sta);
+      return { z0, E: h.E, shape: trackShape(A.rail, { hL: h.L, hR: h.R }, units) };
+    } } : null;
+    const components = tplOn ? componentQuantities(sections) : null;
+    const controls = ctlLog && ctlLog.size ? logRows(ctlLog) : null;
+    return { problems, region, points, breaklines, info: __spreadValues(__spreadValues(__spreadValues(__spreadValues(__spreadValues({ sections, lines, from, to, assembly: A, super: sp, targets: tgInfo, courses: courses2 }, tieInfo.length ? { ties: tieInfo } : {}), wid.length ? { widen: wid.map((w) => ({ side: w.side, jid: w.jid, approach: w.approach, turn: w.turn, w: Math.max(...w.knots.map((k) => k[1])), from: w.knots[0][0], to: w.knots[w.knots.length - 1][0] })) } : {}), rail ? { rail } : {}), components ? { components } : {}), controls ? { controls } : {}) };
+  }
+  function cross(a, b, c, d) {
+    const o = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    const d1 = o(a, b, c), d2 = o(a, b, d), d3 = o(c, d, a), d4 = o(c, d, b);
+    return (d1 > 1e-12 && d2 < -1e-12 || d1 < -1e-12 && d2 > 1e-12) && (d3 > 1e-12 && d4 < -1e-12 || d3 < -1e-12 && d4 > 1e-12);
+  }
+  function courseQuantities(info) {
+    const out = [];
+    for (const c of (info == null ? void 0 : info.courses) || []) {
+      let area2 = 0;
+      for (let k = 1; k < c.edges.length; k++) {
+        const a = c.edges[k - 1], b = c.edges[k], w = (e) => Math.hypot(e.o.x - e.i.x, e.o.y - e.i.y);
+        area2 += (w(a) + w(b)) / 2 * (b.sta - a.sta);
+      }
+      c.layers.forEach((L, k) => out.push({ side: c.side, code: c.code, part: c.part, k, name: L.name, material: L.material, course: L.course, t: L.t, area: area2, volume: area2 * L.t, length: c.edges[c.edges.length - 1].sta - c.edges[0].sta }));
+    }
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/intersection.js
+  var TAU2 = Math.PI * 2;
+  var len = (a) => Math.hypot(a.x, a.y);
+  var unit2 = (a) => {
+    const l = len(a) || 1;
+    return { x: a.x / l, y: a.y / l };
+  };
+  var dot = (a, b) => a.x * b.x + a.y * b.y;
+  function cornerFillet({ corner, dirA, dirB, radius, step = 0.05 }) {
+    const a = unit2(dirA), b = unit2(dirB), cosPsi = dot(a, b), psi = Math.acos(Math.max(-1, Math.min(1, cosPsi)));
+    if (!(radius > 0) || psi < 1e-3 || psi > Math.PI - 1e-3) return null;
+    const T = radius / Math.tan(psi / 2), bis = unit2({ x: a.x + b.x, y: a.y + b.y }), cd2 = radius / Math.sin(psi / 2);
+    const T1 = { x: corner.x + a.x * T, y: corner.y + a.y * T }, T2 = { x: corner.x + b.x * T, y: corner.y + b.y * T }, centre = { x: corner.x + bis.x * cd2, y: corner.y + bis.y * cd2 };
+    const a1 = Math.atan2(T1.y - centre.y, T1.x - centre.x), a2 = Math.atan2(T2.y - centre.y, T2.x - centre.x);
+    let d = a2 - a1;
+    while (d > Math.PI) d -= TAU2;
+    while (d < -Math.PI) d += TAU2;
+    const n = Math.max(2, Math.ceil(Math.abs(d) / step)), arc = [];
+    for (let i = 0; i <= n; i++) {
+      const t2 = a1 + d * i / n;
+      arc.push({ x: centre.x + radius * Math.cos(t2), y: centre.y + radius * Math.sin(t2) });
+    }
+    return { T1, T2, centre, arc, tangent: T, angle: Math.abs(d), length: radius * Math.abs(d), radius };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/junction-corner.js
+  var TAU3 = Math.PI * 2;
+  var ease = (u4) => u4 <= 0 ? 0 : u4 >= 1 ? 1 : u4 * u4 * (3 - 2 * u4);
+  var hyp2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  var dot2 = (a, b) => a.x * b.x + a.y * b.y;
+  var crs = (a, b) => a.x * b.y - a.y * b.x;
+  var fin8 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var cornerArea = (interior, r) => r * r * (1 / Math.tan(interior / 2) - (Math.PI - interior) / 2);
+  var bearingOf = (from, to) => {
+    let a = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
+    if (a < 0) a += 360;
+    return a;
+  };
+  function junctionCorners(j, major, minor, { radius = 9, radii = null, extra = null } = {}) {
+    var _a, _b;
+    const problems = [];
+    if (!j || !((_a = major == null ? void 0 : major.al) == null ? void 0 : _a.ok) || !((_b = minor == null ? void 0 : minor.al) == null ? void 0 : _b.ok)) return { corners: [], problems };
+    if (j.angle < MIN_ANGLE - 1e-9) {
+      problems.push({ code: "angle", angle: j.angle });
+      return { corners: [], problems };
+    }
+    const X = tangentCross(major, j.staMajor, minor, j.staMinor);
+    if (!X) return { corners: [], problems };
+    const pM = major.al.pointAt(X.staA), pN = minor.al.pointAt(X.staB);
+    if (!pM || !pN) return { corners: [], problems };
+    const dM = { x: Math.cos(pM.dir), y: Math.sin(pM.dir) }, dN = { x: Math.cos(pN.dir), y: Math.sin(pN.dir) };
+    const legs = [];
+    if (j.end !== "start") legs.push({ k: "b", m: { x: -dN.x, y: -dN.y }, avail: X.staB - minor.from });
+    if (j.end !== "end") legs.push({ k: "f", m: { x: dN.x, y: dN.y }, avail: minor.to - X.staB });
+    const majors = [{ k: "f", M: dM, avail: major.to - X.staA }, { k: "b", M: { x: -dM.x, y: -dM.y }, avail: X.staA - major.from }];
+    const nM = { x: -dM.y, y: dM.x }, corners = [];
+    for (const lg of legs) for (const mj of majors) {
+      const m = lg.m, M = mj.M, nm = { x: -m.y, y: m.x }, sn = crs(m, M);
+      if (Math.abs(sn) < 1e-6 || !(lg.avail > 1e-6) || !(mj.avail > 1e-6)) continue;
+      const sgnN = dot2(nm, M) >= 0 ? 1 : -1, alongFwd = dot2(m, dN) > 0;
+      const sideMinor = sgnN > 0 === alongFwd ? "L" : "R";
+      const sgnM = dot2(nM, m) >= 0 ? 1 : -1, sideMajor = sgnM > 0 ? "L" : "R";
+      const offN = minor.w[sideMinor].pave + (extra ? extra(minor.key, sideMinor, lg.k) || 0 : 0), offM = major.w[sideMajor].pave + (extra ? extra(major.key, sideMajor, mj.k) || 0 : 0);
+      const a = { x: nm.x * sgnN * offN, y: nm.y * sgnN * offN }, b = { x: nM.x * sgnM * offM, y: nM.y * sgnM * offM }, dx = b.x - a.x, dy = b.y - a.y, den = -crs(m, M);
+      const tau = (dx * -M.y - dy * -M.x) / den, sigma = (m.x * dy - m.y * dx) / den;
+      const C = { x: X.x + a.x + m.x * tau, y: X.y + a.y + m.y * tau };
+      const psi = Math.acos(Math.max(-1, Math.min(1, dot2(m, M))));
+      const key = lg.k + mj.k, requested = radii && fin8(radii[key]) ? radii[key] : radius;
+      const kind = psi < Math.PI / 2 - 1e-6 ? "acute" : psi > Math.PI / 2 + 1e-6 ? "obtuse" : "right";
+      const base = { key, minorLeg: lg.k, majorLeg: mj.k, sideMinor, sideMajor, C, interior: psi, turn: Math.PI - psi, kind, requested };
+      if (!(requested > 0)) {
+        corners.push(__spreadProps(__spreadValues({}, base), { radius: 0, clamped: false, T1: C, T2: C, centre: C, arc: [], tangent: 0, area: 0, length: 0, bearing: bearingOf(X, C) }));
+        continue;
+      }
+      let r = requested, clamped = false;
+      const T0 = r / Math.tan(psi / 2), Tmax = Math.min(0.95 * lg.avail - tau, 0.95 * mj.avail - sigma);
+      if (T0 > Tmax) {
+        if (!(Tmax > 1e-3)) {
+          problems.push({ code: "radius.none", corner: key });
+          corners.push(__spreadProps(__spreadValues({}, base), { radius: 0, clamped: true, T1: C, T2: C, centre: C, arc: [], tangent: 0, area: 0, length: 0, bearing: bearingOf(X, C) }));
+          continue;
+        }
+        r = Tmax * Math.tan(psi / 2);
+        clamped = true;
+        problems.push({ code: "radius.long", corner: key, requested, radius: r });
+      }
+      const f = cornerFillet({ corner: C, dirA: m, dirB: M, radius: r, step: 0.06 });
+      if (!f) {
+        corners.push(__spreadProps(__spreadValues({}, base), { radius: 0, clamped, T1: C, T2: C, centre: C, arc: [], tangent: 0, area: 0, length: 0, bearing: bearingOf(X, C) }));
+        continue;
+      }
+      corners.push(__spreadProps(__spreadValues({}, base), { radius: r, clamped, T1: f.T1, T2: f.T2, centre: f.centre, arc: f.arc, tangent: f.tangent, area: cornerArea(psi, r), length: f.length, bearing: bearingOf(C, f.centre) }));
+    }
+    return { corners, problems };
+  }
+  function laneZ(info, al) {
+    const secs = (info == null ? void 0 : info.sections) || [], n = secs.length;
+    if (n < 2 || !(al == null ? void 0 : al.ok)) return () => null;
+    const plane = (s, side) => {
+      const a = s.det ? s.det[side] : s[side], cl = a[0], eop = s[side][1], d = hyp2(cl, eop);
+      return { z: cl.z, k: d > 1e-9 ? (cl.z - eop.z) / d : 0 };
+    };
+    return (x, y) => {
+      const q = al.stationOffset(x, y);
+      if (!q || q.outside || q.sta < secs[0].sta - 1e-6 || q.sta > secs[n - 1].sta + 1e-6) return null;
+      const side = q.off >= 0 ? "R" : "L", o = Math.abs(q.off);
+      let lo = 0, hi = n - 1;
+      while (hi - lo > 1) {
+        const m = lo + hi >> 1;
+        if (secs[m].sta <= q.sta) lo = m;
+        else hi = m;
+      }
+      const a = plane(secs[lo], side), b = plane(secs[hi], side), L = secs[hi].sta - secs[lo].sta, f = L > 1e-9 ? Math.min(1, Math.max(0, (q.sta - secs[lo].sta) / L)) : 0;
+      const za = a.z - o * a.k, zb = b.z - o * b.k;
+      return za + f * (zb - za);
+    };
+  }
+  function cornerPiece(corner, zMinor, zMajor, { spacing, inset = 0.03 } = {}) {
+    var _a, _b, _c, _d, _e, _f;
+    const { C, T1, T2, arc } = corner;
+    if (!(corner.radius > 0) || arc.length < 3) return null;
+    const sp = spacing > 0 ? spacing : Math.max(corner.radius / 6, 0.25);
+    const zn = (p) => {
+      const z = zMinor(p.x, p.y);
+      return z === null || z === void 0 || !Number.isFinite(z) ? null : z;
+    };
+    const zm = (p) => {
+      const z = zMajor(p.x, p.y);
+      return z === null || z === void 0 || !Number.isFinite(z) ? null : z;
+    };
+    const zC = (_a = zm(C)) != null ? _a : zn(C), z1 = (_b = zn(T1)) != null ? _b : zC, z2 = (_c = zm(T2)) != null ? _c : zC;
+    if (zC === null || z1 === null || z2 === null) return null;
+    const zCn = (_d = zn(C)) != null ? _d : zC, dz = zC - zCn;
+    const lerp = (p, q, u4) => ({ x: p.x + (q.x - p.x) * u4, y: p.y + (q.y - p.y) * u4 });
+    const n1 = Math.max(2, Math.ceil(hyp2(C, T1) / sp)), e1 = [];
+    for (let i = 0; i <= n1; i++) {
+      const u4 = i / n1, p = lerp(C, T1, u4);
+      e1.push(__spreadProps(__spreadValues({}, p), { z: i === 0 ? zC : i === n1 ? z1 : ((_e = zn(p)) != null ? _e : z1) + (1 - u4) * dz }));
+    }
+    const n2 = Math.max(2, Math.ceil(hyp2(T2, C) / sp)), e2 = [];
+    for (let i = 0; i <= n2; i++) {
+      const u4 = i / n2, p = lerp(T2, C, u4);
+      e2.push(__spreadProps(__spreadValues({}, p), { z: i === 0 ? z2 : i === n2 ? zC : (_f = zm(p)) != null ? _f : zC }));
+    }
+    let len2 = 0;
+    const cum = [0];
+    for (let i = 1; i < arc.length; i++) {
+      len2 += hyp2(arc[i], arc[i - 1]);
+      cum.push(len2);
+    }
+    const arcZ = arc.map((p, i) => ({ x: p.x, y: p.y, z: z1 + (z2 - z1) * ease(len2 > 0 ? cum[i] / len2 : 0) }));
+    arcZ[0] = __spreadProps(__spreadValues({}, arcZ[0]), { x: T1.x, y: T1.y, z: z1 });
+    arcZ[arcZ.length - 1] = __spreadProps(__spreadValues({}, arcZ[arcZ.length - 1]), { x: T2.x, y: T2.y, z: z2 });
+    const unit3 = (a, b) => {
+      const l = hyp2(a, b) || 1;
+      return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+    };
+    const nu1 = unit3(T1, corner.centre), nu2 = unit3(T2, corner.centre), kC = inset / (1 + dot2(nu1, nu2));
+    const mv1 = (p, i, n) => i === 0 ? __spreadProps(__spreadValues({}, p), { x: p.x + (nu1.x + nu2.x) * kC, y: p.y + (nu1.y + nu2.y) * kC }) : __spreadProps(__spreadValues({}, p), { x: p.x + n.x * inset, y: p.y + n.y * inset });
+    const E1 = e1.map((p, i) => mv1(p, i, nu1)), E2 = e2.map((p, i) => i === e2.length - 1 ? mv1(p, 0, nu2) : __spreadProps(__spreadValues({}, p), { x: p.x + nu2.x * inset, y: p.y + nu2.y * inset }));
+    arcZ[0] = __spreadProps(__spreadValues({}, arcZ[0]), { x: E1[E1.length - 1].x, y: E1[E1.length - 1].y });
+    arcZ[arcZ.length - 1] = __spreadProps(__spreadValues({}, arcZ[arcZ.length - 1]), { x: E2[0].x, y: E2[0].y });
+    const poly = [...E1, ...arcZ.slice(1, -1), ...E2.slice(0, -1)].map((p) => ({ x: p.x, y: p.y, z: p.z }));
+    const region = poly.map((p) => ({ x: p.x, y: p.y }));
+    const mv = padZAt({ pts: poly });
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, zlo = Infinity, zhi = -Infinity;
+    for (const p of poly) {
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+      zlo = Math.min(zlo, p.z);
+      zhi = Math.max(zhi, p.z);
+    }
+    const points = [], clear = sp * 0.35, nearEdge = (p) => {
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length], ex = b.x - a.x, ey = b.y - a.y, L = ex * ex + ey * ey, u4 = L ? Math.max(0, Math.min(1, ((p.x - a.x) * ex + (p.y - a.y) * ey) / L)) : 0;
+        if (Math.hypot(p.x - a.x - ex * u4, p.y - a.y - ey * u4) < clear) return true;
+      }
+      return false;
+    };
+    for (let x = Math.ceil(x0 / sp) * sp; x <= x1; x += sp) for (let y = Math.ceil(y0 / sp) * sp; y <= y1; y += sp) {
+      const p = { x, y };
+      if (!pointInPoly(x, y, region) || nearEdge(p)) continue;
+      const z = mv(x, y);
+      if (z === null || !Number.isFinite(z)) continue;
+      points.push({ x, y, z: Math.min(zhi, Math.max(zlo, z)) });
+    }
+    const breaklines = [
+      { name: "return", pts: arcZ },
+      { name: "return-edge", pts: E1.slice().reverse() },
+      // T1 → C
+      { name: "return-edge", pts: E2.slice().reverse() }
+      // C → T2
+    ];
+    const fan = [];
+    for (let i = 0; i + 1 < arcZ.length; i++) fan.push([{ x: E1[0].x, y: E1[0].y, z: zC }, arcZ[i], arcZ[i + 1]]);
+    return { region, points, breaklines, poly, fan };
+  }
+  function turnWidenings(corridor, junctions, key, { units = "ft", from = -Infinity, to = Infinity } = {}) {
+    const out = [];
+    for (const q of (corridor == null ? void 0 : corridor.turns) || []) {
+      const jn = (junctions || []).find((x) => x.id === q.j && (x.major === key || x.minor === key));
+      if (!(jn == null ? void 0 : jn.mouth)) continue;
+      const role = jn.major === key ? "major" : "minor", mouth = jn.mouth[role], problems = [];
+      const sE = mouth == null ? void 0 : mouth[q.approach];
+      if (sE === null || sE === void 0 || !Number.isFinite(sE)) continue;
+      const other = q.approach === "before" ? mouth.after : mouth.before;
+      const dirn = q.approach === "before" ? -1 : 1, w = q.w, taper = q.taper, storage = q.storage;
+      const side = q.approach === "before" === (q.turn === "left") ? "L" : "R";
+      const sFull = sE + dirn * storage, sS = sFull + dirn * taper, far = other !== null && other !== void 0 && Number.isFinite(other) ? other : sE - dirn * 3 * w;
+      const knots = q.approach === "before" ? [...taper > 0 ? [[sS, 0]] : [[sS - 1e-4, 0]], [sFull, w], [sE, w], [far, 0]] : [[far, 0], [sE, w], [sFull, w], ...taper > 0 ? [[sS, 0]] : [[sS + 1e-4, 0]]];
+      const ks = knots.slice().sort((a, b) => a[0] - b[0]);
+      if (Math.min(sS, sE) < from - 1e-6 || Math.max(sS, sE) > to + 1e-6) problems.push({ code: "turn.short", need: Math.abs(sS - sE) });
+      out.push({ jid: q.j, side, approach: q.approach, turn: q.turn, w, taper, storage, knots: ks, from: Math.min(sS, far), to: Math.max(sS, far), mouth: sE, problems });
+    }
+    return out;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/surface-volume.js
+  var fin9 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var MAX_PIECES = 4e5;
+  var Sum = class {
+    constructor() {
+      this.s = 0;
+      this.c = 0;
+    }
+    add(x) {
+      const t2 = this.s + x;
+      this.c += Math.abs(this.s) >= Math.abs(x) ? this.s - t2 + x : x - t2 + this.s;
+      this.s = t2;
+    }
+    get v() {
+      return this.s + this.c;
+    }
+  };
+  function meshOf(s) {
+    const { X, Y, Z, tris, ox, oy } = s;
+    const n = X.length, x = new Float64Array(n), y = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      x[i] = X[i] + ox;
+      y[i] = Y[i] + oy;
+    }
+    return { n, X: x, Y: y, Z, tris, nT: tris.length / 3, bounds: s.bounds || boundsOf(x, y, tris) };
+  }
+  function boundsOf(x, y, tris) {
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    for (let i = 0; i < tris.length; i++) {
+      const k = tris[i];
+      if (x[k] < a) a = x[k];
+      if (x[k] > c) c = x[k];
+      if (y[k] < b) b = y[k];
+      if (y[k] > d) d = y[k];
+    }
+    return { minX: a, minY: b, maxX: c, maxY: d };
+  }
+  function planeOf(m, t2, cx, cy) {
+    const a = m.tris[3 * t2], b = m.tris[3 * t2 + 1], c = m.tris[3 * t2 + 2];
+    const x0 = m.X[a] - cx, y0 = m.Y[a] - cy, x1 = m.X[b] - cx, y1 = m.Y[b] - cy, x2 = m.X[c] - cx, y2 = m.Y[c] - cy;
+    const det = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+    if (!(Math.abs(det) > 1e-12)) return null;
+    const dz1 = m.Z[b] - m.Z[a], dz2 = m.Z[c] - m.Z[a];
+    const gx = (dz1 * (y2 - y0) - dz2 * (y1 - y0)) / det, gy = (dz2 * (x1 - x0) - dz1 * (x2 - x0)) / det;
+    const ccw2 = det > 0;
+    return { z0: m.Z[a] - gx * x0 - gy * y0, gx, gy, tri: ccw2 ? [x0, y0, x1, y1, x2, y2] : [x0, y0, x2, y2, x1, y1], det };
+  }
+  function clipTri(poly, tri) {
+    let cur = poly;
+    for (let e = 0; e < 3 && cur.length >= 6; e++) {
+      const ax = tri[2 * e], ay = tri[2 * e + 1], bx = tri[2 * ((e + 1) % 3)], by = tri[2 * ((e + 1) % 3) + 1];
+      const ex = bx - ax, ey = by - ay, out = [], n = cur.length / 2;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, px = cur[2 * i], py = cur[2 * i + 1], qx = cur[2 * j], qy = cur[2 * j + 1];
+        const fp = ex * (py - ay) - ey * (px - ax), fq = ex * (qy - ay) - ey * (qx - ax);
+        if (fp >= 0) out.push(px, py);
+        if (fp > 0 && fq < 0 || fp < 0 && fq > 0) {
+          const u4 = fp / (fp - fq);
+          out.push(px + (qx - px) * u4, py + (qy - py) * u4);
+        }
+      }
+      cur = out;
+    }
+    return cur.length >= 6 ? cur : null;
+  }
+  var polyArea4 = (p) => {
+    let s = 0;
+    const n = p.length / 2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      s += p[2 * i] * p[2 * j + 1] - p[2 * j] * p[2 * i + 1];
+    }
+    return s / 2;
+  };
+  function splitZero(xy2, d) {
+    const n = d.length, res = {};
+    for (const sign of [1, -1]) {
+      const px = [], pd = [], cross2 = [];
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, fp = sign * d[i], fq = sign * d[j];
+        if (fp >= 0) {
+          px.push(xy2[2 * i], xy2[2 * i + 1]);
+          pd.push(d[i]);
+        }
+        if (fp > 0 && fq < 0 || fp < 0 && fq > 0) {
+          const u4 = fp / (fp - fq), x = xy2[2 * i] + (xy2[2 * j] - xy2[2 * i]) * u4, y = xy2[2 * i + 1] + (xy2[2 * j + 1] - xy2[2 * i + 1]) * u4;
+          px.push(x, y);
+          pd.push(0);
+          cross2.push(x, y);
+        }
+      }
+      res[sign > 0 ? "pos" : "neg"] = pd.length >= 3 ? { xy: px, d: pd } : null;
+      if (sign > 0 && cross2.length === 4) res.seg = cross2;
+    }
+    return res;
+  }
+  function prismOf(poly) {
+    const n = poly.d.length;
+    let v2 = 0, a = 0;
+    for (let k = 1; k < n - 1; k++) {
+      const ax = poly.xy[2 * k] - poly.xy[0], ay = poly.xy[2 * k + 1] - poly.xy[1], bx = poly.xy[2 * k + 2] - poly.xy[0], by = poly.xy[2 * k + 3] - poly.xy[1];
+      const ar = Math.abs(ax * by - ay * bx) / 2;
+      a += ar;
+      v2 += ar * (poly.d[0] + poly.d[k] + poly.d[k + 1]) / 3;
+    }
+    return { v: v2, a };
+  }
+  function triangulateOutline(pts, scale2 = 1) {
+    const n = pts.length;
+    if (n < 3) return null;
+    let idx = pts.map((_, i) => i);
+    const area2 = (() => {
+      let s = 0;
+      for (let i = 0; i < n; i++) {
+        const p = pts[i], q = pts[(i + 1) % n];
+        s += p.x * q.y - q.x * p.y;
+      }
+      return s / 2;
+    })();
+    if (!(Math.abs(area2) > 1e-12 * scale2 * scale2)) return null;
+    if (area2 < 0) idx.reverse();
+    const P = (i) => pts[i];
+    const cross2 = (a, b, c) => (P(b).x - P(a).x) * (P(c).y - P(a).y) - (P(b).y - P(a).y) * (P(c).x - P(a).x);
+    const inside = (a, b, c, p) => cross2(a, b, p) >= 0 && cross2(b, c, p) >= 0 && cross2(c, a, p) >= 0;
+    const out = [];
+    let guard = 0;
+    while (idx.length > 3 && guard++ < n * n + 10) {
+      let cut = false;
+      for (let k = 0; k < idx.length; k++) {
+        const a = idx[(k + idx.length - 1) % idx.length], b = idx[k], c = idx[(k + 1) % idx.length];
+        if (!(cross2(a, b, c) > 1e-14 * scale2 * scale2)) continue;
+        let ear = true;
+        for (const q of idx) {
+          if (q === a || q === b || q === c) continue;
+          const pq = P(q);
+          if (pq.x === P(a).x && pq.y === P(a).y || pq.x === P(b).x && pq.y === P(b).y || pq.x === P(c).x && pq.y === P(c).y) continue;
+          if (inside(a, b, c, q)) {
+            ear = false;
+            break;
+          }
+        }
+        if (!ear) continue;
+        out.push([P(a).x, P(a).y, P(b).x, P(b).y, P(c).x, P(c).y]);
+        idx.splice(k, 1);
+        cut = true;
+        break;
+      }
+      if (!cut) {
+        const z = idx.findIndex((b, k) => Math.abs(cross2(idx[(k + idx.length - 1) % idx.length], b, idx[(k + 1) % idx.length])) <= 1e-14 * scale2 * scale2);
+        if (z < 0) return null;
+        idx.splice(z, 1);
+      }
+    }
+    if (idx.length === 3 && cross2(idx[0], idx[1], idx[2]) > 0) out.push([P(idx[0]).x, P(idx[0]).y, P(idx[1]).x, P(idx[1]).y, P(idx[2]).x, P(idx[2]).y]);
+    return out.length ? out : null;
+  }
+  var insidePoly = (x, y, poly) => {
+    let o = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const p = poly[i], q = poly[j];
+      if (p.y > y !== q.y > y && x < (q.x - p.x) * (y - p.y) / (q.y - p.y) + p.x) o = !o;
+    }
+    return o;
+  };
+  var insideAny = (x, y, polys) => {
+    for (let k = 0; k < polys.length; k++) if (insidePoly(x, y, polys[k])) return true;
+    return false;
+  };
+  function prismMethod(A, B2, region, keep, visit = null) {
+    const ba = A.bounds, bb2 = B2.bounds;
+    let b = { minX: Math.max(ba.minX, bb2.minX), minY: Math.max(ba.minY, bb2.minY), maxX: Math.min(ba.maxX, bb2.maxX), maxY: Math.min(ba.maxY, bb2.maxY) };
+    if (region == null ? void 0 : region.length) {
+      const r = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+      for (const poly of region) for (const p of poly) {
+        r.minX = Math.min(r.minX, p.x);
+        r.minY = Math.min(r.minY, p.y);
+        r.maxX = Math.max(r.maxX, p.x);
+        r.maxY = Math.max(r.maxY, p.y);
+      }
+      b = { minX: Math.max(b.minX, r.minX), minY: Math.max(b.minY, r.minY), maxX: Math.min(b.maxX, r.maxX), maxY: Math.min(b.maxY, r.maxY) };
+    }
+    const W = b.maxX - b.minX, H = b.maxY - b.minY;
+    if (!(W > 0 && H > 0)) return { ok: false, why: "empty" };
+    const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2, scale2 = Math.max(W, H);
+    let rtris = null;
+    if (region == null ? void 0 : region.length) {
+      rtris = [];
+      for (const poly of region) {
+        const tr = triangulateOutline(poly.map((p) => ({ x: p.x - cx, y: p.y - cy })), scale2);
+        if (!tr) return { ok: false, why: "outline" };
+        rtris.push(...tr);
+      }
+      for (const t2 of rtris) {
+        t2.bx0 = Math.min(t2[0], t2[2], t2[4]);
+        t2.bx1 = Math.max(t2[0], t2[2], t2[4]);
+        t2.by0 = Math.min(t2[1], t2[3], t2[5]);
+        t2.by1 = Math.max(t2[1], t2[3], t2[5]);
+      }
+    }
+    const cell = Math.max(scale2 / 2e3, Math.sqrt(W * H / Math.max(1, B2.nT)) * 1.5);
+    const gx = Math.max(1, Math.min(2e3, Math.ceil(W / cell))), gy = Math.max(1, Math.min(2e3, Math.ceil(H / cell)));
+    const gcw = W / gx, gch = H / gy;
+    const grid = new Array(gx * gy);
+    const planesB = new Array(B2.nT), boxB = new Float64Array(B2.nT * 4);
+    const cellRange = (x0, x1, y0, y1) => [Math.max(0, Math.floor((x0 - b.minX) / gcw)), Math.min(gx - 1, Math.floor((x1 - b.minX) / gcw)), Math.max(0, Math.floor((y0 - b.minY) / gch)), Math.min(gy - 1, Math.floor((y1 - b.minY) / gch))];
+    for (let t2 = 0; t2 < B2.nT; t2++) {
+      const i = B2.tris[3 * t2], j = B2.tris[3 * t2 + 1], k = B2.tris[3 * t2 + 2];
+      const x0 = Math.min(B2.X[i], B2.X[j], B2.X[k]), x1 = Math.max(B2.X[i], B2.X[j], B2.X[k]), y0 = Math.min(B2.Y[i], B2.Y[j], B2.Y[k]), y1 = Math.max(B2.Y[i], B2.Y[j], B2.Y[k]);
+      boxB[4 * t2] = x0;
+      boxB[4 * t2 + 1] = x1;
+      boxB[4 * t2 + 2] = y0;
+      boxB[4 * t2 + 3] = y1;
+      if (x1 < b.minX || x0 > b.maxX || y1 < b.minY || y0 > b.maxY) continue;
+      const [c0, c1, r0, r1] = cellRange(x0, x1, y0, y1);
+      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) (grid[r * gx + c] || (grid[r * gx + c] = [])).push(t2);
+    }
+    const stamp = new Int32Array(B2.nT).fill(-1);
+    const cut = new Sum(), fill2 = new Sum(), cutA = new Sum(), fillA = new Sum();
+    let maxCut = 0, maxFill = 0, count = 0, truncated = false;
+    const pieces = [], zero = [];
+    const tiny = 1e-12 * scale2 * scale2;
+    const take = (poly, planeA, planeB, ta, tb) => {
+      const m = poly.length / 2, d = new Array(m);
+      for (let i = 0; i < m; i++) {
+        const x = poly[2 * i], y = poly[2 * i + 1];
+        d[i] = planeB.z0 + planeB.gx * x + planeB.gy * y - (planeA.z0 + planeA.gx * x + planeA.gy * y);
+      }
+      const sp = splitZero(poly, d);
+      if (sp.seg) zero.push([sp.seg[0] + cx, sp.seg[1] + cy, sp.seg[2] + cx, sp.seg[3] + cy]);
+      for (const [part, sign] of [[sp.pos, 1], [sp.neg, -1]]) {
+        if (!part) continue;
+        const pr = prismOf(part);
+        if (!(pr.a > tiny)) continue;
+        count++;
+        if (visit) visit(part.xy, part.d, planeA, planeB, cx, cy, ta, tb, pr.a);
+        let top = 0;
+        for (const v2 of part.d) top = Math.max(top, Math.abs(v2));
+        if (sign > 0) {
+          fill2.add(pr.v);
+          fillA.add(pr.a);
+          if (top > maxFill) maxFill = top;
+        } else {
+          cut.add(-pr.v);
+          cutA.add(pr.a);
+          if (top > maxCut) maxCut = top;
+        }
+        if (keep) {
+          if (pieces.length < MAX_PIECES) {
+            const xy2 = new Array(part.xy.length);
+            for (let i = 0; i < xy2.length; i += 2) {
+              xy2[i] = part.xy[i] + cx;
+              xy2[i + 1] = part.xy[i + 1] + cy;
+            }
+            pieces.push({ xy: xy2, d: part.d });
+          } else truncated = true;
+        }
+      }
+    };
+    for (let ta = 0; ta < A.nT; ta++) {
+      const i = A.tris[3 * ta], j = A.tris[3 * ta + 1], k = A.tris[3 * ta + 2];
+      const x0 = Math.min(A.X[i], A.X[j], A.X[k]), x1 = Math.max(A.X[i], A.X[j], A.X[k]), y0 = Math.min(A.Y[i], A.Y[j], A.Y[k]), y1 = Math.max(A.Y[i], A.Y[j], A.Y[k]);
+      if (x1 < b.minX || x0 > b.maxX || y1 < b.minY || y0 > b.maxY) continue;
+      const pa = planeOf(A, ta, cx, cy);
+      if (!pa) continue;
+      const [c0, c1, r0, r1] = cellRange(x0, x1, y0, y1);
+      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+        const list2 = grid[r * gx + c];
+        if (!list2) continue;
+        for (const tb of list2) {
+          if (stamp[tb] === ta) continue;
+          stamp[tb] = ta;
+          if (boxB[4 * tb + 1] < x0 || boxB[4 * tb] > x1 || boxB[4 * tb + 3] < y0 || boxB[4 * tb + 2] > y1) continue;
+          let pb = planesB[tb];
+          if (pb === void 0) pb = planesB[tb] = planeOf(B2, tb, cx, cy);
+          if (!pb) continue;
+          let poly = clipTri(pa.tri, pb.tri);
+          if (!poly || !(Math.abs(polyArea4(poly)) > tiny)) continue;
+          if (rtris) {
+            let px0 = Infinity, px1 = -Infinity, py0 = Infinity, py1 = -Infinity;
+            for (let q = 0; q < poly.length; q += 2) {
+              px0 = Math.min(px0, poly[q]);
+              px1 = Math.max(px1, poly[q]);
+              py0 = Math.min(py0, poly[q + 1]);
+              py1 = Math.max(py1, poly[q + 1]);
+            }
+            for (const rt of rtris) {
+              if (rt.bx1 < px0 || rt.bx0 > px1 || rt.by1 < py0 || rt.by0 > py1) continue;
+              const sub = clipTri(poly, rt);
+              if (sub && Math.abs(polyArea4(sub)) > tiny) take(sub, pa, pb, ta, tb);
+            }
+          } else take(poly, pa, pb, ta, tb);
+        }
+      }
+    }
+    return { ok: true, method: "prism", cut: cut.v, fill: fill2.v, cutArea: cutA.v, fillArea: fillA.v, maxCut, maxFill, count, pieces, zero, truncated };
+  }
+  function niceCell(v2) {
+    if (!(v2 > 0)) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(v2))), m = v2 / p;
+    return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p;
+  }
+  function gridMethod(base, comp, region, cellIn, keep) {
+    const ba = base.bounds, bb2 = comp.bounds;
+    let b = { minX: Math.max(ba.minX, bb2.minX), minY: Math.max(ba.minY, bb2.minY), maxX: Math.min(ba.maxX, bb2.maxX), maxY: Math.min(ba.maxY, bb2.maxY) };
+    if (region == null ? void 0 : region.length) {
+      const r = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+      for (const poly of region) for (const p of poly) {
+        r.minX = Math.min(r.minX, p.x);
+        r.minY = Math.min(r.minY, p.y);
+        r.maxX = Math.max(r.maxX, p.x);
+        r.maxY = Math.max(r.maxY, p.y);
+      }
+      b = { minX: Math.max(b.minX, r.minX), minY: Math.max(b.minY, r.minY), maxX: Math.min(b.maxX, r.maxX), maxY: Math.min(b.maxY, r.maxY) };
+    }
+    const W = b.maxX - b.minX, H = b.maxY - b.minY;
+    if (!(W > 0 && H > 0)) return { ok: false, why: "empty" };
+    let c = cellIn > 0 ? cellIn : niceCell(Math.sqrt(W * H / 25e4)), raised = false;
+    while (W / c * (H / c) > 4e6) {
+      c *= 2;
+      raised = true;
+    }
+    const i0 = Math.floor(b.minX / c), i1 = Math.ceil(b.maxX / c), j0 = Math.floor(b.minY / c), j1 = Math.ceil(b.maxY / c);
+    const cut = new Sum(), fill2 = new Sum();
+    let cells = 0, nc = 0, nf = 0, maxCut = 0, maxFill = 0, truncated = false;
+    const pieces = [], A = c * c;
+    for (let j = j0; j < j1; j++) {
+      const y = (j + 0.5) * c;
+      for (let i = i0; i < i1; i++) {
+        const x = (i + 0.5) * c;
+        if ((region == null ? void 0 : region.length) && !insideAny(x, y, region)) continue;
+        const z0 = base.elevationAt(x, y), z1 = comp.elevationAt(x, y);
+        if (z0 === null || z1 === null) continue;
+        cells++;
+        const dz = z1 - z0;
+        if (dz > 0) {
+          fill2.add(dz * A);
+          nf++;
+          if (dz > maxFill) maxFill = dz;
+        } else if (dz < 0) {
+          cut.add(-dz * A);
+          nc++;
+          if (-dz > maxCut) maxCut = -dz;
+        }
+        if (keep) {
+          if (pieces.length < MAX_PIECES) pieces.push({ xy: [x - c / 2, y - c / 2, x + c / 2, y - c / 2, x + c / 2, y + c / 2, x - c / 2, y + c / 2], d: [dz, dz, dz, dz] });
+          else truncated = true;
+        }
+      }
+    }
+    return { ok: true, method: "grid", cut: cut.v, fill: fill2.v, cutArea: nc * A, fillArea: nf * A, maxCut, maxFill, cell: c, cells, raised, pieces, zero: [], truncated };
+  }
+  function compareSurfaces(base, comp, { method = "prism", cell = 0, region = null, shrink = 0, swell = 0, keep = true } = {}) {
+    if (!base || !comp) return { ok: false, why: "nosurface" };
+    const rg = region && region.length ? region.filter((p) => p && p.length >= 3) : null;
+    const t0 = Date.now();
+    const r = method === "grid" ? gridMethod(base, comp, rg, fin9(cell) ? cell : 0, keep) : prismMethod(meshOf(base), meshOf(comp), rg, keep);
+    if (!r.ok) return r;
+    const s = Math.min(99, Math.max(0, fin9(shrink) ? shrink : 0)), w = Math.min(500, Math.max(0, fin9(swell) ? swell : 0));
+    r.net = r.fill - r.cut;
+    r.area = r.cutArea + r.fillArea;
+    r.shrink = s;
+    r.swell = w;
+    r.usable = r.cut * (1 - s / 100);
+    r.netAfterShrink = r.usable - r.fill;
+    r.loose = r.cut * (1 + w / 100);
+    r.ms = Date.now() - t0;
+    return r;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/earthwork.js
+  function cellsInside(ground, polygon, { cell } = {}) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of polygon) {
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+    }
+    if (!(x1 > x0 && y1 > y0)) return [];
+    const c = cell > 0 ? cell : Math.sqrt((x1 - x0) * (y1 - y0) / 2e4);
+    const inside = (x, y) => pointInPolygon(x, y, polygon);
+    const out = [];
+    for (let y = y0 + c / 2; y < y1; y += c) for (let x = x0 + c / 2; x < x1; x += c) {
+      if (!inside(x, y)) continue;
+      const z = ground.elevationAt(x, y);
+      if (z !== null && z !== void 0 && Number.isFinite(z)) out.push({ x, y, zg: z });
+    }
+    out.cell = c;
+    return out;
+  }
+  function volumes(cells, designOf, z0, { area: area2 = 1, factor = 1 } = {}) {
+    let cut = 0, fill2 = 0;
+    for (const p of cells) {
+      const dz = designOf(p.x, p.y, z0) - p.zg;
+      if (dz > 0) fill2 += dz;
+      else cut -= dz;
+    }
+    cut *= area2;
+    fill2 *= area2;
+    return { cut, fill: fill2, usable: cut * factor, net: cut * factor - fill2 };
+  }
+  function balanceLevel(cells, designOf, { area: area2 = 1, factor = 1, lo = null, hi = null } = {}) {
+    if (!cells.length) return { z0: 0, cut: 0, fill: 0, net: 0, ok: false };
+    let a = lo, b = hi;
+    if (a === null || b === null) {
+      let mn = Infinity, mx = -Infinity;
+      for (const p of cells) {
+        const d = designOf(p.x, p.y, 0);
+        mn = Math.min(mn, p.zg - d);
+        mx = Math.max(mx, p.zg - d);
+      }
+      a = mn - 1;
+      b = mx + 1;
+    }
+    for (let k = 0; k < 80; k++) {
+      const m = (a + b) / 2;
+      if (volumes(cells, designOf, m, { area: area2, factor }).net > 0) a = m;
+      else b = m;
+    }
+    const z0 = (a + b) / 2, v2 = volumes(cells, designOf, z0, { area: area2, factor });
+    return { z0, cut: v2.cut, fill: v2.fill, net: v2.net, ok: true };
+  }
+  var planeOf2 = ({ cx = 0, cy = 0, gx = 0, gy = 0 } = {}) => (x, y, z0) => z0 + gx * (x - cx) + gy * (y - cy);
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/sections.js
+  var MAX_SECTIONS = 2e3;
+  function SAMPLE_DEFAULTS(units = "ft") {
+    return units === "m" ? { step: 20, left: 30, right: 30 } : { step: 50, left: 100, right: 100 };
+  }
+  function sampleStations(al, { step, extra = [], from, to } = {}) {
+    var _a;
+    if (!(al == null ? void 0 : al.ok)) return [];
+    const lo = Math.max(al.start, Number.isFinite(from) ? from : al.start), hi = Math.min(al.end, Number.isFinite(to) ? to : al.end);
+    if (!(hi >= lo)) return [];
+    const st = /* @__PURE__ */ new Set([lo, hi]);
+    if (step > 0) for (let k = Math.ceil(lo / step - 1e-9); k * step < hi - 1e-9 && st.size < MAX_SECTIONS; k++) st.add(Number((k * step).toFixed(6)));
+    for (const k of ((_a = al.keyStations) == null ? void 0 : _a.call(al)) || []) if (k.sta > lo && k.sta < hi) st.add(k.sta);
+    for (const s of extra) if (s >= lo && s <= hi) st.add(s);
+    const out = [...st].sort((a, b) => a - b).filter((s, i, a) => !i || s - a[i - 1] > 1e-6);
+    return out.slice(0, MAX_SECTIONS);
+  }
+  function sampleLine(al, sta, left, right) {
+    const p = al.pointAt(sta);
+    const rx = Math.sin(p.dir), ry = -Math.cos(p.dir);
+    return { sta, c: { x: p.x, y: p.y }, a: { x: p.x - rx * left, y: p.y - ry * left }, b: { x: p.x + rx * right, y: p.y + ry * right }, dir: p.dir, left, right };
+  }
+  function surfaceSection(surface, a, b, offA, offB) {
+    if (!surface) return [];
+    const { X, Y, tris, ox, oy } = surface;
+    const ax = a.x - ox, ay = a.y - oy, bx = b.x - ox, by = b.y - oy, dx = bx - ax, dy = by - ay;
+    const L = Math.hypot(dx, dy);
+    if (!(L > 0)) return [];
+    const ts = [0, 1];
+    const g = surface.grid();
+    const clampI2 = (v2, n) => Math.max(0, Math.min(n - 1, Math.floor(v2)));
+    const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
+    if (!(x1 < g.b.minX || x0 > g.b.maxX || y1 < g.b.minY || y0 > g.b.maxY)) {
+      const i0 = clampI2((x0 - g.b.minX) / g.cw, g.nx), i1 = clampI2((x1 - g.b.minX) / g.cw, g.nx), j0 = clampI2((y0 - g.b.minY) / g.ch, g.ny), j1 = clampI2((y1 - g.b.minY) / g.ch, g.ny);
+      const seen = /* @__PURE__ */ new Set();
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const cx0 = g.b.minX + i * g.cw, cy0 = g.b.minY + j * g.ch;
+        if (!segHitsBox(ax, ay, bx, by, cx0, cy0, cx0 + g.cw, cy0 + g.ch)) continue;
+        const k = j * g.nx + i;
+        for (let s = g.start[k]; s < g.start[k + 1]; s++) {
+          const tri = g.items[s];
+          if (seen.has(tri)) continue;
+          seen.add(tri);
+          for (let e = 0; e < 3; e++) {
+            const p = tris[3 * tri + e], q = tris[3 * tri + (e + 1) % 3];
+            const tt = segCross(ax, ay, dx, dy, X[p], Y[p], X[q] - X[p], Y[q] - Y[p]);
+            if (tt !== null) ts.push(tt);
+          }
+        }
+      }
+    }
+    ts.sort((u4, v2) => u4 - v2);
+    const runs = [];
+    let run = null, last = -1;
+    for (const tt of ts) {
+      if (tt - last < 1e-12) continue;
+      last = tt;
+      const z = surface.elevationAt(a.x + (b.x - a.x) * tt, a.y + (b.y - a.y) * tt, 1e-7);
+      const o = offA + (offB - offA) * tt;
+      if (z === null) {
+        run = null;
+        continue;
+      }
+      if (!run) runs.push(run = []);
+      run.push({ o, z });
+    }
+    return runs.filter((r) => r.length >= 2);
+  }
+  function segCross(px, py, rx, ry, qx, qy, sx, sy) {
+    const den = rx * sy - ry * sx;
+    if (Math.abs(den) < 1e-15) return null;
+    const t0 = ((qx - px) * sy - (qy - py) * sx) / den, u4 = ((qx - px) * ry - (qy - py) * rx) / den;
+    return t0 >= -1e-12 && t0 <= 1 + 1e-12 && u4 >= -1e-12 && u4 <= 1 + 1e-12 ? Math.max(0, Math.min(1, t0)) : null;
+  }
+  function segHitsBox(ax, ay, bx, by, x0, y0, x1, y1) {
+    let t0 = 0, t1 = 1;
+    const dx = bx - ax, dy = by - ay;
+    for (const [p, q] of [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]]) {
+      if (p === 0) {
+        if (q < 0) return false;
+        continue;
+      }
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+    return true;
+  }
+  function zAt(runs, o) {
+    for (const r of runs) {
+      if (o < r[0].o - 1e-9 || o > r[r.length - 1].o + 1e-9) continue;
+      for (let i = 1; i < r.length; i++) {
+        if (o <= r[i].o + 1e-9) {
+          const p = r[i - 1], q = r[i], d = q.o - p.o;
+          return d > 0 ? p.z + (q.z - p.z) * (o - p.o) / d : q.z;
+        }
+      }
+    }
+    return null;
+  }
+  function segValues(runs, o0, o1) {
+    const om = (o0 + o1) / 2;
+    for (const r of runs) {
+      if (om < r[0].o - 1e-12 || om > r[r.length - 1].o + 1e-12) continue;
+      for (let i = 1; i < r.length; i++) {
+        const p = r[i - 1], q = r[i], w = q.o - p.o;
+        if (!(w > 0) || om > q.o + 1e-12 || om < p.o - 1e-12) continue;
+        const k = (q.z - p.z) / w;
+        return [p.z + k * (o0 - p.o), p.z + k * (o1 - p.o)];
+      }
+    }
+    return null;
+  }
+  function bottomSurface(design, layers) {
+    const segs = [];
+    for (const r of design) for (let i = 1; i < r.length; i++) if (r[i].o - r[i - 1].o > 1e-9) segs.push([r[i - 1].o, r[i - 1].z, r[i].o, r[i].z]);
+    const nd = segs.length;
+    for (const L of layers || []) {
+      const a = L.a.o <= L.b.o ? L.a : L.b, b = L.a.o <= L.b.o ? L.b : L.a;
+      if (b.o - a.o > 1e-9 && Number.isFinite(a.z) && Number.isFinite(b.z)) segs.push([a.o, a.z, b.o, b.z]);
+    }
+    if (segs.length === nd) return design;
+    const xs = /* @__PURE__ */ new Set();
+    for (const g of segs) {
+      xs.add(g[0]);
+      xs.add(g[2]);
+    }
+    for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
+      const A = segs[i], B2 = segs[j], ka = (A[3] - A[1]) / (A[2] - A[0]), kb = (B2[3] - B2[1]) / (B2[2] - B2[0]);
+      if (Math.abs(ka - kb) < 1e-12) continue;
+      const o = (B2[1] - kb * B2[0] - (A[1] - ka * A[0])) / (ka - kb);
+      if (o > Math.max(A[0], B2[0]) + 1e-9 && o < Math.min(A[2], B2[2]) - 1e-9) xs.add(o);
+    }
+    const bp = [...xs].sort((m, n) => m - n), covered = (o) => design.some((r) => o >= r[0].o - 1e-12 && o <= r[r.length - 1].o + 1e-12);
+    const out = [];
+    let cur = null;
+    for (let i = 1; i < bp.length; i++) {
+      const o0 = bp[i - 1], o1 = bp[i], om = (o0 + o1) / 2;
+      if (o1 - o0 < 1e-9 || !covered(om)) {
+        cur = null;
+        continue;
+      }
+      let best = null, bz = Infinity;
+      for (const g of segs) if (om >= g[0] && om <= g[2]) {
+        const z = g[1] + (g[3] - g[1]) * (om - g[0]) / (g[2] - g[0]);
+        if (z < bz) {
+          bz = z;
+          best = g;
+        }
+      }
+      if (!best) {
+        cur = null;
+        continue;
+      }
+      const k = (best[3] - best[1]) / (best[2] - best[0]), z0 = best[1] + k * (o0 - best[0]), z1 = best[1] + k * (o1 - best[0]);
+      if (cur && Math.abs(cur[cur.length - 1].o - o0) < 1e-9 && Math.abs(cur[cur.length - 1].z - z0) < 1e-9) cur.push({ o: o1, z: z1 });
+      else {
+        cur = [{ o: o0, z: z0 }, { o: o1, z: z1 }];
+        out.push(cur);
+      }
+    }
+    return out.length ? out : design;
+  }
+  function cutFill(ground, design) {
+    const os = /* @__PURE__ */ new Set();
+    for (const r of [...ground, ...design]) for (const p of r) os.add(p.o);
+    const xs = [...os].sort((a, b) => a - b);
+    let cut = 0, fill2 = 0;
+    const parts = [];
+    const push = (o0, o1, kind, area2) => {
+      if (!(area2 > 0) || o1 - o0 <= 0) return;
+      const l = parts[parts.length - 1];
+      if (l && l.kind === kind && Math.abs(l.o1 - o0) < 1e-9) l.o1 = o1;
+      else parts.push({ o0, o1, kind });
+      if (kind === "cut") cut += area2;
+      else fill2 += area2;
+    };
+    for (let i = 1; i < xs.length; i++) {
+      const o0 = xs[i - 1], o1 = xs[i], om = (o0 + o1) / 2;
+      const gv = segValues(ground, o0, o1), dv = segValues(design, o0, o1);
+      if (!gv || !dv) continue;
+      const [g0, g1] = gv, [d0, d1] = dv;
+      const e0 = d0 - g0, e1 = d1 - g1, w = o1 - o0;
+      if (e0 >= 0 && e1 >= 0) push(o0, o1, "fill", (e0 + e1) / 2 * w);
+      else if (e0 <= 0 && e1 <= 0) push(o0, o1, "cut", (-e0 - e1) / 2 * w);
+      else {
+        const om2 = o0 + w * e0 / (e0 - e1);
+        const a0 = Math.abs(e0) / 2 * (om2 - o0), a1 = Math.abs(e1) / 2 * (o1 - om2);
+        push(o0, om2, e0 > 0 ? "fill" : "cut", a0);
+        push(om2, o1, e1 > 0 ? "fill" : "cut", a1);
+      }
+    }
+    return { cut, fill: fill2, parts };
+  }
+  function featureMarks(lines, line) {
+    const out = [];
+    const { a, b, left, right } = line;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    for (const [code, pts] of Object.entries(lines || {})) {
+      if (!Array.isArray(pts)) continue;
+      for (let i = 1; i < pts.length; i++) {
+        const p = pts[i - 1], q = pts[i];
+        const tt = segCross(a.x, a.y, dx, dy, p.x, p.y, q.x - p.x, q.y - p.y);
+        if (tt === null) continue;
+        const u4 = segCross(p.x, p.y, q.x - p.x, q.y - p.y, a.x, a.y, dx, dy);
+        const z = Number.isFinite(p.z) && Number.isFinite(q.z) && u4 !== null ? p.z + (q.z - p.z) * u4 : null;
+        out.push(__spreadValues({ code, o: -left + (left + right) * tt, z }, p.ctl || q.ctl ? { ctl: p.ctl || q.ctl } : {}));
+        break;
+      }
+    }
+    return out.sort((m, n) => m.o - n.o);
+  }
+  function regionSpans(line, regions) {
+    const { a, b, left, right } = line, dx = b.x - a.x, dy = b.y - a.y;
+    const ts = /* @__PURE__ */ new Set([0, 1]);
+    for (const r of regions || []) for (let i = 0; i < r.length; i++) {
+      const p = r[i], q = r[(i + 1) % r.length];
+      const tt = segCross(a.x, a.y, dx, dy, p.x, p.y, q.x - p.x, q.y - p.y);
+      if (tt !== null) ts.add(tt);
+    }
+    const xs = [...ts].sort((m, n) => m - n), out = [];
+    const onEdge = (x, y, r) => r.some((p, i) => {
+      const q = r[(i + 1) % r.length], ex = q.x - p.x, ey = q.y - p.y, L = ex * ex + ey * ey, u4 = L ? Math.max(0, Math.min(1, ((x - p.x) * ex + (y - p.y) * ey) / L)) : 0;
+      return Math.hypot(x - p.x - u4 * ex, y - p.y - u4 * ey) <= 1e-6 * Math.max(1, Math.sqrt(L));
+    });
+    const inside = (x, y) => (regions || []).some((r) => pointInPolygon(x, y, r) || onEdge(x, y, r));
+    for (let i = 1; i < xs.length; i++) {
+      const tm = (xs[i - 1] + xs[i]) / 2;
+      if (xs[i] - xs[i - 1] < 1e-12 || !inside(a.x + dx * tm, a.y + dy * tm)) continue;
+      const o0 = -left + (left + right) * xs[i - 1], o1 = -left + (left + right) * xs[i];
+      const l = out[out.length - 1];
+      if (l && Math.abs(l[1] - o0) < 1e-9) l[1] = o1;
+      else out.push([o0, o1]);
+    }
+    return out;
+  }
+  function clipRuns(runs, spans) {
+    const out = [];
+    for (const [o0, o1] of spans) for (const r of runs) {
+      if (r[r.length - 1].o <= o0 || r[0].o >= o1) continue;
+      const pts = [];
+      const z0 = zAt([r], Math.max(o0, r[0].o)), z1 = zAt([r], Math.min(o1, r[r.length - 1].o));
+      pts.push({ o: Math.max(o0, r[0].o), z: z0 });
+      for (const q of r) if (q.o > o0 + 1e-12 && q.o < o1 - 1e-12) pts.push(q);
+      pts.push({ o: Math.min(o1, r[r.length - 1].o), z: z1 });
+      if (pts.length >= 2 && pts[pts.length - 1].o - pts[0].o > 1e-12) out.push(pts);
+    }
+    return out;
+  }
+  function layerMarks(courses2, line) {
+    const out = [];
+    for (const c of courses2 || []) {
+      let D3 = 0;
+      c.layers.forEach((L, k) => {
+        D3 += L.t;
+        const low = (key) => c.edges.map((e) => ({ x: e[key].x, y: e[key].y, z: e[key].z - D3 }));
+        const m = featureMarks({ i: low("i"), o: low("o") }, line);
+        const a = m.find((x) => x.code === "i"), b = m.find((x) => x.code === "o");
+        if (a && b && Number.isFinite(a.z) && Number.isFinite(b.z)) out.push({ side: c.side, code: c.code, k, name: L.name, a: { o: a.o, z: a.z }, b: { o: b.o, z: b.z } });
+      });
+    }
+    return out;
+  }
+  function trackMarks(track, sta) {
+    var _a;
+    const s = (_a = track == null ? void 0 : track.at) == null ? void 0 : _a.call(track, sta);
+    if (!s) return [];
+    const out = [], z = (q) => ({ o: q.o, z: s.z0 + q.z }), seg = (code, k, a, b) => out.push({ side: a.o + b.o < 0 ? "L" : "R", code, k, name: "", a: z(a), b: z(b) });
+    s.shape.tracks.forEach((tk, k) => {
+      const S = tk.sleeper;
+      for (let i = 0; i < 4; i++) seg("SLEEPER", k, S[i], S[(i + 1) % 4]);
+      for (const r of tk.rails) seg("RAIL", k, { o: r.o, z: r.z - tk.below }, r);
+    });
+    const B2 = s.shape.ballast, iT = B2.length - 1;
+    seg("BALLAST", 0, B2[iT - 1], B2[iT]);
+    seg("BALLAST", 0, B2[iT], B2[0]);
+    const U2 = s.shape.sub;
+    seg("SUBBALLAST", 0, U2[5], U2[4]);
+    seg("SUBBALLAST", 0, U2[4], U2[3]);
+    return out;
+  }
+  function buildSections({ alignment, ground, design, regions = null, corridor = null, courses: courses2 = null, track = null, sampling, from, to, volumeBasis = "bottom", extraLayers = null, stripLayers = null }) {
+    const smp = sampling || SAMPLE_DEFAULTS();
+    const stations = sampleStations(alignment, { step: smp.step, extra: smp.extra, from, to });
+    const sections = stations.map((sta) => {
+      const line = sampleLine(alignment, sta, smp.left, smp.right);
+      const g = surfaceSection(ground, line.a, line.b, -smp.left, smp.right);
+      let d = design && design !== ground ? surfaceSection(design, line.a, line.b, -smp.left, smp.right) : g;
+      if (d !== g && regions) d = clipRuns(d, regionSpans(line, regions));
+      const layers = [...(courses2 == null ? void 0 : courses2.length) ? layerMarks(courses2, line) : [], ...track ? trackMarks(track, sta) : [], ...extraLayers ? extraLayers(sta, { a: line.a, b: line.b, left: smp.left, right: smp.right }) : []];
+      const top = cutFill(g, d);
+      const basis = d !== g && volumeBasis !== "top" ? bottomSurface(d, layers) : d;
+      const slAll = stripLayers ? stripLayers(sta, { a: line.a, b: line.b, left: smp.left, right: smp.right }) : [], sl = d !== g && volumeBasis !== "top" ? slAll : [];
+      const low = sl.length ? bottomSurface(g, sl) : g, stripped = low !== g;
+      let cf = basis === d && !stripped ? top : cutFill(g, basis);
+      if (stripped) {
+        const bs = cutFill(g, low), over = cutFill(low, basis);
+        cf = __spreadProps(__spreadValues({}, cf), { cut: bs.cut + over.cut, fill: over.fill });
+      }
+      return { sta, a: line.a, b: line.b, c: line.c, left: smp.left, right: smp.right, ground: g, design: d, basis, cut: cf.cut, fill: cf.fill, cutTop: top.cut, fillTop: top.fill, parts: cf.parts, marks: corridor ? featureMarks(corridor, line) : [], layers: slAll.length ? [...layers, ...slAll] : layers };
+    });
+    const rows = [];
+    let cumCut = 0, cumFill = 0;
+    sections.forEach((s, i) => {
+      let cutVol = 0, fillVol = 0;
+      if (i) {
+        const p = sections[i - 1], L = s.sta - p.sta;
+        cutVol = (p.cut + s.cut) / 2 * L;
+        fillVol = (p.fill + s.fill) / 2 * L;
+      }
+      cumCut += cutVol;
+      cumFill += fillVol;
+      rows.push({ sta: s.sta, cut: s.cut, fill: s.fill, cutVol, fillVol, cumCut, cumFill });
+    });
+    return { sections, rows, totals: { cut: cumCut, fill: cumFill }, volumeBasis: volumeBasis === "top" ? "top" : "bottom" };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/masshaul.js
+  function massHaul(rows, { factor = 1 } = {}) {
+    var _a, _b;
+    const k = Number.isFinite(factor) && factor > 0 && factor < 5 ? factor : 1;
+    const points = [];
+    let m = 0, cut = 0, fill2 = 0;
+    rows.forEach((r, i) => {
+      if (i > 0) {
+        m += (r.cutVol || 0) * k - (r.fillVol || 0);
+        cut += r.cutVol || 0;
+        fill2 += r.fillVol || 0;
+      }
+      points.push({ sta: r.sta, m });
+    });
+    const balance = [];
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      if (a.m > 0 && b.m < 0 || a.m < 0 && b.m > 0) balance.push(a.sta + (b.sta - a.sta) * a.m / (a.m - b.m));
+      else if (b.m === 0 && a.m !== 0 && i < points.length - 1) balance.push(b.sta);
+    }
+    const cuts = [(_a = points[0]) == null ? void 0 : _a.sta, ...balance, (_b = points.at(-1)) == null ? void 0 : _b.sta].filter((v2) => v2 !== void 0);
+    const at = (s) => {
+      var _a2, _b2;
+      for (let i = 1; i < points.length; i++) if (s <= points[i].sta + 1e-9) {
+        const a = points[i - 1], b = points[i], f = b.sta > a.sta ? (s - a.sta) / (b.sta - a.sta) : 0;
+        return a.m + (b.m - a.m) * f;
+      }
+      return (_b2 = (_a2 = points.at(-1)) == null ? void 0 : _a2.m) != null ? _b2 : 0;
+    };
+    const spans = [];
+    for (let j = 1; j < cuts.length; j++) {
+      const s0 = cuts[j - 1], s1 = cuts[j];
+      if (!(s1 > s0)) continue;
+      const pts = [{ sta: s0, m: at(s0) }, ...points.filter((p) => p.sta > s0 + 1e-9 && p.sta < s1 - 1e-9), { sta: s1, m: at(s1) }];
+      const e = pts.at(-1).m;
+      let peak = 0;
+      for (const q of pts) if (Math.abs(q.m) > Math.abs(peak)) peak = q.m;
+      const volume = Math.abs(peak) - Math.abs(e);
+      if (!(volume > 1e-9)) continue;
+      const sg = Math.sign(peak), ex = (v2) => Math.max(0, sg * v2 - Math.abs(e));
+      let area2 = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i], fa = ex(a.m), fb = ex(b.m), L = b.sta - a.sta;
+        if (fa > 0 && fb > 0) area2 += (fa + fb) / 2 * L;
+        else if (fa > 0 || fb > 0) {
+          const ga = sg * a.m - Math.abs(e), gb = sg * b.m - Math.abs(e), x = ga / (ga - gb) * L;
+          area2 += fa > 0 ? fa * x / 2 : fb * (L - x) / 2;
+        }
+      }
+      spans.push({ from: s0, to: s1, volume, dir: peak > 0 ? "ahead" : "back", haul: area2 / volume });
+    }
+    const end = m;
+    return { points, balance, spans, totals: { cut, cutAdj: cut * k, fill: fill2, end, kind: Math.abs(end) < 1e-6 * Math.max(1, cut + fill2) ? "balanced" : end > 0 ? "waste" : "borrow" }, factor: k };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/alignment-from-line.js
+  var MAX_SEGMENTS = 5e3;
+  var DEG = Math.PI / 180;
+  var TAN_TOL = 0.1 * DEG;
+  var SPLIT_OVER = 175 * DEG;
+  var MAX_CHORD_TURN = 11 * DEG;
+  var dist2 = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+  var dirOf = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
+  var xy = (p) => ({ x: p.x, y: p.y });
+  var isArc = (s) => s.type === "arc";
+  var dirIn = (s) => isArc(s) ? dirOf(s.c, s.a) + Math.sign(s.sweep) * Math.PI / 2 : dirOf(s.a, s.b);
+  var dirOut = (s) => isArc(s) ? dirOf(s.c, s.b) + Math.sign(s.sweep) * Math.PI / 2 : dirOf(s.a, s.b);
+  var pointOn = (s, u4) => {
+    if (!isArc(s)) return { x: s.a.x + (s.b.x - s.a.x) * u4, y: s.a.y + (s.b.y - s.a.y) * u4 };
+    const th = dirOf(s.c, s.a) + s.sweep * u4;
+    return { x: s.c.x + s.r * Math.cos(th), y: s.c.y + s.r * Math.sin(th) };
+  };
+  var lengthOf = (s) => isArc(s) ? s.r * Math.abs(s.sweep) : dist2(s.a, s.b);
+  function segDist(p, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+    const u4 = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0;
+    return Math.hypot(p.x - a.x - dx * u4, p.y - a.y - dy * u4);
+  }
+  function meet(p, u4, q, v2) {
+    const ux = Math.cos(u4), uy = Math.sin(u4), vx = Math.cos(v2), vy = Math.sin(v2), det = ux * vy - uy * vx;
+    if (Math.abs(det) < 1e-9) return null;
+    const s = ((q.x - p.x) * vy - (q.y - p.y) * vx) / det;
+    return { x: p.x + ux * s, y: p.y + uy * s };
+  }
+  function tidy(input, tol) {
+    const list2 = [];
+    for (const s of input) {
+      if (!(s == null ? void 0 : s.a) || !(s == null ? void 0 : s.b) || ![s.a.x, s.a.y, s.b.x, s.b.y].every(Number.isFinite)) continue;
+      const arc = isArc(s) && s.c && [s.c.x, s.c.y, s.r, s.sweep].every(Number.isFinite) && s.r > 0 && Math.abs(s.sweep) < 2 * Math.PI;
+      const flat = arc && Math.abs(s.sweep) < Math.PI && s.r * (1 - Math.cos(s.sweep / 2)) <= tol / 2;
+      const e = arc && !flat ? { type: "arc", a: xy(s.a), b: xy(s.b), c: xy(s.c), r: s.r, sweep: s.sweep } : { type: "line", a: xy(s.a), b: xy(s.b) };
+      if (lengthOf(e) <= 1e-6) continue;
+      list2.push(e);
+    }
+    const out = [];
+    let run = [];
+    for (const e of list2) {
+      const p = out[out.length - 1];
+      if (p && !isArc(p) && !isArc(e) && Math.abs(normAng(dirOut(e) - dirOut(p))) < Math.PI / 2 && [...run, p.b].every((q) => segDist(q, p.a, e.b) <= tol)) {
+        run.push(p.b);
+        p.b = e.b;
+        continue;
+      }
+      if (p && isArc(p) && isArc(e) && Math.sign(p.sweep) === Math.sign(e.sweep) && Math.abs(p.r - e.r) <= tol && dist2(p.c, e.c) <= tol && Math.abs(p.sweep + e.sweep) < 2 * Math.PI) {
+        p.sweep += e.sweep;
+        p.b = e.b;
+        continue;
+      }
+      out.push(__spreadValues({}, e));
+      run = [];
+    }
+    return out;
+  }
+  var reversed = (list2) => list2.slice().reverse().map((s) => isArc(s) ? __spreadProps(__spreadValues({}, s), { a: s.b, b: s.a, sweep: -s.sweep }) : __spreadProps(__spreadValues({}, s), { a: s.b, b: s.a }));
+  function splitLong(list2) {
+    const out = [];
+    for (const s of list2) {
+      if (!isArc(s) || Math.abs(s.sweep) < SPLIT_OVER) {
+        out.push(s);
+        continue;
+      }
+      const k = Math.ceil(Math.abs(s.sweep) / (Math.PI / 2) - 1e-9);
+      for (let i = 0; i < k; i++) out.push(__spreadProps(__spreadValues({}, s), { a: i ? pointOn(s, i / k) : s.a, b: i === k - 1 ? s.b : pointOn(s, (i + 1) / k), sweep: s.sweep / k, whole: s, part: i }));
+    }
+    return out;
+  }
+  var cleanRadius = (r) => {
+    const q = Math.round(r * 1e6) / 1e6;
+    return Math.abs(q - r) <= 1e-8 * Math.max(1, r) ? q : r;
+  };
+  function controlLine(E, tanTol, chorded) {
+    const n = E.length;
+    const joint = (i) => normAng(dirIn(E[i]) - dirOut(E[i - 1]));
+    const tangent = (i) => i > 0 && i < n && Math.abs(joint(i)) <= tanTol;
+    const held = (i) => i >= 0 && i < n && isArc(E[i]) && !chorded.has(i);
+    const side = (i, s) => {
+      const e = E[i], j = i + s, at = s < 0 ? e.a : e.b, own = s < 0 ? dirIn(e) : dirOut(e);
+      if (j < 0 || j >= n || !tangent(s < 0 ? i : j)) return { p: at, u: own };
+      const o = E[j];
+      if (!isArc(o)) return { p: s < 0 ? o.a : o.b, u: dirOut(o) };
+      if (!held(j)) return { p: at, u: own };
+      const other = s < 0 ? dirOut(o) : dirIn(o);
+      return { p: at, u: own + normAng(other - own) / 2 };
+    };
+    const pis = [__spreadProps(__spreadValues({}, E[0].a), { arc: null })];
+    for (let i = 0; i < n; i++) {
+      const e = E[i];
+      if (i > 0) {
+        const t2 = tangent(i), straightJoint = !isArc(E[i - 1]) && !isArc(e);
+        if (straightJoint || !t2 && (held(i - 1) || held(i)) || isArc(e) && !held(i) || isArc(E[i - 1]) && !held(i - 1)) pis.push(__spreadProps(__spreadValues({}, e.a), { arc: null }));
+      }
+      if (!isArc(e)) continue;
+      if (!held(i)) {
+        pis.push(__spreadProps(__spreadValues({}, pointOn(e, 0.5)), { arc: null }));
+        continue;
+      }
+      const A = side(i, -1), B2 = side(i, 1), P = meet(A.p, A.u, B2.p, B2.u);
+      if (!P) return { bad: [i] };
+      pis.push({ x: P.x, y: P.y, radius: cleanRadius(e.r), arc: i });
+    }
+    pis.push(__spreadProps(__spreadValues({}, E[n - 1].b), { arc: null }));
+    const hair = (end, next2, u4) => {
+      var _a;
+      if ((_a = pis[next2]) == null ? void 0 : _a.radius) {
+        end.x += Math.cos(u4) * 1e-7;
+        end.y += Math.sin(u4) * 1e-7;
+      }
+    };
+    if (isArc(E[0])) hair(pis[0], 1, dirIn(E[0]) + Math.PI);
+    if (isArc(E[n - 1])) hair(pis[pis.length - 1], pis.length - 2, dirOut(E[n - 1]));
+    return fit(pis);
+  }
+  function fit(pis) {
+    const T = (i) => {
+      var _a;
+      if (!(((_a = pis[i]) == null ? void 0 : _a.radius) > 0) || i <= 0 || i >= pis.length - 1) return 0;
+      const d = normAng(dirOf(pis[i], pis[i + 1]) - dirOf(pis[i - 1], pis[i]));
+      return pis[i].radius * Math.tan(Math.abs(d) / 2);
+    };
+    for (let pass = 0; pass < 8; pass++) {
+      let again = false;
+      for (let i = 0; i + 1 < pis.length; i++) {
+        const L = dist2(pis[i], pis[i + 1]), a = T(i), b = T(i + 1), need2 = a + b;
+        if (need2 <= L + 5e-10) continue;
+        again = true;
+        const f = Math.max(0, L - 2e-9) / need2;
+        const arcs = [i, i + 1].filter((k) => pis[k].radius > 0).map((k) => pis[k].arc);
+        if (f < 0.98) return { bad: arcs };
+        for (const k of [i, i + 1]) if (pis[k].radius > 0) pis[k].radius *= f;
+      }
+      if (!again) return { pis };
+    }
+    return { bad: pis.filter((p) => p.radius > 0).map((p) => p.arc) };
+  }
+  function offBy(al, E, which) {
+    let worst = 0;
+    for (const i of which) {
+      const e = E[i];
+      if (!e) continue;
+      const k = isArc(e) ? Math.max(8, Math.ceil(Math.abs(e.sweep) / (2 * DEG))) : 2;
+      for (let j = 0; j <= k; j++) {
+        const p = pointOn(e, j / k), so = al.stationOffset(p.x, p.y);
+        if (so && so.dist > worst) worst = so.dist;
+      }
+    }
+    return worst;
+  }
+  function alignmentFromPath(segments, { tol = 0.01, tanTol = TAN_TOL, reverse = false, closed = false } = {}) {
+    const fail = (error) => ({ pis: [], notes: [], curves: 0, error });
+    if (!Array.isArray(segments)) return fail("short");
+    if (segments.length > MAX_SEGMENTS) return fail("many");
+    let L = tidy(segments, tol);
+    if (!L.length) return fail("short");
+    if (closed || dist2(L[0].a, L[L.length - 1].b) <= tol) return fail("closed");
+    if (reverse) L = reversed(L);
+    const E = splitLong(L);
+    const chorded = /* @__PURE__ */ new Set();
+    let built = null, al = null;
+    for (let tries = 0; tries <= E.length; tries++) {
+      built = controlLine(E, tanTol, chorded);
+      if (built.bad) {
+        const fresh = built.bad.filter((i) => i !== null && !chorded.has(i));
+        if (!fresh.length) return fail("fit");
+        for (const i of fresh) chorded.add(i);
+        continue;
+      }
+      al = buildAlignment({ pis: built.pis.map((p) => ({ x: p.x, y: p.y, r: p.radius || 0 })) });
+      break;
+    }
+    if (!(al == null ? void 0 : al.ok)) return fail("fit");
+    const notes = [], listed = /* @__PURE__ */ new Set();
+    const add = (at, kind, which, extra = {}) => {
+      notes.push(__spreadValues({ at: xy(at), kind, moved: offBy(al, E, which) }, extra));
+      for (const i of which) listed.add(i);
+    };
+    for (let i = 0; i < E.length; i++) {
+      const e = E[i], p = E[i - 1];
+      if (chorded.has(i)) {
+        add(pointOn(e, 0.5), "chord", [i]);
+        continue;
+      }
+      if (e.whole && e.part === 0) add(pointOn(e.whole, 0.5), "split", E.map((q, k) => q.whole === e.whole ? k : -1).filter((k) => k >= 0));
+      if (isArc(e) && i === 0) add(e.a, "end", [i]);
+      if (isArc(e) && i === E.length - 1) add(e.b, "end", [i]);
+      if (!p || e.whole && e.whole === p.whole || !(isArc(p) || isArc(e))) continue;
+      const turn = normAng(dirIn(e) - dirOut(p));
+      if (Math.abs(turn) > tanTol) add(e.a, "kink", [i - 1, i], { angle: Math.abs(turn) / DEG });
+      else if (isArc(p) && isArc(e)) add(e.a, Math.sign(p.sweep) === Math.sign(e.sweep) ? "compound" : "reverse", [i - 1, i]);
+    }
+    for (let i = 0; i < E.length; i++) {
+      const near = notes.some((q) => q.moved > tol) && listed.has(i);
+      if (near) continue;
+      const d = offBy(al, E, [i]);
+      if (d > tol) notes.push({ at: pointOn(E[i], 0.5), kind: "moved", moved: d });
+    }
+    const pis = built.pis.map((p) => p.radius > 0 ? { x: p.x, y: p.y, radius: p.radius } : { x: p.x, y: p.y });
+    return { pis, notes, curves: al.curves.length, error: null };
+  }
+  function circle(a, b, c) {
+    const bx = b.x - a.x, by = b.y - a.y, cx = c.x - a.x, cy = c.y - a.y, d = 2 * (bx * cy - by * cx);
+    if (Math.abs(d) < 1e-12 * Math.max(1, bx * bx + by * by)) return null;
+    const b2 = bx * bx + by * by, c2 = cx * cx + cy * cy;
+    const ux = (cy * b2 - by * c2) / d, uy = (bx * c2 - cx * b2) / d;
+    return { c: { x: a.x + ux, y: a.y + uy }, r: Math.hypot(ux, uy) };
+  }
+  function segmentsFromPoints(pts, { tol = 0.01, tanTol = TAN_TOL } = {}) {
+    const P = [];
+    for (const p of pts || []) if (Number.isFinite(p == null ? void 0 : p.x) && Number.isFinite(p == null ? void 0 : p.y) && (!P.length || dist2(P[P.length - 1], p) > 1e-6)) P.push(xy(p));
+    const m = P.length - 1;
+    if (m > MAX_SEGMENTS) return { segments: P.slice(1).map((b, i) => ({ type: "line", a: P[i], b })), found: 0 };
+    const len2 = (i) => dist2(P[i], P[i + 1]);
+    const turn = (i) => normAng(dirOf(P[i], P[i + 1]) - dirOf(P[i - 1], P[i]));
+    const same = Math.max(2e-4, tol / 10);
+    const runFrom = (i) => {
+      if (i + 1 >= m) return 1;
+      const L0 = len2(i), t0 = turn(i + 1);
+      const ok = (j2) => Math.abs(len2(j2) - L0) <= same && Math.abs(turn(j2) - t0) * L0 <= 4 * same;
+      if (!(Math.abs(t0) > 1e-5) || Math.abs(t0) > MAX_CHORD_TURN || !ok(i + 1)) return 1;
+      let j = i + 2;
+      while (j < m && ok(j)) j++;
+      return j - i;
+    };
+    const arcOver = (i, k) => {
+      const C = circle(P[i], P[i + Math.ceil(k / 2)], P[i + k]);
+      if (!C) return null;
+      for (let j = i; j <= i + k; j++) if (Math.abs(dist2(C.c, P[j]) - C.r) > same) return null;
+      let sweep = 0;
+      for (let j = i; j < i + k; j++) sweep += normAng(dirOf(C.c, P[j + 1]) - dirOf(C.c, P[j]));
+      return { type: "arc", a: P[i], b: P[i + k], c: C.c, r: C.r, sweep };
+    };
+    const out = [];
+    let found = 0;
+    for (let i = 0; i < m; ) {
+      const k = runFrom(i);
+      let A = k >= 2 ? arcOver(i, k) : null;
+      if (A && k === 2) {
+        const fits = i > 0 && i + 2 < m && Math.abs(normAng(dirIn(A) - dirOf(P[i - 1], P[i]))) <= tanTol && Math.abs(normAng(dirOf(P[i + 2], P[i + 3]) - dirOut(A))) <= tanTol;
+        if (!fits) A = null;
+      }
+      if (A) {
+        out.push(A);
+        found++;
+        i += k;
+      } else {
+        out.push({ type: "line", a: P[i], b: P[i + 1] });
+        i++;
+      }
+    }
+    return { segments: out, found };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/parcels.js
+  var MAX_CORNERS = 5e3;
+  var fin10 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  var TAU4 = Math.PI * 2;
+  function arcOf(a, b, bulge) {
+    const chord = Math.hypot(b.x - a.x, b.y - a.y), delta = 4 * Math.atan(Math.abs(bulge)), turn = bulge > 0 ? 1 : -1;
+    const R = chord / (2 * Math.sin(delta / 2)), chordDir = Math.atan2(b.y - a.y, b.x - a.x);
+    const dirIn2 = chordDir - turn * delta / 2, dirOut2 = chordDir + turn * delta / 2;
+    const toC = dirIn2 + turn * Math.PI / 2, c = { x: a.x + R * Math.cos(toC), y: a.y + R * Math.sin(toC) };
+    return { R, L: R * delta, delta, turn, chordDir, chord, dirIn: dirIn2, dirOut: dirOut2, c };
+  }
+  function courses(pts) {
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      if (a.b) out.push(__spreadValues({ kind: "curve", from: a, to: b }, arcOf(a, b, a.b)));
+      else out.push({ kind: "line", from: a, to: b, dir: Math.atan2(b.y - a.y, b.x - a.x), dist: Math.hypot(b.x - a.x, b.y - a.y) });
+    }
+    return out;
+  }
+  var parcelArea = (pts) => Math.abs(signedParcelArea(pts));
+  function signedParcelArea(pts) {
+    let a = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      a += p.x * q.y - q.x * p.y;
+      if (p.b) {
+        const c = arcOf(p, q, p.b);
+        a += 2 * Math.sign(p.b) * (c.R * c.R / 2) * (c.delta - Math.sin(c.delta));
+      }
+    }
+    return a / 2;
+  }
+  var perimeter = (pts) => courses(pts).reduce((m, c) => m + (c.kind === "line" ? c.dist : c.L), 0);
+  var ROW_TOL = 0.01;
+  function flattenOutline(pts, sag) {
+    const out = [];
+    for (const c of courses(pts)) {
+      out.push({ x: c.from.x, y: c.from.y });
+      if (c.kind !== "curve") continue;
+      const step = 2 * Math.acos(Math.max(-1, 1 - sag / c.R));
+      const n = Math.min(2e3, Math.max(2, Math.ceil(c.delta / Math.max(step, 1e-4))));
+      const a0 = Math.atan2(c.from.y - c.c.y, c.from.x - c.c.x);
+      for (let k = 1; k < n; k++) {
+        const a = a0 + c.turn * c.delta * k / n;
+        out.push({ x: c.c.x + c.R * Math.cos(a), y: c.c.y + c.R * Math.sin(a) });
+      }
+    }
+    return out;
+  }
+  function crosses(q) {
+    const n = q.length, seg = q.map((a, i) => {
+      const b = q[(i + 1) % n];
+      return { i, a, b, x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y) };
+    }).sort((u4, v2) => u4.x0 - v2.x0);
+    const side = (a, b, p) => {
+      const v2 = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x), e = 1e-9 * (Math.hypot(b.x - a.x, b.y - a.y) || 1);
+      return v2 > e ? 1 : v2 < -e ? -1 : 0;
+    };
+    for (let i = 0; i < n; i++) {
+      const s = seg[i];
+      for (let j = i + 1; j < n && seg[j].x0 <= s.x1; j++) {
+        const o = seg[j], gap = Math.abs(s.i - o.i);
+        if (gap === 1 || gap === n - 1 || o.y0 > s.y1 || o.y1 < s.y0) continue;
+        if (side(s.a, s.b, o.a) * side(s.a, s.b, o.b) < 0 && side(o.a, o.b, s.a) * side(o.a, o.b, s.b) < 0) return true;
+      }
+    }
+    return false;
+  }
+  function rightOfWay(al, { left, right, sta0 = null, sta1 = null, tol = ROW_TOL } = {}) {
+    const no = (code, extra = {}) => __spreadValues({ ok: false, code }, extra);
+    if (!(al == null ? void 0 : al.ok)) return no("alignment");
+    if (!fin10(left) || !fin10(right) || left < 0 || right < 0 || left > 1e6 || right > 1e6 || !(left + right > 0)) return no("width");
+    if (!fin10(tol) || !(tol > 0)) return no("tol");
+    let a = sta0 != null ? sta0 : al.start, b = sta1 != null ? sta1 : al.end;
+    const slack = 51e-4;
+    if (!fin10(a) || !fin10(b) || a < al.start - slack || b > al.end + slack || a > al.end || b < al.start) return no("range", { start: al.start, end: al.end });
+    a = Math.max(a, al.start);
+    b = Math.min(b, al.end);
+    if (!(b - a > 1e-6)) return no("empty");
+    const pieces = [];
+    for (const e of al.elements) {
+      const s0 = Math.max(0, a - e.sta), s1 = Math.min(e.len, b - e.sta);
+      if (s1 - s0 > 1e-7) pieces.push({ e, s0, s1 });
+    }
+    if (!pieces.length) return no("empty");
+    const at = (p, s) => al.pointAt(p.e.sta + s);
+    const own = (p, s) => {
+      const e = p.e;
+      if (e.type === "line") return { x: e.p0.x + Math.cos(e.dir) * s, y: e.p0.y + Math.sin(e.dir) * s, dir: e.dir };
+      if (e.type === "arc") {
+        const g = e.a0 + (e.ccw ? 1 : -1) * s / e.r;
+        return { x: e.c.x + Math.cos(g) * e.r, y: e.c.y + Math.sin(g) * e.r, dir: g + (e.ccw ? Math.PI / 2 : -Math.PI / 2) };
+      }
+      return at(p, Math.max(s, 1e-9));
+    };
+    const off = (q, d) => ({ x: q.x - d * Math.sin(q.dir), y: q.y + d * Math.cos(q.dir), b: 0 });
+    for (const [side, d] of [["left", left], ["right", -right]]) {
+      for (const p of pieces) {
+        const e = p.e;
+        if (e.type === "arc" && (e.ccw ? d : -d) >= e.r - 1e-6) return no("radius", { side, width: Math.abs(d), radius: e.r, sta: e.sta + p.s0 });
+        if (e.type !== "spiral" || !d) continue;
+        const N = 200, h = Math.min(1e-3, (p.s1 - p.s0) / 4);
+        for (let k = 0; k <= N; k++) {
+          const s = Math.min(p.s1 - h, Math.max(p.s0 + h, p.s0 + (p.s1 - p.s0) * k / N));
+          let turn = own(p, s + h).dir - own(p, s - h).dir;
+          turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+          const curvature = turn / (2 * h);
+          if (curvature * d >= 1 - 1e-6) return no("radius", { side, width: Math.abs(d), radius: Math.abs(1 / curvature), sta: e.sta + s });
+        }
+      }
+    }
+    const spirals = pieces.filter((p) => p.e.type === "spiral").map((p) => ({ sta: p.e.sta + p.s0, left: 0, right: 0, piece: p }));
+    let corners = 0;
+    const sideLine = (side, d) => {
+      const chains = [];
+      for (const p of pieces) {
+        const e = p.e, v2 = [];
+        if (e.type === "line") v2.push(off(own(p, p.s0), d), off(own(p, p.s1), d));
+        else if (e.type === "arc") {
+          const sweep = (p.s1 - p.s0) / e.r, n = Math.max(1, Math.ceil(sweep / Math.PI - 1e-9)), bulge = (e.ccw ? 1 : -1) * Math.tan(sweep / n / 4);
+          for (let k = 0; k <= n; k++) {
+            const q = off(own(p, p.s0 + (p.s1 - p.s0) * k / n), d);
+            if (k < n) q.b = bulge;
+            v2.push(q);
+          }
+        } else {
+          const pt = (s) => off(own(p, s), d);
+          const split = (s, t2, q0, q1, depth) => {
+            if (v2.length > MAX_CORNERS * 4) return;
+            const dx = q1.x - q0.x, dy = q1.y - q0.y, len2 = Math.hypot(dx, dy) || 1e-12;
+            const far = [0.25, 0.5, 0.75].some((f) => {
+              const m = pt(s + (t2 - s) * f);
+              return Math.abs((m.x - q0.x) * dy - (m.y - q0.y) * dx) / len2 > tol;
+            });
+            if (far && depth < 24) {
+              const m = (s + t2) / 2, qm = pt(m);
+              split(s, m, q0, qm, depth + 1);
+              split(m, t2, qm, q1, depth + 1);
+            } else v2.push(q1);
+          };
+          const n = Math.max(2, Math.ceil(e.delta / 0.2));
+          v2.push(pt(p.s0));
+          for (let k = 0; k < n; k++) {
+            const s = p.s0 + (p.s1 - p.s0) * k / n, t2 = p.s0 + (p.s1 - p.s0) * (k + 1) / n;
+            split(s, t2, pt(s), pt(t2), 0);
+          }
+          const rec = spirals.find((x) => x.piece === p);
+          rec[side] = v2.length - 1;
+        }
+        corners += v2.length - 1;
+        chains.push(v2);
+      }
+      const trimmed = chains.map(() => 0);
+      for (let i = 1; i < pieces.length; i++) {
+        const p = pieces[i - 1], q = pieces[i], end = own(p, p.s1), start = own(q, q.s0);
+        const bend = Math.atan2(Math.sin(start.dir - end.dir), Math.cos(start.dir - end.dir));
+        if (Math.abs(bend) < 1e-6 || !d) continue;
+        const sta = q.e.sta + q.s0;
+        if (p.e.type !== "line" || q.e.type !== "line" || Math.abs(bend) > 170 * Math.PI / 180) return { error: no("kink", { sta }) };
+        const cut = Math.abs(d) * Math.tan(Math.abs(bend) / 2);
+        if (d * bend > 0) {
+          trimmed[i - 1] += cut;
+          trimmed[i] += cut;
+          if (trimmed[i - 1] >= p.s1 - p.s0 - 1e-9 || cut >= q.s1 - q.s0 - 1e-9) return { error: no("tight", { side, sta }) };
+        }
+        const n1 = { x: -Math.sin(end.dir), y: Math.cos(end.dir) }, n2 = { x: -Math.sin(start.dir), y: Math.cos(start.dir) };
+        const k = d / (1 + n1.x * n2.x + n1.y * n2.y), m = { x: start.x + (n1.x + n2.x) * k, y: start.y + (n1.y + n2.y) * k, b: 0 };
+        chains[i - 1][chains[i - 1].length - 1] = m;
+        chains[i][0] = __spreadValues({}, m);
+      }
+      const out = [];
+      for (const v2 of chains) {
+        const last = out[out.length - 1];
+        if (last && Math.hypot(last.x - v2[0].x, last.y - v2[0].y) < 1e-6) out.pop();
+        for (const q of v2) out.push(q);
+      }
+      return { pts: out };
+    };
+    const R = sideLine("right", -right);
+    if (R.error) return R.error;
+    const L = sideLine("left", left);
+    if (L.error) return L.error;
+    const back = [];
+    for (let k = L.pts.length - 1; k >= 0; k--) back.push({ x: L.pts[k].x, y: L.pts[k].y, b: k ? -L.pts[k - 1].b : 0 });
+    const all = [...R.pts, ...back].map((q) => q.b ? { x: q.x, y: q.y, b: q.b } : { x: q.x, y: q.y });
+    if (all.length > MAX_CORNERS || corners > MAX_CORNERS * 4) return no("corners", { n: all.length, max: MAX_CORNERS });
+    const area2 = signedParcelArea(all);
+    if (!(area2 > 0) || crosses(flattenOutline(all, Math.max((left + right) / 20, 1e-3)))) return no("cross");
+    return { ok: true, pts: all, spirals: spirals.map((s) => ({ sta: s.sta, left: s.left, right: s.right })), sta0: a, sta1: b, area: area2 };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/textin.js
+  var V8_MAX_STRING = 536870888;
+  var PART_BYTES = 4 << 20;
+  var TextParts = class {
+    constructor(parts = [], encoding = "utf-8") {
+      this.parts = parts;
+      this.encoding = encoding;
+      this.length = parts.reduce((n, p) => n + p.length, 0);
+    }
+    string() {
+      if (this.length > V8_MAX_STRING) throw new RangeError("this text is " + this.length + " characters, more than one string can hold: read its parts (linesOf, partsOf)");
+      return this.parts.length === 1 ? this.parts[0] : this.parts.join("");
+    }
+    blob(type = "text/plain") {
+      return new Blob(this.parts, { type });
+    }
+    [Symbol.iterator]() {
+      return this.parts[Symbol.iterator]();
+    }
+  };
+  var isTextParts = (x) => x instanceof TextParts || !!x && typeof x === "object" && !Array.isArray(x) && Array.isArray(x.parts) && typeof x.length === "number";
+  function partsOf(x) {
+    if (typeof x === "string") return [x];
+    if (isTextParts(x)) return x.parts;
+    if (Array.isArray(x)) return x;
+    throw new TypeError("a string, TextParts or an array of strings is expected");
+  }
+  var isParts = (x) => isTextParts(x) || Array.isArray(x);
+  var JOIN_UP_TO = 400 * 1048576;
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/xml.js
+  var XmlError = class extends Error {
+  };
+  var ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+  function decode(s) {
+    if (s.indexOf("&") < 0) return s;
+    return s.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (m, e) => {
+      var _a;
+      if (e[0] === "#") {
+        const cp = e[1] === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        try {
+          return String.fromCodePoint(cp);
+        } catch (e2) {
+          return "";
+        }
+      }
+      return (_a = ENT[e]) != null ? _a : m;
+    });
+  }
+  var local = (n) => {
+    const i = n.indexOf(":");
+    return i < 0 ? n : n.slice(i + 1);
+  };
+  function parseXml(text, { maxDepth = 256 } = {}) {
+    const parts = typeof text === "string" ? [text] : isParts(text) ? partsOf(text) : [String(text)];
+    let pi = 1;
+    let s = parts.length ? parts[0] : "";
+    const canMore = () => {
+      while (pi < parts.length && !parts[pi]) pi++;
+      return pi < parts.length;
+    };
+    const more = () => {
+      if (!canMore()) return false;
+      s += parts[pi++];
+      return true;
+    };
+    const idx = (str, from) => {
+      for (; ; ) {
+        const k = s.indexOf(str, from);
+        if (k >= 0) return k;
+        const had = s.length;
+        if (!more()) return -1;
+        from = Math.max(from, had - str.length + 1);
+      }
+    };
+    const has2 = (str, at) => {
+      if (s.startsWith(str, at)) return true;
+      if (s.length - at < str.length && str.startsWith(s.slice(at)) && more()) return s.startsWith(str, at);
+      return false;
+    };
+    const NEED = /* @__PURE__ */ Symbol("need more text");
+    let i = 0;
+    const root = { name: "#doc", attrs: {}, children: [], text: "" };
+    const stack = [root];
+    function startTag(lt) {
+      const n = s.length;
+      let j = lt + 1;
+      while (j < n && !/[\s/>]/.test(s[j])) j++;
+      if (j >= n && canMore()) return NEED;
+      const el = { name: local(s.slice(lt + 1, j)), attrs: /* @__PURE__ */ Object.create(null), children: [], text: "" };
+      if (!el.name) throw new XmlError(t("xml.err.empty"));
+      for (; ; ) {
+        while (j < n && /\s/.test(s[j])) j++;
+        if (j >= n) {
+          if (canMore()) return NEED;
+          throw new XmlError(t("xml.err.tag", { tag: "<" + el.name + ">" }));
+        }
+        if (s[j] === ">") return { el, j: j + 1, open: true };
+        if (s[j] === "/") {
+          if (j + 1 >= n && canMore()) return NEED;
+          if (s[j + 1] === ">") return { el, j: j + 2, open: false };
+        }
+        let k = j;
+        while (k < n && !/[\s=/>]/.test(s[k])) k++;
+        const an = s.slice(j, k);
+        while (k < n && /\s/.test(s[k])) k++;
+        if (k >= n && canMore()) return NEED;
+        if (s[k] !== "=") throw new XmlError(t("xml.err.novalue", { tag: "<" + el.name + ">" }));
+        k++;
+        while (k < n && /\s/.test(s[k])) k++;
+        if (k >= n && canMore()) return NEED;
+        const q = s[k];
+        if (q !== '"' && q !== "'") throw new XmlError(t("xml.err.unquoted", { tag: "<" + el.name + ">" }));
+        const e = s.indexOf(q, k + 1);
+        if (e < 0) {
+          if (canMore()) return NEED;
+          throw new XmlError(t("xml.err.attr", { tag: "<" + el.name + ">" }));
+        }
+        if (!an.startsWith("xmlns")) el.attrs[local(an)] = decode(s.slice(k + 1, e));
+        j = e + 1;
+      }
+    }
+    const nextWindow = () => {
+      if (!canMore()) return false;
+      s = parts[pi++];
+      i = 0;
+      return true;
+    };
+    for (; ; ) {
+      if (i >= s.length) {
+        if (!nextWindow()) break;
+        continue;
+      }
+      const top = stack[stack.length - 1];
+      let lt = s.indexOf("<", i);
+      if (lt < 0) {
+        if (!canMore()) {
+          appendText(top, s.slice(i));
+          break;
+        }
+        const tail = s.slice(i);
+        if (tail.indexOf("&") < 0) {
+          appendText(top, tail);
+          nextWindow();
+          continue;
+        }
+        lt = idx("<", i);
+        if (lt < 0) {
+          appendText(top, s.slice(i));
+          break;
+        }
+      }
+      if (lt > i) appendText(top, s.slice(i, lt));
+      if (has2("<!--", lt)) {
+        const e = idx("-->", lt + 4);
+        if (e < 0) throw new XmlError(t("xml.err.comment"));
+        i = e + 3;
+        continue;
+      }
+      if (has2("<![CDATA[", lt)) {
+        const e = idx("]]>", lt + 9);
+        if (e < 0) throw new XmlError(t("xml.err.cdata"));
+        top.text += s.slice(lt + 9, e);
+        i = e + 3;
+        continue;
+      }
+      if (has2("<?", lt)) {
+        const e = idx("?>", lt + 2);
+        if (e < 0) throw new XmlError(t("xml.err.pi"));
+        i = e + 2;
+        continue;
+      }
+      if (has2("<!", lt)) {
+        let j = lt + 2, depth = 0;
+        for (; ; j++) {
+          if (j >= s.length && !more()) break;
+          const c = s[j];
+          if (c === "[") depth++;
+          else if (c === "]") depth--;
+          else if (c === ">" && depth <= 0) break;
+        }
+        i = j + 1;
+        continue;
+      }
+      if (s[lt + 1] === void 0 && more()) {
+        i = lt;
+        continue;
+      }
+      if (s[lt + 1] === "/") {
+        const e = idx(">", lt);
+        if (e < 0) throw new XmlError(t("xml.err.endtag"));
+        const name = local(s.slice(lt + 2, e).trim());
+        const el = stack.pop();
+        if (!el || el === root || el.name !== name) throw new XmlError(el && el !== root ? t("xml.err.mismatch.open", { tag: "</" + name + ">", open: "<" + el.name + ">" }) : t("xml.err.mismatch", { tag: "</" + name + ">" }));
+        i = e + 1;
+        continue;
+      }
+      let r = startTag(lt);
+      while (r === NEED) {
+        more();
+        r = startTag(lt);
+      }
+      top.children.push(r.el);
+      if (r.open) {
+        stack.push(r.el);
+        if (stack.length > maxDepth) throw new XmlError(t("xml.err.deep"));
+      }
+      i = r.j;
+    }
+    if (stack.length !== 1) throw new XmlError(t("xml.err.ends", { tag: "<" + stack[stack.length - 1].name + ">" }));
+    const docEl = root.children[0];
+    if (!docEl) throw new XmlError(t("xml.err.none"));
+    return docEl;
+  }
+  function appendText(el, t2) {
+    if (el.name !== "#doc") el.text += decode(t2);
+  }
+  var kids = (el, name) => el ? el.children.filter((c) => c.name === name) : [];
+  var kid = (el, name) => el ? el.children.find((c) => c.name === name) || null : null;
+  var textOf = (el) => el ? el.text.trim() : "";
+  var BAD = /[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g;
+  var esc = (s) => String(s != null ? s : "").replace(BAD, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landxml-lists.js
+  var MAXEL = 65536;
+  var nums = (s) => {
+    const t2 = String(s || "").trim();
+    return t2 ? t2.split(/[\s,]+/).map(Number) : [];
+  };
+  var localName = (n) => {
+    const i = n.indexOf(":");
+    return i < 0 ? n : n.slice(i + 1);
+  };
+  var ATTR = /\s+([^\s=/>]+)\s*=\s*(?:"([^"<&]*)"|'([^'<&]*)')/y;
+  var ELEM = { P: /\s*<P((?:\s+[^\s=/>]+\s*=\s*(?:"[^"<&]*"|'[^'<&]*'))*)\s*>([^<&]*)<\/P\s*>/y, F: /\s*<F((?:\s+[^\s=/>]+\s*=\s*(?:"[^"<&]*"|'[^'<&]*'))*)\s*>([^<&]*)<\/F\s*>/y };
+  var END = { Pnts: /\s*<\/Pnts\s*>/y, Faces: /\s*<\/Faces\s*>/y };
+  function attrsOf(s) {
+    var _a;
+    const out = /* @__PURE__ */ Object.create(null);
+    ATTR.lastIndex = 0;
+    for (let m; ATTR.lastIndex < s.length && (m = ATTR.exec(s)); ) {
+      const n = m[1];
+      if (!n.startsWith("xmlns")) out[localName(n)] = (_a = m[2]) != null ? _a : m[3];
+    }
+    return out;
+  }
+  function cutLists(text) {
+    const parts = typeof text === "string" ? [text] : Array.isArray(text) ? text : Array.isArray(text == null ? void 0 : text.parts) ? text.parts : null;
+    if (!parts) return null;
+    const tag = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    const rest = [], blocks = [];
+    let pi = 0, s = "", i = 0, last = "";
+    const more = () => {
+      while (pi < parts.length) {
+        const p = parts[pi++];
+        if (p) {
+          s = s.slice(i) + p;
+          i = 0;
+          return true;
+        }
+      }
+      return false;
+    };
+    const find = (str, from) => {
+      for (; ; ) {
+        const k = s.indexOf(str, from);
+        if (k >= 0) return k;
+        if (pi >= parts.length) return -1;
+        from -= i;
+        flushTo(i);
+        const had = s.length;
+        if (!more()) return -1;
+        from = Math.max(0, Math.min(from, had - str.length + 1));
+      }
+    };
+    let out = "";
+    const flushTo = (k) => {
+      if (k > 0) {
+        out += s.slice(0, k);
+        s = s.slice(k);
+        i -= k;
+      }
+      if (out.length > 1 << 22) {
+        rest.push(out);
+        out = "";
+      }
+    };
+    for (; ; ) {
+      const lt = s.indexOf("<", i);
+      if (lt < 0) {
+        for (let k2 = s.length - 1; k2 >= i; k2--) if (!/\s/.test(s[k2])) {
+          last = s[k2];
+          break;
+        }
+        i = s.length;
+        flushTo(i);
+        if (!more()) break;
+        continue;
+      }
+      for (let k2 = lt - 1; k2 >= i; k2--) if (!/\s/.test(s[k2])) {
+        last = s[k2];
+        break;
+      }
+      if (s.length - lt < 16 && pi < parts.length) {
+        i = lt;
+        flushTo(i);
+        more();
+        continue;
+      }
+      if (s.startsWith("<!--", lt)) {
+        const e = find("-->", lt + 4);
+        if (e < 0) return null;
+        i = e + 3;
+        last = ">";
+        continue;
+      }
+      if (s.startsWith("<![CDATA[", lt)) {
+        const e = find("]]>", lt + 9);
+        if (e < 0) return null;
+        i = e + 3;
+        last = ">";
+        continue;
+      }
+      if (s.startsWith("<?", lt) || s.startsWith("<!", lt)) {
+        const e = find(">", lt + 2);
+        if (e < 0) return null;
+        i = e + 1;
+        last = ">";
+        continue;
+      }
+      const kind = s.startsWith("<Pnts>", lt) ? "Pnts" : s.startsWith("<Faces>", lt) ? "Faces" : null;
+      if (!kind || last !== ">") {
+        const e = find(">", lt + 1);
+        if (e < 0) return null;
+        i = e + 1;
+        last = ">";
+        continue;
+      }
+      i = lt;
+      flushTo(i);
+      const open = kind.length + 2;
+      const k = blocks.length, el = ELEM[kind === "Pnts" ? "P" : "F"], end = END[kind];
+      const b = kind === "Pnts" ? { kind, ids: [], pts: [] } : { kind, hidden: 0, faces: [] };
+      let j = open, ok = false, plain = true;
+      for (; ; ) {
+        end.lastIndex = j;
+        const me = end.exec(s);
+        if (me) {
+          j = end.lastIndex;
+          ok = true;
+          break;
+        }
+        el.lastIndex = j;
+        const m = el.exec(s);
+        if (m) {
+          j = el.lastIndex;
+          const a = m[1] ? attrsOf(m[1]) : null, body = m[2].trim();
+          if (kind === "Pnts") {
+            const v2 = nums(body);
+            if (v2.length < 3 || v2.some((x) => !Number.isFinite(x))) continue;
+            b.ids.push(a ? a.id : void 0);
+            b.pts.push({ x: v2[1], y: v2[0], z: v2[2] });
+          } else {
+            if (a && a.i === "1") {
+              b.hidden++;
+              continue;
+            }
+            const w = body.split(/\s+/);
+            if (w.length < 3) continue;
+            b.faces.push(w[0], w[1], w[2]);
+          }
+          continue;
+        }
+        const left = s.length - j;
+        if (pi < parts.length && (left < MAXEL || /^\s*$/.test(s.slice(j)))) {
+          s = s.slice(j);
+          j = 0;
+          i = 0;
+          if (!more()) return null;
+          continue;
+        }
+        plain = false;
+        break;
+      }
+      if (!plain) return null;
+      if (!ok) return null;
+      blocks.push(b);
+      out += "<" + kind + ' ccfast="' + tag + ":" + k + '"></' + kind + ">";
+      s = s.slice(j);
+      i = 0;
+      last = ">";
+    }
+    if (out) rest.push(out);
+    return blocks.length ? { rest, blocks, tag } : null;
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/chunks.js
+  var FLUSH = 1 << 20;
+  var V8_MAX_STRING2 = 536870888;
+  var BLOB_FROM = 300 * 1048576;
+  var TextChunks = class {
+    constructor(separator = "\n") {
+      this.sep = separator;
+      this.parts = [];
+      this.cur = [];
+      this.curLen = 0;
+      this.length = 0;
+      this.lines = 0;
+      this.done = false;
+    }
+    add(line) {
+      if (this.curLen >= FLUSH) {
+        this.parts.push(this.cur.join(this.sep) + this.sep);
+        this.cur = [];
+        this.curLen = 0;
+      }
+      const s = typeof line === "string" ? line : String(line);
+      this.cur.push(s);
+      this.curLen += s.length + this.sep.length;
+      this.length += s.length + (this.lines ? this.sep.length : 0);
+      this.lines++;
+      return this;
+    }
+    /** Array-style: a writer that built `const L = []; L.push(a, b)` and ended `L.join(sep)` becomes `const L = new TextChunks(sep)` and `L.finish()`. */
+    push(...lines) {
+      for (let i = 0; i < lines.length; i++) this.add(lines[i]);
+      return this.lines;
+    }
+    addAll(lines) {
+      for (let i = 0; i < lines.length; i++) this.add(lines[i]);
+      return this;
+    }
+    /** Close the text: the last part, with a trailing separator if `trailing`. Safe to call twice. */
+    finish(trailing = false) {
+      if (this.done) return this;
+      this.done = true;
+      if (this.cur.length || !this.parts.length) {
+        this.parts.push(this.cur.join(this.sep) + (trailing && this.lines ? this.sep : ""));
+      } else if (trailing && this.parts.length) this.parts.push(this.sep);
+      if (trailing && this.lines) this.length += this.sep.length;
+      this.cur = [];
+      this.curLen = 0;
+      return this;
+    }
+    blob(type = "text/plain") {
+      this.finish();
+      return new Blob(this.parts, { type });
+    }
+    string() {
+      this.finish();
+      if (this.length > V8_MAX_STRING2) throw new RangeError("this text is " + this.length + " characters, more than one string can hold: use blob() or pipe()");
+      return this.parts.join("");
+    }
+    pipe(write) {
+      return __async(this, null, function* () {
+        this.finish();
+        for (const p of this.parts) yield write(p);
+      });
+    }
+    /** For a save or a download: the string, as before, while the text has at most `blobFrom` characters; a Blob of the parts past that. */
+    output(type = "text/plain", { blobFrom = BLOB_FROM } = {}) {
+      this.finish();
+      return this.length > Math.min(blobFrom, V8_MAX_STRING2) ? this.blob(type) : this.string();
+    }
+  };
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/landxml.js
+  var SPI_TYPES = { clothoid: "clothoid", cubic: "cubicParabola", bloss: "bloss", helmert: "biquadratic", sinehalf: "cosine", sine: "sinusoid" };
+  var SPI_READ = Object.fromEntries(Object.entries(SPI_TYPES).map(([k, v2]) => [v2.toLowerCase(), k]));
+  var NS = "http://www.landxml.org/schema/LandXML-1.2";
+  var num = (v2, d = 6) => {
+    if (!Number.isFinite(v2)) return "0";
+    const s = (Math.abs(v2) < 0.5 * __pow(10, -d) ? 0 : v2).toFixed(d);
+    return s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s;
+  };
+  function csSpirals(e) {
+    const pieces = e.k1 * e.k2 < 0 ? [[0, e.k1 / (e.k1 - e.k2)], [e.k1 / (e.k1 - e.k2), 1]] : [[0, 1]];
+    return pieces.map(([f0, f1]) => {
+      const s0 = e.len * f0, s1 = e.len * f1, a = spiralAt(e, s0), b = spiralAt(e, s1), ka = e.k1 + (e.k2 - e.k1) * s0 / e.len, kb = e.k1 + (e.k2 - e.k1) * s1 / e.len;
+      const turn = AN(b.dir - a.dir), sgn = (Math.abs(ka) > Math.abs(kb) ? ka : kb) > 0 ? 1 : -1;
+      const rad = (k) => Math.abs(k) < 1e-12 ? "INF" : alignmentNum(1 / Math.abs(k));
+      const ux = Math.cos(a.dir), uy = Math.sin(a.dir), vx = Math.cos(b.dir), vy = Math.sin(b.dir), den = ux * vy - uy * vx, dx = b.x - a.x, dy = b.y - a.y;
+      const t1 = Math.abs(den) > 1e-12 ? (dx * vy - dy * vx) / den : Math.hypot(dx, dy) / 2, pi = { x: a.x + ux * t1, y: a.y + uy * t1 }, t2 = Math.hypot(b.x - pi.x, b.y - pi.y);
+      const lx = dx * ux + dy * uy, ly = -(dx * uy - dy * ux) * sgn;
+      const c = Math.abs(kb - ka) > 1e-15 ? Math.sqrt(Math.abs((s1 - s0) / (kb - ka))) : 0;
+      return `        <Spiral rot="${sgn > 0 ? "ccw" : "cw"}" spiType="clothoid" length="${alignmentNum(s1 - s0)}" radiusStart="${rad(ka)}" radiusEnd="${rad(kb)}" staStart="${alignmentNum(e.sta + s0)}" theta="${num(Math.abs(turn) * 180 / Math.PI, 8)}" totalX="${alignmentNum(lx)}" totalY="${alignmentNum(ly)}" tanLong="${alignmentNum(Math.max(t1, t2))}" tanShort="${alignmentNum(Math.min(t1, t2))}"${c > 0 ? ` constant="${alignmentNum(c)}"` : ""}><Start>${alignmentNE(a)}</Start><PI>${alignmentNE(pi)}</PI><End>${alignmentNE(b)}</End></Spiral>`;
+    });
+  }
+  var AN = (x) => {
+    x %= 2 * Math.PI;
+    if (x <= -Math.PI) x += 2 * Math.PI;
+    if (x > Math.PI) x -= 2 * Math.PI;
+    return x;
+  };
+  var ne = (p, d) => num(p.y, d) + " " + num(p.x, d);
+  var ALIGNMENT_DECIMALS = 10;
+  var alignmentNum = (v2) => num(v2, ALIGNMENT_DECIMALS);
+  var alignmentNE = (p) => ne(p, ALIGNMENT_DECIMALS);
+  var nez = (p, d) => ne(p, d) + " " + num(p.z, d);
+  function cantXml({ name = "", plan, rail, units = "m", speed = null, speedUnit = null, alignment = null }) {
+    var _a, _b;
+    const cs = ((plan == null ? void 0 : plan.curves) || []).filter((c) => c.cant && c.rampIn && c.rampOut);
+    if (!cs.length || !rail) return "";
+    const m = units === "m", mm = (v2) => num(m ? v2 : v2 / 25.4, 3), gauge = m ? rail.gauge / 1e3 : rail.gauge / 1e3 / (1200 / 3937);
+    const lo = (_a = alignment == null ? void 0 : alignment.start) != null ? _a : -Infinity, hi = (_b = alignment == null ? void 0 : alignment.end) != null ? _b : Infinity, L = [];
+    L.push(`      <Cant name="${esc(name)}" gauge="${num(gauge, 4)}" rotationPoint="${rail.pivot === "centre" ? "center" : "insideRail"}">`);
+    if (speed > 0) L.push(`        <SpeedStation station="${num(Number.isFinite(lo) ? lo : cs[0].rampIn.from)}" speed="${num(m || speedUnit === "km/h" ? speed : speed / 1.609344, 2)}"/>`);
+    for (const c of cs) {
+      const rot = c.dir === "left" ? "ccw" : "cw", adverse = c.cant < 0 ? ' adverse="true"' : "";
+      const st = (sta, e, ramp, full) => {
+        if (sta < lo - 1e-9 || sta > hi + 1e-9) return;
+        const tt = (ramp == null ? void 0 : ramp.onTransition) && SPI_TYPES[c.tr] ? ` transitionType="${SPI_TYPES[c.tr]}"` : "";
+        const eq = full && c.eq !== null ? ` equilibriumCant="${mm(c.eq)}" cantDeficiency="${mm(c.deficiency)}"${c.excess !== null ? ` cantExcess="${mm(c.excess)}"` : ""}` : "";
+        const grad = full && ramp && Number.isFinite(ramp.gradient) ? ` rateOfChangeOfAppliedCantOverLength="${num(m ? ramp.gradient : ramp.gradient / 25.4 * (1200 / 3937), 4)}"${ramp.rate !== null ? ` rateOfChangeOfAppliedCantOverTime="${mm(ramp.rate)}"` : ""}` : "";
+        L.push(`        <CantStation station="${num(sta)}" appliedCant="${mm(Math.abs(e))}"${eq}${grad}${tt} curvature="${rot}"${adverse}/>`);
+      };
+      st(c.rampIn.from, 0, c.rampIn, false);
+      st(c.rampIn.to, c.cant, c.rampIn, true);
+      st(c.rampOut.from, c.cant, c.rampOut, true);
+      st(c.rampOut.to, 0, c.rampOut, false);
+    }
+    L.push("      </Cant>");
+    return L.join("\n");
+  }
+  function writeLandXml(o) {
+    return writeLandXmlChunks(o).string();
+  }
+  function writeLandXmlChunks({ name = "CivilCraft project", units = "ft", points = [], surfaces = [], alignments = [], networks = [], features = [], date = /* @__PURE__ */ new Date(), crs: crs2 = null }) {
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
+    const L = new TextChunks("\n");
+    const pad = (x) => String(x).padStart(2, "0");
+    const ds = date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+    const ts = pad(date.getHours()) + ":" + pad(date.getMinutes()) + ":" + pad(date.getSeconds());
+    L.push('<?xml version="1.0" encoding="UTF-8"?>');
+    L.push(`<LandXML xmlns="${NS}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="${NS} http://www.landxml.org/schema/LandXML-1.2/LandXML-1.2.xsd" version="1.2" date="${ds}" time="${ts}">`);
+    L.push("  <Units>");
+    if (units === "m") L.push('    <Metric areaUnit="squareMeter" linearUnit="meter" volumeUnit="cubicMeter" temperatureUnit="celsius" pressureUnit="milliBars" diameterUnit="millimeter" angularUnit="decimal degrees" directionUnit="decimal degrees"/>');
+    else L.push('    <Imperial areaUnit="squareFoot" linearUnit="USSurveyFoot" volumeUnit="cubicYard" temperatureUnit="fahrenheit" pressureUnit="inHG" diameterUnit="inch" angularUnit="decimal degrees" directionUnit="decimal degrees"/>');
+    L.push("  </Units>");
+    if (crs2 && crs2.name) {
+      const l = crs2.local;
+      const desc = l ? `Coordinates are ${l.rotation ? "local (assumed)" : "ground"} coordinates, not grid: grid = (${num(l.to[0], 4)}, ${num(l.to[1], 4)}) + ${num(l.scale, 10)} \xD7 rotate ${num(l.rotation, 8)}\xB0 \xD7 (point \u2212 (${num(l.from[0], 4)}, ${num(l.from[1], 4)}))` : "";
+      const wkt = crs2.code == null && /^(PROJCS|GEOGCS)\[/i.test(crs2.proj4 || "") ? crs2.proj4 : "";
+      L.push(`  <CoordinateSystem name="${esc(crs2.name)}"` + (crs2.code ? ` epsgCode="${esc(String(crs2.code))}"` : "") + (wkt ? ` ogcWktCode="${esc(wkt)}"` : "") + (desc ? ` desc="${esc(desc)}"` : "") + "/>");
+    }
+    L.push(`  <Project name="${esc(name)}"/>`);
+    L.push('  <Application name="CivilCraft" manufacturer="CadCraft" version="lab" manufacturerURL="https://getcadcraft.com"/>');
+    if (points.length) {
+      L.push("  <CgPoints>");
+      for (const p of points) {
+        const code = groupKey(p.d);
+        const attrs = `name="${esc(p.n)}"` + (p.d ? ` desc="${esc(p.d)}" code="${esc(code)}"` : "");
+        L.push(`    <CgPoint ${attrs}>${p.z === null || p.z === void 0 ? ne(p) : nez(p)}</CgPoint>`);
+      }
+      L.push("  </CgPoints>");
+    }
+    if (alignments.length) {
+      L.push(`  <Alignments name="${esc(name)}">`);
+      for (const a of alignments) {
+        const al = a.alignment;
+        if (!(al == null ? void 0 : al.ok)) continue;
+        L.push(`    <Alignment name="${esc(a.name)}" length="${alignmentNum(al.length)}" staStart="${alignmentNum(al.start)}">`);
+        L.push("      <CoordGeom>");
+        for (const [i, e] of al.elements.entries()) {
+          const p0 = i === 0 ? (_b = (_a = al.pis) == null ? void 0 : _a[0]) != null ? _b : e.p0 : e.p0;
+          const p1 = i + 1 === al.elements.length ? (_d = (_c = al.pis) == null ? void 0 : _c.at(-1)) != null ? _d : e.p1 : e.p1;
+          if (e.type === "line") {
+            L.push(`        <Line staStart="${alignmentNum(e.sta)}" length="${alignmentNum(e.len)}"><Start>${alignmentNE(p0)}</Start><End>${alignmentNE(p1)}</End></Line>`);
+          } else if (e.type === "spiral" && e.io === "cs") {
+            for (const x of csSpirals(e)) L.push(x);
+          } else if (e.type === "spiral") {
+            const inn = e.io === "in";
+            L.push(`        <Spiral rot="${e.ccw ? "ccw" : "cw"}" spiType="${SPI_TYPES[e.tr] || "clothoid"}" length="${alignmentNum(e.len)}" radiusStart="${inn ? "INF" : alignmentNum(e.r)}" radiusEnd="${inn ? alignmentNum(e.r) : "INF"}" staStart="${alignmentNum(e.sta)}" theta="${num(e.theta * 180 / Math.PI, 8)}" totalX="${alignmentNum(e.Xc)}" totalY="${alignmentNum(e.Yc)}" tanLong="${alignmentNum(e.tanLong)}" tanShort="${alignmentNum(e.tanShort)}"${!e.tr || e.tr === "clothoid" ? ` constant="${alignmentNum(Math.sqrt(e.r * e.Ls))}"` : ""}><Start>${alignmentNE(p0)}</Start><PI>${alignmentNE(e.pi)}</PI><End>${alignmentNE(p1)}</End></Spiral>`);
+          } else {
+            L.push(`        <Curve rot="${e.ccw ? "ccw" : "cw"}" crvType="arc" radius="${alignmentNum(e.r)}" length="${alignmentNum(e.len)}" staStart="${alignmentNum(e.sta)}" chord="${alignmentNum(e.chord)}" delta="${num(e.delta * 180 / Math.PI, 8)}" tangent="${alignmentNum(e.T)}" external="${alignmentNum(e.E)}" midOrd="${alignmentNum(e.M)}"><Start>${alignmentNE(p0)}</Start><Center>${alignmentNE(e.c)}</Center><End>${alignmentNE(p1)}</End><PI>${alignmentNE(e.pi)}</PI></Curve>`);
+          }
+        }
+        L.push("      </CoordGeom>");
+        if ((_e = a.cant) == null ? void 0 : _e.plan) {
+          const cx = cantXml({ name: a.name, plan: a.cant.plan, rail: a.cant.rail, units, speed: a.cant.speed, alignment: al });
+          if (cx) L.push(cx);
+        }
+        const eg = a.eg, fg0 = a.profile;
+        if (eg && ((_f = eg.pts) == null ? void 0 : _f.length) || ((_h = (_g = fg0 == null ? void 0 : fg0.profile) == null ? void 0 : _g.pvis) == null ? void 0 : _h.length) || (a.profiles || []).some((q) => {
+          var _a2, _b2;
+          return (_b2 = (_a2 = q.profile) == null ? void 0 : _a2.pvis) == null ? void 0 : _b2.length;
+        })) {
+          L.push(`      <Profile name="${esc(a.name)}">`);
+          if (eg && ((_i = eg.pts) == null ? void 0 : _i.length)) {
+            const runs = [];
+            let cur = [];
+            for (const p of eg.pts) {
+              if (p.z === null) {
+                if (cur.length) runs.push(cur);
+                cur = [];
+              } else cur.push(p);
+            }
+            if (cur.length) runs.push(cur);
+            for (const r of runs) if (r.length >= 2) L.push(`        <ProfSurf name="${esc(eg.name)}"><PntList2D>${r.map((p) => num(p.sta, 4) + " " + num(p.z, 4)).join(" ")}</PntList2D></ProfSurf>`);
+          }
+          for (const fg of a.profiles && a.profiles.length ? a.profiles : fg0 ? [fg0] : []) if ((_k = (_j = fg == null ? void 0 : fg.profile) == null ? void 0 : _j.pvis) == null ? void 0 : _k.length) {
+            L.push(`        <ProfAlign name="${esc(fg.name)}">`);
+            const circAt = /* @__PURE__ */ new Map();
+            for (const q of fg.profile.curves || []) if (q.circ && !circAt.has(q.i)) circAt.set(q.i, q);
+            fg.profile.pvis.forEach((v2, i) => {
+              const curve = i > 0 && i < fg.profile.pvis.length - 1 && v2.L > 0;
+              const cc2 = v2.R > 0 ? circAt.get(i) || null : null;
+              if (cc2 && curve) {
+                L.push(`          <CircCurve length="${num(cc2.R * Math.abs(Math.atan(cc2.g2) - Math.atan(cc2.g1)))}" radius="${num(cc2.R)}">${num(v2.sta)} ${num(v2.z)}</CircCurve>`);
+                return;
+              }
+              L.push(curve ? `          <ParaCurve length="${num(v2.L)}">${num(v2.sta)} ${num(v2.z)}</ParaCurve>` : `          <PVI>${num(v2.sta)} ${num(v2.z)}</PVI>`);
+            });
+            L.push("        </ProfAlign>");
+          }
+          L.push("      </Profile>");
+        }
+        L.push("    </Alignment>");
+      }
+      L.push("  </Alignments>");
+    }
+    if (surfaces.length) {
+      L.push(`  <Surfaces name="${esc(name)}">`);
+      for (const s of surfaces) {
+        const sf = s.surface;
+        if (!sf) continue;
+        const st = sf.stats();
+        L.push(`    <Surface name="${esc(s.name)}"${s.desc ? ` desc="${esc(s.desc)}"` : ""}>`);
+        const bls = (s.breaklines || []).filter((b) => b.pts.length >= 2);
+        const bnd = s.boundary && s.boundary.length >= 3 ? s.boundary : null;
+        if (bls.length || bnd) {
+          L.push("      <SourceData>");
+          if (bls.length) {
+            L.push("        <Breaklines>");
+            for (const b of bls) L.push(`          <Breakline brkType="standard" name="${esc(b.name)}"><PntList3D>${b.pts.map((p) => nez(p)).join(" ")}</PntList3D></Breakline>`);
+            L.push("        </Breaklines>");
+          }
+          if (bnd) {
+            L.push("        <Boundaries>");
+            L.push(`          <Boundary name="Outer" bndType="outer" edgeTrim="true"><PntList2D>${[...bnd, bnd[0]].map((p) => ne(p)).join(" ")}</PntList2D></Boundary>`);
+            L.push("        </Boundaries>");
+          }
+          L.push("      </SourceData>");
+        }
+        const { pts, faces: faces2 } = sf.toFaces();
+        L.push(`      <Definition surfType="TIN" area2DSurf="${num(st.area2d, 4)}" area3DSurf="${num(st.area3d, 4)}" elevMax="${num(st.maxZ)}" elevMin="${num(st.minZ)}">`);
+        L.push("        <Pnts>");
+        pts.forEach((p, i) => L.push(`          <P id="${i + 1}">${nez(p)}</P>`));
+        L.push("        </Pnts>");
+        L.push("        <Faces>");
+        for (const f of faces2) L.push(`          <F>${f[0] + 1} ${f[1] + 1} ${f[2] + 1}</F>`);
+        L.push("        </Faces>");
+        L.push("      </Definition>");
+        L.push("    </Surface>");
+      }
+      L.push("  </Surfaces>");
+    }
+    for (const n of networks) {
+      const used = new Set(n.pipes.flatMap((p) => [p.from, p.to]));
+      const structs = n.structures.filter((x) => used.has(x.id));
+      const pipes = n.pipes.filter((p) => Number.isFinite(p.invUp) && Number.isFinite(p.invDn));
+      if (structs.length < 2 || !pipes.length) continue;
+      const sName = new Map(structs.map((x) => [x.id, x.name]));
+      L.push(`  <PipeNetworks name="${esc(name)}">`);
+      L.push(`    <PipeNetwork name="${esc(n.name)}" pipeNetType="${n.type === "sanitary" ? "sanitary" : n.type === "water" ? "water" : "storm"}">`);
+      L.push("      <Structs>");
+      const invOf = /* @__PURE__ */ new Map(), structAt = /* @__PURE__ */ new Map(), typeAt = /* @__PURE__ */ new Map();
+      const addInv = (id, s) => {
+        const l = invOf.get(id);
+        if (l) l.push(s);
+        else invOf.set(id, [s]);
+      };
+      for (const p of pipes) {
+        addInv(p.from, `<Invert elev="${num(p.invUp)}" flowDir="out" refPipe="${esc(p.name)}"/>`);
+        addInv(p.to, `<Invert elev="${num(p.invDn)}" flowDir="in" refPipe="${esc(p.name)}"/>`);
+      }
+      for (const x of structs) if (!structAt.has(x.id)) structAt.set(x.id, x);
+      for (const q of n.types || []) if (!typeAt.has(q.id)) typeAt.set(q.id, q);
+      for (const x of structs) {
+        const inv = (invOf.get(x.id) || []).slice();
+        if (!inv.length) inv.push(`<Invert elev="${num((_l = x.sump) != null ? _l : 0)}" flowDir="both" refPipe=""/>`);
+        const rim = Number.isFinite(x.rimShown) ? ` elevRim="${num(x.rimShown)}"` : "";
+        const sump = Number.isFinite(x.sump) ? ` elevSump="${num(x.sump)}"` : "";
+        const k = x.type ? typeAt.get(x.type) || null : null;
+        const shapeEl = !k ? `<CircStruct diameter="${num(x.dia)}"/>` : k.shape === "rect" ? `<RectStruct length="${num(k.l)}" width="${num(k.w)}" thickness="${num(k.wall || 0)}" desc="${esc(k.name)}"/>` : `<CircStruct diameter="${num(k.dia)}" thickness="${num(k.wall || 0)}" desc="${esc(k.name)}"/>`;
+        L.push(`        <Struct name="${esc(x.name)}"${x.desc ? ` desc="${esc(x.desc)}"` : ""}${rim}${sump}><Center>${ne(x)}</Center>${shapeEl}${inv.join("")}</Struct>`);
+      }
+      L.push("      </Structs>");
+      L.push("      <Pipes>");
+      for (const p of pipes) {
+        const a = structAt.get(p.from), b = structAt.get(p.to);
+        const len2 = Math.hypot(b.x - a.x, b.y - a.y);
+        L.push(`        <Pipe name="${esc(p.name)}" refStart="${esc(sName.get(p.from))}" refEnd="${esc(sName.get(p.to))}" length="${num(len2)}" slope="${num(len2 ? (p.invUp - p.invDn) / len2 : 0, 8)}"><CircPipe diameter="${num(p.dia)}"/></Pipe>`);
+      }
+      L.push("      </Pipes>");
+      L.push("    </PipeNetwork>");
+      L.push("  </PipeNetworks>");
+    }
+    const fls = features.filter((f) => {
+      var _a2;
+      return ((_a2 = f == null ? void 0 : f.pts) == null ? void 0 : _a2.length) >= 2;
+    });
+    if (fls.length) {
+      L.push(`  <PlanFeatures name="${esc(name)}">`);
+      for (const f of fls) {
+        L.push(`    <PlanFeature name="${esc(f.name)}">`);
+        L.push("      <CoordGeom>");
+        const n = f.pts.length, m = f.closed ? n : n - 1;
+        for (let i = 0; i < m; i++) {
+          const a = f.pts[i], b = f.pts[(i + 1) % n], A = arcGeom(a, b);
+          if (!A) {
+            L.push(`        <Line length="${num(Math.hypot(b.x - a.x, b.y - a.y))}"><Start>${nez(a)}</Start><End>${nez(b)}</End></Line>`);
+            continue;
+          }
+          L.push(`        <Curve rot="${A.sweep > 0 ? "ccw" : "cw"}" crvType="arc" radius="${num(A.r)}" length="${num(A.L)}" chord="${num(Math.hypot(b.x - a.x, b.y - a.y))}" delta="${num(Math.abs(A.sweep) * 180 / Math.PI, 8)}"><Start>${nez(a)}</Start><Center>${ne({ x: A.cx, y: A.cy })}</Center><End>${nez(b)}</End></Curve>`);
+        }
+        L.push("      </CoordGeom>");
+        L.push(`      <Feature code="CivilCraft"><Property label="use" value="${esc(f.use || "eg")}"/><Property label="closed" value="${f.closed ? 1 : 0}"/></Feature>`);
+        L.push("    </PlanFeature>");
+      }
+      L.push("  </PlanFeatures>");
+    }
+    L.push("</LandXML>");
+    return L.finish(true);
+  }
+  var nums2 = (s) => {
+    const t2 = String(s || "").trim();
+    return t2 ? t2.split(/[\s,]+/).map(Number) : [];
+  };
+  function readLandXml(text, { fast = true, cut: given = null } = {}) {
+    var _a, _b, _c, _d, _e;
+    const cut = given || (fast ? cutLists(text) : null);
+    const root = parseXml(cut ? cut.rest : text);
+    const blockOf = (el) => {
+      const a = cut && el.attrs.ccfast;
+      if (!a) return null;
+      const c = a.lastIndexOf(":");
+      return a.slice(0, c) === cut.tag ? cut.blocks[Number(a.slice(c + 1))] || null : null;
+    };
+    if (root.name !== "LandXML") throw new Error(t("lx.err.root", { tag: "<" + root.name + ">" }));
+    const notes = [], noted = /* @__PURE__ */ new Set();
+    const note = (m) => {
+      if (noted.has(m)) return;
+      noted.add(m);
+      notes.push(m);
+    };
+    const out = { units: null, linearUnit: null, name: "", points: [], surfaces: [], alignments: [], notes };
+    const U2 = kid(root, "Units");
+    const unitEl = U2 && (kid(U2, "Imperial") || kid(U2, "Metric"));
+    if (unitEl) {
+      out.linearUnit = unitEl.attrs.linearUnit || (unitEl.name === "Metric" ? "meter" : "foot");
+      out.units = METRES_PER[out.linearUnit] !== void 0 && METRES_PER[out.linearUnit] > 0.5 ? "m" : "ft";
+      if (!(out.linearUnit in METRES_PER)) note(t(out.units === "m" ? "lx.unit.m" : "lx.unit.ft", { unit: out.linearUnit }));
+    }
+    out.name = ((_a = kid(root, "Project")) == null ? void 0 : _a.attrs.name) || "";
+    const csEl = kid(root, "CoordinateSystem");
+    out.coordinateSystem = null;
+    if (csEl) {
+      const a = csEl.attrs, code = String(a.epsgCode || "").match(/^\s*(?:EPSG:)?(\d{3,6})\s*$/i);
+      const wkt = String(a.ogcWktCode || "").trim();
+      out.coordinateSystem = { name: String(a.name || a.projectedCoordinateSystemName || a.horizontalCoordinateSystemName || "").slice(0, 200), epsgCode: code ? Number(code[1]) : null, ogcWktCode: wkt && wkt.length <= 2e4 ? wkt : null, desc: String(a.desc || "").slice(0, 500) };
+      if (!out.coordinateSystem.epsgCode && !out.coordinateSystem.ogcWktCode && !out.coordinateSystem.name) out.coordinateSystem = null;
+    }
+    const seen = /* @__PURE__ */ new Set();
+    const walkPts = (el) => {
+      for (const c of el.children) {
+        if (c.name === "CgPoints") walkPts(c);
+        else if (c.name === "CgPoint") {
+          if (c.attrs.pntRef && !textOf(c)) {
+            note(t("lx.pntref"));
+            continue;
+          }
+          const v2 = nums2(textOf(c));
+          if (v2.length < 2 || v2.some((x) => !Number.isFinite(x))) {
+            note(t("lx.pts.bad"));
+            continue;
+          }
+          let n = c.attrs.name || c.attrs.oID || String(out.points.length + 1);
+          if (seen.has(n)) {
+            note(t("lx.pts.twice"));
+            continue;
+          }
+          seen.add(n);
+          out.points.push({ n, x: v2[1], y: v2[0], z: v2.length >= 3 ? v2[2] : null, d: (c.attrs.desc || c.attrs.code || "").slice(0, 200) });
+        }
+      }
+    };
+    for (const c of kids(root, "CgPoints")) walkPts(c);
+    for (const ss of kids(root, "Surfaces")) for (const s of kids(ss, "Surface")) {
+      const def = kid(s, "Definition");
+      const rec = { name: s.attrs.name || t("lx.def.surface"), desc: s.attrs.desc || "", pts: [], faces: [], breaklines: [], boundary: null };
+      if (def && def.attrs.surfType && def.attrs.surfType !== "TIN") {
+        note(t("lx.surf.type", { name: rec.name, type: def.attrs.surfType }));
+        continue;
+      }
+      const src = kid(s, "SourceData");
+      for (const bs of kids(src, "Breaklines")) for (const b of kids(bs, "Breakline")) {
+        const l3 = kid(b, "PntList3D");
+        if (!l3) {
+          note(t("lx.bl.no3d"));
+          continue;
+        }
+        const v2 = nums2(textOf(l3)), pts = [];
+        for (let i = 0; i + 2 < v2.length; i += 3) pts.push({ x: v2[i + 1], y: v2[i], z: v2[i + 2] });
+        if (pts.length >= 2) rec.breaklines.push({ name: b.attrs.name || b.attrs.desc || t("lx.def.breakline"), pts });
+      }
+      for (const bs of kids(src, "Boundaries")) for (const b of kids(bs, "Boundary")) {
+        if ((b.attrs.bndType || "outer") !== "outer") {
+          note(t("lx.bndy.outer"));
+          continue;
+        }
+        const l2 = kid(b, "PntList2D"), l3 = kid(b, "PntList3D");
+        const v2 = nums2(textOf(l2 || l3)), k = l2 ? 2 : 3, pts = [];
+        for (let i = 0; i + k - 1 < v2.length; i += k) pts.push({ x: v2[i + 1], y: v2[i] });
+        if (pts.length > 1 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < 1e-9) pts.pop();
+        if (pts.length >= 3) rec.boundary = pts;
+      }
+      if (def) {
+        const id = /* @__PURE__ */ new Map();
+        const pend = [];
+        const ensureMap = () => {
+          for (const [b, at0] of pend) for (let k = 0; k < b.ids.length; k++) id.set(b.ids[k], at0 + k);
+          pend.length = 0;
+        };
+        let only2 = null, others = 0;
+        for (const pnts of kids(def, "Pnts")) {
+          const b = blockOf(pnts);
+          if (b) {
+            if (!rec.pts.length && !others && !only2) only2 = b;
+            else others++;
+            pend.push([b, rec.pts.length]);
+            for (let k = 0; k < b.pts.length; k++) rec.pts.push(b.pts[k]);
+            continue;
+          }
+          others++;
+          ensureMap();
+          for (const p of kids(pnts, "P")) {
+            const v2 = nums2(textOf(p));
+            if (v2.length < 3 || v2.some((x) => !Number.isFinite(x))) continue;
+            id.set(p.attrs.id, rec.pts.length);
+            rec.pts.push({ x: v2[1], y: v2[0], z: v2[2] });
+          }
+        }
+        let hidden = 0;
+        const at = (k) => {
+          if (pend.length) ensureMap();
+          return id.has(k) ? id.get(k) : -1;
+        };
+        for (const fs of kids(def, "Faces")) {
+          const b = blockOf(fs);
+          if (b && b.resolved && only2 && !others && cut.blocks[b.against] === only2) {
+            hidden += b.hidden;
+            const r = b.resolved;
+            for (let k = 0; k < r.length; k += 3) rec.faces.push([r[k], r[k + 1], r[k + 2]]);
+            continue;
+          }
+          if (b) {
+            hidden += b.hidden;
+            const w = b.faces;
+            for (let k = 0; k < w.length; k += 3) rec.faces.push([at(w[k]), at(w[k + 1]), at(w[k + 2])]);
+            continue;
+          }
+          for (const f of kids(fs, "F")) {
+            if (f.attrs.i === "1") {
+              hidden++;
+              continue;
+            }
+            const ids = textOf(f).split(/\s+/);
+            if (ids.length < 3) continue;
+            rec.faces.push(ids.slice(0, 3).map(at));
+          }
+        }
+        if (hidden) note(t("lx.faces.hidden", { n: hidden }));
+      }
+      if (!rec.faces.length && !rec.breaklines.length) {
+        note(t("lx.surf.nofaces", { name: rec.name }));
+        continue;
+      }
+      out.surfaces.push(rec);
+    }
+    const angularUnit = ((_b = unitEl == null ? void 0 : unitEl.attrs.angularUnit) != null ? _b : "radians").trim().toLowerCase();
+    const metresPerSourceUnit = Object.hasOwn(METRES_PER, out.linearUnit) ? METRES_PER[out.linearUnit] : Infinity;
+    const refinementLimit = Math.max(3e-6, 0.025 / Math.max(1, metresPerSourceUnit) + ALIGNMENT_FIT_EPSILON);
+    const declarationStep = 0.1 / (Number.isFinite(metresPerSourceUnit) ? Math.max(1, metresPerSourceUnit) : 1);
+    const materialLimit = Number.isFinite(metresPerSourceUnit) ? Math.hypot(0.1, 0.1) / metresPerSourceUnit : Infinity;
+    for (const as of kids(root, "Alignments")) for (const a of kids(as, "Alignment")) {
+      const name = a.attrs.name || t("scene.al.default");
+      const cg = kid(a, "CoordGeom");
+      if (!cg) {
+        note(t("lx.al.nogeom", { name }));
+        continue;
+      }
+      const els = cg.children.filter((c) => ["Line", "Curve", "Spiral", "IrregularLine", "Chain"].includes(c.name));
+      if (els.some((e) => e.name !== "Line" && e.name !== "Curve" && e.name !== "Spiral")) {
+        note(t("lx.al.spirals", { name }));
+        continue;
+      }
+      const odd = els.find((e) => e.name === "Spiral" && !SPI_READ[String(e.attrs.spiType || "clothoid").toLowerCase()]);
+      if (odd) {
+        note(t("lx.al.spitype", { name, type: odd.attrs.spiType }));
+        continue;
+      }
+      if (badCoordGeomMeasure(a) || els.some(badCoordGeomMeasure)) {
+        note(t("lx.al.precision", { name }));
+        continue;
+      }
+      const printedPoint = (el, tag) => {
+        const v2 = nums2(textOf(kid(el, tag)));
+        return Number.isFinite(v2[0]) && Number.isFinite(v2[1]) ? { x: v2[1], y: v2[0] } : null;
+      };
+      const sourceBound = coordGeomBound(els);
+      const bound = Math.min(sourceBound, materialLimit) + ALIGNMENT_FIT_EPSILON;
+      const decimetre = sourceBound > materialLimit && sourceBound <= 2.5 * declarationStep + ALIGNMENT_FIT_EPSILON;
+      const repairLimit = Number.isFinite(metresPerSourceUnit) ? 0.02 / metresPerSourceUnit + ALIGNMENT_FIT_EPSILON : bound;
+      const { gap, joined, sharedLineRepair } = coordGeomJoins(els, printedPoint, bound, declarationStep, repairLimit);
+      if (gap) {
+        const knownUnit = Number.isFinite(metresPerSourceUnit);
+        const unit3 = knownUnit ? out.units : out.linearUnit;
+        const distance = knownUnit ? gap.d * (metresPerSourceUnit / METRES_PER[unit3]) : gap.d;
+        const at = gap.at.x.toFixed(3) + ", " + gap.at.y.toFixed(3);
+        note(t("lx.al.gap", { name, n: gap.n, at, gap: distance < 1e-3 ? num(distance, ALIGNMENT_DECIMALS) : distance.toFixed(3), unit: unit3 }));
+        continue;
+      }
+      const pt = (el, tag) => {
+        var _a2, _b2;
+        return (_b2 = (_a2 = joined.get(el)) == null ? void 0 : _a2[tag]) != null ? _b2 : printedPoint(el, tag);
+      };
+      const alternatives = /* @__PURE__ */ new Map(), standalone = standaloneCurveIndex(els, pt);
+      const lineJoinPIs = sharedLineRepair ? /* @__PURE__ */ new Map() : null;
+      let pis = readCoordGeom(els, pt, alternatives, standalone, lineJoinPIs);
+      if (!pis || pis.length < 2) {
+        note(t("lx.al.unread", { name }));
+        continue;
+      }
+      if (!coordGeomDeclarationsAgree(a.attrs, els, declarationStep, angularUnit)) {
+        note(t("lx.al.precision", { name }));
+        continue;
+      }
+      const length = a.attrs.length;
+      if (!coordGeomTotalReachesEndpoints(length, els, declarationStep)) {
+        note(t(sharedLineRepair ? "lx.al.joinFit" : "lx.al.precision", { name }));
+        continue;
+      }
+      const start = (_c = coordGeomMeasure(a.attrs.staStart)) != null ? _c : 0;
+      let geo = buildAlignment({ pis, start }), residual = coordGeomResidual(els, geo, pt, length, bound, standalone);
+      if (residual > ALIGNMENT_FIT_FLOOR && alternatives.size) {
+        for (const kind of [0, 1, 2]) {
+          if (kind && residual <= bound) break;
+          const trial = pis.map((p, i) => {
+            var _a2;
+            return ((_a2 = alternatives.get(i)) == null ? void 0 : _a2[kind]) || p;
+          });
+          if (trial.every((p, i) => p === pis[i])) continue;
+          const fitted = buildAlignment({ pis: trial, start });
+          const error = coordGeomResidual(els, fitted, pt, length, bound, standalone);
+          if (error <= bound && error < residual) {
+            pis = trial;
+            geo = fitted;
+            residual = error;
+          }
+        }
+      }
+      if (residual > bound && bound <= refinementLimit && alternatives.size > 0 && alternatives.size <= 4) {
+        const assess = (trial) => {
+          const fitted = buildAlignment({ pis: trial, start });
+          const observations = [];
+          const error = coordGeomResidual(els, fitted, pt, length, bound, standalone, observations);
+          return { pis: trial, geo: fitted, residual: error, observations };
+        };
+        const result = refineCoordGeom(pis, alternatives, assess, bound);
+        if (result.residual <= bound) ({ pis, geo, residual } = result);
+      }
+      const canFit = alternatives.size <= 4 && Number.isFinite(metresPerSourceUnit);
+      const needsSourceFit = canFit && decimetre && alternatives.size > 0 && residual > ALIGNMENT_FIT_FLOOR;
+      const tryRoundedFit = canFit && (needsSourceFit || !(residual <= bound) && bound <= refinementLimit);
+      const rounded = sharedLineRepair || tryRoundedFit ? fitRoundedCoordGeom(els, a.attrs, {
+        pis,
+        start,
+        alternatives,
+        pt,
+        bound,
+        standalone,
+        lineJoinPIs,
+        maxStep: sharedLineRepair || decimetre ? declarationStep : declarationStep / 10,
+        physicalLimit: decimetre ? materialLimit : 0.025 / metresPerSourceUnit
+      }) : null;
+      if (rounded) ({ pis, geo } = rounded);
+      if (sharedLineRepair && !rounded) {
+        note(t("lx.al.joinFit", { name }));
+        continue;
+      }
+      if (!geo.ok) {
+        note(t("lx.al.unread", { name }));
+        continue;
+      }
+      if (rounded) note(t(sharedLineRepair ? "lx.al.adjusted" : "lx.al.rounded", { name }));
+      else if (needsSourceFit || !(residual <= bound)) {
+        note(t("lx.al.precision", { name }));
+        continue;
+      } else if (residual > ALIGNMENT_FIT_FLOOR) note(t("lx.al.adjusted", { name }));
+      if (kid(a, "StaEquation")) note(t("lx.al.equations", { name }));
+      const rec = { name, start, pis, profiles: [], surfProfiles: [] };
+      const cantEl = kid(a, "Cant");
+      if (cantEl) {
+        const metric = out.units !== "ft", g = Number(cantEl.attrs.gauge), gmm = Number.isFinite(g) && g > 0 ? Math.round((metric ? g : g * (1200 / 3937)) * 1e3) : null;
+        const sp = kids(cantEl, "SpeedStation").map((x) => Number(x.attrs.speed)).filter((v2) => v2 > 0);
+        rec.cant = { gauge: gmm, pivot: String(cantEl.attrs.rotationPoint || "").toLowerCase() === "center" ? "centre" : "low", speed: sp.length ? Math.max(...sp) : null, speedUnit: metric ? "km/h" : "mph" };
+        const stations = kids(cantEl, "CantStation").map((x) => ({ sta: Number(x.attrs.station), e: Number(x.attrs.appliedCant) * (metric ? 1 : 25.4) * (String(x.attrs.adverse) === "true" ? -1 : 1) })).filter((x) => Number.isFinite(x.sta) && Number.isFinite(x.e));
+        for (const c of geo.curves) {
+          let best = 0;
+          for (const q of stations) if (q.sta >= c.ts - 1e-3 && q.sta <= c.st + 1e-3 && Math.abs(q.e) > Math.abs(best)) best = q.e;
+          if (best && Math.abs(best) <= 300) pis[c.piIndex].cant = Math.round(best * 1e3) / 1e3;
+        }
+      }
+      for (const pr of kids(a, "Profile")) {
+        for (const pa of kids(pr, "ProfAlign")) {
+          const pvis = [];
+          for (const c of pa.children) {
+            const v2 = nums2(textOf(c));
+            if (c.name === "PVI" && v2.length >= 2) pvis.push({ sta: v2[0], z: v2[1], L: 0 });
+            else if (c.name === "ParaCurve" && v2.length >= 2) pvis.push({ sta: v2[0], z: v2[1], L: Number(c.attrs.length) || 0 });
+            else if (c.name === "CircCurve" && v2.length >= 2 && Number(c.attrs.radius) > 0) pvis.push({ sta: v2[0], z: v2[1], L: 0, R: Number(c.attrs.radius) });
+            else if (c.name === "CircCurve" || c.name === "UnsymParaCurve") note(t("lx.vc.other")), v2.length >= 2 && pvis.push({ sta: v2[0], z: v2[1], L: 0 });
+          }
+          if (pvis.length >= 2) rec.profiles.push({ name: pa.attrs.name || t("lx.def.profile"), pvis });
+        }
+        for (const ps of kids(pr, "ProfSurf")) {
+          const v2 = nums2(textOf(kid(ps, "PntList2D"))), pts = [];
+          for (let i = 0; i + 1 < v2.length; i += 2) pts.push({ sta: v2[i], z: v2[i + 1] });
+          if (pts.length) rec.surfProfiles.push({ name: ps.attrs.name || t("lx.def.surface"), pts });
+        }
+      }
+      out.alignments.push(rec);
+    }
+    out.networks = [];
+    for (const pns of kids(root, "PipeNetworks")) for (const pn of kids(pns, "PipeNetwork")) {
+      const net = { name: pn.attrs.name || t("lx.def.network"), type: pn.attrs.pipeNetType === "sanitary" ? "sanitary" : pn.attrs.pipeNetType === "water" ? "water" : "storm", structures: [], pipes: [] };
+      if (!["storm", "sanitary", "water"].includes(pn.attrs.pipeNetType)) note(pn.attrs.pipeNetType ? t("lx.net.type", { name: net.name, type: pn.attrs.pipeNetType }) : t("lx.net.untyped", { name: net.name }));
+      const byName = /* @__PURE__ */ new Map(), inv = /* @__PURE__ */ new Map();
+      let k = 0;
+      for (const sts of kids(pn, "Structs")) for (const st of kids(sts, "Struct")) {
+        const c = nums2(textOf(kid(st, "Center")));
+        if (c.length < 2) {
+          note(t("lx.st.nocentre"));
+          continue;
+        }
+        const shape = kid(st, "CircStruct") || kid(st, "RectStruct") || kid(st, "InletStruct") || kid(st, "OutletStruct");
+        const rec = { id: "s" + ++k, name: st.attrs.name || "S" + k, x: c[1], y: c[0], rim: Number.isFinite(Number(st.attrs.elevRim)) && st.attrs.elevRim !== void 0 ? Number(st.attrs.elevRim) : null, sumpElev: st.attrs.elevSump !== void 0 ? Number(st.attrs.elevSump) : null, dia: Number(shape == null ? void 0 : shape.attrs.diameter) || 0, sumpDepth: 0 };
+        const thick = Number(shape == null ? void 0 : shape.attrs.thickness);
+        if ((shape == null ? void 0 : shape.name) === "RectStruct" && Number(shape.attrs.length) > 0 && Number(shape.attrs.width) > 0) {
+          rec.shapeIn = { shape: "rect", l: Number(shape.attrs.length), w: Number(shape.attrs.width), wall: thick >= 0 ? thick : 0, name: shape.attrs.desc || "" };
+          rec.dia = rec.shapeIn.w;
+        } else if ((shape == null ? void 0 : shape.name) === "CircStruct" && rec.dia > 0 && Number.isFinite(thick) && shape.attrs.thickness !== void 0) rec.shapeIn = { shape: "round", dia: rec.dia, wall: thick >= 0 ? thick : 0, name: shape.attrs.desc || "" };
+        else if (shape && shape.name !== "CircStruct") note(t("lx.st.round"));
+        byName.set(rec.name, rec);
+        net.structures.push(rec);
+        for (const iv of kids(st, "Invert")) inv.set(rec.name + "|" + iv.attrs.refPipe + "|" + iv.attrs.flowDir, Number(iv.attrs.elev));
+      }
+      let q = 0;
+      for (const ps of kids(pn, "Pipes")) for (const p of kids(ps, "Pipe")) {
+        const a = byName.get(p.attrs.refStart), b = byName.get(p.attrs.refEnd);
+        if (!a || !b) {
+          note(t("lx.pipe.missing"));
+          continue;
+        }
+        const circ = kid(p, "CircPipe");
+        if (!circ) note(t("lx.pipe.round"));
+        const name = p.attrs.name || "P" + (q + 1);
+        const up = (_d = inv.get(a.name + "|" + name + "|out")) != null ? _d : inv.get(a.name + "|" + name + "|both");
+        const dn = (_e = inv.get(b.name + "|" + name + "|in")) != null ? _e : inv.get(b.name + "|" + name + "|both");
+        net.pipes.push({ id: "q" + ++q, name, from: a.id, to: b.id, dia: Number(circ == null ? void 0 : circ.attrs.diameter) || 0, invUp: Number.isFinite(up) ? up : null, invDn: Number.isFinite(dn) ? dn : null });
+      }
+      for (const st of net.structures) {
+        const v2 = [];
+        for (const p of net.pipes) {
+          if (p.from === st.id && Number.isFinite(p.invUp)) v2.push(p.invUp);
+          if (p.to === st.id && Number.isFinite(p.invDn)) v2.push(p.invDn);
+        }
+        if (Number.isFinite(st.sumpElev) && v2.length) st.sumpDepth = Math.max(0, Math.min(...v2) - st.sumpElev);
+        delete st.sumpElev;
+      }
+      if (net.pipes.length) out.networks.push(net);
+    }
+    out.features = [];
+    for (const pfs of kids(root, "PlanFeatures")) for (const pf of kids(pfs, "PlanFeature")) {
+      const pts = [];
+      let gaps = 0, noZ = false;
+      const P = (el) => {
+        const v2 = nums2(textOf(el));
+        if (v2.length < 2 || !v2.every(Number.isFinite)) return null;
+        if (v2.length < 3) noZ = true;
+        return { x: v2[1], y: v2[0], z: v2.length >= 3 ? v2[2] : 0 };
+      };
+      const join = (a) => {
+        const last2 = pts[pts.length - 1];
+        if (!last2) {
+          pts.push(a);
+          return pts[0];
+        }
+        if (Math.hypot(a.x - last2.x, a.y - last2.y) > 1e-6) {
+          gaps++;
+          pts.push(a);
+        }
+        return pts[pts.length - 1];
+      };
+      for (const cg of kids(pf, "CoordGeom")) for (const c of cg.children) {
+        if (c.name === "Line" || c.name === "Curve") {
+          const a = P(kid(c, "Start")), b = P(kid(c, "End"));
+          if (!a || !b) {
+            note(t("lx.fl.bad", { name: pf.attrs.name || "" }));
+            continue;
+          }
+          const from = join(a);
+          if (c.name === "Curve") {
+            const cc2 = P(kid(c, "Center"));
+            const bulge = cc2 ? curveBulge(from, cc2, b, c.attrs.rot) : 0;
+            if (bulge) from.b = bulge;
+            else note(t("lx.fl.bad", { name: pf.attrs.name || "" }));
+          }
+          pts.push(b);
+        } else if (c.name === "IrregularLine") {
+          const v2 = nums2(kid(c, "PntList3D") ? textOf(kid(c, "PntList3D")) : textOf(kid(c, "PntList2D")));
+          const three = !!kid(c, "PntList3D"), k = three ? 3 : 2;
+          if (!three) noZ = true;
+          for (let i = 0; i + k - 1 < v2.length; i += k) {
+            const q = { x: v2[i + 1], y: v2[i], z: three ? v2[i + 2] : 0 };
+            if (i === 0) join(q);
+            else pts.push(q);
+          }
+        } else if (c.name === "Spiral") note(t("lx.fl.spiral"));
+      }
+      if (pts.length < 2) continue;
+      const props = {};
+      for (const ft of kids(pf, "Feature")) if (ft.attrs.code === "CivilCraft") for (const pr of kids(ft, "Property")) props[pr.attrs.label] = pr.attrs.value;
+      const first = pts[0], last = pts[pts.length - 1];
+      let closed = props.closed === "1";
+      if (pts.length >= 3 && Math.hypot(first.x - last.x, first.y - last.y) < 1e-6) {
+        pts.pop();
+        closed = true;
+      }
+      if (gaps) note(t("lx.fl.gaps", { name: pf.attrs.name || "", n: gaps }));
+      if (noZ) note(t("lx.fl.noz", { name: pf.attrs.name || "" }));
+      out.features.push({ name: pf.attrs.name || "", pts, closed, use: ["eg", "design", "off"].includes(props.use) ? props.use : null });
+    }
+    for (const k of ["Parcels", "Roadways", "GradeModel", "Survey"]) if (kid(root, k)) note(t("lx.notyet", { what: k }));
+    return out;
+  }
+  function arcGeom(a, b) {
+    const bb2 = Number.isFinite(a.b) && a.b !== 0 && Math.abs(a.b) < 100 ? a.b : 0, dx = b.x - a.x, dy = b.y - a.y, c = Math.hypot(dx, dy);
+    if (!bb2 || !(c > 1e-12)) return null;
+    const k = (1 - bb2 * bb2) / (4 * bb2), r = c * (1 + bb2 * bb2) / (4 * Math.abs(bb2)), sweep = 4 * Math.atan(bb2);
+    return { cx: (a.x + b.x) / 2 - k * dy, cy: (a.y + b.y) / 2 + k * dx, r, sweep, L: r * Math.abs(sweep) };
+  }
+  var ALIGNMENT_FIT_FLOOR = 1e-7;
+  var ALIGNMENT_FIT_EPSILON = 1e-9;
+  var COORD_GEOM_NUMBER = /^[+-]?(?:\d+(?:\.(\d*))?|\.(\d+))(?:e([+-]?\d+))?$/i;
+  var coordGeomMeasure = (v2) => COORD_GEOM_NUMBER.test(v2 == null ? void 0 : v2.trim()) && Number.isFinite(Number(v2)) ? Number(v2) : void 0;
+  function coordGeomStep(token) {
+    const m = token == null ? void 0 : token.trim().match(COORD_GEOM_NUMBER);
+    return m ? __pow(10, Number(m[3] || 0) - (m[1] || m[2] || "").length) : Infinity;
+  }
+  function roundedCoordGeomMeasure(token) {
+    const value = coordGeomMeasure(token);
+    const step = coordGeomStep(token);
+    return value === void 0 ? null : { value, rounding: Number.isFinite(step) ? Math.min(step, 1e-6) / 2 : 0 };
+  }
+  function writtenCoordGeomMeasure(token, maxStep) {
+    const value = coordGeomMeasure(token);
+    if (value === void 0) return null;
+    const step = coordGeomStep(token);
+    const rounding = (step > 0 && step <= maxStep * (1 + ALIGNMENT_FIT_EPSILON) ? step : Math.min(step, 1e-6)) / 2;
+    return { value, rounding: rounding + ALIGNMENT_FIT_FLOOR, step };
+  }
+  function coordGeomJoins(els, pt, bound, maxStep, repairLimit) {
+    const joined = /* @__PURE__ */ new Map();
+    let sharedLineRepair = false;
+    const measure = (token) => writtenCoordGeomMeasure(token, maxStep);
+    const disjoint = (a, b, delta) => {
+      var _a, _b;
+      return Math.abs(delta) > ((_a = a == null ? void 0 : a.rounding) != null ? _a : 0) + ((_b = b == null ? void 0 : b.rounding) != null ? _b : 0) + ALIGNMENT_FIT_EPSILON;
+    };
+    const shared = (a, b, delta) => {
+      if (!a || !b) return null;
+      if (!delta) return a.value;
+      const [fine, other] = a.step <= b.step ? [a, b] : [b, a];
+      if (!(fine.step > 0 && other.step <= maxStep * (1 + ALIGNMENT_FIT_EPSILON)) || Math.abs(delta) > (a.step + b.step) / 2 + ALIGNMENT_FIT_EPSILON) return null;
+      return Math.min(other.value + other.step / 2, Math.max(other.value - other.step / 2, fine.value));
+    };
+    for (let i = 1; i < els.length; i++) {
+      const previous = els[i - 1], next2 = els[i];
+      const end = pt(previous, "End"), start = pt(next2, "Start");
+      if (!end || !start) continue;
+      const dx = end.x - start.x, dy = end.y - start.y, d = Math.hypot(dx, dy);
+      if (!d) continue;
+      const conflict = { gap: { n: i + 1, d, at: end }, joined };
+      const lineJoin = previous.name === "Line" && next2.name === "Line";
+      if (d > bound && (d > repairLimit || !lineJoin)) return conflict;
+      const a = coordGeomPointCells(previous, "End", measure), b = coordGeomPointCells(next2, "Start", measure);
+      if (disjoint(a == null ? void 0 : a.x, b == null ? void 0 : b.x, dx) || disjoint(a == null ? void 0 : a.y, b == null ? void 0 : b.y, dy)) return conflict;
+      if (lineJoin) sharedLineRepair = true;
+      if (d <= bound) continue;
+      const x = shared(a == null ? void 0 : a.x, b == null ? void 0 : b.x, dx), y = shared(a == null ? void 0 : a.y, b == null ? void 0 : b.y, dy);
+      if (x === null || y === null) return conflict;
+      const point = { x, y };
+      joined.set(previous, __spreadProps(__spreadValues({}, joined.get(previous)), { End: point }));
+      joined.set(next2, __spreadProps(__spreadValues({}, joined.get(next2)), { Start: point }));
+    }
+    return { gap: null, joined, sharedLineRepair };
+  }
+  function coordGeomPointCells(el, tag, measure) {
+    const text = textOf(kid(el, tag));
+    if (!text) return null;
+    const [north, east] = text.split(/[\s,]+/);
+    return { x: measure(east), y: measure(north) };
+  }
+  function intersectCoordGeomAxis(a, b) {
+    const delta = b.value - a.value;
+    const low = Math.max(-a.rounding, delta - b.rounding), high = Math.min(a.rounding, delta + b.rounding);
+    if (low - high > ALIGNMENT_FIT_EPSILON) return null;
+    return { value: a.value + (low + high) / 2, rounding: Math.max(0, (high - low) / 2) };
+  }
+  function coordGeomDistanceRange(start, end) {
+    if (!(start == null ? void 0 : start.x) || !start.y || !(end == null ? void 0 : end.x) || !end.y) return null;
+    const axis = (a, b) => {
+      const distance = Math.abs(a.value - b.value), allowance = a.rounding + b.rounding;
+      return [Math.max(0, distance - allowance), distance + allowance];
+    };
+    const [nearX, farX] = axis(start.x, end.x), [nearY, farY] = axis(start.y, end.y);
+    return [Math.hypot(nearX, nearY), Math.hypot(farX, farY)];
+  }
+  function coordGeomTotalReachesEndpoints(length, els, maxStep) {
+    var _a, _b;
+    const measure = (token) => writtenCoordGeomMeasure(token, maxStep);
+    const total = measure(length);
+    if (!total) return true;
+    const start = coordGeomPointCells(els[0], "Start", measure), end = coordGeomPointCells(els.at(-1), "End", measure);
+    const minChord = (_b = (_a = coordGeomDistanceRange(start, end)) == null ? void 0 : _a[0]) != null ? _b : 0;
+    return total.value + total.rounding + ALIGNMENT_FIT_EPSILON >= minChord;
+  }
+  var RADIANS_PER_LANDXML_ANGLE = {
+    radians: 1,
+    grads: Math.PI / 200,
+    "decimal degrees": Math.PI / 180,
+    "decimal dd.mm.ss": Math.PI / 180
+    // i18n-ignore: LandXML file tokens
+  };
+  function arcSweepRange(token, angularUnit) {
+    var _a;
+    const angle = coordGeomMeasure(token), step = coordGeomStep(token);
+    if (angle === void 0 || !Number.isFinite(step)) return null;
+    let magnitude = Math.abs(angle), quantum = step;
+    if (angularUnit === "decimal dd.mm.ss") {
+      if (magnitude > 360) return null;
+      const digits = Math.min(100, Math.max(0, -Math.round(Math.log10(step))));
+      const [degrees, fraction = ""] = magnitude.toFixed(digits).split(".");
+      const minutes = Number(fraction.slice(0, 2).padEnd(2, "0"));
+      const seconds = Number(fraction.slice(2, 4).padEnd(2, "0") + "." + fraction.slice(4));
+      if (minutes > 60 || seconds > 60) return null;
+      magnitude = Number(degrees) + minutes / 60 + seconds / 3600;
+      quantum = (_a = [1, 10 / 60, 1 / 60][digits]) != null ? _a : __pow(10, 4 - digits) / 3600;
+    }
+    if (!Object.hasOwn(RADIANS_PER_LANDXML_ANGLE, angularUnit)) return null;
+    const factor = RADIANS_PER_LANDXML_ANGLE[angularUnit];
+    magnitude *= factor;
+    const rounding = quantum * factor / 2 + Number.EPSILON * Math.max(1, magnitude);
+    const low = Math.max(0, magnitude - rounding), high = Math.min(2 * Math.PI, magnitude + rounding);
+    return low <= high ? [low, high] : null;
+  }
+  function sourceLengthRange(el, start, end, measure, angularUnit) {
+    if (el.name === "Line") return coordGeomDistanceRange(start, end);
+    const { crvType, radius, delta } = el.attrs;
+    if (el.name !== "Curve" || crvType !== void 0 && crvType.trim().toLowerCase() !== "arc") return null;
+    const sweep = delta === void 0 ? null : arcSweepRange(delta, angularUnit);
+    if (delta !== void 0 && !sweep) return false;
+    const r = measure(radius);
+    if ((r == null ? void 0 : r.value) > 0) return sweep ? [Math.max(0, r.value - r.rounding) * sweep[0], (r.value + r.rounding) * sweep[1]] : null;
+    const center = coordGeomPointCells(el, "Center", measure);
+    const startRadius = coordGeomDistanceRange(start, center), endRadius = coordGeomDistanceRange(end, center);
+    if (!startRadius || !endRadius) return null;
+    const low = Math.max(startRadius[0], endRadius[0]), high = Math.min(startRadius[1], endRadius[1]);
+    if (low - high > ALIGNMENT_FIT_EPSILON) return false;
+    return sweep ? [Math.min(low, high) * sweep[0], high * sweep[1]] : null;
+  }
+  function coordGeomDeclarationsAgree(attrs, els, maxStep, angularUnit) {
+    var _a, _b;
+    const measure = (token) => writtenCoordGeomMeasure(token, maxStep);
+    const origin = measure(attrs.staStart);
+    let startMin = origin ? origin.value - origin.rounding : -Infinity;
+    let startMax = origin ? origin.value + origin.rounding : Infinity;
+    let stationMin = startMin, stationMax = startMax;
+    let lengthMin = 0, lengthMax = 0;
+    let start = coordGeomPointCells(els[0], "Start", measure);
+    for (const [i, el] of els.entries()) {
+      const station = measure(el.attrs.staStart);
+      if (station) {
+        const low2 = station.value - station.rounding, high2 = station.value + station.rounding;
+        stationMin = Math.max(stationMin, low2);
+        stationMax = Math.min(stationMax, high2);
+        startMin = Math.max(startMin, low2 - lengthMax);
+        startMax = Math.min(startMax, high2 - lengthMin);
+        if (stationMin - stationMax > ALIGNMENT_FIT_EPSILON || startMin - startMax > ALIGNMENT_FIT_EPSILON) return false;
+      }
+      const length = measure(el.attrs.length);
+      let end = coordGeomPointCells(el, "End", measure), next2 = coordGeomPointCells(els[i + 1], "Start", measure);
+      if ((end == null ? void 0 : end.x) && end.y && (next2 == null ? void 0 : next2.x) && next2.y) {
+        const x = intersectCoordGeomAxis(end.x, next2.x), y = intersectCoordGeomAxis(end.y, next2.y);
+        if (!x || !y) return false;
+        end = next2 = { x, y };
+      }
+      const geometry = sourceLengthRange(el, start, end, measure, angularUnit);
+      start = next2;
+      if (geometry === false) return false;
+      const low = Math.max(length ? length.value - length.rounding : 0, (_a = geometry == null ? void 0 : geometry[0]) != null ? _a : 0);
+      const high = Math.min(length ? length.value + length.rounding : Infinity, (_b = geometry == null ? void 0 : geometry[1]) != null ? _b : Infinity);
+      if (low - high > ALIGNMENT_FIT_EPSILON) return false;
+      lengthMin += low;
+      lengthMax += high;
+      stationMin += low;
+      stationMax += high;
+    }
+    const total = measure(attrs.length);
+    if (!total) return true;
+    return total.value + total.rounding + ALIGNMENT_FIT_EPSILON >= Math.max(lengthMin, stationMin - startMax) && total.value - total.rounding - ALIGNMENT_FIT_EPSILON <= Math.min(lengthMax, stationMax - startMin);
+  }
+  function badCoordGeomMeasure({ name, attrs }) {
+    const badRadius = (v2) => v2 !== void 0 && !(coordGeomMeasure(v2) >= 0) && !(name === "Spiral" && /^inf$/i.test(v2.trim()));
+    return attrs.staStart !== void 0 && coordGeomMeasure(attrs.staStart) === void 0 || attrs.length !== void 0 && !(coordGeomMeasure(attrs.length) >= 0) || name === "Curve" && badRadius(attrs.radius) || name === "Spiral" && (badRadius(attrs.radiusStart) || badRadius(attrs.radiusEnd));
+  }
+  function coordGeomBound(els) {
+    let step = Infinity;
+    const points = /* @__PURE__ */ new Set(), values = /* @__PURE__ */ new Set();
+    for (const e of els) for (const tag of ["Start", "End"]) {
+      const fields = textOf(kid(e, tag)).split(/[\s,]+/).slice(0, 2);
+      if (fields.length !== 2 || fields.some((field) => coordGeomMeasure(field) === void 0)) continue;
+      const pair = fields.map(Number);
+      for (const [i, field] of fields.entries()) {
+        const quantum = coordGeomStep(field);
+        if (!(quantum > 0 && quantum < 1 && quantum <= step)) continue;
+        if (quantum < step) {
+          step = quantum;
+          points.clear();
+          values.clear();
+        }
+        points.add(pair.join(" "));
+        values.add(pair[i]);
+      }
+    }
+    if (step > 0.01 && (points.size < 2 || values.size < 2)) return ALIGNMENT_FIT_FLOOR;
+    return Math.max(ALIGNMENT_FIT_FLOOR, 2.5 * step);
+  }
+  function standaloneCurveIndex(els, pt) {
+    var _a;
+    const i = ((_a = els[0]) == null ? void 0 : _a.name) === "Curve" ? 0 : 1, cv = els[i];
+    if ((cv == null ? void 0 : cv.name) !== "Curve" || els.length > i + 2) return -1;
+    const roundingLine = (line, outer, join, arcJoin) => {
+      const length = roundedCoordGeomMeasure(line.attrs.length);
+      if (line.name !== "Line" || !length || length.value > ALIGNMENT_FIT_FLOOR) return false;
+      const a = pt(line, outer), b = pt(line, join), c = pt(cv, arcJoin);
+      if (!a || !b || !c || b.x !== c.x || b.y !== c.y) return false;
+      const span = Math.hypot(a.x - b.x, a.y - b.y);
+      return span <= ALIGNMENT_FIT_FLOOR && (length.value === 0 || Math.abs(length.value - span) <= length.rounding + ALIGNMENT_FIT_EPSILON);
+    };
+    if (i === 1 && !roundingLine(els[0], "Start", "End", "Start")) return -1;
+    if (els[i + 1] && !roundingLine(els[i + 1], "End", "Start", "End")) return -1;
+    return i;
+  }
+  var COORD_GEOM_KINDS = { Line: "line", Curve: "arc", Spiral: "spiral" };
+  function coordGeomResidual(els, geo, pt, declaredLength, bound, standalone, observations, measure = roundedCoordGeomMeasure) {
+    var _a, _b, _c;
+    if (!geo.ok || !Number.isFinite(geo.end)) return Infinity;
+    const distance = (a, b) => {
+      if (!a || !b) return 0;
+      const dx = a.x - b.x, dy = a.y - b.y;
+      observations == null ? void 0 : observations.push(dx, dy);
+      return Math.hypot(dx, dy);
+    };
+    const tangentDistance = (p, at, heading) => {
+      const d = (p.x - at.x) * Math.sin(heading) - (p.y - at.y) * Math.cos(heading);
+      observations == null ? void 0 : observations.push(d);
+      return Math.abs(d);
+    };
+    const measured = (m, actual) => {
+      if (!m) return 0;
+      const d = m.value - actual;
+      observations == null ? void 0 : observations.push(d);
+      return Math.max(0, Math.abs(d) - m.rounding);
+    };
+    const smallTangent = (built, supplied) => (built == null ? void 0 : built.type) === "line" && (supplied == null ? void 0 : supplied.name) !== "Line" && built.len <= bound;
+    const builtElements = geo.elements;
+    const checked = standalone >= 0 ? [els[standalone]] : els;
+    const first = builtElements.length > checked.length && smallTangent(builtElements[0], checked[0]) ? 1 : 0;
+    const last = builtElements.length - (builtElements.length - first > checked.length && smallTangent(builtElements.at(-1), checked.at(-1)) ? 1 : 0);
+    if (last - first !== checked.length) return Infinity;
+    let residual = measured(measure(declaredLength), geo.length);
+    if (standalone === 1) residual = Math.max(
+      residual,
+      distance(pt(els[0], "Start"), builtElements[0].p0),
+      measured(measure(els[0].attrs.staStart), geo.start)
+    );
+    if (standalone >= 0 && standalone + 1 < els.length) {
+      const end = els.at(-1);
+      residual = Math.max(residual, distance(pt(end, "End"), builtElements.at(-1).p1), measured(measure(end.attrs.staStart), geo.end));
+    }
+    let priorEnd = null, nextStation = { value: geo.start, rounding: 0 };
+    for (const [i, e] of checked.entries()) {
+      const built = builtElements[i + first], start = pt(e, "Start"), end = pt(e, "End");
+      if (COORD_GEOM_KINDS[e.name] !== built.type) return Infinity;
+      if (built.type !== "line") {
+        const rot = (_a = e.attrs.rot) == null ? void 0 : _a.trim().toLowerCase();
+        if (rot === "cw" && built.ccw || rot === "ccw" && !built.ccw) return Infinity;
+      }
+      if (built.type === "arc") {
+        residual = Math.max(residual, distance(pt(e, "Center"), built.c));
+        const pi = pt(e, "PI");
+        if (pi) residual = Math.max(residual, tangentDistance(pi, built.p0, built.dirIn), tangentDistance(pi, built.p1, built.dirOut));
+      }
+      if (built.type === "spiral") {
+        const radius = measure(e.attrs[built.io === "in" ? "radiusEnd" : "radiusStart"]);
+        residual = Math.max(residual, measured(radius, built.r));
+      }
+      residual = Math.max(residual, distance(start, built.p0), distance(end, built.p1), distance(priorEnd, start));
+      const station = (_b = measure(e.attrs.staStart)) != null ? _b : nextStation;
+      const length = measure(e.attrs.length);
+      residual = Math.max(residual, measured(station, built.sta), measured(length, built.len));
+      nextStation = station && length ? { value: station.value + length.value, rounding: station.rounding + length.rounding } : null;
+      if (((_c = checked[i + 1]) == null ? void 0 : _c.attrs.staStart) === void 0) {
+        residual = Math.max(residual, measured(nextStation, built.sta + built.len));
+      }
+      priorEnd = end;
+    }
+    return residual;
+  }
+  function refineCoordGeom(pis, alternatives, assess, bound, searchScale = bound) {
+    let best = assess(pis);
+    for (let kind = 0; kind < 3; kind++) {
+      const trial = pis.map((p, i) => {
+        var _a;
+        return ((_a = alternatives.get(i)) == null ? void 0 : _a[kind]) || p;
+      });
+      const fit2 = assess(trial);
+      if (fit2.residual < best.residual) best = fit2;
+    }
+    if (!(best.residual <= 24 * searchScale)) return best;
+    const step = 1e-4;
+    const seed = best.pis;
+    const variables = [...alternatives.keys()].flatMap((i) => ["x", "y"].map((axis) => [i, axis]));
+    for (const power of [0, 4, 8]) {
+      if (best.residual <= bound) break;
+      const { pis: pis2, observations } = best;
+      const derivatives = variables.map(([i, axis]) => {
+        const trial = pis2.slice();
+        trial[i] = __spreadProps(__spreadValues({}, pis2[i]), { [axis]: pis2[i][axis] + step });
+        return assess(trial).observations.map((v2, j) => (v2 - observations[j]) / step);
+      });
+      if (derivatives.some((col) => col.length !== observations.length)) break;
+      const weights = observations.map((v2) => Math.max(0.01, __pow(Math.abs(v2) / (best.residual + 5e-7), power)));
+      const dot3 = (a, b) => a.reduce((sum2, v2, i) => sum2 + v2 * b[i] * weights[i], 0);
+      const system = derivatives.map((col) => [...derivatives.map((other) => dot3(col, other)), -dot3(col, observations)]);
+      if (!solveCoordGeomFit(system)) return best;
+      for (const fraction of [1, 0.5, 0.25]) {
+        const trial = pis2.map((p) => __spreadValues({}, p));
+        variables.forEach(([i, axis], j) => {
+          trial[i][axis] += fraction * system[j].at(-1);
+        });
+        if (trial.some((p, i) => Math.hypot(p.x - seed[i].x, p.y - seed[i].y) > 32 * searchScale)) continue;
+        const fit2 = assess(trial);
+        if (fit2.residual < best.residual) best = fit2;
+      }
+    }
+    return best;
+  }
+  function fitRoundedCoordGeom(els, { staStart, length }, {
+    pis,
+    start,
+    alternatives,
+    pt,
+    bound,
+    standalone,
+    lineJoinPIs,
+    maxStep,
+    physicalLimit
+  }) {
+    const measure = (token) => writtenCoordGeomMeasure(token, maxStep);
+    const sharedLineRepair = Boolean(lineJoinPIs);
+    const anchor = pis[0];
+    const localPis = pis.map((p) => __spreadProps(__spreadValues({}, p), { x: p.x - anchor.x, y: p.y - anchor.y }));
+    const point = (el, tag) => {
+      const position = coordGeomPointCells(el, tag, measure);
+      if (!position) return null;
+      const { x, y } = position;
+      if (x) x.value -= anchor.x;
+      if (y) y.value -= anchor.y;
+      return { x, y };
+    };
+    const source = els.map((el) => {
+      var _a;
+      return {
+        kind: COORD_GEOM_KINDS[el.name],
+        rot: (_a = el.attrs.rot) == null ? void 0 : _a.trim().toLowerCase(),
+        start: point(el, "Start"),
+        end: point(el, "End"),
+        center: point(el, "Center"),
+        pi: point(el, "PI"),
+        length: measure(el.attrs.length),
+        station: measure(el.attrs.staStart),
+        radii: [el.attrs.radius, el.attrs.radiusStart, el.attrs.radiusEnd].map(measure).filter((m) => m && m.value > 0)
+      };
+    });
+    if (source.some((e) => !e.start || !e.end || [e.start, e.end, e.center, e.pi].some((p) => p && (!p.x || !p.y)))) return null;
+    const origin = measure(staStart), total = measure(length);
+    const shifts = /* @__PURE__ */ new Map();
+    for (const [piIndex, sourceIndex] of lineJoinPIs != null ? lineJoinPIs : []) {
+      const a = source[sourceIndex].end, b = source[sourceIndex + 1].start;
+      if (a.x.value === b.x.value && a.y.value === b.y.value) continue;
+      const x = intersectCoordGeomAxis(a.x, b.x), y = intersectCoordGeomAxis(a.y, b.y);
+      if (x && y) shifts.set(piIndex, { x: x.value - localPis[piIndex].x, y: y.value - localPis[piIndex].y });
+    }
+    const variables = sharedLineRepair ? [...shifts.keys()].flatMap((i) => [[i, "x"], [i, "y"]]) : [...alternatives.keys()].flatMap((i) => ["x", "y", "r", "ls1", "ls2"].filter((key) => key === "x" || key === "y" || pis[i][key] > 0).map((key) => [i, key]));
+    const searchJoin = sharedLineRepair && els.length === 2;
+    const last = pis.length - 1;
+    variables.push([0, "x"], [0, "y"], [last, "x"], [last, "y"]);
+    const stationIndex = variables.length;
+    const build = (offsets) => {
+      var _a;
+      const trial = localPis.map((p) => __spreadValues({}, p));
+      variables.forEach(([i, key], k) => {
+        trial[i][key] += offsets[k];
+      });
+      const station = start + ((_a = offsets[stationIndex]) != null ? _a : 0);
+      return { pis: trial, geo: buildAlignment({ pis: trial, start: station }) };
+    };
+    const assessSource = (offsets) => {
+      const { geo: geo2 } = build(offsets);
+      if (!geo2.ok || !Number.isFinite(geo2.end) || geo2.elements.length !== source.length) return { score: Infinity, offsets };
+      const deltas = [];
+      const record = (m, v2) => {
+        if (m) deltas.push((v2 - m.value) / m.rounding);
+      };
+      const xy2 = (p, q) => {
+        if (p) {
+          record(p.x, q == null ? void 0 : q.x);
+          record(p.y, q == null ? void 0 : q.y);
+        }
+      };
+      record(origin, geo2.start);
+      record(total, geo2.length);
+      for (const [i, e] of source.entries()) {
+        const g = geo2.elements[i];
+        if (e.kind !== g.type || g.type !== "line" && e.rot && e.rot !== (g.ccw ? "ccw" : "cw")) return { score: Infinity, offsets };
+        xy2(e.start, g.p0);
+        xy2(e.end, g.p1);
+        xy2(e.center, g.c);
+        xy2(e.pi, g.pi);
+        record(e.station, g.sta);
+        record(e.length, g.len);
+        for (const radius of e.radii) record(radius, g.r);
+      }
+      const score = deltas.reduce((worst, error) => Math.max(worst, Math.abs(error)), 0);
+      return { score: Number.isFinite(score) ? score : Infinity, deltas, offsets };
+    };
+    const assessSeed = (offsets) => {
+      if (origin) offsets.push(0);
+      return assessSource(offsets);
+    };
+    const seeds = (sharedLineRepair ? [-1] : [-1, 0, 1, 2]).map((kind) => {
+      const offsets = variables.map(([i, key]) => {
+        var _a;
+        const guide = (key === "x" || key === "y") && ((_a = alternatives.get(i)) == null ? void 0 : _a[kind]);
+        return guide ? guide[key] - pis[i][key] : 0;
+      });
+      return assessSeed(offsets);
+    });
+    if (shifts.size) seeds.push(assessSeed(variables.map(([i, axis]) => {
+      var _a, _b;
+      return (_b = (_a = shifts.get(i)) == null ? void 0 : _a[axis]) != null ? _b : 0;
+    })));
+    const translation = searchJoin && shifts.get(1);
+    if (translation) seeds.push(assessSeed(variables.map(([, axis]) => translation[axis])));
+    const seed = seeds.reduce((a, b) => a.score < b.score ? a : b);
+    const sourceFit = sharedLineRepair && !searchJoin ? seed : refineSourceCells(assessSource, seed);
+    if (!(sourceFit.score <= 1)) return null;
+    if (sharedLineRepair) {
+      const geo2 = buildAlignment({ pis, start });
+      return coordGeomResidual(els, geo2, pt, length, bound, standalone) <= bound ? { pis, geo: geo2 } : null;
+    }
+    const witness = build(sourceFit.offsets);
+    const fittedPis = witness.pis.map((p) => __spreadProps(__spreadValues({}, p), { x: p.x + anchor.x, y: p.y + anchor.y }));
+    const anchored = [pis[0], ...fittedPis.slice(1, last), pis[last]];
+    const endpointShift = Math.max(...[0, last].map((i) => Math.hypot(fittedPis[i].x - pis[i].x, fittedPis[i].y - pis[i].y)));
+    const fittedGeo = buildAlignment({ pis: fittedPis, start: witness.geo.start });
+    const sourceError = coordGeomResidual(els, fittedGeo, pt, length, bound, standalone, void 0, measure);
+    if (!Number.isFinite(sourceError)) return null;
+    const fitScale = Math.max(bound, sourceError, endpointShift);
+    const guides = new Map([...alternatives].map(([i, fits]) => [i, fits.map((p) => p && __spreadProps(__spreadValues({}, anchored[i]), { x: p.x, y: p.y }))]));
+    const assessAnchors = (trial) => {
+      const geo2 = buildAlignment({ pis: trial, start: witness.geo.start });
+      const observations = [];
+      const residual = coordGeomResidual(els, geo2, pt, length, bound, standalone, observations, measure);
+      return { pis: trial, geo: geo2, residual, observations };
+    };
+    const direct = assessAnchors(anchored);
+    const anchorEffect = Number.isFinite(direct.residual) ? direct.residual : 0;
+    const searchScale = Math.max(fitScale, Math.min(anchorEffect, physicalLimit));
+    const result = guides.size ? refineCoordGeom(anchored, guides, assessAnchors, fitScale, searchScale) : direct;
+    if (!(result.residual <= Math.min(Math.max(8 * fitScale, anchorEffect), physicalLimit))) return null;
+    const geo = buildAlignment({ pis: result.pis, start });
+    return geo.ok && Number.isFinite(geo.end) ? { pis: result.pis, geo } : null;
+  }
+  function refineSourceCells(assess, best) {
+    if (!Number.isFinite(best.score) || !best.offsets.length) return best;
+    const dot3 = (a, b) => a.reduce((sum2, v2, i) => sum2 + v2 * b[i], 0);
+    const step = 1e-4;
+    for (let pass = 0; pass < 4 && best.score > 1; pass++) {
+      const { offsets, deltas } = best;
+      const columns = offsets.map((_, i) => {
+        const plus = offsets.slice(), minus = offsets.slice();
+        plus[i] += step;
+        minus[i] -= step;
+        const a = assess(plus).deltas, b = assess(minus).deltas;
+        return a && b ? a.map((v2, j) => (v2 - b[j]) / (2 * step)) : [];
+      });
+      if (columns.some((col) => col.length !== deltas.length || col.some((v2) => !Number.isFinite(v2)))) break;
+      const size = columns.length;
+      const system = columns.map((col, i) => [
+        ...columns.map((other) => dot3(col, other)),
+        ...columns.map((_, j) => Number(i === j)),
+        -dot3(col, deltas)
+      ]);
+      if (!solveCoordGeomFit(system)) break;
+      if (pass === 0) {
+        for (const fraction of [1, 0.5, 0.25, 0.125]) {
+          const trial2 = assess(offsets.map((v2, i) => v2 + fraction * system[i].at(-1)));
+          if (trial2.score < best.score) best = trial2;
+        }
+        continue;
+      }
+      const inverse = system.map((row) => row.slice(size, 2 * size));
+      const rows = deltas.map((_, i) => columns.map((col) => col[i]));
+      const directions = rows.map((row) => {
+        const vector = inverse.map((col) => dot3(col, row));
+        const scale2 = dot3(row, vector);
+        return scale2 > 0 ? vector.map((v2) => v2 / scale2) : null;
+      });
+      const change = offsets.map(() => 0), linear = deltas.slice();
+      for (let sweep = 0; sweep < 450; sweep++) {
+        const index = linear.reduce((worst, v2, i) => Math.abs(v2) > Math.abs(linear[worst]) ? i : worst, 0);
+        const error = linear[index], direction = directions[index];
+        if (Math.abs(error) <= 0.997 || !direction) break;
+        const amount = 1.6 * (Math.sign(error) * 0.996 - error);
+        direction.forEach((v2, i) => {
+          change[i] += amount * v2;
+        });
+        rows.forEach((row, i) => {
+          linear[i] += amount * dot3(row, direction);
+        });
+      }
+      const trial = assess(offsets.map((v2, i) => v2 + change[i]));
+      if (!(trial.score < best.score)) break;
+      best = trial;
+    }
+    return best;
+  }
+  function solveCoordGeomFit(system) {
+    for (let i = 0; i < system.length; i++) {
+      let pivot = i;
+      for (let j = i + 1; j < system.length; j++) if (Math.abs(system[j][i]) > Math.abs(system[pivot][i])) pivot = j;
+      [system[i], system[pivot]] = [system[pivot], system[i]];
+      const row = system[i], scale2 = row[i];
+      if (!(Math.abs(scale2) > 1e-12)) return false;
+      for (let k = i; k < row.length; k++) row[k] /= scale2;
+      for (const [j, target] of system.entries()) if (j !== i) {
+        const factor = target[i];
+        for (let k = i; k < target.length; k++) target[k] -= factor * row[k];
+      }
+    }
+    return true;
+  }
+  function coordGeomFits(cv, rec, left, right, pt, meet2) {
+    var _a;
+    if (!cv || (left == null ? void 0 : left.name) !== "Line" || (right == null ? void 0 : right.name) !== "Line") return [];
+    const a = pt(left, "Start"), b = pt(left, "End"), c = pt(right, "Start"), d = pt(right, "End");
+    if (!a || !b || !c || !d || a.x === b.x && a.y === b.y || c.x === d.x && c.y === d.y) return [];
+    const angle = (p, q) => Math.atan2(q.y - p.y, q.x - p.x);
+    const direction = (h) => ({ x: Math.cos(h), y: Math.sin(h) });
+    const fit2 = (entry3, exit2) => meet2(a, direction(entry3), d, direction(exit2));
+    const fits = [fit2(angle(a, b), angle(c, d))];
+    const center = pt(cv, "Center"), rot = (_a = cv.attrs.rot) == null ? void 0 : _a.trim().toLowerCase();
+    if (!center || !(rec.r > 0) || rot !== "cw" && rot !== "ccw") return fits;
+    const sign = rot === "cw" ? -1 : 1;
+    const r = rec.r, entry2 = spiralConstants(r, rec.ls1, rec.tr), exit = spiralConstants(r, rec.ls2, rec.tr);
+    const arcStart = pt(cv, "Start"), arcEnd = pt(cv, "End");
+    fits.push(arcStart && arcEnd ? fit2(
+      angle(center, arcStart) + sign * (Math.PI / 2 - entry2.th),
+      angle(center, arcEnd) + sign * (Math.PI / 2 + exit.th)
+    ) : null);
+    const length = coordGeomMeasure(cv.attrs.length);
+    const turn = sign * (length / r + entry2.th + exit.th);
+    if (!(length > 0 && Math.abs(turn) < Math.PI)) return fits;
+    const tangent = (p, offset, back) => {
+      const dist3 = Math.hypot(center.x - p.x, center.y - p.y);
+      const along = Math.sqrt((dist3 - Math.abs(offset)) * (dist3 + Math.abs(offset)));
+      return { heading: angle(p, center) - Math.atan2(offset, back ? -along : along), weight: __pow(along, 2) };
+    };
+    const inTangent = tangent(a, sign * (r + entry2.p), false);
+    const outTangent = tangent(d, sign * (r + exit.p), true);
+    const correction = outTangent.heading - turn - inTangent.heading;
+    const wrap = Math.atan2(Math.sin(correction), Math.cos(correction));
+    const heading = inTangent.heading + wrap * outTangent.weight / (inTangent.weight + outTangent.weight);
+    fits.push(fit2(heading, heading + turn));
+    return fits;
+  }
+  function readCoordGeom(els, pt, alternatives, standalone, lineJoinPIs) {
+    var _a, _b, _c, _d;
+    const inf = (v2) => String(v2).trim().toUpperCase() === "INF" || !Number.isFinite(Number(v2)) || Number(v2) === 0;
+    const isIn = (e) => e.name === "Spiral" && inf(e.attrs.radiusStart) && !inf(e.attrs.radiusEnd);
+    const isOut = (e) => e.name === "Spiral" && !inf(e.attrs.radiusStart) && inf(e.attrs.radiusEnd);
+    const tangent = (p, c, rot) => {
+      const vx = p.x - c.x, vy = p.y - c.y;
+      return rot === "cw" ? { x: vy, y: -vx } : { x: -vy, y: vx };
+    };
+    const meet2 = (p1, d1, p2, d2) => {
+      const den = d1.x * d2.y - d1.y * d2.x;
+      if (Math.abs(den) <= 1e-12 * Math.hypot(d1.x, d1.y) * Math.hypot(d2.x, d2.y)) return null;
+      const a = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / den;
+      return { x: p1.x + d1.x * a, y: p1.y + d1.y * a };
+    };
+    if (!els.length) return null;
+    const s0 = pt(els[0], "Start"), last = pt(els.at(-1), "End");
+    if (!s0 || !last) return null;
+    const pis = [{ x: s0.x, y: s0.y, r: 0 }];
+    let i = 0;
+    while (i < els.length) {
+      const e = els[i];
+      if (e.name === "Line") {
+        const en = pt(e, "End");
+        if (!en) return null;
+        if (((_a = els[i + 1]) == null ? void 0 : _a.name) === "Line") {
+          lineJoinPIs == null ? void 0 : lineJoinPIs.set(pis.length, i);
+          pis.push({ x: en.x, y: en.y, r: 0 });
+        }
+        i++;
+        continue;
+      }
+      let j = i, sIn = null, cv = null, sOut = null;
+      if (e.name === "Spiral") {
+        if (!isIn(e)) return null;
+        sIn = e;
+        j++;
+      }
+      if (((_b = els[j]) == null ? void 0 : _b.name) === "Curve") {
+        cv = els[j];
+        j++;
+      }
+      if (els[j] && isOut(els[j])) {
+        sOut = els[j];
+        j++;
+      }
+      if (!cv && !(sIn && sOut)) return null;
+      if (!sIn && !sOut) {
+        const s = pt(cv, "Start"), en = pt(cv, "End"), c = pt(cv, "Center");
+        if (!s || !en) return null;
+        let pi = pt(cv, "PI");
+        const r = Number(cv.attrs.radius) || (c ? Math.hypot(s.x - c.x, s.y - c.y) : 0);
+        if (!pi && c) pi = tangentsMeet(s, en, c);
+        if (!pi || !s || !en) return null;
+        pis.push({ x: pi.x, y: pi.y, r });
+        if (standalone === i && c && Number(cv.attrs.radius) > 0 && Number.isFinite(r)) {
+          const rot = (_c = cv.attrs.rot) == null ? void 0 : _c.trim().toLowerCase();
+          const dx = last.x - s0.x, dy = last.y - s0.y, chord = Math.hypot(dx, dy);
+          if ((rot === "ccw" || rot === "cw") && chord > 0 && chord / 2 < r) {
+            const half = chord / 2, height = Math.sqrt((r - half) * (r + half));
+            const normal = half / height / 2, sign = rot === "ccw" ? 1 : -1;
+            const fitAt = (offset) => ({ x: s0.x + (dx / 2 + sign * offset * dy), y: s0.y + (dy / 2 - sign * offset * dx), r });
+            const fit2 = fitAt(normal);
+            if (Number.isFinite(fit2.x) && Number.isFinite(fit2.y)) {
+              const scale2 = Math.max(Math.abs(s0.x), Math.abs(s0.y), Math.abs(last.x), Math.abs(last.y));
+              const inward = fitAt(Math.max(0, normal - Number.EPSILON * scale2 / chord));
+              alternatives.set(pis.length - 1, [fit2, inward]);
+            }
+          }
+        }
+      } else {
+        const c = cv ? pt(cv, "Center") : null, rot = (_d = cv == null ? void 0 : cv.attrs.rot) == null ? void 0 : _d.trim().toLowerCase();
+        let p1, d1, p2, d2;
+        if (sIn) {
+          const s = pt(sIn, "Start"), pi2 = pt(sIn, "PI");
+          if (!s || !pi2) return null;
+          p1 = s;
+          d1 = { x: pi2.x - s.x, y: pi2.y - s.y };
+        } else {
+          const s = pt(cv, "Start");
+          if (!s || !c) return null;
+          p1 = s;
+          d1 = tangent(s, c, rot);
+        }
+        if (sOut) {
+          const en = pt(sOut, "End"), pi2 = pt(sOut, "PI");
+          if (!en || !pi2) return null;
+          p2 = en;
+          d2 = { x: en.x - pi2.x, y: en.y - pi2.y };
+        } else {
+          const en = pt(cv, "End");
+          if (!en || !c) return null;
+          p2 = en;
+          d2 = tangent(en, c, rot);
+        }
+        const pi = meet2(p1, d1, p2, d2);
+        const r = Number(cv == null ? void 0 : cv.attrs.radius) || Number((sIn || sOut).attrs.radiusEnd) || Number(sOut == null ? void 0 : sOut.attrs.radiusStart);
+        if (!pi || !(r > 0)) return null;
+        const rec2 = { x: pi.x, y: pi.y, r };
+        const tr = SPI_READ[String((sIn || sOut).attrs.spiType || "clothoid").toLowerCase()] || "clothoid";
+        const lsOf = (e2) => {
+          const v2 = Number(e2.attrs.length) || 0;
+          return tr === "cubic" && v2 > 0 ? cubicParamFor(r, v2) : v2;
+        };
+        if (sIn) rec2.ls1 = lsOf(sIn);
+        if (sOut) rec2.ls2 = lsOf(sOut);
+        if (tr !== "clothoid") rec2.tr = tr;
+        pis.push(rec2);
+      }
+      const rec = pis.at(-1);
+      const fits = coordGeomFits(cv, rec, els[i - 1], els[j], pt, meet2).map((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y) ? __spreadValues(__spreadValues({}, rec), p) : null);
+      if (fits.some(Boolean)) alternatives.set(pis.length - 1, fits);
+      i = j;
+    }
+    pis.push({ x: last.x, y: last.y, r: 0 });
+    return pis;
+  }
+  function curveBulge(s, c, e, rot) {
+    const a0 = Math.atan2(s.y - c.y, s.x - c.x), a1 = Math.atan2(e.y - c.y, e.x - c.x), ccw2 = rot !== "cw";
+    let sw = ccw2 ? a1 - a0 : a0 - a1;
+    sw = (sw % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+    if (sw < 1e-12) return 0;
+    return (ccw2 ? 1 : -1) * Math.tan(sw / 4);
+  }
+  function tangentsMeet(s, e, c) {
+    const a = { x: -(s.y - c.y), y: s.x - c.x }, b = { x: -(e.y - c.y), y: e.x - c.x };
+    const den = a.x * b.y - a.y * b.x;
+    if (Math.abs(den) < 1e-12) return null;
+    const t2 = ((e.x - s.x) * b.y - (e.y - s.y) * b.x) / den;
+    return { x: s.x + a.x * t2, y: s.y + a.y * t2 };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/thin.js
+  var Thinner = class {
+    constructor({ cell, mode = "nearest", origin = [0, 0], classes = null, region = null, max = Infinity } = {}) {
+      if (!(cell > 0) || !Number.isFinite(cell)) throw new Error(t("thin.spacing"));
+      if (!["lowest", "nearest", "average"].includes(mode)) throw new Error("Unknown thinning: " + mode);
+      this.cell = cell;
+      this.mode = mode;
+      this.ox = origin[0];
+      this.oy = origin[1];
+      this.classes = classes;
+      this.region = region;
+      this.max = max;
+      this.map = /* @__PURE__ */ new Map();
+      this.cap = 1024;
+      this.X = new Float64Array(this.cap);
+      this.Y = new Float64Array(this.cap);
+      this.Z = new Float64Array(this.cap);
+      this.W = new Float64Array(this.cap);
+      this.count = 0;
+      this.seen = 0;
+      this.filtered = 0;
+      this.outside = 0;
+      this.capped = false;
+      this.dropped = 0;
+    }
+    grow() {
+      const n = this.cap * 2;
+      for (const k of ["X", "Y", "Z", "W"]) {
+        const a = new Float64Array(n);
+        a.set(this[k]);
+        this[k] = a;
+      }
+      this.cap = n;
+    }
+    add(x, y, z, cls) {
+      this.seen++;
+      if (this.classes && !this.classes.has(cls)) {
+        this.filtered++;
+        return false;
+      }
+      const r = this.region;
+      if (r && (x < r.minX || x > r.maxX || y < r.minY || y > r.maxY)) {
+        this.outside++;
+        return false;
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return false;
+      const fx = (x - this.ox) / this.cell, fy = (y - this.oy) / this.cell;
+      const ix = Math.floor(fx), iy = Math.floor(fy);
+      if (Math.abs(ix) >= 2097152 || Math.abs(iy) >= 2147483647) {
+        this.outside++;
+        return false;
+      }
+      const key = ix * 4294967296 + (iy + 2147483648);
+      let k = this.map.get(key);
+      if (k === void 0) {
+        if (this.count >= this.max) {
+          this.capped = true;
+          this.dropped++;
+          return false;
+        }
+        k = this.count++;
+        if (k >= this.cap) this.grow();
+        this.map.set(key, k);
+        this.X[k] = x;
+        this.Y[k] = y;
+        this.Z[k] = z;
+        this.W[k] = this.mode === "average" ? 1 : this.mode === "nearest" ? __pow(fx - ix - 0.5, 2) + __pow(fy - iy - 0.5, 2) : 0;
+        return true;
+      }
+      if (this.mode === "lowest") {
+        if (z < this.Z[k]) {
+          this.X[k] = x;
+          this.Y[k] = y;
+          this.Z[k] = z;
+        }
+      } else if (this.mode === "nearest") {
+        const d = __pow(fx - ix - 0.5, 2) + __pow(fy - iy - 0.5, 2);
+        if (d < this.W[k]) {
+          this.X[k] = x;
+          this.Y[k] = y;
+          this.Z[k] = z;
+          this.W[k] = d;
+        }
+      } else {
+        this.X[k] += x;
+        this.Y[k] += y;
+        this.Z[k] += z;
+        this.W[k] += 1;
+      }
+      return true;
+    }
+    points() {
+      const out = new Array(this.count), avg = this.mode === "average";
+      for (let k = 0; k < this.count; k++) out[k] = avg ? { x: this.X[k] / this.W[k], y: this.Y[k] / this.W[k], z: this.Z[k] / this.W[k] } : { x: this.X[k], y: this.Y[k], z: this.Z[k] };
+      return out;
+    }
+  };
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/ground-surface.js
+  var finite = (v2) => typeof v2 === "number" && Number.isFinite(v2);
+  function levelOf(line) {
+    if (finite(line == null ? void 0 : line.z)) return line.z;
+    const pts = (line == null ? void 0 : line.pts) || [];
+    if (!pts.length || !pts.every((p) => finite(p.z))) return null;
+    const z = pts[0].z;
+    if (!pts.every((p) => Math.abs(p.z - z) < 1e-9)) return null;
+    return z === 0 ? null : z;
+  }
+  function segCross2(p, q, r, s) {
+    const d = (q.x - p.x) * (s.y - r.y) - (q.y - p.y) * (s.x - r.x);
+    if (Math.abs(d) < 1e-14) return null;
+    const t2 = ((r.x - p.x) * (s.y - r.y) - (r.y - p.y) * (s.x - r.x)) / d;
+    const u4 = ((r.x - p.x) * (q.y - p.y) - (r.y - p.y) * (q.x - p.x)) / d;
+    if (t2 <= 1e-9 || t2 >= 1 - 1e-9 || u4 <= 1e-9 || u4 >= 1 - 1e-9) return null;
+    return { x: p.x + t2 * (q.x - p.x), y: p.y + t2 * (q.y - p.y) };
+  }
+  var closedPts = (l) => l.closed && l.pts.length > 2 && (l.pts[0].x !== l.pts[l.pts.length - 1].x || l.pts[0].y !== l.pts[l.pts.length - 1].y) ? [...l.pts, l.pts[0]] : l.pts;
+  function checkContours(lines, { interval = 0, base = 0, tol = 1e-6, maxIssues = 500 } = {}) {
+    const issues = [], push = (i) => {
+      if (issues.length < maxIssues) issues.push(i);
+    };
+    const levels = lines.map(levelOf);
+    lines.forEach((l, i) => {
+      if ((l.pts || []).length < 2) push({ code: "short", a: i });
+      else if (levels[i] === null) push({ code: "noz", a: i });
+      else if (interval > 0) {
+        const k = (levels[i] - base) / interval;
+        if (Math.abs(k - Math.round(k)) > 1e-6) push({ code: "offgrid", a: i, z: levels[i] });
+      }
+    });
+    const sig = /* @__PURE__ */ new Map();
+    lines.forEach((l, i) => {
+      if ((l.pts || []).length < 2) return;
+      const r = (v2) => Math.round(v2 / Math.max(tol, 1e-9));
+      const f = l.pts.map((p) => r(p.x) + "," + r(p.y)), b = f.slice().reverse();
+      const key = (f.join(";") < b.join(";") ? f : b).join(";");
+      if (sig.has(key)) push({ code: "duplicate", a: i, b: sig.get(key) });
+      else sig.set(key, i);
+    });
+    const segs = [];
+    lines.forEach((l, i) => {
+      const pts = closedPts(l);
+      for (let k = 0; k + 1 < ((pts == null ? void 0 : pts.length) || 0); k++) segs.push({ i, k, p: pts[k], q: pts[k + 1] });
+    });
+    if (segs.length) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, len2 = 0;
+      for (const s of segs) {
+        minX = Math.min(minX, s.p.x, s.q.x);
+        minY = Math.min(minY, s.p.y, s.q.y);
+        maxX = Math.max(maxX, s.p.x, s.q.x);
+        maxY = Math.max(maxY, s.p.y, s.q.y);
+        len2 += Math.hypot(s.q.x - s.p.x, s.q.y - s.p.y);
+      }
+      const cell = Math.max(len2 / segs.length * 2, (Math.max(maxX - minX, maxY - minY) || 1) / 2e3, 1e-9);
+      const grid = /* @__PURE__ */ new Map();
+      const cells = (s, f) => {
+        const x0 = Math.floor((Math.min(s.p.x, s.q.x) - minX) / cell), x1 = Math.floor((Math.max(s.p.x, s.q.x) - minX) / cell);
+        const y0 = Math.floor((Math.min(s.p.y, s.q.y) - minY) / cell), y1 = Math.floor((Math.max(s.p.y, s.q.y) - minY) / cell);
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4096) {
+          f("big");
+          return;
+        }
+        for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) f(x + "," + y);
+      };
+      segs.forEach((s, n) => cells(s, (c) => {
+        let a = grid.get(c);
+        if (!a) grid.set(c, a = []);
+        a.push(n);
+      }));
+      const seen = /* @__PURE__ */ new Set(), pairSeen = /* @__PURE__ */ new Set();
+      for (const list2 of grid.values()) {
+        for (let a = 0; a < list2.length; a++) for (let b = a + 1; b < list2.length; b++) {
+          const A = segs[list2[a]], B2 = segs[list2[b]];
+          if (A.i === B2.i && Math.abs(A.k - B2.k) < 2) continue;
+          const pk = list2[a] + "_" + list2[b];
+          if (seen.has(pk)) continue;
+          seen.add(pk);
+          const x = segCross2(A.p, A.q, B2.p, B2.q);
+          if (!x) continue;
+          const lo = Math.min(A.i, B2.i), hi = Math.max(A.i, B2.i), key = lo + "_" + hi;
+          if (pairSeen.has(key)) continue;
+          pairSeen.add(key);
+          const same = levels[A.i] !== null && levels[A.i] === levels[B2.i];
+          push({ code: same && A.i !== B2.i ? "samelevel" : "crossing", a: lo, b: hi, x: x.x, y: x.y, z: levels[lo], zb: levels[hi] });
+        }
+      }
+    }
+    return issues;
+  }
+  function simplifyLine(pts, tol) {
+    if (!(tol > 0) || pts.length < 3) return pts.slice();
+    const keep = new Uint8Array(pts.length);
+    keep[0] = keep[pts.length - 1] = 1;
+    const stack = [[0, pts.length - 1]];
+    while (stack.length) {
+      const [i, j] = stack.pop();
+      let best = -1, bd2 = tol;
+      const a = pts[i], b = pts[j], dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
+      for (let k = i + 1; k < j; k++) {
+        const d = L > 0 ? Math.abs((pts[k].x - a.x) * dy - (pts[k].y - a.y) * dx) / L : Math.hypot(pts[k].x - a.x, pts[k].y - a.y);
+        if (d > bd2) {
+          bd2 = d;
+          best = k;
+        }
+      }
+      if (best > 0) {
+        keep[best] = 1;
+        stack.push([i, best], [best, j]);
+      }
+    }
+    return pts.filter((_, k) => keep[k]);
+  }
+  function fixFlatTriangles(surface, { interval = 0, constrained = null } = {}) {
+    const { X, Y, Z, tris, ox, oy } = surface;
+    const nT = tris.length / 3, eps = 1e-9;
+    const key = (a, b) => a < b ? a + "_" + b : b + "_" + a;
+    const edgeTris = /* @__PURE__ */ new Map();
+    for (let t2 = 0; t2 < nT; t2++) for (let e = 0; e < 3; e++) {
+      const k = key(tris[3 * t2 + e], tris[3 * t2 + (e + 1) % 3]);
+      const l = edgeTris.get(k);
+      if (l) l.push(t2);
+      else edgeTris.set(k, [t2]);
+    }
+    const con = new Set((constrained || surface.constrainedEdges || []).map(([a, b]) => key(a, b)));
+    const flat = (t2) => Math.abs(Z[tris[3 * t2]] - Z[tris[3 * t2 + 1]]) < eps && Math.abs(Z[tris[3 * t2 + 1]] - Z[tris[3 * t2 + 2]]) < eps;
+    const dist3 = (p, a, b) => {
+      const dx = X[b] - X[a], dy = Y[b] - Y[a];
+      return Math.abs((X[p] - X[a]) * dy - (Y[p] - Y[a]) * dx) / (Math.hypot(dx, dy) || 1);
+    };
+    const out = [];
+    for (let t2 = 0; t2 < nT; t2++) {
+      if (!flat(t2)) continue;
+      const v2 = [tris[3 * t2], tris[3 * t2 + 1], tris[3 * t2 + 2]], z0 = Z[v2[0]];
+      const area2 = Math.abs((X[v2[1]] - X[v2[0]]) * (Y[v2[2]] - Y[v2[0]]) - (X[v2[2]] - X[v2[0]]) * (Y[v2[1]] - Y[v2[0]]));
+      if (area2 < 1e-12) continue;
+      const ests = [];
+      for (let e = 0; e < 3; e++) {
+        const a = v2[e], b = v2[(e + 1) % 3], c = v2[(e + 2) % 3], k = key(a, b);
+        if (!con.has(k)) continue;
+        const other = (edgeTris.get(k) || []).find((u4) => u4 !== t2);
+        if (other === void 0 || flat(other)) continue;
+        const apex = [tris[3 * other], tris[3 * other + 1], tris[3 * other + 2]].find((q) => q !== a && q !== b);
+        const hn = dist3(apex, a, b);
+        if (!(hn > 0)) continue;
+        ests.push(z0 - (Z[apex] - z0) / hn * (dist3(c, a, b) / 3));
+      }
+      if (!ests.length) continue;
+      let z = ests.reduce((s, q) => s + q, 0) / ests.length;
+      if (interval > 0) z = Math.max(z0 - interval / 2, Math.min(z0 + interval / 2, z));
+      out.push({ x: (X[v2[0]] + X[v2[1]] + X[v2[2]]) / 3 + ox, y: (Y[v2[0]] + Y[v2[1]] + Y[v2[2]]) / 3 + oy, z });
+    }
+    return out;
+  }
+  function buildGround({ points = [], breaklines = [], boundary = null, maxEdge = 0, spacing = 0, mode = "nearest", fixFlat = false, interval = 0, passes = 3, maxPoints = Infinity } = {}) {
+    let pts = points, thinned = null;
+    if (spacing > 0 && points.length) {
+      const th = new Thinner({ cell: spacing, mode, max: maxPoints });
+      for (const p of points) th.add(p.x, p.y, p.z, p.cls);
+      pts = th.points();
+      thinned = { seen: th.seen, kept: th.count, capped: th.capped };
+    }
+    let r = buildSurface({ points: pts, breaklines, boundary, maxEdge });
+    const extra = [];
+    if (fixFlat && r.surface) {
+      for (let pass = 0; pass < passes; pass++) {
+        const add = fixFlatTriangles(r.surface, { interval });
+        if (!add.length) break;
+        extra.push(...add);
+        r = buildSurface({ points: [...pts, ...extra], breaklines, boundary, maxEdge });
+        if (!r.surface) break;
+      }
+    }
+    r.report.flatPoints = extra.length;
+    return { surface: r.surface, report: r.report, extra, thinned };
+  }
+  function groundFromContours(lines, { interval = 0, base = 0, simplify = 0, dropCrossing = false, fixFlat = interval > 0, boundary = null, maxEdge = 0, extraPoints = [] } = {}) {
+    const issues = checkContours(lines, { interval, base });
+    const bad = new Set(issues.filter((i) => i.code === "short" || i.code === "noz").map((i) => i.a));
+    for (const i of issues) if (i.code === "duplicate") bad.add(i.a);
+    if (dropCrossing) {
+      const pairs = issues.filter((i) => (i.code === "crossing" || i.code === "samelevel") && !bad.has(i.a) && !bad.has(i.b)).map((i) => [i.a, i.b]);
+      for (; ; ) {
+        const deg = /* @__PURE__ */ new Map();
+        for (const [a, b] of pairs) if (!bad.has(a) && !bad.has(b)) {
+          deg.set(a, (deg.get(a) || 0) + 1);
+          deg.set(b, (deg.get(b) || 0) + 1);
+        }
+        let worst = -1, wd = 0;
+        for (const [k, d] of deg) if (d > wd || d === wd && k > worst) {
+          worst = k;
+          wd = d;
+        }
+        if (worst < 0) break;
+        bad.add(worst);
+      }
+    }
+    const breaklines = [], used = [], dropped = [];
+    lines.forEach((l, i) => {
+      if (bad.has(i)) {
+        dropped.push(i);
+        return;
+      }
+      const z = levelOf(l), pts = simplifyLine(closedPts(l), simplify).map((p) => ({ x: p.x, y: p.y, z }));
+      breaklines.push({ name: l.name || "contour " + (i + 1), pts });
+      used.push(i);
+    });
+    const g = buildGround({ points: extraPoints, breaklines, boundary, maxEdge, fixFlat, interval });
+    return { surface: g.surface, report: g.report, issues, breaklines, used, dropped, extra: g.extra };
+  }
+
+  // vendor/civilcraft/host.js
+  var U = "m";
+  var EPS = 3e-3;
+  var xyz = (p) => [p.x, p.y, p.z];
+  var P3 = (a) => ({ x: a[0], y: a[1], z: a[2] });
+  var faces = (pts, tris) => surfaceFromFaces({ pts: pts.map(P3), faces: tris }).surface;
+  var grounds = /* @__PURE__ */ new Map();
+  var Laid = class {
+    constructor(base) {
+      this.base = base;
+      this.over = [];
+    }
+    get bounds() {
+      return this.base.bounds;
+    }
+    elevationAt(x, y, tol) {
+      for (let i = this.over.length - 1; i >= 0; i--) {
+        const o = this.over[i];
+        if (x < o.x0 || x > o.x1 || y < o.y0 || y > o.y1 || !pointInPoly(x, y, o.region)) continue;
+        const z = o.surface.elevationAt(x, y, tol);
+        if (z !== null) return z;
+      }
+      return this.base.elevationAt(x, y, tol);
+    }
+    lay(region, points, breaklines) {
+      const r = buildSurface({ points, breaklines });
+      if (!r.surface || !region || region.length < 3) return;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const p of region) {
+        x0 = Math.min(x0, p.x);
+        y0 = Math.min(y0, p.y);
+        x1 = Math.max(x1, p.x);
+        y1 = Math.max(y1, p.y);
+      }
+      this.over.push({ region, surface: r.surface, x0, y0, x1, y1 });
+    }
+  };
+  var alignmentOf = (r) => buildAlignment({ pis: r.pis, start: Number(r.start) || 0 });
+  function bandsOf(info) {
+    const kind = (code) => {
+      const c = code.replace(/\d+$/, "");
+      return { LANE: "lane", EOP: "lane", SH: "shoulder", FL: "gutter", TOC: "curb", BOC: "curb", BC: "curb", STRIP: "strip", WALK: "walk" }[c] || null;
+    };
+    const out = [];
+    for (const side of ["L", "R"]) {
+      const n = Math.min(...info.sections.map((s) => s.det[side].length)) - 1;
+      for (let k = 1; k < n; k++) {
+        const rows = info.sections.map((s) => [s.det[side][k - 1], s.det[side][k]]);
+        const part = kind(rows[0][1].code || "");
+        if (part) out.push({ side, part, code: rows[0][1].code, inner: rows.map((r) => xyz(r[0])), outer: rows.map((r) => xyz(r[1])), open: rows.map((r) => !!r[1].open) });
+      }
+    }
+    return out;
+  }
+  var API = {
+    words({ locale: locale2, strings }) {
+      init({ locale: locale2, strings });
+      return true;
+    },
+    ground({ key, pts, tris }) {
+      if (grounds.size > 6) grounds.delete(grounds.keys().next().value);
+      const s = pts.length ? faces(pts, tris) : null;
+      if (s) grounds.set(key, s);
+      return !!s;
+    },
+    knows({ key }) {
+      return grounds.has(key);
+    },
+    heights({ key, at }) {
+      const s = grounds.get(key);
+      return at.map((p) => s.elevationAt(p[0], p[1], 1e-6));
+    },
+    /** An alignment as a line with stations, its curves, its ticks. */
+    alignment({ road, step = 20, seg = 2 }) {
+      const al = alignmentOf(road);
+      if (!al.ok) return { ok: false, problems: al.errors };
+      const poly = al.polyline(seg);
+      return {
+        ok: true,
+        length: al.length,
+        start: al.start,
+        end: al.end,
+        line: poly.map((p) => [p.x, p.y, p.sta]),
+        ticks: al.ticks(step).map((q) => ({ sta: q.sta, x: q.x, y: q.y, dir: q.dir })),
+        curves: (al.curves || []).filter(Boolean).map((c) => ({ pi: c.pi, r: c.r, T: c.T, L: c.L, pc: c.pc, pt: c.pt, delta: c.delta })),
+        keys: al.keyStations().map((k) => ({ sta: k.sta, kind: k.kind || k.type || k.label || "" }))
+      };
+    },
+    stationOf({ road, at }) {
+      const al = alignmentOf(road);
+      return al.ok ? at.map((p) => {
+        const q = al.stationOffset(p[0], p[1]);
+        return q ? { sta: q.sta, off: q.off, outside: !!q.outside } : null;
+      }) : null;
+    },
+    pointAt({ road, stas }) {
+      const al = alignmentOf(road);
+      return al.ok ? stas.map((s) => {
+        const p = al.pointAt(s);
+        return [p.x, p.y, p.dir];
+      }) : null;
+    },
+    fromLine({ pts }) {
+      const r = alignmentFromPath(segmentsFromPoints(pts.map((p) => ({ x: p[0], y: p[1] }))));
+      return r.pis ? { ok: true, pis: r.pis.map((p) => ({ x: p.x, y: p.y, r: Number(p.r) || 0 })) } : { ok: false, problems: r.problems || r.errors || [] };
+    },
+    /** The ground under an alignment and its design profile. */
+    profile({ key, road, step }) {
+      const al = alignmentOf(road), s = grounds.get(key);
+      if (!al.ok) return { ok: false, problems: al.errors };
+      const pr = buildProfile(road.pvis || []);
+      return {
+        ok: true,
+        start: al.start,
+        end: al.end,
+        ground: s ? sampleSurface(s, al, { step }).map((q) => [q.sta, q.z]) : [],
+        design: pr.pvis.length >= 2 ? pr.sample(al.length / 200).map((q) => [q.sta, q.z]) : [],
+        grades: pr.grades,
+        curves: pr.curves.map((c) => ({ i: c.i, bvc: c.bvc, evc: c.evc, L: c.L, K: c.K, kind: c.kind, high: c.high || null, low: c.low || null })),
+        problems: pr.errors,
+        keys: al.keyStations().map((k) => k.sta)
+      };
+    },
+    /** The ground along any line. */
+    along({ key, line }) {
+      const s = grounds.get(key), out = [];
+      let d = 0;
+      for (let i = 1; i < line.length; i++) {
+        const a = { x: line[i - 1][0], y: line[i - 1][1] }, b = { x: line[i][0], y: line[i][1] }, L = Math.hypot(b.x - a.x, b.y - a.y);
+        for (const run of surfaceSection(s, a, b, d, d + L)) out.push(run.map((q) => [q.o, q.z]));
+        d += L;
+      }
+      return { length: d, runs: out };
+    },
+    /** Every road and pad worked out on the ground, in the order they are laid: what each covers, its points and its lines. */
+    site({ key, roads = [], pads = [] }) {
+      var _a, _b, _c;
+      const surf = new Laid(grounds.get(key)), out = [];
+      const recs = [], byKey = /* @__PURE__ */ new Map();
+      for (const r of roads) {
+        const al = alignmentOf(r);
+        byKey.set(r.id, { r, al, pr: buildProfile(r.pvis || []) });
+        if (al.ok && r.corridor.join !== false) recs.push({ key: r.id, alId: r.id, al, from: al.start, to: al.end, w: nominalWidths(__spreadValues(__spreadValues({}, defaultAssembly(U)), r.corridor), U) });
+      }
+      const jn = findJunctions(recs, { units: U }), done = /* @__PURE__ */ new Map();
+      const padHits = recs.flatMap((q) => padEnds(q, pads.filter((p) => p.pts.length >= 3), { units: U }).map((h) => __spreadValues({ road: q.key }, h)));
+      const order = [], mark = /* @__PURE__ */ new Map();
+      const visit = (id) => {
+        if (mark.has(id)) return;
+        mark.set(id, 1);
+        for (const j of jn) if (j.minor === id && mark.get(j.major) !== 1) visit(j.major);
+        mark.set(id, 2);
+        order.push(id);
+      };
+      for (const p of pads) {
+        const t2 = padPatch(surf, __spreadProps(__spreadValues({}, p), { pts: p.pts.map((q) => __spreadValues({}, q)) }));
+        out.push({
+          id: p.id,
+          kind: "pad",
+          problems: t2.problems,
+          region: t2.region && t2.region.map(xyz),
+          points: [],
+          breaklines: t2.breaklines.map((b) => b.pts.map(xyz)),
+          walls: ((_b = (_a = t2.info) == null ? void 0 : _a.walls) == null ? void 0 : _b.length) ? { runs: t2.info.walls.map((w) => ({ k: w.k, pts: w.pts })), q: wallQuantities(t2.info.walls) } : null
+        });
+        if (t2.region && !t2.problems.length) surf.lay(t2.region, t2.points, t2.breaklines);
+      }
+      for (const r of roads) visit(r.id);
+      for (const id of order) {
+        const { r, al, pr } = byKey.get(id), c = r.corridor;
+        const widenOf = (k) => {
+          const q = recs.find((x2) => x2.key === k), x = byKey.get(k);
+          return q && x ? turnWidenings(x.r.corridor, jn, k, { units: U, from: q.from, to: q.to }) : [];
+        };
+        const mine = widenOf(id), ties = [];
+        for (const j of jn) {
+          if (j.minor !== id) continue;
+          const info = done.get(j.major), body2 = info && bodyOf(info);
+          if (body2) ties.push({ kind: "road", id: j.major, name: "", end: j.end, inside: (x, y) => pointInPoly(x, y, body2.poly), zAt: roadZAt(info, byKey.get(j.major).al), lines: body2.lines });
+        }
+        for (const h of padHits) {
+          if (h.road !== id) continue;
+          const pad = pads.find((p) => p.id === h.pad);
+          ties.push({ kind: "pad", id: pad.id, name: "", end: h.end, inside: (x, y) => pointInPoly(x, y, pad.pts), zAt: padZAt(pad), lines: [[...pad.pts, pad.pts[0]]] });
+        }
+        const t2 = corridorPatch(surf, al, pr, __spreadValues(__spreadValues({}, defaultAssembly(U)), c), {
+          units: U,
+          ties,
+          openings: jn.filter((j) => j.major === id).flatMap((j) => j.openings),
+          widen: mine.map((w) => ({ side: w.side, knots: w.knots, jid: w.jid, approach: w.approach, turn: w.turn }))
+        });
+        const item = { id, kind: "road", problems: t2.problems, region: null };
+        out.push(item);
+        if (!t2.info.sections.length) continue;
+        done.set(id, t2.info);
+        const S = t2.info.sections, last = S.length - 1, more = [], junctions = [];
+        for (const j of jn) {
+          if (j.minor !== id || !done.has(j.major) || t2.problems.length) continue;
+          const set = ((_c = c.returns) == null ? void 0 : _c[j.id]) || {}, radius = Number.isFinite(set.r) ? set.r : Number.isFinite(c.radius) ? c.radius : 9;
+          const cr = junctionCorners(j, recs.find((q) => q.key === j.major), recs.find((q) => q.key === id), {
+            radius,
+            radii: set.c || null,
+            extra: (k, side, leg) => {
+              var _a2;
+              return ((_a2 = widenOf(k).find((w) => w.jid === j.id && w.approach === (leg === "b" ? "before" : "after") && w.side === side)) == null ? void 0 : _a2.w) || 0;
+            }
+          });
+          const zMinor = laneZ(t2.info, al), zMajor = laneZ(done.get(j.major), byKey.get(j.major).al);
+          for (const k of cr.corners) {
+            const piece = k.radius > 0 ? cornerPiece(k, zMinor, zMajor, { inset: 0.03 }) : null;
+            if (piece) more.push({
+              region: piece.region.map(xyz),
+              points: piece.points.map(xyz),
+              breaklines: piece.breaklines.map((b) => b.pts.map(xyz)),
+              arc: piece.breaklines[0].pts.map(xyz),
+              centre: [k.centre.x, k.centre.y],
+              radius: k.radius,
+              major: j.major,
+              sides: [k.sideMinor, k.sideMajor],
+              corner: [k.C.x, k.C.y]
+            });
+          }
+          junctions.push({ id: j.id, major: j.major, at: [j.at.x, j.at.y], angle: j.angle, radius, problems: cr.problems.map((q) => q.code || String(q)) });
+        }
+        const body = bodyOf(t2.info), dir = (i) => {
+          const p = al.pointAt(S[i].sta), k = i ? 1 : -1;
+          return [Math.cos(p.dir) * EPS * k, Math.sin(p.dir) * EPS * k];
+        };
+        Object.assign(item, {
+          region: t2.region && t2.region.map(xyz),
+          ends: [dir(0), dir(last)],
+          points: t2.points.map(xyz),
+          breaklines: t2.breaklines.filter((b) => !/^DL_/.test(b.name)).map((b) => b.pts.map(xyz)),
+          body: body.poly.map((p) => [p.x, p.y]),
+          bands: bandsOf(t2.info),
+          more,
+          junctions,
+          stations: S.map((s) => s.sta),
+          majors: jn.filter((j) => j.minor === id && done.has(j.major)).map((j) => j.major),
+          pads: padHits.filter((h) => h.road === id).map((h) => h.pad),
+          ties: (t2.info.ties || []).map((q) => ({ kind: q.kind, id: q.id, from: q.from, to: q.to, dz: q.dz, len: q.len })),
+          courses: courseQuantities(t2.info).map((q) => ({ side: q.side, part: q.part, name: q.name, t: q.t, area: q.area, volume: q.volume }))
+        });
+        if (!t2.problems.length) {
+          surf.lay(t2.region, t2.points, t2.breaklines);
+          for (const q of more) surf.lay(q.region.map(P3), q.points.map(P3), q.breaklines.map((b) => ({ pts: b.map(P3) })));
+        }
+      }
+      return { items: out };
+    },
+    /** The triangles over points and lines that may not be crossed. */
+    mesh({ points = [], lines = [] }) {
+      const r = buildSurface({ points: points.map(P3), breaklines: lines.map((pts) => ({ pts: pts.map(P3) })) });
+      if (!r.surface) return { pts: [], tris: [], problems: r.report.errors };
+      const f = r.surface.toFaces();
+      return { pts: f.pts.map(xyz), tris: f.faces, problems: [] };
+    },
+    /** Cut and fill between the ground and what is built over it, exact, triangle by triangle. */
+    volume({ key, pts, tris }) {
+      const top = pts.length ? faces(pts, tris) : null, s = grounds.get(key);
+      const r = top && s ? compareSurfaces(s, top, { keep: false }) : { ok: false };
+      return r.ok ? { cut: r.cut, fill: r.fill, area: r.area, maxCut: r.maxCut, maxFill: r.maxFill } : { cut: 0, fill: 0, area: 0, maxCut: 0, maxFill: 0 };
+    },
+    /** The level of a pad at which the cut, less what it loses, makes the fill. */
+    balance({ key, poly, gx = 0, gy = 0, cx = 0, cy = 0, factor = 1, cut = 1.5, fill: fill2 = 1.5, slopes = true }) {
+      const s = grounds.get(key), P = poly.map((p) => ({ x: p[0], y: p[1] })), cells = cellsInside(s, P, {});
+      if (!cells.length) return { ok: false };
+      const list2 = cells.cells || cells, area2 = Math.abs(polyArea(P)) / list2.length;
+      const plane = planeOf2({ cx, cy, gx, gy }), first = balanceLevel(list2, plane, { area: area2, factor });
+      if (!slopes) return { ok: true, z: first.z0 };
+      const net = (z2) => {
+        const pad = { pts: P.map((p) => __spreadProps(__spreadValues({}, p), { z: plane(p.x, p.y, z2) })), z: z2, cut, fill: fill2 }, t2 = padPatch(s, pad);
+        if (t2.problems.length) return null;
+        const m = buildSurface({ points: [], breaklines: t2.breaklines, boundary: null });
+        if (!m.surface) return null;
+        const r = compareSurfaces(s, m.surface, { keep: false, region: [t2.region.map((q) => ({ x: q.x, y: q.y }))] });
+        return r.ok ? { d: r.cut * factor - r.fill, cut: r.cut, fill: r.fill } : null;
+      };
+      let lo = Math.min(...list2.map((c) => c.zg - plane(c.x, c.y, 0))), hi = Math.max(...list2.map((c) => c.zg - plane(c.x, c.y, 0))), best = null, z = first.z0;
+      for (let i = 0; i < 24 && hi - lo > 1e-3; i++) {
+        const r = net(z);
+        if (!r) return { ok: true, z: first.z0 };
+        best = __spreadValues({ z }, r);
+        if (r.d > 0) lo = z;
+        else hi = z;
+        z = (lo + hi) / 2;
+      }
+      return __spreadValues({ ok: true }, best || { z: first.z0 });
+    },
+    /** Cross sections of the ground and of what is built, square to the alignment. */
+    sections({ key, built, road, step = 20, left = 10, right = 10, factor = 1, extra = [] }) {
+      const al = alignmentOf(road), eg = grounds.get(key), fg = grounds.get(built);
+      if (!al.ok || !eg) return { ok: false };
+      const set = buildSections({ alignment: al, ground: eg, design: fg || eg, sampling: { step, left, right, extra } });
+      const rows = set.sections.map((s, i) => ({
+        sta: s.sta,
+        a: [s.a.x, s.a.y],
+        b: [s.b.x, s.b.y],
+        ground: s.ground.map((r) => r.map((q) => [q.o, q.z])),
+        design: s.design.map((r) => r.map((q) => [q.o, q.z])),
+        cut: s.cut,
+        fill: s.fill,
+        cutVol: set.rows[i].cutVol,
+        fillVol: set.rows[i].fillVol
+      }));
+      let haul = null;
+      try {
+        haul = massHaul(set.rows, { factor });
+      } catch (e) {
+        haul = null;
+      }
+      return { ok: true, rows, haul: haul && { points: haul.points.map((q) => [q.sta, q.m]), balance: haul.balance, totals: haul.totals } };
+    },
+    /** One free section through the ground and what is built. */
+    cross({ key, built, a, b }) {
+      const A = { x: a[0], y: a[1] }, B2 = { x: b[0], y: b[1] }, L = Math.hypot(B2.x - A.x, B2.y - A.y);
+      const g = surfaceSection(grounds.get(key), A, B2, 0, L), d = surfaceSection(grounds.get(built), A, B2, 0, L), c = cutFill(g, d);
+      return { length: L, ground: g.map((r) => r.map((q) => [q.o, q.z])), design: d.map((r) => r.map((q) => [q.o, q.z])), cut: c.cut, fill: c.fill };
+    },
+    parcel({ pts }) {
+      const P = pts.map((p) => __spreadValues({ x: p[0], y: p[1] }, p[2] ? { b: p[2] } : {}));
+      return { area: parcelArea(P), perimeter: perimeter(P), courses: courses(P).map((c) => {
+        var _a, _b;
+        return { kind: c.kind, length: c.kind === "line" ? c.dist : c.L, dir: (_b = (_a = c.dir) != null ? _a : c.chordDir) != null ? _b : 0, R: c.R || 0 };
+      }) };
+    },
+    wayOf({ road, left, right }) {
+      const r = rightOfWay(alignmentOf(road), { left, right });
+      return r.ok ? { ok: true, pts: r.pts.map((p) => [p.x, p.y, p.b || 0]), area: r.area } : { ok: false, code: r.code };
+    },
+    readXml({ text }) {
+      return readLandXml(text);
+    },
+    writeXml({ data }) {
+      return writeLandXml(__spreadProps(__spreadValues({}, data), { date: new Date(data.date) }));
+    },
+    contours({ lines, opts }) {
+      const r = groundFromContours(lines.map((l) => ({ pts: l.map(P3) })), opts || {});
+      const f = r.surface && r.surface.toFaces();
+      return { pts: f ? f.pts.map(xyz) : [], tris: f ? f.faces : [], issues: r.issues };
+    }
+  };
+  function call(name, args) {
+    return JSON.stringify(API[name](JSON.parse(args)));
+  }
+  return __toCommonJS(host_exports);
+})();

@@ -4061,6 +4061,7 @@ def _fit_for(key: str, draw, weight: float):
 #: The tools of the BIM elements wear the ribbon's icons.
 BIM_ICONS = {
     "bim_door": "door", "bim_window": "window",
+    "road": "ramp",
     "bim_wall_opening": "wall_opening", "bim_floor": "floor",
     "bim_ceiling": "ceiling", "bim_roof": "roof", "bim_hole": "shaft",
     "bim_room": "room", **{f"bim_{key}": words[0] for key, words in

@@ -776,12 +776,16 @@ class SelectTool(Tool):
     #: and the outline handle under the cursor.
     _outline_drag = None
     _outline_hover = None
+    #: The same of a road (tools/road.py).
+    _road_drag = None
+    _road_hover = None
 
     def on_activate(self, viewport) -> None:
         self._platform_drag = None
         self._platform_hover = None
         self._outline_drag = None
         self._outline_hover = None
+        self._road_drag = self._road_hover = None
 
     def on_deactivate(self, viewport) -> None:
         if getattr(viewport, "locked_group_selection", None) is not None:
@@ -791,6 +795,7 @@ class SelectTool(Tool):
         self._platform_hover = None
         self._outline_drag = None
         self._outline_hover = None
+        self._road_drag = self._road_hover = None
 
     # ---- A live platform's handles (core/terrain_platform.py) ---------------
     def _platform_press(self, ctx: ToolContext) -> bool:
@@ -812,6 +817,43 @@ class SelectTool(Tool):
             ctx.viewport, platform, terrain, hit[0], hit[1],
             ctx.screen.x(), ctx.screen.y())
         ctx.viewport.update()
+        return True
+
+    def _road_press(self, ctx: ToolContext) -> bool:
+        """A press on a handle of the selected road starts dragging it."""
+        from core.roads import data
+        from tools import road as handles
+        got = handles.selected_road(ctx.viewport)
+        spot = ctx.screen.x(), ctx.screen.y()
+        hit = got and handles.pick(ctx.viewport, got[1],
+                                   data(got[0])["pis"], *spot)
+        if not hit:
+            return False
+        self._road_drag = handles.Drag(ctx.viewport, *got, *hit, *spot)
+        ctx.viewport.update()
+        return True
+
+    def _road_finish(self, viewport) -> None:
+        drag, self._road_drag = self._road_drag, None
+        command = drag.command()
+        if command is not None and not viewport.history.execute(command):
+            viewport.flash_status(viewport.history.last_rejected or "", 6000)
+        viewport.scene.select([drag.road])
+        viewport.update()
+
+    def _road_hover_at(self, ctx: ToolContext) -> bool:
+        from core.roads import data
+        from tools import road as handles
+        got = handles.selected_road(ctx.viewport)
+        hit = got and handles.pick(ctx.viewport, got[1], data(got[0])["pis"],
+                                   ctx.screen.x(), ctx.screen.y())
+        if hit != self._road_hover:
+            self._road_hover = hit
+            ctx.viewport.update()
+        if not hit:
+            return False
+        ctx.viewport.flash_status(handles.hint(hit[0]), 1500)
+        ctx.viewport.set_hover(None)
         return True
 
     def _outline_press(self, ctx: ToolContext) -> bool:
@@ -876,6 +918,8 @@ class SelectTool(Tool):
             self._platform_finish(viewport)
         if self._outline_drag is not None:
             self._outline_finish(viewport)
+        if self._road_drag is not None:
+            self._road_finish(viewport)
         if self._carry is not None:
             carry, press = self._carry, self._carry_press
             self._carry = self._carry_press = None
@@ -889,13 +933,20 @@ class SelectTool(Tool):
         if self._carry is not None:
             self._carry = self._carry_press = None
             viewport.update()
-        if (self._platform_drag is not None
-                or self._outline_drag is not None):
+        if (self._platform_drag is not None or self._outline_drag is not None
+                or self._road_drag is not None):
             self._platform_drag = None
             self._outline_drag = None
+            self._road_drag = None
             viewport.update()
 
     def on_value(self, viewport, value) -> bool:
+        if self._road_drag is not None:
+            if isinstance(value, tuple) or not self._road_drag.type_value(
+                    float(value)):
+                return False
+            self._road_finish(viewport)
+            return True
         drag = self._platform_drag
         if drag is None or isinstance(value, tuple):
             return False
@@ -909,6 +960,16 @@ class SelectTool(Tool):
         from tools import terrain_outline as outline
         if self._carry is not None:
             self._carry.paint(viewport, painter)
+        from core.roads import data
+        from tools import road
+        rdrag = self._road_drag
+        got = rdrag or road.selected_road(viewport)
+        if got:
+            road.draw(viewport, painter,
+                      *((rdrag.terrain, rdrag.pis, rdrag) if rdrag else
+                        (got[1], data(got[0])["pis"], None)),
+                      hover=self._road_hover)
+            return
         odrag = self._outline_drag
         if odrag is not None:
             outline.draw(viewport, painter, odrag.terrain, odrag.poly,
@@ -976,6 +1037,10 @@ class SelectTool(Tool):
         if dim is not None:
             return dim
         group = viewport.pick_group(screen_x, screen_y)
+        if group is not None:
+            # A road or a platform is picked by itself, not its terrain.
+            from tools.road import work_under
+            group = work_under(viewport, screen_x, screen_y, group) or group
         # Only an edge the user can SEE takes the click (issue #71): the
         # hidden seams of a smooth surface, or edges behind the model, left
         # a cylinder's side all but unclickable.
@@ -1076,7 +1141,8 @@ class SelectTool(Tool):
         pulled. A press on a handle of the selected live platform starts
         dragging that handle. True if it took the press."""
         viewport = ctx.viewport
-        if self._platform_press(ctx) or self._outline_press(ctx):
+        if (self._platform_press(ctx) or self._outline_press(ctx)
+                or self._road_press(ctx)):
             return True
         if self._element_press(ctx):
             return True
@@ -1296,7 +1362,12 @@ class SelectTool(Tool):
             self._carry.hover(ctx)
             viewport.update()
             return
-        if self._platform_hover_at(ctx) or self._outline_hover_at(ctx):
+        if self._road_drag is not None:
+            self._road_drag.hover(viewport, ctx.screen.x(), ctx.screen.y())
+            viewport.update()
+            return
+        if (self._platform_hover_at(ctx) or self._outline_hover_at(ctx)
+                or self._road_hover_at(ctx)):
             return
         # Never a point cloud (see _pick_cloud, #1920).
         entity = self._pick(viewport, ctx.screen.x(), ctx.screen.y())
@@ -1494,7 +1565,8 @@ class SelectTool(Tool):
         from tools.terrain_platform import CORNER
         if key not in (Qt.Key_Delete, Qt.Key_Backspace):
             return False
-        for hover in (self._platform_hover, self._outline_hover):
+        for hover in (self._platform_hover, self._outline_hover,
+                      self._road_hover):
             if hover is not None and hover[0] == CORNER:
                 return True
         return False
@@ -1502,7 +1574,8 @@ class SelectTool(Tool):
     def _corner_hovered(self) -> bool:
         from tools.terrain_platform import CORNER
         return any(h is not None and h[0] == CORNER
-                   for h in (self._platform_hover, self._outline_hover))
+                   for h in (self._platform_hover, self._outline_hover,
+                             self._road_hover))
 
     def context_menu(self, viewport, global_pos) -> bool:
         """Right-click on a corner of the selected platform or terrain
@@ -1545,6 +1618,23 @@ class SelectTool(Tool):
             sl = sl[:k] + sl[k + 1:]
             viewport.history.execute(EditPlatformCommand(got[0], pts, h, sl))
             self._platform_hover = None
+            viewport.scene.select([got[0]])
+            viewport.update()
+            return True
+        if self._road_hover and self._road_hover[0] == CORNER:
+            from core import roads
+            from tools import road as handles
+            got = handles.selected_road(viewport)
+            pis = roads.data(got[0])["pis"] if got else ()
+            if len(pis) <= 2:
+                viewport.flash_status(tr("A road needs two points at least"))
+                return True
+            k = self._road_hover[1]
+            pis = handles._bent(pis[:k] + pis[k + 1:])
+            pis[0][2] = pis[-1][2] = 0.0
+            viewport.history.execute(roads.EditRoadCommand(
+                got[1], got[0], pis=pis))
+            self._road_hover = None
             viewport.scene.select([got[0]])
             viewport.update()
             return True

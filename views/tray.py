@@ -11254,7 +11254,10 @@ class Tray(SidePanel):
         from core.bim_link import element_id
         from core.group import Group
         from core.mesh import Edge, Face
+        from core.road_sheet import the_work
         from core.terrain_mesh import is_terrain
+        if the_work(self._window.viewport.scene) is not None:
+            return False
         chosen = self._window.viewport.scene.selection
         return bool(chosen) and all(
             isinstance(x, (Face, Edge)) or (

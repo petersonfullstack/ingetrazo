@@ -139,18 +139,25 @@ def _pack(mesh) -> dict:
 
 
 _BASE_CACHE: dict = {}
+#: The last base asked for, ready to be read again: every rebuild takes a
+#: copy of it.
+_PACKED: dict = {}
 
 
 def base_mesh(terrain):
     """A fresh :class:`core.mesh.Mesh` of ``terrain``'s base (a new one on
     every call: the caller cuts it up)."""
+    import pickle
+
     from core.mesh import Mesh
     from formats.igz import _load_mesh
     payload = _entry(terrain).get("base")
     if not isinstance(payload, dict):
         return None
+    if _PACKED.get("of") is not payload:
+        _PACKED.update(of=payload, bytes=pickle.dumps(payload, -1))
     mesh = Mesh()
-    _load_mesh(mesh, copy.deepcopy(payload))
+    _load_mesh(mesh, pickle.loads(_PACKED["bytes"]))
     return mesh
 
 
@@ -411,7 +418,8 @@ def signature(terrain) -> list:
         pts, h, sl = got
         out.append([p.uid, [[round(x, 6), round(y, 6)] for x, y in pts],
                     round(h, 6), [round(s, 4) for s in sl]])
-    return out
+    from core import roads
+    return out + roads.signature(terrain)
 
 
 def mesh_print(mesh) -> list:
@@ -436,6 +444,35 @@ def rebuilt(terrain):
         if got is not None:
             stamp(mesh, *got)
     return mesh
+
+
+def _lay_roads(terrain, mesh) -> list:
+    """The roads of the terrain laid in ``mesh``; what is wrong with them, in
+    words."""
+    from core import roads
+    if not roads.roads_of(terrain):
+        return []
+    roads.take_moves(terrain)
+    roads.name_parts(terrain)
+    wrong = []
+    for road, (body, problems) in roads.lay_all(terrain, mesh).items():
+        road.mesh.restore_state(body.capture_state())
+        entry = {**road.ext[roads.KEY], "problems": problems}
+        road.ext = {**road.ext, roads.KEY: entry}
+        wrong += [f"{road.name}: {text}" for text in problems]
+    return wrong
+
+
+def _roads_state(terrain) -> list:
+    from core import roads
+    return [(r, r.mesh.capture_state(), r.ext, r.xform)
+            for r in roads.roads_of(terrain)]
+
+
+def _roads_back(state) -> None:
+    for road, mesh, ext, xform in state:
+        road.mesh.restore_state(mesh)
+        road.ext, road.xform = ext, xform
 
 
 def _set_entry(terrain, **values) -> None:
@@ -480,6 +517,10 @@ class RebuildTerrainCommand(Command):
     def __init__(self, terrain) -> None:
         self.terrain = terrain
         self.settled = False
+        #: What is wrong with its roads, in words.
+        self.problems: list = []
+        self._roads_before = _roads_state(terrain)
+        self._roads_after: list = []
         self._mesh_before = terrain.mesh.capture_state()
         self._ext_before = _ext_state(terrain)
         self._mesh_after = None
@@ -493,19 +534,23 @@ class RebuildTerrainCommand(Command):
         else:
             mesh = rebuilt(t)
             if mesh is not None:
+                self.problems = _lay_roads(t, mesh)
                 t.mesh.restore_state(mesh.capture_state())
             _set_entry(t, sig=signature(t), fp=mesh_print(t.mesh))
         self._mesh_after = t.mesh.capture_state()
         self._ext_after = _ext_state(t)
+        self._roads_after = _roads_state(t)
         _dirty(scene)
 
     def do(self, scene) -> None:
         self.terrain.mesh.restore_state(self._mesh_after)
+        _roads_back(self._roads_after)
         self.terrain.ext = _ext_state_copy(self._ext_after)
         _dirty(scene)
 
     def undo(self, scene) -> None:
         self.terrain.mesh.restore_state(self._mesh_before)
+        _roads_back(self._roads_before)
         self.terrain.ext = _ext_state_copy(self._ext_before)
         _dirty(scene)
 

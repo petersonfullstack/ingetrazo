@@ -159,6 +159,9 @@ class InstancingMixin:
         entry = (getattr(g, "ext", None) or {}).get("terrain")
         if isinstance(entry, dict) and entry.get("look"):
             return False
+        from views.viewport.chunks import _earth_of
+        if _earth_of(self, g) is not None:
+            return False
         # Not the mesh open for editing, which takes the consolidated path
         # like an open top-level group. A nested group or a container, opened,
         # keeps a matrix (its parents': see Scene._bake_container_xform), but
@@ -396,7 +399,10 @@ class InstancingMixin:
                     tuple(xf.data()) if xf is not None else None,
                     g.layer, bool(g.billboard), bool(g.hidden),
                     bool(getattr(g, "locked", False)), g.shadow_flags,
-                    _material_sig(getattr(g, "material", None)))
+                    _material_sig(getattr(g, "material", None)),
+                    # What it is coloured by (core.terrain_contours).
+                    str((g.ext.get("terrain") or {}).get("look"))
+                    if isinstance(g.ext, dict) else None)
 
         pv = getattr(self, "_preview_groups", None) or ()
         base = getattr(self, "_epoch_frozen_base", None)

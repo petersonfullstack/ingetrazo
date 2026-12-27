@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: Apache-2.0
+// The calls core/civil.py makes: JSON in, JSON out. Lengths in metres, slopes
+// as horizontal to vertical, grades as rise over run.
+import * as i18n from 'app/i18n.js';
+import * as tin from 'app/tin.js';
+import { buildAlignment } from 'app/alignment.js';
+import { buildProfile, sampleSurface } from 'app/profile.js';
+import { corridorPatch, defaultAssembly, courseQuantities } from 'app/corridor.js';
+import { nominalWidths, findJunctions, padEnds, bodyOf, roadZAt, padZAt } from 'app/junction.js';
+import { junctionCorners, laneZ, cornerPiece, turnWidenings } from 'app/junction-corner.js';
+import { padPatch } from 'app/grading.js';
+import { wallQuantities } from 'app/sides.js';
+import { compareSurfaces } from 'app/surface-volume.js';
+import { cellsInside, balanceLevel, planeOf } from 'app/earthwork.js';
+import { buildSections, sampleStations, sampleLine, surfaceSection, cutFill } from 'app/sections.js';
+import { massHaul } from 'app/masshaul.js';
+import { alignmentFromPath, segmentsFromPoints } from 'app/alignment-from-line.js';
+import { courses, parcelArea, perimeter, rightOfWay } from 'app/parcels.js';
+import { readLandXml, writeLandXml } from 'app/landxml.js';
+import { groundFromContours } from 'app/ground-surface.js';
+
+const U = 'm', EPS = 0.003;
+const xyz = (p) => [p.x, p.y, p.z];
+const P3 = (a) => ({ x: a[0], y: a[1], z: a[2] });
+const faces = (pts, tris) => tin.surfaceFromFaces({ pts: pts.map(P3), faces: tris }).surface;
+const grounds = new Map();   // name → surface: what was sent once is asked about many times
+
+/** Several surfaces read as one: the last that has the place answers. */
+class Laid {
+  constructor(base) { this.base = base; this.over = []; }
+  get bounds() { return this.base.bounds; }
+  elevationAt(x, y, tol) {
+    for (let i = this.over.length - 1; i >= 0; i--) {
+      const o = this.over[i];
+      if (x < o.x0 || x > o.x1 || y < o.y0 || y > o.y1 || !tin.pointInPoly(x, y, o.region)) continue;
+      const z = o.surface.elevationAt(x, y, tol);
+      if (z !== null) return z;
+    }
+    return this.base.elevationAt(x, y, tol);
+  }
+  lay(region, points, breaklines) {
+    const r = tin.buildSurface({ points, breaklines });
+    if (!r.surface || !region || region.length < 3) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of region) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+    this.over.push({ region, surface: r.surface, x0, y0, x1, y1 });
+  }
+}
+
+const alignmentOf = (r) => buildAlignment({ pis: r.pis, start: Number(r.start) || 0 });
+
+/** The bands of a corridor between each two of its lines, with the kind of part each is. */
+function bandsOf(info) {
+  const kind = (code) => { const c = code.replace(/\d+$/, ''); return { LANE: 'lane', EOP: 'lane', SH: 'shoulder', FL: 'gutter', TOC: 'curb', BOC: 'curb', BC: 'curb', STRIP: 'strip', WALK: 'walk' }[c] || null; };
+  const out = [];
+  for (const side of ['L', 'R']) {
+    const n = Math.min(...info.sections.map((s) => s.det[side].length)) - 1;   // without the daylight
+    for (let k = 1; k < n; k++) {
+      const rows = info.sections.map((s) => [s.det[side][k - 1], s.det[side][k]]);
+      const part = kind(rows[0][1].code || '');
+      if (part) out.push({ side, part, code: rows[0][1].code, inner: rows.map((r) => xyz(r[0])), outer: rows.map((r) => xyz(r[1])), open: rows.map((r) => !!r[1].open) });
+    }
+  }
+  return out;
+}
+
+const API = {
+  words({ locale, strings }) { i18n.init({ locale, strings }); return true; },
+
+  ground({ key, pts, tris }) {
+    if (grounds.size > 6) grounds.delete(grounds.keys().next().value);
+    const s = pts.length ? faces(pts, tris) : null;
+    if (s) grounds.set(key, s);
+    return !!s;
+  },
+  knows({ key }) { return grounds.has(key); },
+
+  heights({ key, at }) { const s = grounds.get(key); return at.map((p) => s.elevationAt(p[0], p[1], 1e-6)); },
+
+  /** An alignment as a line with stations, its curves, its ticks. */
+  alignment({ road, step = 20, seg = 2 }) {
+    const al = alignmentOf(road);
+    if (!al.ok) return { ok: false, problems: al.errors };
+    const poly = al.polyline(seg);
+    return { ok: true, length: al.length, start: al.start, end: al.end, line: poly.map((p) => [p.x, p.y, p.sta]),
+      ticks: al.ticks(step).map((q) => ({ sta: q.sta, x: q.x, y: q.y, dir: q.dir })),
+      curves: (al.curves || []).filter(Boolean).map((c) => ({ pi: c.pi, r: c.r, T: c.T, L: c.L, pc: c.pc, pt: c.pt, delta: c.delta })),
+      keys: al.keyStations().map((k) => ({ sta: k.sta, kind: k.kind || k.type || k.label || '' })) };
+  },
+  stationOf({ road, at }) { const al = alignmentOf(road); return al.ok ? at.map((p) => { const q = al.stationOffset(p[0], p[1]); return q ? { sta: q.sta, off: q.off, outside: !!q.outside } : null; }) : null; },
+  pointAt({ road, stas }) { const al = alignmentOf(road); return al.ok ? stas.map((s) => { const p = al.pointAt(s); return [p.x, p.y, p.dir]; }) : null; },
+  fromLine({ pts }) {
+    const r = alignmentFromPath(segmentsFromPoints(pts.map((p) => ({ x: p[0], y: p[1] }))));
+    return r.pis ? { ok: true, pis: r.pis.map((p) => ({ x: p.x, y: p.y, r: Number(p.r) || 0 })) } : { ok: false, problems: r.problems || r.errors || [] };
+  },
+
+  /** The ground under an alignment and its design profile. */
+  profile({ key, road, step }) {
+    const al = alignmentOf(road), s = grounds.get(key);
+    if (!al.ok) return { ok: false, problems: al.errors };
+    const pr = buildProfile(road.pvis || []);
+    return { ok: true, start: al.start, end: al.end, ground: s ? sampleSurface(s, al, { step }).map((q) => [q.sta, q.z]) : [],
+      design: pr.pvis.length >= 2 ? pr.sample(al.length / 200).map((q) => [q.sta, q.z]) : [], grades: pr.grades,
+      curves: pr.curves.map((c) => ({ i: c.i, bvc: c.bvc, evc: c.evc, L: c.L, K: c.K, kind: c.kind, high: c.high || null, low: c.low || null })), problems: pr.errors,
+      keys: al.keyStations().map((k) => k.sta) };
+  },
+  /** The ground along any line. */
+  along({ key, line }) {
+    const s = grounds.get(key), out = [];
+    let d = 0;
+    for (let i = 1; i < line.length; i++) {
+      const a = { x: line[i - 1][0], y: line[i - 1][1] }, b = { x: line[i][0], y: line[i][1] }, L = Math.hypot(b.x - a.x, b.y - a.y);
+      for (const run of surfaceSection(s, a, b, d, d + L)) out.push(run.map((q) => [q.o, q.z]));
+      d += L;
+    }
+    return { length: d, runs: out };
+  },
+
+  /** Every road and pad worked out on the ground, in the order they are laid: what each covers, its points and its lines. */
+  site({ key, roads = [], pads = [] }) {
+    const surf = new Laid(grounds.get(key)), out = [];
+    const recs = [], byKey = new Map();
+    for (const r of roads) {
+      const al = alignmentOf(r);
+      byKey.set(r.id, { r, al, pr: buildProfile(r.pvis || []) });
+      if (al.ok && r.corridor.join !== false) recs.push({ key: r.id, alId: r.id, al, from: al.start, to: al.end, w: nominalWidths({ ...defaultAssembly(U), ...r.corridor }, U) });
+    }
+    const jn = findJunctions(recs, { units: U }), done = new Map();
+    const padHits = recs.flatMap((q) => padEnds(q, pads.filter((p) => p.pts.length >= 3), { units: U }).map((h) => ({ road: q.key, ...h })));
+    // a road is graded after the road it joins, and all of them after the pads
+    const order = [], mark = new Map();
+    const visit = (id) => {
+      if (mark.has(id)) return;
+      mark.set(id, 1);
+      for (const j of jn) if (j.minor === id && mark.get(j.major) !== 1) visit(j.major);
+      mark.set(id, 2); order.push(id);
+    };
+    for (const p of pads) {
+      const t = padPatch(surf, { ...p, pts: p.pts.map((q) => ({ ...q })) });
+      out.push({ id: p.id, kind: 'pad', problems: t.problems, region: t.region && t.region.map(xyz), points: [], breaklines: t.breaklines.map((b) => b.pts.map(xyz)),
+        walls: t.info?.walls?.length ? { runs: t.info.walls.map((w) => ({ k: w.k, pts: w.pts })), q: wallQuantities(t.info.walls) } : null });
+      if (t.region && !t.problems.length) surf.lay(t.region, t.points, t.breaklines);
+    }
+    for (const r of roads) visit(r.id);
+    for (const id of order) {
+      const { r, al, pr } = byKey.get(id), c = r.corridor;
+      const widenOf = (k) => { const q = recs.find((x) => x.key === k), x = byKey.get(k); return q && x ? turnWidenings(x.r.corridor, jn, k, { units: U, from: q.from, to: q.to }) : []; };
+      const mine = widenOf(id), ties = [];
+      for (const j of jn) {
+        if (j.minor !== id) continue;
+        const info = done.get(j.major), body = info && bodyOf(info);
+        if (body) ties.push({ kind: 'road', id: j.major, name: '', end: j.end, inside: (x, y) => tin.pointInPoly(x, y, body.poly), zAt: roadZAt(info, byKey.get(j.major).al), lines: body.lines });
+      }
+      for (const h of padHits) {
+        if (h.road !== id) continue;
+        const pad = pads.find((p) => p.id === h.pad);
+        ties.push({ kind: 'pad', id: pad.id, name: '', end: h.end, inside: (x, y) => tin.pointInPoly(x, y, pad.pts), zAt: padZAt(pad), lines: [[...pad.pts, pad.pts[0]]] });
+      }
+      const t = corridorPatch(surf, al, pr, { ...defaultAssembly(U), ...c }, { units: U, ties, openings: jn.filter((j) => j.major === id).flatMap((j) => j.openings),
+        widen: mine.map((w) => ({ side: w.side, knots: w.knots, jid: w.jid, approach: w.approach, turn: w.turn })) });
+      const item = { id, kind: 'road', problems: t.problems, region: null };
+      out.push(item);
+      if (!t.info.sections.length) continue;
+      done.set(id, t.info);
+      const S = t.info.sections, last = S.length - 1, more = [], junctions = [];
+      for (const j of jn) {
+        if (j.minor !== id || !done.has(j.major) || t.problems.length) continue;
+        const set = c.returns?.[j.id] || {}, radius = Number.isFinite(set.r) ? set.r : Number.isFinite(c.radius) ? c.radius : 9;
+        const cr = junctionCorners(j, recs.find((q) => q.key === j.major), recs.find((q) => q.key === id), { radius, radii: set.c || null,
+          extra: (k, side, leg) => widenOf(k).find((w) => w.jid === j.id && w.approach === (leg === 'b' ? 'before' : 'after') && w.side === side)?.w || 0 });
+        const zMinor = laneZ(t.info, al), zMajor = laneZ(done.get(j.major), byKey.get(j.major).al);
+        for (const k of cr.corners) {
+          const piece = k.radius > 0 ? cornerPiece(k, zMinor, zMajor, { inset: 0.03 }) : null;
+          if (piece) more.push({ region: piece.region.map(xyz), points: piece.points.map(xyz), breaklines: piece.breaklines.map((b) => b.pts.map(xyz)), arc: piece.breaklines[0].pts.map(xyz), centre: [k.centre.x, k.centre.y], radius: k.radius,
+            major: j.major, sides: [k.sideMinor, k.sideMajor], corner: [k.C.x, k.C.y] });
+        }
+        junctions.push({ id: j.id, major: j.major, at: [j.at.x, j.at.y], angle: j.angle, radius, problems: cr.problems.map((q) => q.code || String(q)) });
+      }
+      const body = bodyOf(t.info), dir = (i) => { const p = al.pointAt(S[i].sta), k = i ? 1 : -1; return [Math.cos(p.dir) * EPS * k, Math.sin(p.dir) * EPS * k]; };
+      Object.assign(item, { region: t.region && t.region.map(xyz), ends: [dir(0), dir(last)], points: t.points.map(xyz),
+        breaklines: t.breaklines.filter((b) => !/^DL_/.test(b.name)).map((b) => b.pts.map(xyz)), body: body.poly.map((p) => [p.x, p.y]), bands: bandsOf(t.info),
+        more, junctions, stations: S.map((s) => s.sta), majors: jn.filter((j) => j.minor === id && done.has(j.major)).map((j) => j.major),
+        pads: padHits.filter((h) => h.road === id).map((h) => h.pad), ties: (t.info.ties || []).map((q) => ({ kind: q.kind, id: q.id, from: q.from, to: q.to, dz: q.dz, len: q.len })),
+        courses: courseQuantities(t.info).map((q) => ({ side: q.side, part: q.part, name: q.name, t: q.t, area: q.area, volume: q.volume })) });
+      if (!t.problems.length) { surf.lay(t.region, t.points, t.breaklines); for (const q of more) surf.lay(q.region.map(P3), q.points.map(P3), q.breaklines.map((b) => ({ pts: b.map(P3) }))); }
+    }
+    return { items: out };
+  },
+
+  /** The triangles over points and lines that may not be crossed. */
+  mesh({ points = [], lines = [] }) {
+    const r = tin.buildSurface({ points: points.map(P3), breaklines: lines.map((pts) => ({ pts: pts.map(P3) })) });
+    if (!r.surface) return { pts: [], tris: [], problems: r.report.errors };
+    const f = r.surface.toFaces();
+    return { pts: f.pts.map(xyz), tris: f.faces, problems: [] };
+  },
+
+  /** Cut and fill between the ground and what is built over it, exact, triangle by triangle. */
+  volume({ key, pts, tris }) {
+    const top = pts.length ? faces(pts, tris) : null, s = grounds.get(key);
+    const r = top && s ? compareSurfaces(s, top, { keep: false }) : { ok: false };
+    return r.ok ? { cut: r.cut, fill: r.fill, area: r.area, maxCut: r.maxCut, maxFill: r.maxFill } : { cut: 0, fill: 0, area: 0, maxCut: 0, maxFill: 0 };
+  },
+
+  /** The level of a pad at which the cut, less what it loses, makes the fill. */
+  balance({ key, poly, gx = 0, gy = 0, cx = 0, cy = 0, factor = 1, cut = 1.5, fill = 1.5, slopes = true }) {
+    const s = grounds.get(key), P = poly.map((p) => ({ x: p[0], y: p[1] })), cells = cellsInside(s, P, {});
+    if (!cells.length) return { ok: false };
+    const list = cells.cells || cells, area = Math.abs(tin.polyArea(P)) / list.length;
+    const plane = planeOf({ cx, cy, gx, gy }), first = balanceLevel(list, plane, { area, factor });
+    if (!slopes) return { ok: true, z: first.z0 };
+    // with its slopes: they are cut and filled too
+    const net = (z) => {
+      const pad = { pts: P.map((p) => ({ ...p, z: plane(p.x, p.y, z) })), z, cut, fill }, t = padPatch(s, pad);
+      if (t.problems.length) return null;
+      const m = tin.buildSurface({ points: [], breaklines: t.breaklines, boundary: null });
+      if (!m.surface) return null;
+      const r = compareSurfaces(s, m.surface, { keep: false, region: [t.region.map((q) => ({ x: q.x, y: q.y }))] });
+      return r.ok ? { d: r.cut * factor - r.fill, cut: r.cut, fill: r.fill } : null;
+    };
+    let lo = Math.min(...list.map((c) => c.zg - plane(c.x, c.y, 0))), hi = Math.max(...list.map((c) => c.zg - plane(c.x, c.y, 0))), best = null, z = first.z0;
+    for (let i = 0; i < 24 && hi - lo > 1e-3; i++) {
+      const r = net(z);
+      if (!r) return { ok: true, z: first.z0 };
+      best = { z, ...r };
+      if (r.d > 0) lo = z; else hi = z;   // spare earth: the pad may stand higher
+      z = (lo + hi) / 2;
+    }
+    return { ok: true, ...(best || { z: first.z0 }) };
+  },
+
+  /** Cross sections of the ground and of what is built, square to the alignment. */
+  sections({ key, built, road, step = 20, left = 10, right = 10, factor = 1, extra = [] }) {
+    const al = alignmentOf(road), eg = grounds.get(key), fg = grounds.get(built);
+    if (!al.ok || !eg) return { ok: false };
+    const set = buildSections({ alignment: al, ground: eg, design: fg || eg, sampling: { step, left, right, extra } });
+    const rows = set.sections.map((s, i) => ({ sta: s.sta, a: [s.a.x, s.a.y], b: [s.b.x, s.b.y], ground: s.ground.map((r) => r.map((q) => [q.o, q.z])), design: s.design.map((r) => r.map((q) => [q.o, q.z])),
+      cut: s.cut, fill: s.fill, cutVol: set.rows[i].cutVol, fillVol: set.rows[i].fillVol }));
+    let haul = null;
+    try { haul = massHaul(set.rows, { factor }); } catch (e) { haul = null; }
+    return { ok: true, rows, haul: haul && { points: haul.points.map((q) => [q.sta, q.m]), balance: haul.balance, totals: haul.totals } };
+  },
+  /** One free section through the ground and what is built. */
+  cross({ key, built, a, b }) {
+    const A = { x: a[0], y: a[1] }, B = { x: b[0], y: b[1] }, L = Math.hypot(B.x - A.x, B.y - A.y);
+    const g = surfaceSection(grounds.get(key), A, B, 0, L), d = surfaceSection(grounds.get(built), A, B, 0, L), c = cutFill(g, d);
+    return { length: L, ground: g.map((r) => r.map((q) => [q.o, q.z])), design: d.map((r) => r.map((q) => [q.o, q.z])), cut: c.cut, fill: c.fill };
+  },
+
+  parcel({ pts }) { const P = pts.map((p) => ({ x: p[0], y: p[1], ...(p[2] ? { b: p[2] } : {}) })); return { area: parcelArea(P), perimeter: perimeter(P), courses: courses(P).map((c) => ({ kind: c.kind, length: c.kind === 'line' ? c.dist : c.L, dir: c.dir ?? c.chordDir ?? 0, R: c.R || 0 })) }; },
+  wayOf({ road, left, right }) { const r = rightOfWay(alignmentOf(road), { left, right }); return r.ok ? { ok: true, pts: r.pts.map((p) => [p.x, p.y, p.b || 0]), area: r.area } : { ok: false, code: r.code }; },
+
+  readXml({ text }) { return readLandXml(text); },
+  writeXml({ data }) { return writeLandXml({ ...data, date: new Date(data.date) }); },
+  contours({ lines, opts }) { const r = groundFromContours(lines.map((l) => ({ pts: l.map(P3) })), opts || {}); const f = r.surface && r.surface.toFaces(); return { pts: f ? f.pts.map(xyz) : [], tris: f ? f.faces : [], issues: r.issues }; },
+};
+
+export function call(name, args) { return JSON.stringify(API[name](JSON.parse(args))); }

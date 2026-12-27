@@ -91,6 +91,7 @@ from tools.bim import (CeilingTool, DoorTool,
                        RoofTool, RoomTool, SectionTool, WallByFaceTool,
                        WallOpeningTool, WindowTool)
 from tools.wall import ConvertWallTool, SplitWallTool, WallTool
+from tools.road import RoadTool
 from tools.rotate import RotateTool
 from tools.scale import ScaleTool
 from tools.fillet import FilletTool
@@ -733,7 +734,7 @@ class _FloatingPanels(QMainWindow):
 TERRAIN_TOOLS = ("terrain_grid", "terrain_contours", "terrain_points",
                  "terrain_height", "terrain_deform", "terrain_flatten",
                  "terrain_smooth", "terrain_contour_drag", "terrain_stamp", "terrain_drape", "terrain_detail",
-                 "terrain_flip")
+                 "terrain_flip", "road")
 #: The window's own toolbars that start hidden — a new window, and Restore
 #: default toolbars, leave them off; turned on, the saved layout keeps them.
 TOOLBARS_HIDDEN_BY_DEFAULT = ("terrain", "live", "components",
@@ -876,6 +877,7 @@ class MainWindow(QMainWindow):
             **brushes(),
             "terrain_stamp": TerrainStampTool(),
             "terrain_drape": TerrainDrapeTool(),
+            "road": RoadTool(),
             "terrain_detail": TerrainDetailTool(),
             "terrain_flip": TerrainFlipTool(),
             "text": TextTool(),
@@ -1889,6 +1891,10 @@ class MainWindow(QMainWindow):
         self.profile_dock = ProfileDock(self)
         self.addDockWidget(Qt.BottomDockWidgetArea, self.profile_dock)
         self.profile_dock.hide()
+        from views.road_panel import RoadDock
+        self.road_dock = RoadDock(self)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self.road_dock)
+        self.road_dock.hide()
 
     def _on_styles(self) -> None:
         """The Styles button: the Styles tab in front. Enabled in the
@@ -6176,7 +6182,7 @@ class MainWindow(QMainWindow):
                      ("terrain_deform", "terrain_flatten", "terrain_smooth",
                       "terrain_contour_drag", "terrain_height",
                       "terrain_detail", "terrain_flip"),
-                     ("terrain_stamp", "terrain_drape"), ("geopath",)):
+                     ("terrain_stamp", "terrain_drape", "road"), ("geopath",)):
             for key in keys:
                 menu.addAction(self._tool_actions[key])
             if keys[-1] == "terrain_flip":
@@ -10584,6 +10590,31 @@ class MainWindow(QMainWindow):
         return (px is not None and 0 <= px[0] <= vp.width()
                 and 0 <= px[1] <= vp.height())
 
+    def show_road(self, road=None, page: int | None = None) -> None:
+        """The panel of what is built in the terrain, on ``road``."""
+        self.road_dock.show_road(road, page)
+
+    def earth_colours_on(self) -> bool:
+        from core.roads import shows_earth
+        return any(shows_earth(g) for g in self.viewport.scene.groups)
+
+    def set_earth_colours(self, on: bool) -> None:
+        """The terrains that have something built in the colours of what is
+        cut and filled, or as they were."""
+        from core.roads import roads_of
+        from core.terrain_contours import SetContoursCommand
+        from core.terrain_platform import platforms_of
+        built = [g for g in self.viewport.scene.groups
+                 if roads_of(g) or platforms_of(g)]
+        if not built:
+            self.viewport.flash_status(
+                tr("Nothing is built in the terrain yet"), 5000)
+        else:
+            self.viewport.history.execute(SetContoursCommand(
+                built, "earth" if on else None, "look"))
+            self.viewport.notify_scene_changed()
+        self.road_dock.refresh(True)
+
     def _on_terrain_profile(self) -> None:
         """Show the profile dock and profile the current selection (Track G)."""
         self.profile_dock.show()
@@ -11373,7 +11404,7 @@ class MainWindow(QMainWindow):
                      "georef_tray", "project_browser",
                      "layers_dock", "scenes_dock", "variables_dock",
                      "layers_toolbar", "components_toolbar",
-                     "profile_dock"):
+                     "profile_dock", "road_dock"):
             panel = getattr(self, name, None)
             if panel is not None:
                 vp.sceneVersionChanged.connect(

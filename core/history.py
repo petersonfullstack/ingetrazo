@@ -428,6 +428,9 @@ class History:
         if not made:
             return
         cmd._followers = list(getattr(cmd, "_followers", None) or ()) + made
+        wrong = [text for m in made for text in m.problems]
+        if wrong and callable(self.on_notice):
+            self.on_notice("\n".join(wrong))
         if callable(self.on_notice) and any(m.settled for m in made):
             from core.i18n import tr
             self.on_notice(tr(

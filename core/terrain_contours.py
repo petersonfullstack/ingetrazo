@@ -49,7 +49,9 @@ def dressed(group) -> bool:
 
 def setting(group):
     """``None``, ``"auto"`` or the metres between lines."""
-    return _entry(group).get("contours") or (AUTO if dressed(group) else None)
+    entry = _entry(group)
+    return entry.get("contours") or (
+        AUTO if entry.get("look") not in (None, False, "earth") else None)
 
 
 def watered(group) -> bool:

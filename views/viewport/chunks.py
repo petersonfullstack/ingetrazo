@@ -51,6 +51,48 @@ def _dressed(group) -> bool:
     return isinstance(entry, dict) and bool(entry.get("look"))
 
 
+def _earth_of(vp, group):
+    """The terrain in whose colours of cut and fill ``group`` — it, or a road
+    or a platform of its — is drawn, else None."""
+    scene = vp.scene
+    memo = vp.__dict__.get("_earth_memo")
+    if memo is None or memo[0] != scene.version:
+        from core.roads import shows_earth
+        memo = vp.__dict__["_earth_memo"] = (scene.version, {
+            id(part): g for g in scene.groups if g.ext and shows_earth(g)
+            for part in (g, *(g.children or ()))})
+    real = (vp.__dict__.get("_proxy_real") or {}).get(id(group), group)
+    return memo[1].get(id(real))
+
+
+def _earth_chunk(vp, group, raw, terrain):
+    """``raw`` in the colours of what was cut and filled there."""
+    import numpy as np
+    from core import roads
+    from core.terrain_sculpt import Ground, relief
+    key = (id(raw), raw.get("uid"), raw.get("rev"), "earth",
+           terrain.mesh._mut_serial)
+    cache = vp.__dict__.setdefault("_dressed_chunks", {})
+    hit = cache.get(id(group))
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    ground = Ground(group.mesh, getattr(group, "xform", None))
+    out = raw
+    if ground.ok:
+        deep = roads.depths(terrain, ground.points)
+        step = roads.earth_step(roads.depths(
+            terrain, Ground(terrain.mesh, terrain.xform).points))
+        rows = np.empty((len(ground.tris), 3, 6), dtype=np.float32)
+        rows[:, :, :3] = ground.points[ground.tris]
+        rows[:, :, 3:] = np.clip(
+            roads.earth_colours(deep, step)[ground.tris]
+            * relief(ground.shade_of)[ground.tris][:, :, None], 0.0, 1.0)
+        out = {**raw, "vcol": rows.tobytes(), "uid": next(_chunk_uid),
+               "raw": raw, "by_texture": {}, "tcol": {}, "ttex": {}}
+    cache[id(group)] = (key, out)
+    return out
+
+
 def _dressed_chunk(vp, group, raw):
     """``raw``, a terrain's chunk, in the topographic look
     (core.terrain_contours): the faces nobody painted in the colours of
@@ -1287,6 +1329,9 @@ class ChunkCacheMixin:
                 # the selection buffers just to say "this is selected". The
                 # box also reads better on a dense group, where an all-orange
                 # mass says less than an outline does.
+                from core.roads import is_road
+                if is_road(ent):          # its line and its handles say so
+                    continue
                 sel_edge_parts.append(_box_edges(*self._group_obb(ent)))
         self._selected_count = self._upload_vbo(
             self._selected_vbo, "sel_edges",
@@ -1973,8 +2018,12 @@ class ChunkCacheMixin:
         if raw_of is None:
             raw_of = ChunkCacheMixin._group_chunk_raw.__get__(self)
         raw = raw_of(group)
-        if getattr(group, "ext", None) and _dressed(group):
-            raw = _dressed_chunk(self, group, raw)
+        if getattr(group, "ext", None):
+            earth = _earth_of(self, group)
+            if earth is not None:
+                raw = _earth_chunk(self, group, raw, earth)
+            elif _dressed(group):
+                raw = _dressed_chunk(self, group, raw)
         cuts_of = getattr(self, "_group_cuts_for", None)
         if cuts_of is None:
             cuts_of = ChunkCacheMixin._group_cuts_for.__get__(self)
