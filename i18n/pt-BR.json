@@ -6108,5 +6108,10 @@
  "Click a level face of a mass: the floor takes its place.": "Clique numa face plana de uma massa: o piso entra no lugar dela.",
  "Click a sloped or level face of a mass: the roof lies on it.": "Clique numa face inclinada ou plana de uma massa: o telhado assenta nela.",
  "Click a mass to turn it into walls.": "Clique numa massa para transformá-la em paredes.",
- "Put layered walls, with their openings, in the place of masses.": "Põe paredes em camadas, com os vãos, no lugar das massas."
+ "Put layered walls, with their openings, in the place of masses.": "Põe paredes em camadas, com os vãos, no lugar das massas.",
+ "From a mass": "A partir da massa",
+ "Under the structure": "Sob a estrutura",
+ "Tables and marks": "Tabelas e marcas",
+ "Plans": "Plantas",
+ "Tables": "Tabelas"
 }

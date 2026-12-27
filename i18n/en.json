@@ -864,5 +864,11 @@
  "Click a level face of a mass: the floor takes its place.": "Click a level face of a mass: the floor takes its place.",
  "Click a sloped or level face of a mass: the roof lies on it.": "Click a sloped or level face of a mass: the roof lies on it.",
  "Click a mass to turn it into walls.": "Click a mass to turn it into walls.",
- "Put layered walls, with their openings, in the place of masses.": "Put layered walls, with their openings, in the place of masses."
+ "Put layered walls, with their openings, in the place of masses.": "Put layered walls, with their openings, in the place of masses.",
+ "From a mass": "From a mass",
+ "Model": "Model",
+ "Under the structure": "Under the structure",
+ "Tables and marks": "Tables and marks",
+ "Plans": "Plans",
+ "Tables": "Tables"
 }

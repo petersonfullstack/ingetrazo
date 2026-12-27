@@ -44,17 +44,35 @@ def test_draw_stands_between_file_and_architecture(win):
     assert win.menuBar().isHidden()
 
 
-def test_a_tab_too_wide_folds_its_last_groups(win):
+def test_a_narrow_window_makes_the_buttons_slim_and_then_folds_groups(win):
+    from views.ribbon import COMPACT, DESIGNED, FOLDED
     ribbon = win.ribbon_mode.ribbon
+    seen = set()
     for key, _title, groups in ribbon_tabs.TABS:
         ribbon.show_tab(key)
-        _settle()
         panel = ribbon._stack.currentWidget()
         assert len(panel._groups) == len(groups)
-        assert panel._row.width() <= panel.viewport().width() + 1, key
-        for box, folded, _first in panel._groups:
-            assert box.isHidden() != folded.isHidden()
-            assert folded.menu().actions()
+        for wide in (2400, 1400, 900):
+            panel.resize(wide, panel.height())
+            panel.compact()
+            last = panel._groups[-1]
+            assert last.geometry().right() <= wide, (key, wide)
+            states = [g.state for g in panel._groups]
+            seen |= set(states)
+            # From the last one back, and never one of them alone as designed.
+            assert states == sorted(states)
+            assert DESIGNED not in states or set(states) == {DESIGNED}
+            for group in panel._groups:
+                for button in group.findChildren(type(group.button)):
+                    if button.isVisibleTo(group):
+                        assert button.geometry().right() < group.width()
+    assert seen == {DESIGNED, COMPACT, FOLDED}
+
+
+def test_a_tab_has_room_for_its_words_in_bold(win):
+    ribbon = win.ribbon_mode.ribbon
+    for tab in ribbon._tabs.buttons():
+        assert tab.width() >= tab.words() + 8, tab.text()
 
 
 def test_the_fields_of_a_tool_go_with_it(win):
