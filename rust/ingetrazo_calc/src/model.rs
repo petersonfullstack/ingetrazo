@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The structure as it is asked for. Units: kN, m, kN/m²; global Z is up.
+
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+pub type V3 = [f64; 3];
+
+/// What cannot be analysed: a word for the program and the piece it is about.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Refusal {
+    pub code: &'static str,
+    pub about: String,
+}
+
+pub fn refuse<T>(code: &'static str, about: impl ToString) -> Result<T, Refusal> {
+    Err(Refusal { code, about: about.to_string() })
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Node {
+    pub id: String,
+    pub at: V3,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Support {
+    pub node: String,
+    #[serde(default)]
+    pub fix: [bool; 6],
+    /// Springs of the ground, kN/m and kN·m/rad.
+    #[serde(default)]
+    pub spring: [f64; 6],
+}
+
+/// A straight bar. Local x runs from `i` to `j`; local z is `up` made square
+/// to it (the direction of the section's height), y completes the hand.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Member {
+    pub id: String,
+    /// `beam`, `column`, `rib`…: what the factors of an analysis go by.
+    #[serde(default)]
+    pub kind: String,
+    pub i: String,
+    pub j: String,
+    #[serde(default)]
+    pub up: Option<V3>,
+    pub e: f64,
+    pub g: f64,
+    pub a: f64,
+    /// Shear areas along y and z; 0: no deformation by shear.
+    #[serde(default)]
+    pub ay: f64,
+    #[serde(default)]
+    pub az: f64,
+    /// About local y (the strong axis of an upright section) and z.
+    pub iy: f64,
+    pub iz: f64,
+    pub it: f64,
+    /// Weight, kN/m³.
+    #[serde(default)]
+    pub weight: f64,
+    /// Lengths at each end that do not bend (inside a column).
+    #[serde(default)]
+    pub rigid: [f64; 2],
+    /// From each node to the axis, global.
+    #[serde(default)]
+    pub offset: [V3; 2],
+    /// Local ux uy uz rx ry rz at each end: null holds, 0 lets go, a number
+    /// is a spring.
+    #[serde(default)]
+    pub release: [[Option<f64>; 6]; 2],
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Slab {
+    pub id: String,
+    pub outline: Vec<V3>,
+    #[serde(default)]
+    pub holes: Vec<Vec<V3>>,
+    pub t: f64,
+    pub e: f64,
+    pub nu: f64,
+    #[serde(default)]
+    pub weight: f64,
+    /// Edges (by the point they start at) that rest without being held.
+    #[serde(default)]
+    pub hinged: Vec<usize>,
+    /// The direction of its x axis; else the global X.
+    #[serde(default)]
+    pub axis: Option<V3>,
+}
+
+/// A floor that moves in its plane as one piece.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Floor {
+    pub id: String,
+    pub z: f64,
+    /// The nodes it holds; else every node at its height.
+    #[serde(default)]
+    pub nodes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Load {
+    Node { node: String, f: [f64; 6] },
+    /// From `from` to `to` along the bar (m from node i; whole when absent),
+    /// `q` at each of the two, kN/m of bar, in a global direction.
+    Line {
+        member: String,
+        dir: V3,
+        q: [f64; 2],
+        #[serde(default)]
+        from: Option<f64>,
+        #[serde(default)]
+        to: Option<f64>,
+    },
+    Point { member: String, at: f64, f: [f64; 6] },
+    /// kN/m² of slab, global.
+    Area { slab: String, q: V3 },
+    /// The own weight, times `factor`, downwards.
+    Weight { factor: f64 },
+    /// Fx, Fy and Mz on a floor at a point.
+    Floor { floor: String, f: V3, at: [f64; 2] },
+    /// Free strain and curvatures (temperature, shrinkage) of a bar.
+    Strain {
+        member: String,
+        #[serde(default)]
+        axial: f64,
+        #[serde(default)]
+        ky: f64,
+        #[serde(default)]
+        kz: f64,
+    },
+    /// A support moved.
+    Settle { node: String, u: [f64; 6] },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Case {
+    pub id: String,
+    #[serde(default)]
+    pub loads: Vec<Load>,
+}
+
+/// Loads added up with their factors, solved as one.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Set {
+    pub id: String,
+    pub factors: BTreeMap<String, f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Second {
+    #[default]
+    No,
+    /// The drift of the ends of each bar alone (P-Δ).
+    Global,
+    /// The bending of the bar as well (P-Δ and P-δ).
+    Full,
+}
+
+/// One stiffness, and what is solved with it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Analysis {
+    pub id: String,
+    /// Bending stiffness by kind of bar; `slab` for the slabs. Else 1.
+    #[serde(default)]
+    pub bending: BTreeMap<String, f64>,
+    /// Torsion stiffness by kind of bar. Else 1.
+    #[serde(default)]
+    pub torsion: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub second: Second,
+    #[serde(default)]
+    pub sets: Vec<Set>,
+    /// The set whose downward loads are the masses of the periods.
+    #[serde(default)]
+    pub periods: Option<Set>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Model {
+    pub nodes: Vec<Node>,
+    #[serde(default)]
+    pub supports: Vec<Support>,
+    #[serde(default)]
+    pub members: Vec<Member>,
+    #[serde(default)]
+    pub slabs: Vec<Slab>,
+    #[serde(default)]
+    pub floors: Vec<Floor>,
+    /// Side of the pieces a slab is cut in, m.
+    #[serde(default = "default_mesh")]
+    pub mesh: f64,
+    #[serde(default)]
+    pub cases: Vec<Case>,
+    pub analyses: Vec<Analysis>,
+}
+
+fn default_mesh() -> f64 {
+    0.5
+}
+
+pub fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+pub fn add(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+pub fn mul(a: V3, k: f64) -> V3 {
+    [a[0] * k, a[1] * k, a[2] * k]
+}
+pub fn dot(a: V3, b: V3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+pub fn cross(a: V3, b: V3) -> V3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+pub fn norm(a: V3) -> f64 {
+    dot(a, a).sqrt()
+}
+pub fn unit(a: V3) -> V3 {
+    mul(a, 1.0 / norm(a))
+}
+
+impl Model {
+    /// Every name is known and every number can be used.
+    pub fn check(&self) -> Result<(), Refusal> {
+        let mut nodes = BTreeMap::new();
+        for n in &self.nodes {
+            if !n.at.iter().all(|v| v.is_finite()) {
+                return refuse("node-place", &n.id);
+            }
+            if nodes.insert(n.id.as_str(), n.at).is_some() {
+                return refuse("node-twice", &n.id);
+            }
+        }
+        let known = |id: &String| -> Result<(), Refusal> {
+            if nodes.contains_key(id.as_str()) { Ok(()) } else { refuse("node-unknown", id) }
+        };
+        for s in &self.supports {
+            known(&s.node)?;
+            if s.spring.iter().any(|k| !k.is_finite() || *k < 0.0) {
+                return refuse("support-spring", &s.node);
+            }
+        }
+        let mut members = BTreeMap::new();
+        for m in &self.members {
+            known(&m.i)?;
+            known(&m.j)?;
+            let l = norm(sub(add(nodes[m.j.as_str()], m.offset[1]), add(nodes[m.i.as_str()], m.offset[0])));
+            if !(l > 1e-3) || m.rigid.iter().any(|r| !(*r >= 0.0)) || l - m.rigid[0] - m.rigid[1] < 1e-3 {
+                return refuse("member-short", &m.id);
+            }
+            if [m.e, m.g, m.a, m.iy, m.iz, m.it].iter().any(|v| !(v.is_finite() && *v > 0.0))
+                || [m.ay, m.az, m.weight].iter().any(|v| !(v.is_finite() && *v >= 0.0))
+            {
+                return refuse("member-section", &m.id);
+            }
+            if m.release.iter().flatten().flatten().any(|k| !(*k >= 0.0)) {
+                return refuse("member-release", &m.id);
+            }
+            if members.insert(m.id.as_str(), l).is_some() {
+                return refuse("member-twice", &m.id);
+            }
+        }
+        let mut slabs = BTreeMap::new();
+        for s in &self.slabs {
+            if s.outline.len() < 3 || s.holes.iter().any(|h| h.len() < 3) {
+                return refuse("slab-outline", &s.id);
+            }
+            if !(s.t > 0.0 && s.e > 0.0 && s.nu > -1.0 && s.nu < 0.5 && s.weight >= 0.0) {
+                return refuse("slab-section", &s.id);
+            }
+            if slabs.insert(s.id.as_str(), ()).is_some() {
+                return refuse("slab-twice", &s.id);
+            }
+        }
+        let floors: BTreeMap<_, _> = self.floors.iter().map(|f| (f.id.as_str(), ())).collect();
+        for f in &self.floors {
+            f.nodes.iter().try_for_each(known)?;
+        }
+        if !(self.mesh > 0.01) {
+            return refuse("mesh-size", self.mesh);
+        }
+        let mut cases = BTreeMap::new();
+        for c in &self.cases {
+            for l in &c.loads {
+                match l {
+                    Load::Node { node, .. } | Load::Settle { node, .. } => known(node)?,
+                    Load::Line { member, .. } | Load::Strain { member, .. } => {
+                        if !members.contains_key(member.as_str()) {
+                            return refuse("load-member", member);
+                        }
+                        if let Load::Line { from, to, .. } = l {
+                            let (a, b) = (from.unwrap_or(0.0), to.unwrap_or(f64::MAX));
+                            if !(a >= 0.0 && b > a) {
+                                return refuse("load-place", member);
+                            }
+                        }
+                    }
+                    Load::Point { member, at, .. } => match members.get(member.as_str()) {
+                        Some(l) if *at >= -1e-9 && *at <= l + 1e-6 => {}
+                        Some(_) => return refuse("load-place", member),
+                        None => return refuse("load-member", member),
+                    },
+                    Load::Area { slab, .. } => {
+                        if !slabs.contains_key(slab.as_str()) {
+                            return refuse("load-slab", slab);
+                        }
+                    }
+                    Load::Floor { floor, .. } => {
+                        if !floors.contains_key(floor.as_str()) {
+                            return refuse("load-floor", floor);
+                        }
+                    }
+                    Load::Weight { .. } => {}
+                }
+            }
+            if cases.insert(c.id.as_str(), ()).is_some() {
+                return refuse("case-twice", &c.id);
+            }
+        }
+        for s in self.analyses.iter().flat_map(|a| a.sets.iter().chain(&a.periods)) {
+            if let Some(c) = s.factors.keys().find(|c| !cases.contains_key(c.as_str())) {
+                return refuse("set-case", format!("{}: {c}", s.id));
+            }
+        }
+        for a in &self.analyses {
+            if a.bending.values().chain(a.torsion.values()).any(|f| !(f.is_finite() && *f > 0.0)) {
+                return refuse("analysis-factor", &a.id);
+            }
+        }
+        Ok(())
+    }
+}

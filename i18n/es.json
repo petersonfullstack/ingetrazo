@@ -5649,6 +5649,7 @@
  "Reflection, relief, varnish, transparency and own light, each with its picture if it has one; seen in the render": "Reflejo, relieve, barniz, transparencia y luz propia, cada uno con su imagen si la tiene; se ve en el render",
  "Draw walls point by point on a level, in layers and up to the next level.": "Dibuja muros punto a punto en un nivel, por capas y hasta el nivel siguiente.",
  "The BIM engine is not installed": "El motor BIM no está instalado",
+ "The analysis engine is not installed": "El motor de cálculo no está instalado",
  "The project could not be opened again": "No se pudo volver a abrir el proyecto",
  "BIM engine: {reason}": "Motor BIM: {reason}",
  "Edited as a plain group: it is out of the BIM tables now": "Editado como un grupo común: ya no entra en las tablas BIM",

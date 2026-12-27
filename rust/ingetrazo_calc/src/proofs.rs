@@ -1,0 +1,606 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What the analysis is measured against: closed solutions, and results
+//! printed in books by others.
+
+use crate::model::{Model, Refusal};
+use crate::solve::{Frame, Solved, Station};
+use serde_json::{Value, json};
+
+fn solve(model: Value) -> Result<(Frame, Vec<Vec<Solved>>), Refusal> {
+    let model: Model = serde_json::from_value(model).expect("a model");
+    let frame = Frame::new(model)?;
+    let all = frame.model.analyses.iter().map(|a| frame.run(a, &|_| {})).collect::<Result<_, _>>()?;
+    Ok((frame, all))
+}
+
+fn node(f: &Frame, id: &str) -> usize {
+    f.model.nodes.iter().position(|n| n.id == id).expect("a node")
+}
+
+fn moved(f: &Frame, s: &Solved, id: &str) -> Vec<f64> {
+    let n = node(f, id);
+    s.u[6 * n..6 * n + 6].to_vec()
+}
+
+fn along(f: &Frame, s: &Solved, id: &str) -> Vec<Station> {
+    let m = f.model.members.iter().position(|m| m.id == id).expect("a bar");
+    f.stations(&f.model.analyses[0], s, m, 20)
+}
+
+fn near(got: f64, want: f64, part: f64, what: &str) {
+    assert!((got - want).abs() <= part * want.abs().max(1e-12), "{what}: {got} for {want}");
+}
+
+/// Loads and reactions cancel: forces, and moments about the origin.
+fn balanced(f: &Frame, s: &Solved) {
+    let r = f.reacted(s);
+    let size = s.applied.iter().fold(0.0_f64, |a, v| a.max(v.abs()));
+    for d in 0..6 {
+        assert!((r[d] + s.applied[d]).abs() < 1e-8 * size, "{d}: {r:?} for {:?}", s.applied);
+    }
+}
+
+/// A 0.20 × 0.50 beam of E = 25 GPa.
+fn beam(id: &str, i: &str, j: &str) -> Value {
+    json!({"id": id, "kind": "beam", "i": i, "j": j, "e": 25e6, "g": 1e7, "a": 0.1,
+        "iy": 0.2 * 0.125 / 12.0, "iz": 0.5 * 0.008 / 12.0, "it": 1e-3})
+}
+
+fn one(sets: Value) -> Value {
+    json!([{"id": "a", "sets": sets}])
+}
+
+const EI: f64 = 25e6 * 0.2 * 0.125 / 12.0;
+
+#[test]
+fn a_beam_as_the_books_have_it() {
+    let mut b = beam("b", "1", "2");
+    b["release"] = json!([[null, null, null, null, 0.0, null], [null, null, null, null, 0.0, null]]);
+    let mut deep = beam("c", "3", "4");
+    deep["az"] = json!(0.08);
+    let (f, all) = solve(json!({
+        "nodes": [{"id": "1", "at": [0, 0, 0]}, {"id": "2", "at": [6, 0, 0]},
+                  {"id": "3", "at": [0, 5, 0]}, {"id": "4", "at": [0, 8, 0]}],
+        "supports": [{"node": "1", "fix": [true, true, true, true, true, true]},
+                     {"node": "2", "fix": [true, true, true, true, true, true]},
+                     {"node": "3", "fix": [true, true, true, true, true, true]}],
+        "members": [b, deep],
+        "cases": [{"id": "q", "loads": [
+            {"type": "line", "member": "b", "dir": [0, 0, -1], "q": [10, 10]},
+            {"type": "node", "node": "4", "f": [0, 0, -30, 0, 0, 0]}]},
+          {"id": "t", "loads": [{"type": "line", "member": "b", "dir": [0, 0, -1], "q": [0, 12]}]},
+          {"id": "p", "loads": [{"type": "point", "member": "b", "at": 2, "f": [0, 0, -9, 0, 0, 0]}]}],
+        "analyses": one(json!([{"id": "q", "factors": {"q": 1}}, {"id": "t", "factors": {"t": 1}},
+                               {"id": "p", "factors": {"p": 2}}])),
+    }))
+    .unwrap();
+    let (q, t, p) = (&all[0][0], &all[0][1], &all[0][2]);
+    for s in &all[0] {
+        balanced(&f, s);
+    }
+    // Uniform: qL²/8, 5qL⁴/384EI; shear qL/2 falling.
+    let rows = along(&f, q, "b");
+    let mid = rows.iter().find(|r| (r.x - 3.0).abs() < 1e-9).unwrap();
+    near(mid.f[4], 45.0, 1e-9, "moment");
+    near(mid.u[2], -5.0 * 10.0 * 6f64.powi(4) / (384.0 * EI), 1e-5, "deflection");
+    near(rows[0].f[2], 30.0, 1e-9, "shear");
+    // Triangle: q₀L²/(9√3) at L/√3, 0.00652 q₀L⁴/EI.
+    let rows = along(&f, t, "b");
+    let most = rows.iter().map(|r| r.f[4]).fold(0.0, f64::max);
+    near(most, 12.0 * 36.0 / (9.0 * 3f64.sqrt()), 3e-3, "triangle");
+    let deep = rows.iter().map(|r| -r.u[2]).fold(0.0, f64::max);
+    near(deep, 0.00652 * 12.0 * 6f64.powi(4) / EI, 3e-3, "triangle, deflection");
+    // Point load, twice: Pab/L, and the shear jumps by it.
+    let rows = along(&f, p, "b");
+    let at: Vec<_> = rows.iter().filter(|r| (r.x - 2.0).abs() < 1e-9).collect();
+    near(at[0].f[4], 18.0 * 2.0 * 4.0 / 6.0, 1e-9, "point");
+    near(at[0].f[2] - at[1].f[2], 18.0, 1e-9, "jump");
+    // Cantilever with shear: PL³/3EI + PL/GAs, and the top pulled at the root.
+    near(moved(&f, q, "4")[2], -30.0 * (27.0 / (3.0 * EI) + 3.0 / (1e7 * 0.08)), 1e-9, "shear");
+    near(along(&f, q, "c")[0].f[4], -90.0, 1e-9, "root");
+}
+
+#[test]
+fn a_curved_beam_of_macneal_and_harder() {
+    // 90°, inner radius 4.12, outer 4.32, thickness 0.1, E = 1e7, ν = 0.25,
+    // unit loads at the tip: 0.08734 in its plane, 0.5022 out of it.
+    let n = 48;
+    let r = 4.22;
+    let nodes: Vec<_> = (0..=n)
+        .map(|k| {
+            let a = std::f64::consts::FRAC_PI_2 * k as f64 / n as f64;
+            json!({"id": k.to_string(), "at": [r * a.sin(), r * a.cos(), 0.0]})
+        })
+        .collect();
+    let (b, h) = (0.1_f64, 0.2_f64);
+    let it = b.powi(3) * h * (1.0 / 3.0 - 0.21 * b / h * (1.0 - (b / h).powi(4) / 12.0));
+    let bars: Vec<_> = (0..n)
+        .map(|k: usize| {
+            json!({"id": k.to_string(), "i": k.to_string(), "j": (k + 1).to_string(), "e": 1e7, "g": 4e6,
+                "a": b * h, "ay": b * h / 1.2, "az": b * h / 1.2,
+                "iy": h * b.powi(3) / 12.0, "iz": b * h.powi(3) / 12.0, "it": it})
+        })
+        .collect();
+    let (f, all) = solve(json!({
+        "nodes": nodes, "members": bars,
+        "supports": [{"node": "0", "fix": [true, true, true, true, true, true]}],
+        "cases": [{"id": "in", "loads": [{"type": "node", "node": n.to_string(), "f": [1, 0, 0, 0, 0, 0]}]},
+                  {"id": "out", "loads": [{"type": "node", "node": n.to_string(), "f": [0, 0, 1, 0, 0, 0]}]}],
+        "analyses": one(json!([{"id": "in", "factors": {"in": 1}}, {"id": "out", "factors": {"out": 1}}])),
+    }))
+    .unwrap();
+    near(moved(&f, &all[0][0], &n.to_string())[0], 0.08734, 0.02, "in its plane");
+    near(moved(&f, &all[0][1], &n.to_string())[2], 0.5022, 0.01, "out of its plane");
+}
+
+/// A square slab of 4 m, D = 1, with its edges held as `held` says.
+fn plate(held: bool, mesh: f64) -> (Frame, Solved) {
+    let (a, t, nu) = (4.0, 0.02, 0.3);
+    let e = 12.0 * (1.0 - nu * nu) / f64::powi(t, 3);
+    let n = (a / mesh + 0.5) as usize;
+    let mut nodes = vec![json!({"id": "mid", "at": [a / 2.0, a / 2.0, 0]})];
+    let mut supports = Vec::new();
+    for k in 0..4 * n {
+        let s = (k % n) as f64 * mesh;
+        let at = [[s, 0.0], [a, s], [a - s, a], [0.0, a - s]][k / n];
+        nodes.push(json!({"id": k.to_string(), "at": [at[0], at[1], 0]}));
+        // Turns about an edge are free, those across it are not.
+        let (x, y) = (k / n % 2 == 0, k / n % 2 == 1);
+        let corner = k % n == 0;
+        supports.push(json!({"node": k.to_string(),
+            "fix": [true, true, true, held || y || corner, held || x || corner, true]}));
+    }
+    let (f, mut all) = solve(json!({
+        "nodes": nodes, "supports": supports, "mesh": mesh,
+        "slabs": [{"id": "s", "outline": [[0, 0, 0], [a, 0, 0], [a, a, 0], [0, a, 0]], "t": t, "e": e, "nu": nu}],
+        "cases": [{"id": "q", "loads": [{"type": "area", "slab": "s", "q": [0, 0, -1]}]}],
+        "analyses": one(json!([{"id": "q", "factors": {"q": 1}}])),
+    }))
+    .unwrap();
+    let s = all.remove(0).remove(0);
+    (f, s)
+}
+
+#[test]
+fn square_plates_of_timoshenko() {
+    // Theory of Plates and Shells, tables 8 and 35, over qa⁴/D and qa².
+    let (w, m) = (256.0, 16.0);
+    let at = |f: &Frame, s: &Solved, id: &str| {
+        let n = node(f, id);
+        f.moments(&f.model.analyses[0], s).into_iter().find(|r| r.1 == n).unwrap().2
+    };
+    let (f, s) = plate(false, 0.25);
+    balanced(&f, &s);
+    near(-moved(&f, &s, "mid")[2] / w, 0.00406, 0.01, "resting, deflection");
+    near(at(&f, &s, "mid")[0] / m, 0.0479, 0.015, "resting, mx");
+    near(at(&f, &s, "mid")[1] / m, 0.0479, 0.015, "resting, my");
+    let (f, s) = plate(true, 0.25);
+    near(-moved(&f, &s, "mid")[2] / w, 0.00126, 0.02, "held, deflection");
+    near(at(&f, &s, "mid")[0] / m, 0.0231, 0.03, "held, mx");
+    near(at(&f, &s, "8")[1] / m, -0.0513, 0.06, "held, at the edge");
+}
+
+/// Centre deflection and moments, and the moment of the edge beam, of a
+/// square slab resting on two walls (x = 0, a) and on two beams, by Lévy's
+/// series: w = Σ (4qa⁴/π⁵Dm⁵ + A cosh + B y sinh) sin, with the slab not
+/// held by the beams (Timoshenko, art. 47).
+fn on_beams(a: f64, q: f64, d: f64, nu: f64, ei: f64) -> [f64; 4] {
+    let mut out = [0.0; 4];
+    for m in (1..=39).step_by(2) {
+        let k = m as f64 * std::f64::consts::PI / a;
+        let p = 4.0 * q * a.powi(4) / (std::f64::consts::PI * m as f64).powi(5) / d * std::f64::consts::PI.powi(0);
+        let b = a / 2.0;
+        // Scaled so that cosh(kb) is 1.
+        let (c, s) = (1.0, (k * b).tanh());
+        // w and its derivatives in y at the edge, for A and B.
+        let wa = [c, k * s, k * k * c, k.powi(3) * s];
+        let wb = [
+            b * s,
+            s + b * k * c,
+            2.0 * k * c + b * k * k * s,
+            3.0 * k * k * s + b * k.powi(3) * c,
+        ];
+        // Nothing turned: w,yy - ν k² w = 0. The beam takes the edge's
+        // force: EI k⁴ w = D (w,yyy - (2 - ν) k² w,y).
+        let r1 = [wa[2] - nu * k * k * wa[0], wb[2] - nu * k * k * wb[0], nu * k * k * p];
+        let beam = ei / d * k.powi(4);
+        let r2 = [
+            beam * wa[0] - wa[3] + (2.0 - nu) * k * k * wa[1],
+            beam * wb[0] - wb[3] + (2.0 - nu) * k * k * wb[1],
+            -beam * p,
+        ];
+        let det = r1[0] * r2[1] - r1[1] * r2[0];
+        let (ca, cb) = ((r1[2] * r2[1] - r1[1] * r2[2]) / det, (r1[0] * r2[2] - r1[2] * r2[0]) / det);
+        let sign = if m % 4 == 1 { 1.0 } else { -1.0 };
+        let one = 1.0 / (k * b).cosh();
+        let w = p + ca * one;
+        let wyy = (ca * k * k + cb * 2.0 * k) * one;
+        out[0] += sign * w;
+        out[1] += sign * d * (k * k * w - nu * wyy);
+        out[2] += sign * d * (nu * k * k * w - wyy);
+        out[3] += sign * ei * k * k * (p + ca * c + cb * b * s);
+    }
+    out
+}
+
+#[test]
+fn a_slab_on_beams() {
+    let (a, q, nu, t, e): (f64, f64, f64, f64, f64) = (6.0, 10.0, 0.2, 0.12, 25e6);
+    let d = e * t.powi(3) / (12.0 * (1.0 - nu * nu));
+    let exact = on_beams(a, q, d, nu, EI);
+    // With beams that do not give, the plate of table 8 (ν = 0.3).
+    near(on_beams(1.0, 1.0, 1.0, 0.3, 1e9)[0], 0.00406, 2e-3, "the series");
+    let n = 24;
+    let at = |k: usize| a * k as f64 / n as f64;
+    let mut nodes = vec![json!({"id": "mid", "at": [a / 2.0, a / 2.0, 0]})];
+    let mut supports = Vec::new();
+    for (side, x) in [0.0, a].into_iter().enumerate() {
+        for k in 0..=n {
+            let id = format!("{side}-{k}");
+            nodes.push(json!({"id": id, "at": [x, at(k), 0]}));
+            supports.push(json!({"node": id, "fix": [true, true, true, true, false, true]}));
+        }
+    }
+    // The beams twist without holding the slab: almost no torsion.
+    let mut beams = [beam("low", "0-0", "1-0"), beam("high", &format!("0-{n}"), &format!("1-{n}"))];
+    for b in &mut beams {
+        b["it"] = json!(1e-9);
+    }
+    let (f, all) = solve(json!({
+        "nodes": nodes, "supports": supports, "members": beams, "mesh": a / n as f64,
+        "slabs": [{"id": "s", "outline": [[0, 0, 0], [a, 0, 0], [a, a, 0], [0, a, 0]], "t": t, "e": e, "nu": nu}],
+        "cases": [{"id": "q", "loads": [{"type": "area", "slab": "s", "q": [0, 0, -q]}]}],
+        "analyses": one(json!([{"id": "q", "factors": {"q": 1}}])),
+    }))
+    .unwrap();
+    let s = &all[0][0];
+    balanced(&f, s);
+    let mid = f.moments(&f.model.analyses[0], s).into_iter().find(|r| r.1 == node(&f, "mid")).unwrap().2;
+    near(-moved(&f, s, "mid")[2], exact[0], 0.01, "deflection");
+    near(mid[0], exact[1], 0.015, "mx");
+    near(mid[1], exact[2], 0.02, "my");
+    let most = along(&f, s, "low").iter().map(|r| r.f[4]).fold(0.0, f64::max);
+    near(most, exact[3], 0.01, "the beam");
+}
+
+#[test]
+fn ribs_carry_one_way() {
+    // 4 × 6 m, 6 kN/m² on ribs along the 4 m: the beams they rest on get
+    // 12 kN/m; as a plate held on four sides they would get about 8.
+    let n = 10;
+    let mut nodes = Vec::new();
+    let mut bars = Vec::new();
+    let mut loads = Vec::new();
+    for (side, x) in [0.0, 4.0].into_iter().enumerate() {
+        for (k, y) in [0.0, 6.0].into_iter().enumerate() {
+            nodes.push(json!({"id": format!("c{side}{k}"), "at": [x, y, 0]}));
+        }
+        bars.push(beam(&format!("b{side}"), &format!("c{side}0"), &format!("c{side}1")));
+    }
+    for k in 0..n {
+        let y = 0.3 + 0.6 * k as f64;
+        for (side, x) in [0.0, 4.0].into_iter().enumerate() {
+            nodes.push(json!({"id": format!("r{side}{k}"), "at": [x, y, 0]}));
+        }
+        let mut rib = beam(&format!("r{k}"), &format!("r0{k}"), &format!("r1{k}"));
+        rib["kind"] = json!("rib");
+        rib["release"] = json!([[null, null, null, null, 0.0, 0.0], [null, null, null, null, 0.0, 0.0]]);
+        bars.push(rib);
+        loads.push(json!({"type": "line", "member": format!("r{k}"), "dir": [0, 0, -1], "q": [3.6, 3.6]}));
+    }
+    let supports: Vec<_> = ["c00", "c01", "c10", "c11"]
+        .map(|n| json!({"node": n, "fix": [true, true, true, false, true, true]}))
+        .to_vec();
+    let (f, all) = solve(json!({"nodes": nodes, "members": bars, "supports": supports,
+        "cases": [{"id": "q", "loads": loads}],
+        "analyses": one(json!([{"id": "q", "factors": {"q": 1}}]))}))
+    .unwrap();
+    let s = &all[0][0];
+    balanced(&f, s);
+    near(s.reactions[0][2], 12.0 * 6.0 / 2.0, 1e-6, "at a corner");
+}
+
+fn column(second: &str) -> (Frame, Solved) {
+    // Moncayo (EESC-USP, 2011), 3.2: a column of 0.50 × 1.00 m and 5 m held at
+    // the foot, 1.4 × 10 000 kN down and 1.4 × 50 kN across, 0.7 EI of 28 GPa.
+    let (f, mut all) = solve(json!({
+        "nodes": [{"id": "0", "at": [0, 0, 0]}, {"id": "1", "at": [0, 0, 5]}],
+        "supports": [{"node": "0", "fix": [true, true, true, true, true, true]}],
+        "members": [{"id": "c", "kind": "column", "i": "0", "j": "1", "up": [1, 0, 0], "e": 28e6, "g": 1e7,
+            "a": 0.5, "iy": 0.5 / 12.0, "iz": 0.125 / 12.0, "it": 0.02}],
+        "cases": [{"id": "all", "loads": [{"type": "node", "node": "1", "f": [50, 0, -10000, 0, 0, 0]}]}],
+        "analyses": [{"id": "a", "bending": {"column": 0.7}, "second": second,
+                      "sets": [{"id": "u", "factors": {"all": 1.4}}]}],
+    }))
+    .unwrap();
+    let s = all.remove(0).remove(0);
+    (f, s)
+}
+
+#[test]
+fn the_second_order_of_a_column() {
+    // Table 3.1: 350, 400.008, 407.154, 408.175, 408.321, 408.342 kN·m.
+    let (f, s) = column("global");
+    near(s.reactions[0][4].abs(), 408.342, 5e-5, "P-Δ");
+    let rows = along(&f, &s, "c");
+    near(rows[0].f[4].abs(), 408.342, 5e-5, "P-Δ, along the bar");
+    assert!(rows.last().unwrap().f[4].abs() < 1e-6, "nothing at the free end");
+    // With the bend of the bar: F tan(kL)/k at the foot.
+    let (_, s) = column("full");
+    let k = (14_000.0 / (0.7 * 28e6 / 24.0)) as f64;
+    near(s.reactions[0][4].abs(), 70.0 * (k.sqrt() * 5.0).tan() / k.sqrt(), 1e-3, "P-Δ and P-δ");
+}
+
+#[test]
+fn too_much_load_is_refused() {
+    let r = solve(json!({
+        "nodes": [{"id": "0", "at": [0, 0, 0]}, {"id": "1", "at": [0, 0, 5]}],
+        "supports": [{"node": "0", "fix": [true, true, true, true, true, true]}],
+        "members": [beam("c", "0", "1")],
+        "cases": [{"id": "p", "loads": [{"type": "node", "node": "1", "f": [1, 0, -20000, 0, 0, 0]}]}],
+        "analyses": [{"id": "a", "second": "full", "sets": [{"id": "u", "factors": {"p": 1}}]}],
+    }));
+    assert_eq!(r.err().map(|e| (e.code, e.about)), Some(("unstable", "u".to_string())));
+}
+
+/// Four columns of 3 m under a rigid floor of 6 × 4 m.
+fn table(floor: bool) -> Value {
+    let corners = [[0.0, 0.0], [6.0, 0.0], [6.0, 4.0], [0.0, 4.0]];
+    let mut nodes = Vec::new();
+    let mut bars = Vec::new();
+    let mut supports = Vec::new();
+    for (k, c) in corners.iter().enumerate() {
+        nodes.push(json!({"id": format!("f{k}"), "at": [c[0], c[1], 0]}));
+        nodes.push(json!({"id": format!("t{k}"), "at": [c[0], c[1], 3]}));
+        bars.push(json!({"id": format!("c{k}"), "kind": "column", "i": format!("f{k}"), "j": format!("t{k}"),
+            "e": 25e6, "g": 1e7, "a": 0.09, "iy": 6.75e-4, "iz": 6.75e-4, "it": 1.14e-3}));
+        supports.push(json!({"node": format!("f{k}"), "fix": [true, true, true, true, true, true]}));
+    }
+    json!({"nodes": nodes, "members": bars, "supports": supports,
+        "floors": if floor { json!([{"id": "1", "z": 3}]) } else { json!([]) },
+        "cases": [{"id": "w", "loads": [{"type": "floor", "floor": "1", "f": [60, 0, 0], "at": [3, 4]}]},
+                  {"id": "g", "loads": (0..4).map(|k| json!({"type": "node", "node": format!("t{k}"),
+                      "f": [0, 0, -100, 0, 0, 0]})).collect::<Vec<_>>()}],
+        "analyses": [{"id": "a", "sets": [{"id": "w", "factors": {"w": 1}}],
+                      "periods": {"id": "m", "factors": {"g": 1}}}]})
+}
+
+#[test]
+fn a_rigid_floor() {
+    let (f, all) = solve(table(true)).unwrap();
+    let s = &all[0][0];
+    balanced(&f, s);
+    let k = 3.0 * 25e6 * 6.75e-4 / 27.0;
+    let turn = -120.0 / (4.0 * k * 13.0 + 4.0 * 1e7 * 1.14e-3 / 3.0);
+    let u = moved(&f, s, "t0");
+    near(u[5], turn, 1e-9, "turn");
+    near(u[0], 60.0 / (4.0 * k) + 2.0 * turn, 1e-9, "across");
+    near(u[1], -3.0 * turn, 1e-9, "sideways");
+    // Its longest period: 40.79 t on four cantilevers.
+    let how = &f.model.analyses[0];
+    let t = f.periods(how, how.periods.as_ref().unwrap(), 3).unwrap();
+    near(t[0], std::f64::consts::TAU * (400.0 / 9.80665 / (4.0 * k)).sqrt(), 1e-6, "period");
+}
+
+#[test]
+fn what_is_loose_is_named() {
+    let mut m = table(true);
+    for b in m["members"].as_array_mut().unwrap() {
+        b["release"] = json!([[null, null, null, null, 0.0, 0.0], [null, null, null, null, 0.0, 0.0]]);
+    }
+    let e = solve(m).err().unwrap();
+    assert_eq!(e.code, "loose");
+    assert!(e.about.starts_with('t'), "{e:?}");
+    let e = solve(json!({
+        "nodes": [{"id": "1", "at": [0, 0, 0]}, {"id": "2", "at": [4, 0, 0]}],
+        "supports": [{"node": "1", "fix": [true, true, true, true, false, true]}],
+        "members": [beam("b", "1", "2")],
+        "cases": [], "analyses": one(json!([])),
+    }))
+    .err()
+    .unwrap();
+    assert_eq!((e.code, &e.about[..1]), ("loose", "2"));
+}
+
+#[test]
+fn free_strain_settlement_and_springs() {
+    let fix = json!([true, true, true, true, true, true]);
+    let (f, all) = solve(json!({
+        "nodes": [{"id": "1", "at": [0, 0, 0]}, {"id": "2", "at": [5, 0, 0]}, {"id": "3", "at": [0, 3, 0]},
+                  {"id": "4", "at": [5, 3, 0]}],
+        "supports": [{"node": "1", "fix": fix}, {"node": "2", "fix": fix}, {"node": "3", "fix": fix},
+                     {"node": "4", "spring": [0, 0, 500, 0, 0, 0]}],
+        "members": [beam("held", "1", "2"), beam("free", "3", "4")],
+        "cases": [
+            {"id": "t", "loads": [{"type": "strain", "member": "held", "axial": 1e-4},
+                                  {"type": "strain", "member": "free", "axial": 1e-4, "ky": 1e-3}]},
+            {"id": "s", "loads": [{"type": "settle", "node": "2", "u": [0, 0, -0.01, 0, 0, 0]}]},
+            {"id": "p", "loads": [{"type": "node", "node": "4", "f": [0, 0, -40, 0, 0, 0]}]}],
+        "analyses": one(json!([{"id": "t", "factors": {"t": 1}}, {"id": "s", "factors": {"s": 1}},
+                               {"id": "p", "factors": {"p": 1}}])),
+    }))
+    .unwrap();
+    near(along(&f, &all[0][0], "held")[3].f[0], -25e6 * 0.1 * 1e-4, 1e-9, "held against heat");
+    near(moved(&f, &all[0][0], "4")[0], 5e-4, 1e-9, "free to grow");
+    near(along(&f, &all[0][1], "held")[0].f[4], -6.0 * EI * 0.01 / 25.0, 1e-9, "settled");
+    let k = 3.0 * EI / 125.0;
+    near(moved(&f, &all[0][2], "4")[2], -40.0 / (k + 500.0), 1e-9, "on a spring");
+    balanced(&f, &all[0][2]);
+}
+
+#[test]
+fn ends_that_do_not_bend() {
+    // 6 m between axes with 0.4 m of column at each end, held: qL²/12 of the
+    // 5.2 m that bend, and what the rigid ends add at the axes.
+    let mut b = beam("b", "1", "2");
+    b["rigid"] = json!([0.4, 0.4]);
+    let fix = json!([true, true, true, true, true, true]);
+    let (f, all) = solve(json!({
+        "nodes": [{"id": "1", "at": [0, 0, 0]}, {"id": "2", "at": [6, 0, 0]}],
+        "supports": [{"node": "1", "fix": fix}, {"node": "2", "spring": [1e9, 1e9, 1e9, 1e9, 1e12, 1e9]}],
+        "members": [b],
+        "cases": [{"id": "q", "loads": [{"type": "line", "member": "b", "dir": [0, 0, -1], "q": [20, 20]}]}],
+        "analyses": one(json!([{"id": "q", "factors": {"q": 1}}])),
+    }))
+    .unwrap();
+    let s = &all[0][0];
+    balanced(&f, s);
+    let rows = along(&f, s, "b");
+    near(rows[0].x, 0.4, 1e-9, "where it starts");
+    near(rows[0].f[4], -20.0 * 5.2 * 5.2 / 12.0, 1e-4, "at the face");
+    near(s.reactions[0][4].abs(), 20.0 * 5.2 * 5.2 / 12.0 + 20.0 * 2.6 * 0.4 + 20.0 * 0.08, 1e-4, "at the axis");
+}
+
+/// Two floors of 12 × 5 m, the second with a hole and an edge that rests, a
+/// ramp, rigid ends and beams off their axes.
+#[test]
+fn a_building_balances() {
+    let mut nodes = Vec::new();
+    let mut bars = Vec::new();
+    let mut supports = Vec::new();
+    let mut slabs = Vec::new();
+    for z in 0..3 {
+        for x in 0..3 {
+            for y in 0..2 {
+                let id = format!("{x}{y}{z}");
+                nodes.push(json!({"id": id, "at": [6 * x, 5 * y, 3 * z]}));
+                if z == 0 {
+                    supports.push(json!({"node": id, "fix": [true, true, true, true, true, true]}));
+                } else {
+                    bars.push(json!({"id": format!("c{id}"), "kind": "column", "i": format!("{x}{y}{}", z - 1),
+                        "j": id, "up": [1, 0, 0], "e": 25e6, "g": 1e7, "a": 0.1, "iy": 2.08e-3, "iz": 3.3e-4,
+                        "it": 1e-3, "weight": 25}));
+                    let mut add = |to: String| {
+                        let mut b = beam(&format!("b{id}{to}"), &id, &to);
+                        b["rigid"] = json!([0.2, 0.2]);
+                        b["offset"] = json!([[0, 0, -0.1], [0, 0, -0.1]]);
+                        b["weight"] = json!(25);
+                        bars.push(b);
+                    };
+                    if x < 2 {
+                        add(format!("{}{y}{z}", x + 1));
+                    }
+                    if y == 0 {
+                        add(format!("{x}1{z}"));
+                    }
+                }
+            }
+        }
+        if z > 0 {
+            for x in 0..2 {
+                let (x, h) = (6.0 * x as f64, 3.0 * z as f64);
+                let hole = [[x + 1.0, 1.0, h], [x + 2.5, 1.0, h], [x + 2.5, 3.0, h], [x + 1.0, 3.0, h]];
+                slabs.push(json!({"id": format!("s{z}{x}"), "t": 0.12, "e": 25e6, "nu": 0.2, "weight": 25,
+                    "outline": [[x, 0, h], [x + 6.0, 0, h], [x + 6.0, 5, h], [x, 5, h]],
+                    "holes": if z == 2 { json!([hole]) } else { json!([]) },
+                    "hinged": if z == 2 { json!([1]) } else { json!([]) }}));
+            }
+        }
+    }
+    slabs.push(json!({"id": "ramp", "t": 0.12, "e": 25e6, "nu": 0.2, "weight": 25,
+        "outline": [[12, 0, 0], [12, 5, 0], [6, 5, 3], [6, 0, 3]]}));
+    let (f, all) = solve(json!({"nodes": nodes, "members": bars, "supports": supports, "slabs": slabs,
+        "floors": [{"id": "1", "z": 3}, {"id": "2", "z": 6}], "mesh": 0.6,
+        "cases": [{"id": "g", "loads": [{"type": "weight", "factor": 1}]},
+            {"id": "q", "loads": [{"type": "area", "slab": "s20", "q": [0, 0, -3]},
+                                  {"type": "area", "slab": "ramp", "q": [0, 0, -4]}]},
+            {"id": "w", "loads": [{"type": "floor", "floor": "2", "f": [0, 40, 0], "at": [6.9, 2.5]}]}],
+        "analyses": [{"id": "a", "sets": [{"id": "u", "factors": {"g": 1.4, "q": 1.4, "w": 0.84}},
+                                          {"id": "g", "factors": {"g": 1}}]},
+            {"id": "b", "bending": {"beam": 0.4, "column": 0.8, "slab": 0.3}, "torsion": {"beam": 0.15},
+             "second": "global", "sets": [{"id": "u", "factors": {"g": 1.4, "q": 1.4, "w": 0.84}}]}]}))
+    .unwrap();
+    balanced(&f, &all[0][0]);
+    balanced(&f, &all[0][1]);
+    // Own weight by hand: slabs less holes, ramp, beams (whole), columns.
+    let ramp = 5.0 * 45f64.sqrt();
+    let want = 25.0 * (0.12 * (120.0 - 6.0 + ramp) + 0.1 * (2.0 * (24.0 + 15.0) + 36.0));
+    near(-all[0][1].applied[2], want, 1e-9, "weight");
+    // In the second order the drift grows and the load still comes down.
+    let (one, two) = (moved(&f, &all[0][0], "112")[1], moved(&f, &all[1][0], "112")[1]);
+    assert!(two > one && one > 0.0, "{one} {two}");
+    near(f.reacted(&all[1][0])[2], -all[1][0].applied[2], 1e-7, "second order, down");
+}
+
+/// Four floors of 3 × 2 uneven bays with their slabs, wind off the middle,
+/// against the figures DetailCraft's solver (Apache-2.0, commit 3570d71a;
+/// other elements, other mesh, 250 mm) gave for the same building.
+#[test]
+fn the_same_building_in_another_program() {
+    let (xs, ys, n) = ([0.0, 5.0, 9.0, 14.0], [0.0, 4.0, 9.0], 4);
+    let flat = |b: f64, d: f64| b.powi(3) * d * (1.0 / 3.0 - 0.21 * b / d * (1.0 - (b / d).powi(4) / 12.0));
+    let bar = |id: String, i: String, j: String, b: f64, d: f64| {
+        json!({"id": id, "i": i, "j": j, "e": 25e6, "g": 25e6 / 2.4, "a": b * d, "iy": b * d.powi(3) / 12.0,
+            "iz": d * b.powi(3) / 12.0, "it": flat(b, d), "weight": 25})
+    };
+    let (mut nodes, mut bars, mut supports, mut slabs, mut area, mut floors, mut wind) =
+        (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
+    for k in 0..=n {
+        let z = 3.0 * k as f64;
+        for (i, x) in xs.iter().enumerate() {
+            for (j, y) in ys.iter().enumerate() {
+                let id = format!("{i}{j}{k}");
+                nodes.push(json!({"id": id, "at": [x, y, z]}));
+                if k == 0 {
+                    supports.push(json!({"node": id, "fix": [true, true, true, true, true, true]}));
+                    continue;
+                }
+                let mut c = bar(format!("c{id}"), format!("{i}{j}{}", k - 1), id.clone(), 0.2, 0.4);
+                c["up"] = json!([1, 0, 0]);
+                bars.push(c);
+                if i < 3 {
+                    bars.push(bar(format!("x{id}"), id.clone(), format!("{}{j}{k}", i + 1), 0.15, 0.5));
+                }
+                if j < 2 {
+                    bars.push(bar(format!("y{id}"), id.clone(), format!("{i}{}{k}", j + 1), 0.15, 0.5));
+                }
+                if i < 3 && j < 2 {
+                    let (x2, y2) = (xs[i + 1], ys[j + 1]);
+                    slabs.push(json!({"id": id, "t": 0.12, "e": 25e6, "nu": 0.2, "weight": 25,
+                        "outline": [[x, y, z], [x2, y, z], [x2, y2, z], [x, y2, z]]}));
+                    area.push(json!({"type": "area", "slab": id, "q": [0, 0, -2]}));
+                }
+            }
+        }
+        if k > 0 {
+            floors.push(json!({"id": k.to_string(), "z": z}));
+            wind.push(json!({"type": "floor", "floor": k.to_string(), "f": [0, 30, 0], "at": [8.05, 4.5]}));
+        }
+    }
+    let (f, all) = solve(json!({"nodes": nodes, "members": bars, "supports": supports, "slabs": slabs,
+        "floors": floors, "mesh": 0.25,
+        "cases": [{"id": "g", "loads": [{"type": "weight", "factor": 1}]}, {"id": "q", "loads": area},
+                  {"id": "w", "loads": wind}],
+        "analyses": one(json!([{"id": "g", "factors": {"g": 1}}, {"id": "q", "factors": {"q": 1}},
+                               {"id": "w", "factors": {"w": 1}}]))}))
+    .unwrap();
+    let foot = |s: &Solved, id: &str| {
+        s.reactions[f.model.supports.iter().position(|x| x.node == id).unwrap()]
+    };
+    let ends = |s: &Solved, id: &str| {
+        let m: Vec<f64> = along(&f, s, id).iter().map(|r| r.f[4]).collect();
+        (m.iter().copied().fold(f64::MIN, f64::max), m.iter().copied().fold(f64::MAX, f64::min))
+    };
+    let [g, q, w] = &all[0][..] else { panic!() };
+    for s in [g, q, w] {
+        balanced(&f, s);
+    }
+    for (s, id, want) in
+        [(g, "000", 103.464), (g, "110", 375.597), (g, "320", 123.579), (q, "000", 32.237), (q, "110", 186.348)]
+    {
+        near(foot(s, id)[2], want, 2e-3, id);
+    }
+    near(foot(w, "000")[3], 13.770, 1e-3, "wind, at a foot");
+    near(moved(&f, w, "324")[1], 0.012316, 1e-3, "wind, at the top");
+    for (s, id, most, least) in [
+        (g, "x112", 5.144, -13.389),
+        (g, "y112", 17.142, -20.877),
+        (g, "c111", 1.767, -3.533),
+        (q, "y112", 9.912, -11.626),
+        (w, "y112", 9.951, -14.092),
+    ] {
+        let (a, b) = ends(s, id);
+        near(a, most, 7e-3, id);
+        near(b, least, 7e-3, id);
+    }
+}

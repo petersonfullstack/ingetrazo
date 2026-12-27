@@ -408,6 +408,7 @@
  "Wall": "Wall",
  "Draw walls point by point on a level, in layers and up to the next level.": "Draw walls point by point on a level, in layers and up to the next level.",
  "The BIM engine is not installed": "The BIM engine is not installed",
+ "The analysis engine is not installed": "The analysis engine is not installed",
  "The project could not be opened again": "The project could not be opened again",
  "BIM engine: {reason}": "BIM engine: {reason}",
  "Edited as a plain group: it is out of the BIM tables now": "Edited as a plain group: it is out of the BIM tables now",

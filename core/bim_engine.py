@@ -40,15 +40,20 @@ class EngineRefused(RuntimeError):
 def find_engine() -> Path | None:
     """The engine's program: the one :data:`ENV` names, the one shipped with
     the program, or the one built or installed for this user."""
+    return find_program(NAME, ENV, "ingetrazo_bim")
+
+
+def find_program(name: str, env: str, crate: str) -> Path | None:
+    """One of our own programs, from the folder ``crate`` of rust/."""
     from core.paths import app_root, user_log_dir
     places = [app_root() / "bim-engine", app_root(),
               user_log_dir() / "bim-engine",
-              app_root() / "rust" / "ingetrazo_bim" / "target" / "release"]
-    named = os.environ.get(ENV)
+              app_root() / "rust" / crate / "target" / "release"]
+    named = os.environ.get(env)
     if named:
         places.insert(0, Path(named))
     for place in places:
-        for path in (place, place / NAME):
+        for path in (place, place / name):
             if path.is_file():
                 return path
     return None
@@ -66,8 +71,9 @@ def _decode(text: bytes, numbers: bytes):
     return read(out) if numbers else out
 
 
-class Engine:
-    """One engine, with one project open: a document's."""
+class Served:
+    """A program of ours run beside this one: asked in lines of JSON, it
+    answers with a text and the numbers after it."""
 
     def __init__(self, program: Path) -> None:
         try:
@@ -77,38 +83,20 @@ class Engine:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except OSError as exc:
             raise EngineError(str(exc)) from exc
-        #: ``{key: words}`` of the engine's own texts, in the user's language.
-        self.words: dict = self.ask("language", code=_language())
 
     @property
     def alive(self) -> bool:
         return self._process.poll() is None
 
-    def ask(self, what: str, **given):
-        """The answer to one request; :class:`EngineRefused` with the
-        engine's reason when it will not."""
-        if not self.alive:
-            raise EngineError(tr("the engine stopped"))
-        # One that hangs is stopped, which ends the reading below.
-        watch = threading.Timer(CALL_SECONDS, self._process.kill)
-        watch.daemon = True
-        watch.start()
-        try:
-            line = json.dumps({"do": what, **given}, ensure_ascii=False,
-                              default=_plain)
-            self._process.stdin.write(line.encode("utf-8") + b"\n")
-            self._process.stdin.flush()
-            size, extra = struct.unpack("<II", self._exactly(8))
-            text = self._exactly(size)
-            answer = _decode(text, self._exactly(extra))
-        except (OSError, EngineError) as exc:
-            self.close()
-            raise EngineError(tr("the engine stopped")) from exc
-        finally:
-            watch.cancel()
-        if "error" in answer:
-            raise EngineRefused(answer["error"])
-        return answer["ok"]
+    def _send(self, given: dict) -> None:
+        line = json.dumps(given, ensure_ascii=False, default=_plain)
+        self._process.stdin.write(line.encode("utf-8") + b"\n")
+        self._process.stdin.flush()
+
+    def _read(self) -> dict:
+        size, extra = struct.unpack("<II", self._exactly(8))
+        text = self._exactly(size)
+        return _decode(text, self._exactly(extra))
 
     def _exactly(self, n: int) -> bytes:
         data = self._process.stdout.read(n) if n else b""
@@ -129,6 +117,36 @@ class Engine:
     def __del__(self) -> None:
         if getattr(self, "_process", None) is not None:
             self.close()
+
+
+class Engine(Served):
+    """One engine, with one project open: a document's."""
+
+    def __init__(self, program: Path) -> None:
+        super().__init__(program)
+        #: ``{key: words}`` of the engine's own texts, in the user's language.
+        self.words: dict = self.ask("language", code=_language())
+
+    def ask(self, what: str, **given):
+        """The answer to one request; :class:`EngineRefused` with the
+        engine's reason when it will not."""
+        if not self.alive:
+            raise EngineError(tr("the engine stopped"))
+        # One that hangs is stopped, which ends the reading below.
+        watch = threading.Timer(CALL_SECONDS, self._process.kill)
+        watch.daemon = True
+        watch.start()
+        try:
+            self._send({"do": what, **given})
+            answer = self._read()
+        except (OSError, EngineError) as exc:
+            self.close()
+            raise EngineError(tr("the engine stopped")) from exc
+        finally:
+            watch.cancel()
+        if "error" in answer:
+            raise EngineRefused(answer["error"])
+        return answer["ok"]
 
 
 def _plain(value):
