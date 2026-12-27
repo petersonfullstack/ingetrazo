@@ -452,8 +452,17 @@ def reshaped(terrain, work, pis):
     """The command that gives a work other points."""
     if roads.is_road(work):
         return roads.EditRoadCommand(terrain, work, pis=pis)
+    return _study_with(terrain, work, [p[:2] for p in pis])
+
+
+def _study_with(terrain, work, pts):
+    """The command that gives a study other points, its own way."""
+    from core import site_studies as studies
     from core.site_studies.commands import EditStudyCommand
-    return EditStudyCommand(terrain, work, pts=[p[:2] for p in pis])
+    own = getattr(studies.kind_of(work), "reshaped", None)
+    return EditStudyCommand(terrain, work, **(
+        own(studies.Ground(terrain), studies.data(work), pts) if own
+        else {"pts": pts}))
 
 
 def without(terrain, work, k: int):
@@ -467,10 +476,13 @@ def without(terrain, work, k: int):
     from core.site_studies import data
     from core.site_studies.commands import EditStudyCommand
     links = data(work).get("links")
-    return EditStudyCommand(terrain, work, pts=[p[:2] for p in pis], **(
-        {} if links is None else {"links": [
-            [i - (i > k), j - (j > k)] for i, j in links
-            if k not in (i, j)]}))
+    if links is None:
+        return _study_with(terrain, work, [p[:2] for p in pis])
+    # What came to it goes on to where it went.
+    through = [[i, j] for i, m in links if m == k for n, j in links if n == k]
+    return EditStudyCommand(terrain, work, pts=[p[:2] for p in pis], links=[
+        [i - (i > k), j - (j > k)] for i, j in (*links, *through)
+        if k not in (i, j)])
 
 
 def _way(work) -> str:

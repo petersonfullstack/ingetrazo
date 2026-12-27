@@ -2770,7 +2770,7 @@ class RenderMixin:
     CONTOUR_INK = (0.32, 0.21, 0.13)
 
     @staticmethod
-    def _contour_run(ground, wanted):
+    def _contour_run(ground, wanted, smooth: str = "none"):
         """``(minor, major, tags)`` of a ground: the ends of its lines,
         float32 bytes, and the heights to write; ``wanted`` how far apart
         they are."""
@@ -2779,7 +2779,8 @@ class RenderMixin:
         from core.terrain_sculpt import rim_of
         points, tris = ground.points, ground.tris
         step = tc.interval(points[:, 2], wanted)
-        ends, level = tc.lines(points, tris, step)
+        ends, level = (tc.lines(points, tris, step) if smooth == "none"
+                       else tc.curves(points, tris, step, smooth))
         strong = level % tc.MAJOR == 0
         return (ends[~strong].astype("f4").tobytes(),
                 ends[strong].astype("f4").tobytes(),
@@ -2804,14 +2805,14 @@ class RenderMixin:
                 continue
             place = getattr(g, "xform", None)
             key = (id(g.mesh), g.mesh._mut_serial, len(g.mesh.vertices),
-                   wanted, tc.watered(g),
+                   wanted, tc.watered(g), tc.smoothing(g),
                    # Painted, its legend says so: its chunk is another.
                    tc.dressed(g) and self._group_chunk(g).get("uid"),
                    None if place is None else tuple(place.data()))
             run = kept.get(key)
             if run is None:
                 ground = Ground(g.mesh, place)
-                run = (self._contour_run(ground, wanted)
+                run = (self._contour_run(ground, wanted, tc.smoothing(g))
                        if ground.ok and wanted is not None
                        else (b"", b"", []))
                 if ground.ok and earth:

@@ -22,6 +22,7 @@ import { groundFromContours } from 'app/ground-surface.js';
 import { U, xyz, P3, faces, grounds, alignmentOf } from './ground.js';
 import road from './host-road.js';
 import water from './host-water.js';
+import survey from './host-survey.js';
 
 const EPS = 0.003;
 let count = 0;
@@ -352,6 +353,6 @@ const API = {
   contours({ lines, opts }) { const r = groundFromContours(lines.map((l) => ({ pts: l.map(P3) })), opts || {}); const f = r.surface && r.surface.toFaces(); return { pts: f ? f.pts.map(xyz) : [], tris: f ? f.faces : [], issues: r.issues }; },
 };
 
-Object.assign(API, road, water);
+Object.assign(API, road, water, survey);
 
 export function call(name, args) { return JSON.stringify(API[name](JSON.parse(args))); }

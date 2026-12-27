@@ -23,6 +23,20 @@ ACTIONS = {
                   False),
     "landxml_in": ("Import LandXML…", "The grounds and the roads of a file "
                    "of a surveyor or a road designer.", False),
+    "points_in": ("Import Points from a List…", "Points measured, from a "
+                  "text file: name, east, north, level and what they are.",
+                  False),
+    "book_in": ("Import a Field Book…", "The file of a total station: RW5, "
+                "GSI, JobXML or a list of readings.", False),
+    "levels_in": ("Import Levels from a DXF…", "The levels a survey drawing "
+                  "has as texts, as points.", False),
+    "cogo": ("Points by Calculation…", "A new point from others by angles, "
+             "distances, a station of a road or parts of a line.", False),
+    "gridded": ("Terrain by a Method…", "A terrain through the points of a "
+                "survey by kriging, natural neighbours or another method.",
+                False),
+    "deeds": ("Descriptions of the Lots…", "The sides, bearings and area of "
+              "each lot in words, as a deed asks.", False),
     "epanet_in": ("Import from EPANET…", "The water mains of a file of "
                   "EPANET, over the terrain.", False),
     "landxml_out": ("Export LandXML…", "The terrains, as they are and as "
@@ -57,14 +71,12 @@ class SiteActions:
         """From what is selected, where it serves; else it is drawn."""
         from tools.study import at_once
         window = self._window
-        if at_once(window.viewport, kind):
-            return
         if kind.pick == "none":
-            window.viewport.flash_status(tr(
-                "Select the terrain too: there are several")
-                if any(g.ext and g.ext.get("terrain") for g in
-                       window.viewport.scene.groups)
-                else tr("There is no terrain yet"), 6000)
+            from views.survey_dialogs import terrain_for
+            if terrain_for(window) is not None:
+                at_once(window.viewport, kind)
+            return
+        if at_once(window.viewport, kind):
             return
         window._tools["study"].kind = kind
         window._activate_tool("study")
@@ -124,6 +136,30 @@ class SiteActions:
         window.viewport.flash_status("  ·  ".join([
             tr("{n} terrains and {m} roads", n=len(got["terrains"]),
                m=got["roads"]), *got["notes"][:3]]), 9000)
+
+    def _points_in(self, _on=False) -> None:
+        from views.survey_dialogs import import_points
+        import_points(self._window)
+
+    def _book_in(self, _on=False) -> None:
+        from views.survey_dialogs import import_book
+        import_book(self._window)
+
+    def _levels_in(self, _on=False) -> None:
+        from views.survey_dialogs import import_levels
+        import_levels(self._window)
+
+    def _cogo(self, _on=False) -> None:
+        from views.survey_dialogs import CogoDialog
+        CogoDialog.ask(self._window)
+
+    def _gridded(self, _on=False) -> None:
+        from views.survey_dialogs import MethodDialog
+        MethodDialog.ask(self._window)
+
+    def _deeds(self, _on=False) -> None:
+        from views.survey_dialogs import write_deeds
+        write_deeds(self._window)
 
     def _epanet_in(self, _on=False) -> None:
         from core.site_studies.water import from_epanet

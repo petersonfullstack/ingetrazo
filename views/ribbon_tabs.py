@@ -118,7 +118,8 @@ TABS = (
                 "tool:terrain_points",
                 "menu:Topography>Terrain from the Map (3D)")),
             (LIST, "open", "Import and Export", (
-                "menu:Topography>Import", "do:landxml_in", "do:epanet_in",
+                "menu:Topography>Import", "do:points_in", "do:book_in",
+                "do:levels_in", "do:landxml_in", "do:epanet_in",
                 "do:landxml_out")),
             ("menu:Topography>Search a place…", "search", "Search a place…",
              SMALL),
@@ -151,7 +152,15 @@ TABS = (
         ("Lots", (
             ("tool:lots", "property-line", "Lots", BIG),
             ("do:lots_table", "property-line-table", "Table of Lots",
-             BIG))),
+             BIG),
+            ("do:deeds", "text", "Descriptions of the Lots…", SMALL))),
+        ("Survey", (
+            ("do:study_points", "spot-coordinates", "Survey Points", BIG),
+            ("do:cogo", "draw-point", "Points by Calculation…", SMALL),
+            ("do:study_traverse", "draw-polygon", "Traverse", SMALL),
+            ("do:study_fieldbook", "keyboard", "Field Book", SMALL),
+            ("do:study_asbuilt", "lps-check", "Check What Was Built", SMALL),
+            ("do:gridded", "topography", "Terrain by a Method…", SMALL))),
         ("Water", (
             ("do:study_drains", "pipe", "Storm Drains", BIG),
             ("do:study_rain", "plumbing-plan", "Make It Rain", BIG),

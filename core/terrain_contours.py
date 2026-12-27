@@ -59,6 +59,28 @@ def watered(group) -> bool:
     return _entry(group).get("water") is not False
 
 
+def smoothing(group) -> str:
+    """How round its contour lines are drawn: ``none``, ``light`` or
+    ``strong``."""
+    return _entry(group).get("smooth") or "none"
+
+
+def curves(points, tris, step: float, smooth: str):
+    """:func:`lines` as curves through the same places, that never cross
+    (core.civil)."""
+    from core import civil
+    ends, level = [np.empty((0, 2, 3))], [np.empty(0, dtype=np.int64)]
+    if step > 0 and len(tris):
+        for line in civil.call(
+                "contoursOf", pts=np.asarray(points, float).round(5).tolist(),
+                tris=np.asarray(tris).tolist(), step=step, smooth=smooth,
+                base=HAIR * step):
+            p = np.array(line["pts"], float).reshape(-1, 3)
+            ends.append(np.stack([p[:-1], p[1:]], 1))
+            level.append(np.full(len(p) - 1, line["level"]))
+    return np.concatenate(ends), np.concatenate(level)
+
+
 def interval(heights, wanted=AUTO) -> float:
     """The metres between lines over ``heights``; 0 for a level ground."""
     relief = float(np.ptp(heights)) if len(heights) else 0.0

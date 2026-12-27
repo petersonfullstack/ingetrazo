@@ -56,6 +56,9 @@ def _study(terrain, group) -> list:
                     or (f.most is not None and value > f.most)):
                 return None
             return EditStudyCommand(terrain, group, **{f.key: value})
+        if f.kind == "lines":             # as many as it takes: a window
+            return Row(tr(f.name), "", button=(tr("Edit…"),
+                                               "study_lines:" + f.key))
         return Row(tr(f.name), d[f.key], f.kind, change, tuple(
             (key, tr(words)) for key, words in f.choices))
     out = [Section("study", tr(kind.name), [

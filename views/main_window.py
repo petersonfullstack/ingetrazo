@@ -6282,7 +6282,7 @@ class MainWindow(QMainWindow):
     def _on_contour_lines(self) -> None:
         """Whether the terrain keeps its contour lines in sight, and how far
         apart they are."""
-        from PySide6.QtWidgets import (QCheckBox, QDialog,
+        from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog,
                                        QDialogButtonBox, QFormLayout)
         from core import terrain_contours as tc
         from views.length_field import LengthSpinBox
@@ -6308,12 +6308,22 @@ class MainWindow(QMainWindow):
         water = QCheckBox(tr("Blue under zero, as water"))
         water.setChecked(tc.watered(terrain))
         form.insertRow(2, water)
+        smooth = QComboBox()
+        for key, words in (("none", tr("As they are")),
+                           ("light", tr("Lightly")),
+                           ("strong", tr("Strongly"))):
+            smooth.addItem(words, key)
+        smooth.setCurrentIndex(smooth.findData(tc.smoothing(terrain)))
+        form.insertRow(3, tr("Rounded:"), smooth)
         apart.valueChanged.connect(lambda _v: shown.setChecked(True))
         if ask.exec() == QDialog.Accepted:
             if water.isChecked() != tc.watered(terrain):
                 self.viewport.history.execute(tc.SetContoursCommand(
                     [terrain], None if water.isChecked() else False,
                     "water"))
+            if smooth.currentData() != tc.smoothing(terrain):
+                self.viewport.history.execute(tc.SetContoursCommand(
+                    [terrain], smooth.currentData(), "smooth"))
             self.set_contour_lines(
                 terrain, (apart.value() or tc.AUTO)
                 if shown.isChecked() else None)

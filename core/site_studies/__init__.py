@@ -163,6 +163,7 @@ class Study:
 
 
 KINDS: dict = {}
+_read: set = set()
 
 
 def study(kind):
@@ -172,8 +173,10 @@ def study(kind):
 
 
 def kinds() -> dict:
-    if not KINDS:
+    """Every kind there is; their modules are read the first time."""
+    if len(_read) < len(MODULES):
         for name in MODULES:
+            _read.add(name)
             importlib.import_module(f"core.site_studies.{name}")
     return KINDS
 
