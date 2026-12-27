@@ -149,7 +149,8 @@ class Gravity(Study):
                 p["fixed"] = own[p["name"].upper()]
         return civil.call("gravity", key=on.key, kind=self.kind,
                           sizes=self.sizes and list(self.sizes),
-                          net=self.net(on, d, net), least=d["least"])
+                          net=self.net(on, d, net), least=d["least"],
+                          lasts=d.get("lasts") or None)
 
     def drawn(self, on, d, got) -> Made:
         names = self.called(d)
@@ -244,6 +245,8 @@ class Drains(Gravity):
         Field("a", "Rain a, of a / (t + b)^c (mm/h)", 1700.0, "number"),
         Field("b", "Rain b (minutes)", 12.0, "number"),
         Field("c", "Rain c", 0.8, "number"),
+        Field("lasts", "Minutes of rain (0: what the farthest water takes)",
+              0.0, "number", most=1440),
         Field("inlet", "Inlets", "combined", "choice", (
             ("grate", "Grate"), ("curb", "Opening in the curb"),
             ("combined", "Grate and opening"), ("slotted", "Slot"))),
@@ -331,7 +334,34 @@ class Drains(Gravity):
                 number(q["T"]), number(q["d"] * 100, 1)]
                 for k, g in grounds
                 for q in [got["inlets"].get(f"s{k}")] if q]))
+        self.over_time(d, got, names, out)
         return out
+
+    def over_time(self, d, got, names, out) -> None:
+        """The storm minute by minute, as it goes down the pipes."""
+        storm = got["storm"]
+        if not storm or not storm["outlets"]:
+            return
+        tones = (FILL, DESIGN, "#3a9a5c", "#d08a1e", "#7a4fb0")
+        out.plots.append(Plot(tr("Water that leaves, over time"),
+                              tr("Minutes"), tr("Flow (L/s)"), [
+            (names[int(o["id"][1:])], o["line"],
+             tones[n % len(tones)], "line")
+            for n, o in enumerate(storm["outlets"])]))
+        out.tables.append(Table(tr("The storm over time"), [
+            tr("Point"), tr("Most water (L/s)"), tr("At (min)"),
+            tr("Water in all (m³)")], [[
+                names[int(o["id"][1:])], number(o["peak"] * 1000, 1),
+                number(o["at"], 0), number(o["volume"], 1)]
+                for o in storm["outlets"]]))
+        late = [p for p in storm["pipes"].values() if p["over"]]
+        out.facts.append((tr("Rain in that storm"), localized(
+            f"{storm['rain']:.0f} mm/h, {storm['duration']:.0f} min"),
+            "info"))
+        if late:
+            out.notes.append(tr("{n} pipes overflow in a storm of "
+                                "{minutes} min", n=len(late),
+                                minutes=number(storm["duration"], 0)))
 
 
 @study

@@ -267,7 +267,7 @@ class _Panel(QWidget):
         self._groups.append(_Group(caption, buttons, self))
 
     def compact(self) -> None:
-        room = self.width() - 2 * self.LEFT + RULE
+        room = self.width() - self.LEFT
         full, slim, folded = ([g.width_in(state) for g in self._groups]
                               for state in (DESIGNED, COMPACT, FOLDED))
         many = len(self._groups)

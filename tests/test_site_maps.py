@@ -1,0 +1,240 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Maps with their tables, GeoPackage, OpenStreetMap around the site, grids of
+heights, the ground of a point cloud, ground to keep and the site as IFC."""
+from __future__ import annotations
+
+import json
+import math
+import re
+
+import numpy as np
+import pytest
+import shapely
+from PySide6.QtWidgets import QApplication
+
+from core import cloud_ground, roads
+from core import site_studies as studies
+from formats import geopackage, ifc_site, site_gis
+from georef import elevation, maplayer
+from georef.datum import SceneDatum, utm_forward
+from tests.test_roads import _add, _model
+from tests.test_site_other import _more, _n
+
+
+@pytest.fixture(scope="module", autouse=True)
+def app():
+    yield QApplication.instance() or QApplication([])
+
+
+def _site(ground=lambda x, y: 0.0):
+    scene, history, terrain = _model(ground, 120, 90, 6.0)
+    scene.georef = SceneDatum(-23.6, -46.6, 750.0)
+    return scene, history, terrain
+
+
+def test_a_geopackage_comes_back_as_it_went(tmp_path):
+    path = tmp_path / "a.gpkg"
+    geopackage.write(path, [
+        ("lots", "POLYGON", [(shapely.box(0, 0, 10, 20), {
+            "NAME": "A 1", "AREA": 200.0})]),
+        ("poles", "POINT", [(shapely.Point(3, 4, 5), {"NAME": "P"})])],
+        (32723, "UTM 23S", "x"))
+    lots, poles = geopackage.read(path)
+    assert lots[:2] == ("lots", ("utm", 23, False))
+    ((shape, row),) = lots[2]
+    assert shape.area == 200 and row["NAME"] == "A 1" and row["AREA"] == 200
+    assert poles[2][0][0].z == 5
+
+
+def test_systems_are_known_by_their_number():
+    assert geopackage.system(4326) == geopackage.system(4674) == "degrees"
+    assert geopackage.system(31983) == ("utm", 23, False)      # SIRGAS 23S
+    assert geopackage.system(32633) == ("utm", 33, True)
+    assert geopackage.system(3857) is None
+
+
+def test_what_is_built_goes_to_a_geopackage_and_comes_back(tmp_path):
+    scene, history, terrain = _site()
+    _add(history, terrain, [[10, 45, 0], [110, 45, 0]])
+    path = tmp_path / "site.gpkg"
+    assert site_gis.save(scene, path) == 1
+    ((_name, found),) = maplayer.load(path)
+    (back,) = maplayer.in_terrain(scene, terrain, found)
+    assert back["kind"] == "lines"
+    assert back["pts"][0] == pytest.approx([10, 45], abs=0.01)
+    assert back["row"]["LENGTH"] == pytest.approx(100, abs=0.01)
+
+
+def _osm(scene, terrain) -> bytes:
+    def spots(*xy):
+        out = []
+        for x, y in xy:
+            from tools.road import world
+            lat, lon, _a = scene.georef.local_to_geodetic(
+                world(terrain, x, y, 0))
+            out.append({"lat": lat, "lon": lon})
+        return out
+    return json.dumps({"elements": [
+        {"type": "way", "tags": {"building": "house", "building:levels":
+                                 "2"}, "geometry": spots(
+            (20, 60), (30, 60), (30, 70), (20, 70), (20, 60))},
+        {"type": "way", "tags": {"building": "yes", "height": "12 m"},
+         "geometry": spots((50, 60), (60, 60), (60, 70), (50, 70),
+                           (50, 60))},
+        {"type": "way", "tags": {"highway": "residential", "name": "Rua A"},
+         "geometry": spots((-20, 30), (140, 30))},
+        {"type": "way", "tags": {"highway": "footway"},
+         "geometry": spots((5, 10), (100, 10))},
+        {"type": "way", "tags": {"building": "yes"},
+         "geometry": spots((500, 500), (510, 500), (510, 510), (500, 500))},
+    ]}).encode()
+
+
+def test_the_map_around_the_site_becomes_buildings_and_roads():
+    scene, history, terrain = _site()
+    got = maplayer.answer(_osm(scene, terrain))
+    assert set(got) == {"buildings", "streets"}
+    houses = maplayer.in_terrain(scene, terrain, got["buildings"])
+    assert [f["row"]["height"] for f in houses] == [6.0, 12.0]
+    group, out = _more(history, terrain, "maplayer", features=houses,
+                       what="buildings", tall="height", tone="use")
+    top = max(v.position.z() for v in group.mesh.vertices)
+    assert top == pytest.approx(12.0, abs=0.01)
+    assert out.facts[0][1] == "2"
+    assert [r[0] for r in out.tables[0].rows] == ["house", "yes"]
+    text = studies.kind_of(group).write_table(terrain, group)
+    assert text.splitlines()[0] == "name,use,height,floors"
+    streets = maplayer.in_terrain(scene, terrain, got["streets"])
+    group, _out = _more(history, terrain, "maplayer", features=streets,
+                        what="streets")
+    assert history.execute(studies.kind_of(group)._roads(scene, terrain,
+                                                         group))
+    (road,) = roads.roads_of(terrain)          # the footway is none
+    assert roads.data(road)["width"] == 7.0
+    box = maplayer.box_of(scene, terrain)
+    assert box[0] < box[2] and box[1] < box[3]
+    assert "building" in maplayer.question(*box)
+
+
+def test_only_what_is_asked_of_a_map_is_shown():
+    _s, history, terrain = _site()
+    features = [{"kind": "areas", "pts": [[x, 10], [x + 10, 10], [
+        x + 10, 20], [x, 20]], "row": {"ZONE": z, "ID": x}}
+        for x, z in ((10, "R1"), (30, "R1"), (50, "C"))]
+    _g, out = _more(history, terrain, "maplayer", features=features,
+                    only="zone = r1", tone="zone")
+    assert out.facts[0][1] == "2"
+    assert _n(out.tables[0].rows[0][2]) == pytest.approx(200)
+    _g, out = _more(history, terrain, "maplayer", features=features,
+                    tone="wrong")
+    assert out.notes
+
+
+@pytest.mark.parametrize("ext", ["tif", "asc"])
+def test_a_grid_of_heights_makes_the_same_terrain(tmp_path, ext):
+    scene, history, terrain = _site(lambda x, y: x / 10 + y / 20)
+    path = tmp_path / f"ground.{ext}"
+    elevation.write(path, elevation.of_terrain(scene, terrain, 3.0))
+    grid = elevation.read(path)
+    assert grid.where == ("utm", 23, False)
+    assert np.nanmin(grid.z) == pytest.approx(750.2, abs=0.2)
+    assert history.execute(elevation.terrain_command(scene, grid, "Back"))
+    made = scene.groups[-1]
+    from tools.road import world
+    a = world(terrain, 60, 45, 60 / 10 + 45 / 20)
+    inverse = made.xform.inverted()[0] if made.xform is not None else None
+    p = inverse.map(a) if inverse is not None else a
+    on = studies.Ground(made)
+    assert on.heights([(p.x(), p.y())])[0] == pytest.approx(p.z(), abs=0.02)
+
+
+def test_an_old_dem_is_read(tmp_path):
+    head = [" "] * 1024
+
+    def put(at, text):
+        head[at:at + len(text)] = list(text)
+    put(0, "OLD QUAD")
+    for at, v in ((144, 1), (150, 1), (156, 1), (162, 23), (528, 2),
+                  (534, 2), (540, 4)):
+        put(at, f"{v:6d}")
+    for k in range(8):
+        put(546 + 24 * k, f"{0.5:.15f}D+06".rjust(24))
+    for k, v in enumerate((30.0, 30.0, 1.0)):
+        put(816 + 12 * k, f"{v:12.5E}")
+    body = "".join(
+        f"{1:6d}{c + 1:6d}{4:6d}{1:6d} {500000 + 30 * c:.1f} 7000000.0 0.0 "
+        f"1.0 9.0 " + " ".join(str(100 + c + r) for r in range(4)) + " "
+        for c in range(5))
+    path = tmp_path / "old.dem"
+    path.write_text("".join(head) + body)
+    grid = elevation.read(path)
+    assert grid.z.shape == (4, 5) and grid.dx == 30
+    assert grid.z[3, 0] == 100 and grid.z[0, 4] == 107
+    assert grid.where == ("utm", 23, True) and grid.y0 == 7000090
+
+
+def test_the_ground_is_found_under_trees_and_houses():
+    rng = np.random.default_rng(2)
+    xy = rng.uniform(0, 100, (60000, 2))
+    ground = xy[:, 0] * 0.1
+    z = ground + rng.normal(0, 0.02, len(xy))
+    house = (abs(xy[:, 0] - 50) < 8) & (abs(xy[:, 1] - 50) < 6)
+    z[house] += 6
+    tree = np.hypot(xy[:, 0] - 20, xy[:, 1] - 70) < 5
+    z[tree] += rng.uniform(0, 9, tree.sum())
+    found, count = cloud_ground.bare(np.column_stack([xy, z]), 1.0, 25.0)
+    off = found[:, 2] - found[:, 0] * 0.1
+    assert np.abs(off).max() < 2.0 and np.mean(np.abs(off) < 0.2) > 0.99
+    assert count["objects"] > 120                    # the roof of the house
+    assert len(found) > 9000
+
+
+def test_the_ground_to_keep_is_not_touched_by_a_road():
+    _s, history, terrain = _site(lambda x, y: x / 20)
+    road = _add(history, terrain, [[10, 45, 0], [110, 45, 0]],
+                pvis=[[0, 8, 0], [100, 8, 0]], given=True)
+    on = studies.Ground(terrain)
+    before = on.heights([(60, 45)])[0]
+    assert abs(before - 3.0) > 1
+    _more(history, terrain, "keep", pts=[[55, 40], [65, 40], [65, 50],
+                                         [55, 50]])
+    on = studies.Ground(terrain)
+    assert on.heights([(60, 45)])[0] == pytest.approx(3.0, abs=0.01)
+    assert abs(on.heights([(80, 45)])[0] - 4.0) > 1
+    assert roads.is_road(road)
+
+
+def test_the_site_goes_to_ifc_with_its_alignments(tmp_path):
+    scene, history, terrain = _site()
+    _add(history, terrain, [[10, 45, 0], [60, 45, 20], [100, 80, 0]])
+    _more(history, terrain, "fence", pts=[[10, 10], [60, 10]])
+    path = tmp_path / "site.ifc"
+    assert ifc_site.save(scene, path) == 3
+    text = path.read_text()
+    assert "FILE_SCHEMA(('IFC4X3_ADD2'))" in text
+    parts = re.findall(r"IFCALIGNMENTHORIZONTALSEGMENT\((.*?)\);", text)
+    assert [p.rsplit(",", 1)[1] for p in parts] == [
+        ".LINE.", ".CIRCULARARC.", ".LINE.", ".LINE."]
+    long = sum(float(p.split(",")[6]) for p in parts)
+    (road,) = roads.roads_of(terrain)
+    assert long == pytest.approx(roads.length_of(roads.data(road)),
+                                 abs=0.001)
+    # each part starts where the last one ended
+    x, y, way, _r0, _r1, size = _segment(text, parts[0])
+    end = x + size * math.cos(way), y + size * math.sin(way)
+    assert _segment(text, parts[1])[:2] == pytest.approx(end, abs=1e-4)
+    assert "IFCPROJECTEDCRS('EPSG:32723'" in text
+    east, _north = utm_forward(-23.6, -46.6, 23)
+    placed = re.search(r"IFCMAPCONVERSION\((.*?)\)", text)[1].split(",")
+    assert float(placed[2]) == pytest.approx(east, abs=0.001)
+    assert float(placed[4]) == 750.0
+    known = set(re.findall(r"^#(\d+)=", text, re.M))
+    assert set(re.findall(r"#(\d+)", text)) <= known
+
+
+def _segment(text, part):
+    """``x, y, way, r0, r1, length`` of a horizontal segment."""
+    cells = part.split(",")
+    spot = re.search(rf"^{cells[2]}=IFCCARTESIANPOINT\(\((.*?)\)\);", text,
+                     re.M)[1]
+    return [*map(float, spot.split(",")), *map(float, cells[3:7])]

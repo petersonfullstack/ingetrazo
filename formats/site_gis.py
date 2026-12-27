@@ -112,7 +112,7 @@ def save(scene, path) -> int:
     if not found:
         return 0
     {".kml": _kml, ".geojson": _geojson, ".json": _geojson,
-     ".shp": _shapes}[path.suffix.lower()](scene, path, found)
+     ".shp": _shapes, ".gpkg": _package}[path.suffix.lower()](scene, path, found)
     return len(found)
 
 
@@ -161,6 +161,28 @@ def _geojson(scene, path, found) -> None:
     path.write_text(json.dumps({"type": "FeatureCollection",
                                 "features": out}, ensure_ascii=False),
                     encoding="utf-8")
+
+
+def _package(scene, path, found) -> None:
+    """A table for each of points, lines and areas, in UTM."""
+    import shapely
+
+    from formats import geopackage
+    datum, tables = getattr(scene, "georef", None), []
+    for kind, code, words, shape in (
+            ("points", "POINT", tr("points"), lambda p: shapely.Point(p[0])),
+            ("lines", "LINESTRING", tr("lines"), shapely.LineString),
+            ("areas", "POLYGON", tr("areas"), shapely.Polygon)):
+        rows = [(shape([datum.local_to_utm(p) if datum else p.toTuple()
+                        for p in f.points]),
+                 {"KIND": f.of, "NAME": f.name, **f.row})
+                for f in found if f.kind == kind]
+        if rows:
+            tables.append((words, code, rows))
+    geopackage.write(path, tables, datum and (
+        (32600 if datum.northern else 32700) + datum.zone,
+        f"WGS 84 / UTM zone {datum.zone}{'N' if datum.northern else 'S'}",
+        shapefile.utm_prj(datum.zone, datum.northern)))
 
 
 def _shapes(scene, path, found) -> None:

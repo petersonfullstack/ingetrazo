@@ -457,6 +457,12 @@ def _lay_roads(terrain, mesh) -> list:
     from core import pads, road_marks, roads
     from core import site_studies as studies
     held = [p for p in platforms_of(terrain)]
+    digging = roads.diggers(terrain)
+    for group in studies.studies_of(terrain):    # what digs no more
+        ground = roads.dug_in(group)
+        if ground is not None and ground.mesh.faces and group not in digging:
+            from core.mesh import Mesh
+            ground.mesh.restore_state(Mesh().capture_state())
     if (not roads.roads_of(terrain) and not roads.diggers(terrain)
             and not any(map(pads.special, held))):
         for p in held:

@@ -3,6 +3,7 @@
 import { t } from 'app/i18n.js';
 import { analyzeNetwork, autoInverts, flowOrder } from 'app/pipes.js';
 import { rationalFlows, sizePipes, hydraulicGrade, manningFull, partFull, idf as idfOf, PIPE_SIZES, HYDRO_DEFAULTS } from 'app/hydro.js';
+import { route as routeStorm } from 'app/storm-route.js';
 import { sewerFlows, sizeSewers, SEWER_DEFAULTS, SEWER_SIZES } from 'app/sewer.js';
 import { solve as solveWater, extended, fireFlow, writeInp, readInp, cleanWater } from 'app/water.js';
 import { scsHydrograph, rationalHydrograph, stageStorage, routePond, sizeOrifice, checkPond } from 'app/detention.js';
@@ -19,7 +20,7 @@ const round = (v, n) => (Number.isFinite(v) ? Number(v.toFixed(n)) : '–');
 
 export default {
   /** A network by gravity: its pipes sized, laid no shallower and no flatter than asked, and its water. */
-  gravity({ key, net, kind, sizes = null, least = null }) {
+  gravity({ key, net, kind, sizes = null, least = null, lasts = null }) {
     const s = grounds.get(key), storm = kind === 'storm', list = (sizes || (storm ? PIPE_SIZES : SEWER_SIZES).m).filter((d) => !least || d >= least);
     let N = { ...net, pipes: net.pipes.map((p) => ({ ...p, dia: p.fixed || list[0] })) }, flows = null;
     if (!flowOrder(N)) return { ok: false, problems: [t('pipes.loop.inv')] };
@@ -42,7 +43,12 @@ export default {
         tc: f.tc ?? null, area: f.CA ?? f.area ?? null, pop: f.P ?? null, hglUp: h?.hglUp ?? null, hglDn: h?.hglDn ?? null, ground: a.ground.map((q) => [q.t, q.g]) };
     });
     return { ok: true, pipes, structs: N.structures.map((q) => { const a = an.structs.get(q.id), h = hg && hg.structs.get(q.id); return { id: q.id, rim: a.rim, sump: a.sump, hgl: h ? h.hgl : null }; }),
-      inlets: flows.inlets ? listed(flows.inlets) : {}, problems: [...new Set(said.map((p) => p.msg || String(p)))] };
+      inlets: flows.inlets ? listed(flows.inlets) : {}, storm: storm ? this.stormOver(N, lasts) : null, problems: [...new Set(said.map((p) => p.msg || String(p)))] };
+  },
+  /** The same storm hour by hour, going down the pipes. */
+  stormOver(net, lasts) {
+    const r = routeStorm(net, U, lasts ? { duration: lasts } : {}), every = Math.max(1, Math.ceil(r.steps / 200));
+    return { duration: r.duration, rain: r.rain, pipes: listed(r.pipes), outlets: r.outlets.map((o) => ({ id: o.id, peak: o.peak, at: o.tPeak, volume: o.q.reduce((a, b) => a + b, 0) * r.dt * 60, line: o.q.map((q, k) => [r.t[k], q * 1000]).filter((_, k) => k % every === 0) })) };
   },
   hydroDefaults() { return { storm: HYDRO_DEFAULTS(U), sewer: SEWER_DEFAULTS(U) }; },
 

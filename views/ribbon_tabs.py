@@ -116,11 +116,14 @@ TABS = (
             (LIST, "topography", "New Terrain", (
                 "tool:terrain_grid", "tool:terrain_contours",
                 "tool:terrain_points",
-                "menu:Topography>Terrain from the Map (3D)")),
+                "menu:Topography>Terrain from the Map (3D)",
+                "do:grid_in", "do:cloud_ground")),
             (LIST, "open", "Import and Export", (
                 "menu:Topography>Import", "do:points_in", "do:book_in",
-                "do:levels_in", "do:shape_in", "do:landxml_in",
-                "do:epanet_in", "do:landxml_out", "do:map_out")),
+                "do:levels_in", "do:shape_in", "do:map_in",
+                "do:around", "do:grid_in", "do:landxml_in", "do:epanet_in",
+                "do:landxml_out", "do:map_out", "do:grid_out",
+                "do:ifc_out")),
             ("menu:Topography>Search a place…", "search", "Search a place…",
              SMALL),
             ("menu:Topography>Simplify Terrain", "finish",
@@ -138,7 +141,8 @@ TABS = (
             ("tool:ramp", "ramp", "Ramp", SMALL),
             ("tool:terrain_drape", None, "Drape", SMALL),
             ("do:breakline", "edit-profile", "Breakline", SMALL),
-            ("do:study_mound", "topography", "Mound", SMALL),
+            (LIST, "topography", "Banks and Slopes", (
+                "do:study_mound", "do:study_lineslope", "do:study_keep")),
             ("do:settle", "attach-top", "Rest on the Terrain", SMALL),
             ("do:earthwork", "schedule", "Cut and Fill", BIG),
             ("do:earth_colours", "fill-patterns", "Colours of Cut and Fill",
@@ -153,7 +157,8 @@ TABS = (
             (LIST, "sweep", "Studies of the Road", (
                 "do:study_route", "do:study_swept", "do:study_beside",
                 "do:study_stakes", "do:study_haul", "do:study_tilt",
-                "do:study_section")))),
+                "do:study_section", "do:study_sight", "do:study_roadcheck",
+                "do:drive")))),
         ("Lots", (
             ("tool:lots", "property-line", "Lots", BIG),
             ("do:lots_table", "property-line-table", "Table of Lots",
@@ -170,6 +175,10 @@ TABS = (
                 "do:study_watering")),
             (LIST, "mass", "What the Lot Allows", (
                 "do:study_limits", "do:study_mass", "do:study_sunhours")),
+            (LIST, "sun", "Climate", (
+                "do:weather_in", "do:study_weather", "do:study_comfort",
+                "do:study_sunenergy", "do:study_sunhours",
+                "do:study_risks")),
             (LIST, "filled-region", "Erosion control", (
                 "do:study_erosion_line", "do:study_erosion_area",
                 "do:study_erosion_point")))),
@@ -179,7 +188,9 @@ TABS = (
             ("do:study_traverse", "draw-polygon", "Traverse", SMALL),
             ("do:study_fieldbook", "keyboard", "Field Book", SMALL),
             ("do:study_asbuilt", "lps-check", "Check What Was Built", SMALL),
-            ("do:gridded", "topography", "Terrain by a Method…", SMALL))),
+            ("do:gridded", "topography", "Terrain by a Method…", SMALL),
+            (LIST, "measure", "Lines and Notes", (
+                "do:study_bearings", "do:study_fit", "do:study_issue")))),
         ("Water", (
             ("do:study_drains", "pipe", "Storm Drains", BIG),
             ("do:study_rain", "plumbing-plan", "Make It Rain", BIG),
@@ -193,7 +204,7 @@ TABS = (
             ("do:study_powerline", "conduit", "Overhead Power Line", BIG),
             ("do:study_service", "trench", "Buried Service", SMALL),
             ("do:study_solarfield", "array", "Solar Field", SMALL),
-            ("do:study_pit", "shaft", "Open Pit", SMALL),
+            (LIST, "shaft", "Mining", ("do:study_pit", "do:study_ore")),
             (LIST, "communications-plan", "Radio", (
                 "do:study_radiolink", "do:study_radiocover")),
             (LIST, "footing", "Soils", (

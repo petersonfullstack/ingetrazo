@@ -8,7 +8,7 @@ import math
 import numpy as np
 import shapely
 
-from core import civil
+from core import civil, site_weather
 from core.bim_sheet import cubic, square
 from core.i18n import tr
 from core.site_studies import (Field, Made, Plot, Study, Table, shapes, study)
@@ -560,6 +560,7 @@ class RadioCover(Study):
 
 @study
 class SolarField(Study):
+    sees = True
     key, name, icon = "solarfield", "Solar Field", "array"
     about = ("Tables of solar panels over a field, each row as close as its "
              "winter shadow allows on that ground: how much power fits.")
@@ -579,7 +580,8 @@ class SolarField(Study):
               most=45),
         Field("hours", "Hours free of shade around noon", 2.0, "number",
               most=4),
-        Field("yield", "Energy a year of each kWp (kWh)", 1500.0, "number"))
+        Field("yield", "Energy a year of each kWp, with no weather file "
+              "(kWh)", 1500.0, "number"))
 
     def start(self, on, d):
         datum = getattr(on.scene, "georef", None)
@@ -616,12 +618,17 @@ class SolarField(Study):
             "Solar panel", (0.08, 0.13, 0.28)))]
         out.flat = [(np.concatenate(legs), shapes.steel())]
         lot = shapely.make_valid(shapely.Polygon([p[:2] for p in d["pts"]]))
+        year = site_weather.of(on.terrain)
+        gives = (site_weather.energy(year, d["tilt"], (
+            0.0 if d["lat"] < 0 else 180.0) + on.terrain.ext["weather"].get(
+                "north", 0.0)) if year else
+                 {"total": d["yield"]})
         out.facts = [
             (tr("Tables"), str(len(got["tables"])), "info"),
             (tr("Panels"), str(got["modules"]), "info"),
             (tr("Power"), localized(f"{got['kwp']:.1f} kWp"), "info"),
             (tr("Energy a year"), localized(
-                f"{got['kwp'] * d['yield'] / 1000:.1f} MWh"), "info"),
+                f"{got['kwp'] * gives['total'] / 1000:.1f} MWh"), "info"),
             (tr("Area"), square(lot.area), "info"),
             (tr("From row to row, on average"), (got["pitch"] or {}).get(
                 "mean"), "length"),
@@ -633,6 +640,11 @@ class SolarField(Study):
             [tr("The ground is too steep"), str(s.get("steep", 0))],
             [tr("The piles would be too long"), str(s.get("pile", 0))],
             [tr("Outside the outline"), str(s.get("outside", 0))]])]
+        if year:
+            out.plots = [Plot(tr("Energy month by month"), tr("Month"),
+                              "kWh", [(tr("Energy"), [[m, v * got["kwp"]]
+                                       for m, v in enumerate(
+                                  gives["months"], 1)], DESIGN, "bars")])]
         return out
 
 

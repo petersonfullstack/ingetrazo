@@ -10,11 +10,12 @@ from functools import lru_cache
 
 import numpy as np
 import shapely
+from shapely import affinity
 
 from core import civil
 from core.bim_sheet import cubic, square
 from core.i18n import tr
-from core.site_studies import (Field, Ground, Made, Plot, Study, Table,
+from core.site_studies import (KINDS, Field, Ground, Made, Plot, Study, Table,
                                shapes, study)
 from core.site_studies.road import DESIGN, FILL, GROUND, no_road, number
 from core.units import localized
@@ -1268,6 +1269,55 @@ class SiteBuilding(Study):
             (tr("Earth cut"), cubic(got["cut"]), "info"),
             (tr("Earth fill"), cubic(got["fill"]), "info")]
         return out
+
+    def _fit(self, scene, terrain, group):
+        """Turned along the lot and moved to where most of it is in the room
+        between the setbacks."""
+        from core.site_studies import data, studies_of
+        from core.site_studies.commands import EditStudyCommand
+        mine = shapely.Polygon([p[:2] for p in data(group)["pts"]])
+        rooms = []
+        for g in studies_of(terrain):
+            if g.ext["study"]["kind"] == "limits":
+                q = data(g)
+                got = civil.call("zoning", lot=[p[:2] for p in q["pts"]],
+                                 zone=KINDS["limits"].zone(q), masses=[])
+                if got["poly"]:
+                    rooms.append(shapely.Polygon(got["poly"]))
+        if not rooms:
+            return None
+        room = min(rooms, key=lambda r: r.distance(mine.centroid))
+
+        def way(shape):
+            xy = np.array(shape.exterior.coords)
+            step = np.diff(xy, axis=0)
+            k = np.hypot(*step.T).argmax()
+            return math.atan2(step[k, 1], step[k, 0])
+        x, y, x1, y1 = room.bounds
+        best = None
+        for quarter in range(4):
+            turned = affinity.rotate(mine, way(room) - way(mine) + quarter
+                                     * math.pi / 2, "centroid", True)
+            at, span = np.array(room.centroid.coords[0]), max(x1 - x,
+                                                              y1 - y) / 2
+            c, now = np.array(turned.centroid.coords[0]), None
+            for _k in range(5):
+                for i in range(-3, 4):
+                    for j in range(-3, 4):
+                        to = at + np.array((i, j)) / 3 * span
+                        there = affinity.translate(turned, *(to - c))
+                        what = (round(shapely.intersection(
+                            there, room).area, 6), -math.dist(
+                                to, room.centroid.coords[0]))
+                        if now is None or what > now[0]:
+                            now = what, to, there
+                at, span = now[1], span / 3
+            if best is None or now[0] > best[0]:
+                best = now
+        return EditStudyCommand(terrain, group, pts=[
+            list(p) for p in best[2].exterior.coords[:-1]])
+
+    buttons = (("Fit in what the lot allows", "_fit"),)
 
 
 @study

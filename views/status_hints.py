@@ -70,6 +70,8 @@ HINTS: dict = {
              "Click each bend, or type the length; Enter ends the road."),
     "lots": "Click inside a block, or its first corner. Type front;depth first.",
     "study": "Enter works it out, Backspace goes back.",
+    "drive": "Space stops and goes on, up and down change the speed, R turns "
+             "round, Esc leaves.",
     "ramp": ("Click where the ramp starts. Type its width.",
              "Click where it ends: it goes from the one height to the other."),
     "crosswalk": ("Click on a road: a crosswalk is painted there. A click on "

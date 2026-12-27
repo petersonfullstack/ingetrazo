@@ -51,6 +51,26 @@ ACTIONS = {
                    "each lot.", False),
     "earthwork": ("Cut and Fill", "How much earth each road and platform "
                   "takes away and brings.", False),
+    "drive": ("Drive along the Road", "The view goes down the lane at the "
+              "speed you say: Space stops, up and down change the speed, "
+              "Esc leaves.", False),
+    "weather_in": ("Weather File…", "A typical year of the town, hour by "
+                   "hour (EPW), for the wind, the comfort and the energy of "
+                   "the sun.", False),
+    "map_in": ("Map with its Table…", "A shapefile, GeoPackage, GeoJSON or "
+               "KML on the terrain, with its columns.", False),
+    "around": ("Bring the Surroundings…", "The buildings, streets, water and "
+               "green areas OpenStreetMap has over the terrain.", False),
+    "grid_in": ("Import Elevation Grid…", "A terrain from a GeoTIFF, an ESRI "
+                "ASCII grid or a USGS DEM.", False),
+    "grid_out": ("Export Elevation Grid…", "The terrain with its works as a "
+                 "GeoTIFF or an ESRI ASCII grid.", False),
+    "cloud_ground": ("Ground of the Point Cloud…", "A terrain of the bare "
+                     "ground of a scan, without its trees and houses.",
+                     False),
+    "ifc_out": ("Export the Site as IFC 4.3…", "The terrain, the roads with "
+                "their alignments, the lots and the works, in their place on "
+                "the Earth.", False),
     "earth_colours": ("Colours of Cut and Fill", "The terrain red where it "
                       "is cut and blue where it is filled.", True),
 }
@@ -77,6 +97,9 @@ class SiteActions:
         """From what is selected, where it serves; else it is drawn."""
         from tools.study import at_once
         window = self._window
+        if kind.key == "maplayer":
+            self._map_in()
+            return
         if kind.pick == "none":
             from views.survey_dialogs import terrain_for
             if terrain_for(window) is not None:
@@ -146,6 +169,39 @@ class SiteActions:
     def _shape_in(self, _on=False) -> None:
         self._window._on_import_georef(shapes=True)
 
+    def _drive(self, _on=False) -> None:
+        from tools.drive import drive
+        drive(self._window)
+
+    def _weather_in(self, _on=False) -> None:
+        from views.site_dialogs import import_weather
+        import_weather(self._window)
+
+    def _map_in(self, _on=False) -> None:
+        from views.site_dialogs import import_map
+        import_map(self._window)
+
+    def _around(self, _on=False) -> None:
+        from views.site_dialogs import surroundings
+        surroundings(self._window)
+
+    def _grid_in(self, _on=False) -> None:
+        from views.site_dialogs import import_grid
+        import_grid(self._window)
+
+    def _grid_out(self, _on=False) -> None:
+        from views.site_dialogs import export_grid
+        export_grid(self._window)
+
+    def _cloud_ground(self, _on=False) -> None:
+        from views.site_dialogs import cloud_terrain
+        cloud_terrain(self._window)
+
+    def _ifc_out(self, _on=False) -> None:
+        from formats import ifc_site
+        self._window._export("IFC", "ifc", "IFC 4.3 (*.ifc)",
+                             lambda scene, path: ifc_site.save(scene, path))
+
     def _map_out(self, _on=False) -> None:
         from PySide6.QtWidgets import QMessageBox
 
@@ -154,7 +210,7 @@ class SiteActions:
         window = self._window
         path, _kind = file_dialogs.getSaveFileName(
             window, tr("Export to a Map…"), "", "KML (*.kml);;GeoJSON "
-            "(*.geojson);;Shapefile (*.shp)")
+            "(*.geojson);;GeoPackage (*.gpkg);;Shapefile (*.shp)")
         if not path:
             return
         try:

@@ -148,6 +148,11 @@ class Study:
         lines, paint)]`` to lay in it."""
         return None
 
+    #: Whether it goes over all the other works.
+    last = False
+    #: Whether ``dig`` wants the terrain too.
+    whole = False
+
     @property
     def digs(self) -> bool:
         return type(self).dig is not Study.dig
@@ -181,8 +186,8 @@ def kinds() -> dict:
     """Every kind there is; their modules are read the first time."""
     if not _read:
         _read.add(True)
-        from core.site_studies import (other, road, survey, urban,  # noqa: F401
-                                       water)
+        from core.site_studies import (  # noqa: F401
+            checks, climate, maps, mine, other, road, survey, urban, water)
     return KINDS
 
 
@@ -229,6 +234,7 @@ def made(terrain, group) -> Made:
              [json.dumps(r.ext[roads.KEY], sort_keys=True, default=str)
               for r in roads.roads_of(terrain)],
              kind_of(group).sees and [
+                 ((terrain.ext or {}).get("weather") or {}).get("year")] + [
                  json.dumps(g.ext[KEY], sort_keys=True)
                  for g in studies_of(terrain)])
     known = _MADE.get(group.uid)

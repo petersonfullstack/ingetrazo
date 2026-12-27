@@ -138,8 +138,11 @@ def tris_of(asked, marks, paving) -> tuple:
             corners.append((x + np.sin(way) * off + np.cos(way) * on,
                             y - np.cos(way) * off + np.sin(way) * on))
     corners = np.array(corners)
-    _far, high = paving.reach(corners)
-    space = np.column_stack([corners, high + ABOVE]).reshape(-1, 4, 3)
+    far, high = paving.reach(corners)
+    # (nothing is painted where the paving was taken away)
+    there = np.asarray(far).reshape(-1, 4).min(1) < 0.05
+    space = np.column_stack([corners, high + ABOVE]).reshape(-1, 4, 3)[there]
+    tones = [tone for tone, on in zip(tones, there) if on]
     return (np.concatenate([space[:, [0, 1, 2]], space[:, [0, 2, 3]]]),
             [*tones, *tones])
 

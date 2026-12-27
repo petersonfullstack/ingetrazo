@@ -185,6 +185,12 @@ def load_features(path) -> list[GeoFeature]:
     """Parse a KML / KMZ / GeoJSON / shapefile at ``path`` into features."""
     path = Path(path)
     ext = path.suffix.lower()
+    if ext == ".gpkg":
+        from georef import maplayer
+        return [GeoFeature(f["spots"], f["kind"] == "areas",
+                           str(f["row"].get("name") or ""))
+                for _name, found in maplayer.load(path) for f in found
+                if f["kind"] != "points"]
     if ext == ".shp":
         return parse_shapefile(path)
     if ext == ".kmz":

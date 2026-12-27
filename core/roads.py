@@ -258,9 +258,10 @@ def placed(group, tris):
 def diggers(terrain) -> list:
     """The studies of the terrain that change its ground (a pit, a basin)."""
     from core import site_studies as studies
-    return [g for g in studies.studies_of(terrain)
-            if studies.kind_of(g).digs
-            and studies.kind_of(g).digs_now(studies.data(g))]
+    return sorted((g for g in studies.studies_of(terrain)
+                   if studies.kind_of(g).digs
+                   and studies.kind_of(g).digs_now(studies.data(g))),
+                  key=lambda g: studies.kind_of(g).last)
 
 
 def dug_in(group, made=False):
@@ -702,7 +703,8 @@ def _dig(terrain, group, soup, number) -> tuple:
     send(soup.tris[_up(soup.tris)], key)
     kind, mesh = studies.kind_of(group), Mesh()
     try:
-        cuts = kind.dig(key, studies.data(group)) or ()
+        cuts = kind.dig(key, studies.data(group), *(
+            [terrain] if kind.whole else [])) or ()
     except civil.CivilError as wrong:
         return soup, (mesh, [str(wrong)], None)
     mine: dict = {}
