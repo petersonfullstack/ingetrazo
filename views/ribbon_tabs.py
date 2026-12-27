@@ -132,12 +132,14 @@ TABS = (
             ("tool:terrain_flip", None, "Flip Edge", SMALL))),
         ("Works", (
             ("tool:terrain_stamp", "pad", "Stamp Platform", BIG),
+            ("tool:ramp", "ramp", "Ramp", SMALL),
             ("tool:terrain_drape", None, "Drape", SMALL),
             ("tool:geopath", None, "Path", SMALL))),
         ("Roads", (
-            ("tool:road", "ramp", "Road", BIG),
+            ("tool:road", None, "Road", BIG),
             ("do:road_line", "pick-lines", "Road from Line", BIG),
             ("do:road_profile", "edit-profile", "Profile of the Road", BIG),
+            ("tool:crosswalk", None, "Crosswalk", SMALL),
             ("do:road_sections", "section", "Cross Sections", SMALL))),
         ("Earthwork", (
             ("do:earthwork", "schedule", "Cut and Fill", BIG),

@@ -3,10 +3,13 @@
 Properties panel (views/bim_panel.py), as those of the BIM elements are."""
 from __future__ import annotations
 
-from core import roads
+import math
+
+from core import pads, roads
 from core import terrain_platform as tp
 from core.bim_sheet import Row, Section, cubic, square
 from core.i18n import tr
+from core.units import fmt_len
 
 
 def the_work(scene):
@@ -82,6 +85,7 @@ def _road(terrain, road) -> list:
             row("curb_width", tr("Width of the curb"), least=0.02),
             row("thick", tr("Thickness of the paving")),
             row("radius", tr("Radius of the corners"))]),
+        _marks(terrain, road, d, row),
         Section("slopes", tr("Slopes"), [
             row("cut", tr("Slope of the cut"), "percent", 0.01),
             row("fill", tr("Slope of the fill"), "percent", 0.01)]),
@@ -93,24 +97,78 @@ def _road(terrain, road) -> list:
     return out
 
 
+def _marks(terrain, road, d, row) -> Section:
+    def choice(key, name, choices):
+        return Row(name, d[key], "choice", lambda v: roads.EditRoadCommand(
+            terrain, road, **{key: v}), choices)
+    dashed = d["line"] == "dashed"
+    return Section("marks", tr("Markings"), [
+        choice("line", tr("Line in the middle"), (
+            ("none", tr("No line")), ("dashed", tr("Dashed line")),
+            ("solid", tr("Unbroken line")), ("double", tr("Double line")))),
+        choice("line_tone", tr("Colour of the line"), (
+            ("white", tr("White")), ("yellow", tr("Yellow")))),
+        row("line_wide", tr("Width of the lines"), least=0.03),
+        *([row("dash", tr("Length of each dash"), least=0.2),
+           row("dash_room", tr("Room between dashes"), least=0.2)]
+          if dashed else []),
+        row("edges", tr("Lines along the edges"), "check"),
+        row("corner_walks", tr("Crosswalks at the corners"), "check"),
+        row("walk_long", tr("Length of the crosswalks"), least=1.0)])
+
+
 def _platform(terrain, pad) -> list:
     got = tp.describe(pad)
     if got is None:
         return []
     poly, level, slopes = got
 
-    def change(level=level, slopes=slopes):
-        return tp.EditPlatformCommand(pad, poly, level, slopes)
+    walls, (grade, way) = pads.walls_of(pad, len(poly)), pads.tilt_of(pad)
+
+    def change(level=level, slopes=slopes, walls=walls, tilt=(grade, way)):
+        return tp.EditPlatformCommand(pad, poly, level, slopes, walls, tilt)
+
+    def side(k: int) -> list:
+        """What holds the side ``k``: its slope, or a wall."""
+        long = math.dist(poly[k], poly[(k + 1) % len(poly)])
+
+        def held(by):
+            return change(walls=[w if j != k else by == "wall"
+                                 for j, w in enumerate(walls)])
+
+        def leaned(value):
+            return change(slopes=[s if j != k else value * 100 for j, s in
+                                  enumerate(slopes)]) if value > 0 else None
+        name = tr("Side {n}", n=k + 1) + f"  ({fmt_len(long)})"
+        return [Row(name, "wall" if walls[k] else "slope", "choice", held,
+                    (("slope", tr("Slope")), ("wall", tr("Retaining wall")))),
+                *([] if walls[k] else [Row(
+                    tr("Slope of side {n}", n=k + 1), slopes[k] / 100,
+                    "percent", leaned)])]
+    measured = pads.quantities(pad)
     same = slopes[0] if max(slopes) - min(slopes) < 1e-6 else None
     import shapely
     area = shapely.Polygon(poly).area
     return [
         Section("platform", tr("Platform"), [
             Row(tr("Level"), level, "length", lambda v: change(level=v),
-                button=(tr("Balance"), "pad_balance")),
+                button=(tr("Balance the earth"), "pad_balance")),
             Row(tr("Slope of its sides"),
                 None if same is None else same / 100, "percent",
                 lambda v: change(slopes=[v * 100] * len(slopes))
                 if v > 0 else None),
+            Row(tr("Fall of the platform"), grade, "percent",
+                lambda v: change(tilt=(v, way)) if abs(v) < 1 else None),
+            *([Row(tr("Way it rises"), way, "angle",
+                   lambda v: change(tilt=(grade, v % 360)))]
+              if grade else []),
             Row(tr("Area"), square(area))]),
+        Section("sides", tr("Sides"),
+                [row for k in range(len(poly)) for row in side(k)]
+                if len(poly) <= 12 else []),
+        *([Section("walls", tr("Retaining walls"), [
+            Row(tr("Length"), measured["length"], "length"),
+            Row(tr("Highest point"), measured["maxH"], "length"),
+            Row(tr("Face"), square(measured["faceArea"]))])]
+          if measured else []),
         _earth(terrain, pad)]

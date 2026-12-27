@@ -386,9 +386,23 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
         if dialog.exec() == QDialog.Accepted:
             self.run(dialog.command(groups))
 
+    def _balance(self) -> None:
+        """The platform at the level at which its cut makes its fill."""
+        from core import pads, roads
+        from core import terrain_platform as tp
+        pad = road_sheet.the_work(self._scene())
+        terrain = roads.terrain_of(self._scene(), pad)
+        loss = (tp._entry(terrain).get("earth") or {}).get("loss", 0.0) / 100
+        level = pads.balanced_level(terrain, pad, loss)
+        poly, _now, slopes = tp.describe(pad)
+        self.run(None if level is None else tp.EditPlatformCommand(
+            pad, poly, round(level, 3), slopes))
+
     def _asked(self, action: str) -> None:
         if action == "road_profile":
             self._window.show_road(road_sheet.the_work(self._scene()), 0)
+        elif action == "pad_balance":
+            self._balance()
         elif action == "opening":
             self._window._activate_tool("bim_hole")
         elif action.startswith("block_"):

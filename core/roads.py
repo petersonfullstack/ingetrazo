@@ -33,6 +33,10 @@ NEW = {
     "gutter_fall": 0.05, "curb": 0.15, "curb_width": 0.15, "strip": 0.0,
     "walk": 2.0, "walk_fall": 0.02, "left": True, "right": True,
     "cut": 1.0, "fill": 0.667, "radius": 6.0, "step": 5.0, "thick": 0.0,
+    # What is painted on it (core.road_marks).
+    "line": "dashed", "line_tone": "white", "line_wide": 0.12, "dash": 2.0,
+    "dash_room": 4.0, "edges": False, "corner_walks": True,
+    "walk_long": 3.0, "walks": [],
 }
 #: The parts of a road, by what they are made of.
 PARTS = {
@@ -388,10 +392,16 @@ def _corner(piece, minor: dict, major: dict, paved, lanes):
 
 def lay_all(terrain, mesh) -> dict:
     """The roads of the ``terrain`` laid in its ``mesh`` (the base, with its
-    platforms in it). ``{road: (its mesh, what is wrong with it)}``."""
+    platforms in it). ``{road: (its mesh, what is wrong with it, what is
+    painted on it)}``."""
     from core.site_lay import Soup, lay, triangles_of
+    from core import pads as held
+    from core.terrain_platform import describe, platforms_of
     roads = roads_of(terrain)
-    if not roads:
+    special = [(p, describe(p)) for p in platforms_of(terrain)
+               if held.special(p)]
+    special = [(p, got) for p, got in special if got]
+    if not roads and not special:
         return {}
     tris, face = triangles_of(mesh)
     up = _up(tris)
@@ -401,12 +411,18 @@ def lay_all(terrain, mesh) -> dict:
     def number(what) -> int:
         owners.append(what)
         return len(owners) - 1
-    for group, more in _platform_tris(terrain):
-        soup = soup.plus(more, np.full(len(more), number((group.uid, PAD))))
+    apart = {p.uid for p, _got in special}
+    on = {group.uid: more for group, more in _platform_tris(terrain)}
+    for uid, more in on.items():
+        if uid not in apart:
+            soup = soup.plus(more, np.full(len(more), number((uid, PAD))))
     key = send(soup.tris, f"{terrain.uid}:levelled")
     about = {r.uid: data(r) for r in roads}
-    made = civil.call("site", key=key, pads=[], roads=[
+    made = civil.call("site", key=key, pads=[
+        held.asked(p, got) for p, got in special], roads=[
         asked(r.uid, about[r.uid]) for r in roads])
+    named_pads = {p.uid: p for p, _got in special}
+    out: dict = {}
     whose = {r.uid: r for r in roads}
     problems = {r: [] for r in roads}
     backs: dict = {}
@@ -414,6 +430,27 @@ def lay_all(terrain, mesh) -> dict:
         [shapely.Polygon(t[:, :2]) for t in more]).buffer(1e-4))
         for _g, more in _platform_tris(terrain)]
     for item in made["items"]:
+        if item["kind"] == "pad":
+            pad, runs = named_pads[item["id"]], (item["walls"] or {}).get(
+                "runs", ())
+            out[pad] = (held.wall_mesh(runs), item["problems"],
+                        (item["walls"] or {}).get("q"))
+            if not item["region"]:
+                continue
+            more, wall = on[pad.uid], held.strips(runs)
+            top, slope = number((pad.uid, PAD)), number((pad.uid, SLOPE))
+            stand = number((pad.uid, WALL))
+            whole = shapely.make_valid(shapely.Polygon(
+                [p[:2] for p in item["region"]]))
+            flat = shapely.union_all(shapely.polygons(more[:, :, :2]))
+            # The walls stand where they cut the ground: nothing under them.
+            soup = lay(soup, shapely.union_all([whole, wall, flat]), [],
+                       item["breaklines"], lambda middles: np.where(
+                           shapely.contains(flat, shapely.points(
+                               middles[:, :2])), top, np.where(
+                               shapely.contains(wall, shapely.points(
+                                   middles[:, :2])), stand, slope)))
+            continue
         road = whose[item["id"]]
         problems[road] = item["problems"]
         if not item.get("region"):
@@ -458,13 +495,27 @@ def lay_all(terrain, mesh) -> dict:
     _write(mesh, soup, owners, tris[up], face[up])
     # What is alike goes on from one road to the other: no line across it.
     alike = {part: shapely.union_all(shapely.polygons(
-        soup.tris[rows][:, :, :2]), grid_size=1e-4).buffer(0.01).buffer(-0.02)
+        soup.tris[rows][:, :, :2]), grid_size=1e-4).buffer(0.03).buffer(-0.04)
         for part in PARTS
         if len(rows := np.flatnonzero([isinstance(owners[k], tuple)
                                        and owners[k][1] == part
                                        for k in soup.owner]))}
-    return {road: (_road_mesh(road, soup, owners, alike), problems[road])
-            for road in roads}
+    from core import road_marks as marks
+    paving = marks.on_paving(soup.tris[
+        [isinstance(owners[k], tuple) and owners[k][1] == "lane"
+         for k in soup.owner]], 0.0)
+    places = marks.corner_places(made["items"])
+    painted = {}
+    for road in roads:
+        d = about[road.uid]
+        line = asked(road.uid, d)
+        painted[road] = marks.mesh_of(*marks.tris_of(line, marks.layout(
+            line, d, length_of(d), places, road.uid), paving)
+            if paving is not None and road.uid in bodies
+            else (np.empty((0, 3, 3)), []))
+    return {**out, **{road: (_road_mesh(road, soup, owners, alike),
+                             problems[road], painted[road])
+                      for road in roads}}
 
 
 def _backs(bands) -> shapely.Geometry:
@@ -492,7 +543,7 @@ def _write(mesh, soup, owners, tris, face) -> None:
     changed = np.flatnonzero((had > 0) & ((had != has) | (
         np.abs(area_had - area_has) > 1e-7)))
     if not len(changed) and not any(
-            isinstance(o, tuple) and o[1] in (SLOPE, WALL) for o in owners):
+            isinstance(o, tuple) and o[1] == SLOPE for o in owners):
         return
     faces = list(mesh.faces)
     hard = []
@@ -514,10 +565,9 @@ def _write(mesh, soup, owners, tris, face) -> None:
     for n in new.tolist():
         o = owners[soup.owner[n]]
         if isinstance(o, tuple):
-            if o[1] not in (SLOPE, WALL):
+            if o[1] != SLOPE:
                 continue
-            attrs.append(paint_of("curb") if o[1] == WALL
-                         else copy.deepcopy(common) or None)
+            attrs.append(copy.deepcopy(common) or None)
         else:
             attrs.append(copy.deepcopy(faces[o].attrs) or None)
         rows.append(soup.tris[n])

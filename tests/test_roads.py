@@ -176,3 +176,52 @@ def test_a_saved_road_is_the_same_road(tmp_path):
 def test_stations_read_as_they_are_staked():
     assert roads.station_text(0) in ("0 + 0.00", "0 + 0,00")
     assert roads.station_text(107.5).startswith("5 + 7")
+
+
+def _bars(road):
+    """The crosswalks' and the lines' faces of a road, in plan."""
+    from core import road_marks
+    return [np.array([p.toTuple() for p in f.vertices])
+            for f in road_marks.group_in(road).mesh.faces]
+
+
+def test_a_crosswalk_is_square_to_the_road_in_a_bend_too():
+    _s, history, terrain = _model()
+    road = _add(history, terrain, [(10, 10, 0), (45, 14, 20), (70, 50, 0)],
+                line="none", walks=[38.0])
+    (_x, _y, way), = civil.call("pointAt", road=roads.asked(
+        "r", roads.data(road)), stas=[38.0])
+    bars = _bars(road)
+    assert bars
+    along = np.array((math.cos(way), math.sin(way)))
+    for bar in bars:
+        sides = np.roll(bar, -1, 0)[:, :2] - bar[:, :2]
+        sides /= np.linalg.norm(sides, axis=1)[:, None]
+        # Each triangle is half of a rectangle that stands along the road.
+        turned = np.abs(sides @ along)
+        assert turned.max() == pytest.approx(1, abs=1e-4)
+        assert turned.min() == pytest.approx(0, abs=1e-4)
+    assert history.execute(roads.EditRoadCommand(terrain, road, walks=[]))
+    assert not _bars(road)
+
+
+def test_the_line_in_the_middle_stops_at_the_corners():
+    _s, history, terrain = _model()
+    main = _add(history, terrain, [(5, 20, 0), (75, 20, 0)], line="solid",
+                corner_walks=False)
+    def painted():
+        return sum(roads._plan_area(np.array([b]))[0] for b in _bars(main))
+    whole = painted()
+    assert whole == pytest.approx(70 * 0.12, rel=0.01)
+    _add(history, terrain, [(40, 55, 0), (40, 20, 0)], corner_walks=False)
+    assert painted() < whole - 7 * 0.12
+
+
+def test_undo_takes_the_paint_back_too():
+    _s, history, terrain = _model()
+    road = _add(history, terrain, [(5, 20, 0), (75, 20, 0)])
+    before = len(_bars(road))
+    assert history.execute(roads.EditRoadCommand(terrain, road, line="none"))
+    assert not _bars(road)
+    history.undo()
+    assert len(_bars(road)) == before

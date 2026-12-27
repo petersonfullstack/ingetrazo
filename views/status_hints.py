@@ -68,6 +68,10 @@ HINTS: dict = {
     "wall_split": "Click the point where the wall divides.",
     "road": ("Click on the terrain where the road starts.",
              "Click each bend, or type the length; Enter ends the road."),
+    "ramp": ("Click where the ramp starts. Type its width.",
+             "Click where it ends: it goes from the one height to the other."),
+    "crosswalk": ("Click on a road: a crosswalk is painted there. A click on "
+                  "one takes it away."),
     "bim_door": "Click the point of a wall where the door goes.",
     "bim_window": "Click the point of a wall where the window goes.",
     "bim_wall_opening": "Click the point of a wall where the opening goes.",

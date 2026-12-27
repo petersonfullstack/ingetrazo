@@ -9327,7 +9327,7 @@ var civil = (() => {
           region: t2.region && t2.region.map(xyz),
           points: [],
           breaklines: t2.breaklines.map((b) => b.pts.map(xyz)),
-          walls: ((_b = (_a = t2.info) == null ? void 0 : _a.walls) == null ? void 0 : _b.length) ? { runs: t2.info.walls.map((w) => ({ k: w.k, pts: w.pts })), q: wallQuantities(t2.info.walls) } : null
+          walls: ((_b = (_a = t2.info) == null ? void 0 : _a.walls) == null ? void 0 : _b.length) ? { runs: t2.info.walls.map((w) => ({ closed: !!w.closed, pts: w.pts.map((q) => [q.x, q.y, q.ox, q.oy, q.zPad, q.zGround]) })), q: wallQuantities(t2.info.walls) } : null
         });
         if (t2.region && !t2.problems.length) surf.lay(t2.region, t2.points, t2.breaklines);
       }
@@ -9349,7 +9349,11 @@ var civil = (() => {
           const pad = pads.find((p) => p.id === h.pad);
           ties.push({ kind: "pad", id: pad.id, name: "", end: h.end, inside: (x, y) => pointInPoly(x, y, pad.pts), zAt: padZAt(pad), lines: [[...pad.pts, pad.pts[0]]] });
         }
-        const t2 = corridorPatch(surf, al, pr, __spreadValues(__spreadValues({}, defaultAssembly(U)), c), {
+        const extraStations = (al.curves || []).flatMap((q) => {
+          const n = Math.ceil((q.st - q.ts) / Math.max(1, q.r * 0.1));
+          return Array.from({ length: Math.max(n - 1, 0) }, (_, i) => q.ts + (q.st - q.ts) * (i + 1) / n);
+        });
+        const t2 = corridorPatch(surf, al, pr, __spreadProps(__spreadValues(__spreadValues({}, defaultAssembly(U)), c), { extraStations }), {
           units: U,
           ties,
           openings: jn.filter((j) => j.major === id).flatMap((j) => j.openings),
@@ -9427,31 +9431,38 @@ var civil = (() => {
       const r = top && s ? compareSurfaces(s, top, { keep: false }) : { ok: false };
       return r.ok ? { cut: r.cut, fill: r.fill, area: r.area, maxCut: r.maxCut, maxFill: r.maxFill } : { cut: 0, fill: 0, area: 0, maxCut: 0, maxFill: 0 };
     },
-    /** The level of a pad at which the cut, less what it loses, makes the fill. */
-    balance({ key, poly, gx = 0, gy = 0, cx = 0, cy = 0, factor = 1, cut = 1.5, fill: fill2 = 1.5, slopes = true }) {
-      const s = grounds.get(key), P = poly.map((p) => ({ x: p[0], y: p[1] })), cells = cellsInside(s, P, {});
+    /** The level of a pad, tilted (gx, gy round cx, cy) or not, at which the cut, less what it loses, makes the fill: its own and that of its slopes. */
+    balance({ key, pad, gx = 0, gy = 0, cx = 0, cy = 0, factor = 1 }) {
+      const s = grounds.get(key), P = pad.pts, plan = planeOf2({ cx, cy, gx, gy }), whole = Math.abs(polyArea(P));
+      const cells = cellsInside(s, P, { cell: Math.sqrt(whole / 1200) });
       if (!cells.length) return { ok: false };
-      const list2 = cells.cells || cells, area2 = Math.abs(polyArea(P)) / list2.length;
-      const plane = planeOf2({ cx, cy, gx, gy }), first = balanceLevel(list2, plane, { area: area2, factor });
-      if (!slopes) return { ok: true, z: first.z0 };
-      const net = (z2) => {
-        const pad = { pts: P.map((p) => __spreadProps(__spreadValues({}, p), { z: plane(p.x, p.y, z2) })), z: z2, cut, fill: fill2 }, t2 = padPatch(s, pad);
+      const first = balanceLevel([...cells], plan, { area: whole / cells.length, factor });
+      const net = (z) => {
+        const q = __spreadProps(__spreadValues({}, pad), { z, pts: P.map((p) => __spreadProps(__spreadValues({}, p), { z: plan(p.x, p.y, z) })) }), t2 = padPatch(s, q);
         if (t2.problems.length) return null;
-        const m = buildSurface({ points: [], breaklines: t2.breaklines, boundary: null });
+        const m = buildSurface({ points: [], breaklines: t2.breaklines });
         if (!m.surface) return null;
-        const r = compareSurfaces(s, m.surface, { keep: false, region: [t2.region.map((q) => ({ x: q.x, y: q.y }))] });
-        return r.ok ? { d: r.cut * factor - r.fill, cut: r.cut, fill: r.fill } : null;
+        const r = compareSurfaces(s, m.surface, { keep: false, region: [t2.region.map((o) => ({ x: o.x, y: o.y }))] });
+        return r.ok ? { z, d: r.cut * factor - r.fill, cut: r.cut, fill: r.fill } : null;
       };
-      let lo = Math.min(...list2.map((c) => c.zg - plane(c.x, c.y, 0))), hi = Math.max(...list2.map((c) => c.zg - plane(c.x, c.y, 0))), best = null, z = first.z0;
-      for (let i = 0; i < 24 && hi - lo > 1e-3; i++) {
-        const r = net(z);
-        if (!r) return { ok: true, z: first.z0 };
-        best = __spreadValues({ z }, r);
-        if (r.d > 0) lo = z;
-        else hi = z;
-        z = (lo + hi) / 2;
+      let a = net(first.z0);
+      if (!a) return { ok: true, z: first.z0 };
+      let best = a, b = null;
+      for (let step = 0.25; step < 40 && !b; step *= 2) {
+        const q = net(a.z + (a.d > 0 ? step : -step));
+        if (!q) break;
+        if (Math.abs(q.d) < Math.abs(best.d)) best = q;
+        if (q.d > 0 !== a.d > 0) b = q;
+        else a = q;
       }
-      return __spreadValues({ ok: true }, best || { z: first.z0 });
+      for (let i = 0; b && i < 9 && Math.abs(best.d) > Math.max(0.05, 2e-3 * best.cut); i++) {
+        const u4 = Math.min(0.9, Math.max(0.1, a.d / (a.d - b.d))), q = net(a.z + (b.z - a.z) * u4);
+        if (!q) break;
+        if (Math.abs(q.d) < Math.abs(best.d)) best = q;
+        if (q.d > 0 === a.d > 0) a = q;
+        else b = q;
+      }
+      return __spreadValues({ ok: true }, best);
     },
     /** Cross sections of the ground and of what is built, square to the alignment. */
     sections({ key, built, road, step = 20, left = 10, right = 10, factor = 1, extra = [] }) {

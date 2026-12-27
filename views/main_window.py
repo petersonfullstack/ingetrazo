@@ -91,7 +91,8 @@ from tools.bim import (CeilingTool, DoorTool,
                        RoofTool, RoomTool, SectionTool, WallByFaceTool,
                        WallOpeningTool, WindowTool)
 from tools.wall import ConvertWallTool, SplitWallTool, WallTool
-from tools.road import RoadTool
+from tools.road import CrosswalkTool, RoadTool
+from tools.site import RampTool
 from tools.rotate import RotateTool
 from tools.scale import ScaleTool
 from tools.fillet import FilletTool
@@ -734,7 +735,7 @@ class _FloatingPanels(QMainWindow):
 TERRAIN_TOOLS = ("terrain_grid", "terrain_contours", "terrain_points",
                  "terrain_height", "terrain_deform", "terrain_flatten",
                  "terrain_smooth", "terrain_contour_drag", "terrain_stamp", "terrain_drape", "terrain_detail",
-                 "terrain_flip", "road")
+                 "terrain_flip", "ramp", "road", "crosswalk")
 #: The window's own toolbars that start hidden — a new window, and Restore
 #: default toolbars, leave them off; turned on, the saved layout keeps them.
 TOOLBARS_HIDDEN_BY_DEFAULT = ("terrain", "live", "components",
@@ -878,6 +879,8 @@ class MainWindow(QMainWindow):
             "terrain_stamp": TerrainStampTool(),
             "terrain_drape": TerrainDrapeTool(),
             "road": RoadTool(),
+            "crosswalk": CrosswalkTool(),
+            "ramp": RampTool(),
             "terrain_detail": TerrainDetailTool(),
             "terrain_flip": TerrainFlipTool(),
             "text": TextTool(),
@@ -6182,7 +6185,8 @@ class MainWindow(QMainWindow):
                      ("terrain_deform", "terrain_flatten", "terrain_smooth",
                       "terrain_contour_drag", "terrain_height",
                       "terrain_detail", "terrain_flip"),
-                     ("terrain_stamp", "terrain_drape", "road"), ("geopath",)):
+                     ("terrain_stamp", "terrain_drape", "ramp", "road",
+                      "crosswalk"), ("geopath",)):
             for key in keys:
                 menu.addAction(self._tool_actions[key])
             if keys[-1] == "terrain_flip":

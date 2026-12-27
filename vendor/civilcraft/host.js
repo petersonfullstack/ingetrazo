@@ -138,7 +138,7 @@ const API = {
     for (const p of pads) {
       const t = padPatch(surf, { ...p, pts: p.pts.map((q) => ({ ...q })) });
       out.push({ id: p.id, kind: 'pad', problems: t.problems, region: t.region && t.region.map(xyz), points: [], breaklines: t.breaklines.map((b) => b.pts.map(xyz)),
-        walls: t.info?.walls?.length ? { runs: t.info.walls.map((w) => ({ k: w.k, pts: w.pts })), q: wallQuantities(t.info.walls) } : null });
+        walls: t.info?.walls?.length ? { runs: t.info.walls.map((w) => ({ closed: !!w.closed, pts: w.pts.map((q) => [q.x, q.y, q.ox, q.oy, q.zPad, q.zGround]) })), q: wallQuantities(t.info.walls) } : null });
       if (t.region && !t.problems.length) surf.lay(t.region, t.points, t.breaklines);
     }
     for (const r of roads) visit(r.id);
@@ -156,7 +156,9 @@ const API = {
         const pad = pads.find((p) => p.id === h.pad);
         ties.push({ kind: 'pad', id: pad.id, name: '', end: h.end, inside: (x, y) => tin.pointInPoly(x, y, pad.pts), zAt: padZAt(pad), lines: [[...pad.pts, pad.pts[0]]] });
       }
-      const t = corridorPatch(surf, al, pr, { ...defaultAssembly(U), ...c }, { units: U, ties, openings: jn.filter((j) => j.major === id).flatMap((j) => j.openings),
+      // a bend is laid in short stretches, so that it reads as a curve
+      const extraStations = (al.curves || []).flatMap((q) => { const n = Math.ceil((q.st - q.ts) / Math.max(1, q.r * 0.1)); return Array.from({ length: Math.max(n - 1, 0) }, (_, i) => q.ts + ((q.st - q.ts) * (i + 1)) / n); });
+      const t = corridorPatch(surf, al, pr, { ...defaultAssembly(U), ...c, extraStations }, { units: U, ties, openings: jn.filter((j) => j.major === id).flatMap((j) => j.openings),
         widen: mine.map((w) => ({ side: w.side, knots: w.knots, jid: w.jid, approach: w.approach, turn: w.turn })) });
       const item = { id, kind: 'road', problems: t.problems, region: null };
       out.push(item);
@@ -202,31 +204,36 @@ const API = {
     return r.ok ? { cut: r.cut, fill: r.fill, area: r.area, maxCut: r.maxCut, maxFill: r.maxFill } : { cut: 0, fill: 0, area: 0, maxCut: 0, maxFill: 0 };
   },
 
-  /** The level of a pad at which the cut, less what it loses, makes the fill. */
-  balance({ key, poly, gx = 0, gy = 0, cx = 0, cy = 0, factor = 1, cut = 1.5, fill = 1.5, slopes = true }) {
-    const s = grounds.get(key), P = poly.map((p) => ({ x: p[0], y: p[1] })), cells = cellsInside(s, P, {});
+  /** The level of a pad, tilted (gx, gy round cx, cy) or not, at which the cut, less what it loses, makes the fill: its own and that of its slopes. */
+  balance({ key, pad, gx = 0, gy = 0, cx = 0, cy = 0, factor = 1 }) {
+    const s = grounds.get(key), P = pad.pts, plan = planeOf({ cx, cy, gx, gy }), whole = Math.abs(tin.polyArea(P));
+    const cells = cellsInside(s, P, { cell: Math.sqrt(whole / 1200) });
     if (!cells.length) return { ok: false };
-    const list = cells.cells || cells, area = Math.abs(tin.polyArea(P)) / list.length;
-    const plane = planeOf({ cx, cy, gx, gy }), first = balanceLevel(list, plane, { area, factor });
-    if (!slopes) return { ok: true, z: first.z0 };
-    // with its slopes: they are cut and filled too
+    const first = balanceLevel([...cells], plan, { area: whole / cells.length, factor });
     const net = (z) => {
-      const pad = { pts: P.map((p) => ({ ...p, z: plane(p.x, p.y, z) })), z, cut, fill }, t = padPatch(s, pad);
+      const q = { ...pad, z, pts: P.map((p) => ({ ...p, z: plan(p.x, p.y, z) })) }, t = padPatch(s, q);
       if (t.problems.length) return null;
-      const m = tin.buildSurface({ points: [], breaklines: t.breaklines, boundary: null });
+      const m = tin.buildSurface({ points: [], breaklines: t.breaklines });
       if (!m.surface) return null;
-      const r = compareSurfaces(s, m.surface, { keep: false, region: [t.region.map((q) => ({ x: q.x, y: q.y }))] });
-      return r.ok ? { d: r.cut * factor - r.fill, cut: r.cut, fill: r.fill } : null;
+      const r = compareSurfaces(s, m.surface, { keep: false, region: [t.region.map((o) => ({ x: o.x, y: o.y }))] });
+      return r.ok ? { z, d: r.cut * factor - r.fill, cut: r.cut, fill: r.fill } : null;
     };
-    let lo = Math.min(...list.map((c) => c.zg - plane(c.x, c.y, 0))), hi = Math.max(...list.map((c) => c.zg - plane(c.x, c.y, 0))), best = null, z = first.z0;
-    for (let i = 0; i < 24 && hi - lo > 1e-3; i++) {
-      const r = net(z);
-      if (!r) return { ok: true, z: first.z0 };
-      best = { z, ...r };
-      if (r.d > 0) lo = z; else hi = z;   // spare earth: the pad may stand higher
-      z = (lo + hi) / 2;
+    let a = net(first.z0);
+    if (!a) return { ok: true, z: first.z0 };
+    let best = a, b = null;
+    for (let step = 0.25; step < 40 && !b; step *= 2) {   // spare earth: the pad may stand higher
+      const q = net(a.z + (a.d > 0 ? step : -step));
+      if (!q) break;
+      if (Math.abs(q.d) < Math.abs(best.d)) best = q;
+      if ((q.d > 0) !== (a.d > 0)) b = q; else a = q;
     }
-    return { ok: true, ...(best || { z: first.z0 }) };
+    for (let i = 0; b && i < 9 && Math.abs(best.d) > Math.max(0.05, 0.002 * best.cut); i++) {
+      const u = Math.min(0.9, Math.max(0.1, a.d / (a.d - b.d))), q = net(a.z + (b.z - a.z) * u);
+      if (!q) break;
+      if (Math.abs(q.d) < Math.abs(best.d)) best = q;
+      if ((q.d > 0) === (a.d > 0)) a = q; else b = q;
+    }
+    return { ok: true, ...best };
   },
 
   /** Cross sections of the ground and of what is built, square to the alignment. */

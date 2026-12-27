@@ -25,6 +25,7 @@ from PySide6.QtGui import QVector3D
 
 from core import terrain_platform as tp
 from core.i18n import tr
+from core.pads import walls_of
 
 #: How close (pixels) the cursor must come to a handle to take it.
 HANDLE_PX = 11.0
@@ -328,7 +329,7 @@ class Drag:
 # ---- Drawing -----------------------------------------------------------------
 
 def draw(viewport, painter, terrain, state: State, drag=None,
-         hover=None) -> None:
+         hover=None, platform=None) -> None:
     """The outline, the slopes' toes and the handles, over the view."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QBrush, QColor, QFont, QPen, QPolygonF
@@ -343,11 +344,13 @@ def draw(viewport, painter, terrain, state: State, drag=None,
         painter.setBrush(QColor(243, 155, 70, 40))
         painter.drawPolygon(QPolygonF([QPointF(*p) for p in ring]))
     items = handles(viewport, terrain, state)
+    walls = walls_of(drag.platform if drag is not None else platform,
+                     len(poly)) if drag is not None or platform else ()
     # The slopes: a dashed line from each side's middle to its toe.
     mids = {k: p for kind, k, p, _l in items if kind == ADD}
     painter.setPen(QPen(QColor(120, 120, 120), 1.0, Qt.DashLine))
     for kind, k, p, _l in items:
-        if kind == SLOPE and k in mids:
+        if kind == SLOPE and k in mids and not (k < len(walls) and walls[k]):
             painter.drawLine(QPointF(*mids[k]), QPointF(*p))
     font = QFont(painter.font())
     font.setPointSizeF(max(font.pointSizeF(), 8.5))
@@ -364,9 +367,13 @@ def draw(viewport, painter, terrain, state: State, drag=None,
             painter.setPen(QPen(QColor(59, 109, 17), 1.0))
             painter.setBrush(QColor(151, 196, 89))
             painter.drawRect(QRectF(x - 4.5, y - 4.5, 9.0, 9.0))
+            # As the properties number them.
+            _tag(painter, x + 6, y - 4, str(k + 1))
         elif kind == SIDE and k in mids:
             _arrow(painter, mids[k], (x, y), QColor(55, 138, 221), lit)
         elif kind == SLOPE:
+            if k < len(walls) and walls[k]:
+                continue                  # held by a wall
             painter.setPen(QPen(QColor(133, 79, 11), 1.0))
             painter.setBrush(QColor(255, 190, 90) if lit
                              else QColor(239, 159, 39))

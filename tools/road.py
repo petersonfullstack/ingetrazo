@@ -225,6 +225,73 @@ class RoadTool(Tool):
         lay(viewport, terrain, pis)
 
 
+class CrosswalkTool(Tool):
+    name = "Crosswalk"
+    description = ("Click on a road where people cross: a crosswalk is "
+                   "painted there, square to the road. A click on one takes "
+                   "it away.")
+    allow_inferences = False
+    uses_snap = False
+    wireframe_color = (0.09, 0.36, 0.72, 1.0)
+
+    def __init__(self) -> None:
+        self._lines: list = []
+
+    def on_activate(self, viewport) -> None:
+        self._lines = []
+
+    def on_deactivate(self, viewport) -> None:
+        self._lines = []
+
+    def rubber_band_lines(self):
+        return self._lines
+
+    @staticmethod
+    def _at(ctx: ToolContext):
+        """``(road, terrain, station)`` under the cursor."""
+        viewport, spot = ctx.viewport, (ctx.screen.x(), ctx.screen.y())
+        group = viewport.pick_group(*spot)
+        road = group and work_under(viewport, *spot, group)
+        if not road or not roads.is_road(road):
+            return None
+        terrain = roads.terrain_of(viewport.scene, road)
+        got = civil.call("stationOf", road=roads.asked("r", roads.data(road)),
+                         at=[local(terrain, ctx.world)])
+        return (road, terrain, got[0]["sta"]) if got and got[0] else None
+
+    def on_hover(self, ctx: ToolContext) -> None:
+        self._lines, found = [], self._at(ctx)
+        if found:
+            road, terrain, sta = found
+            d = roads.data(road)
+            (x, y, way), = civil.call(
+                "pointAt", road=roads.asked("r", d), stas=[sta])
+            on, side = (math.cos(way), math.sin(way)), (math.sin(way),
+                                                        -math.cos(way))
+            long, half = d["walk_long"] / 2, d["width"] / 2 - 0.15
+            spots = [(x + on[0] * a * long + side[0] * b * half,
+                      y + on[1] * a * long + side[1] * b * half)
+                     for a, b in ((-1, -1), (-1, 1), (1, 1), (1, -1))]
+            ring = [world(terrain, px, py, z + 0.03) for (px, py), z in
+                    zip(spots, _high(terrain, spots))]
+            self._lines = list(zip(ring, ring[1:] + ring[:1]))
+        ctx.viewport.update()
+
+    def on_click(self, ctx: ToolContext) -> None:
+        found = self._at(ctx)
+        if not found:
+            ctx.viewport.flash_status(tr("Click on a road"))
+            return
+        road, terrain, sta = found
+        d = roads.data(road)
+        there = [s for s in d["walks"] if abs(s - sta) < d["walk_long"] / 2]
+        walks = ([s for s in d["walks"] if s not in there] if there
+                 else sorted([*d["walks"], round(sta, 2)]))
+        ctx.viewport.history.execute(roads.EditRoadCommand(
+            terrain, road, walks=walks))
+        ctx.viewport.update()
+
+
 def lay(viewport, terrain, pis) -> bool:
     """A road along ``pis``, selected, its profile on show."""
     command = roads.AddRoadCommand(terrain, pis)
@@ -311,8 +378,11 @@ def work_under(viewport, screen_x: float, screen_y: float, group):
     face, placed = viewport.pick_face_placement(screen_x, screen_y)
     if face is None or placed is None:
         return None
-    return next((c for c in group.children if c.mesh is placed.mesh
-                 and (roads.is_road(c) or is_platform(c))), None)
+    return next((c for c in group.children
+                 if (roads.is_road(c) or is_platform(c))
+                 and (c.mesh is placed.mesh or any(
+                     k.mesh is placed.mesh for k in c.children or ()))),
+                None)
 
 
 def _high(terrain, spots) -> list:

@@ -356,3 +356,65 @@ def test_round_a_corner_the_slope_turns_without_a_crease():
     # And the ground: continuous across the corner's fan.
     zs = tp.slope_heights(xs, ys, np.zeros_like(xs), poly, 3.0, slopes)
     assert np.max(np.abs(np.diff(zs))) < 0.1
+
+
+def _hillside():
+    """Ground that rises 1 in 10 to the north, and its scene."""
+    from core.terrain_mesh import grid_terrain, terrain_group
+    points, tris = grid_terrain(QVector3D(0, 0, 0), QVector3D(60, 60, 0), 4.0)
+    points = [QVector3D(p.x(), p.y(), p.y() / 10) for p in points]
+    scene = Scene()
+    terrain = terrain_group(points, tris)
+    scene.groups.append(terrain)
+    return scene, History(scene), terrain
+
+
+PLOT = [(20, 20), (40, 20), (40, 40), (20, 40)]
+
+
+def test_a_wall_stands_where_the_slope_of_a_side_was():
+    from core import pads, roads
+    from core import terrain_platform as tp
+    _scene, history, terrain = _hillside()
+    command = tp.AddPlatformCommand(terrain, PLOT, 2.0, 50)
+    assert history.execute(command)
+    pad = command.group
+    sloped = roads.volumes(terrain)[pad.uid]
+    assert history.execute(tp.EditPlatformCommand(
+        pad, PLOT, 2.0, [50] * 4, walls=[False, False, True, False]))
+    walled = roads.volumes(terrain)[pad.uid]
+    assert walled["cut"] < sloped["cut"] - 5
+    measured = pads.quantities(pad)
+    # The ground stands two metres over the platform along its high side.
+    assert measured["length"] == pytest.approx(20, abs=0.01)
+    assert measured["maxH"] == pytest.approx(2.0, abs=0.05)
+    assert pads.group_in(pad, made=False).mesh.faces
+    history.undo()
+    assert roads.volumes(terrain)[pad.uid]["cut"] == pytest.approx(
+        sloped["cut"], rel=1e-6)
+    assert not pads.walls_of(pad, 4)[2]
+
+
+def test_a_tilted_platform_rises_the_way_it_is_told():
+    from core import terrain_platform as tp
+    _scene, history, terrain = _hillside()
+    command = tp.AddPlatformCommand(terrain, PLOT, 3.0, 50,
+                                    tilt=(0.05, 90.0))
+    assert history.execute(command)
+    high = {round(v.position.y()): round(v.position.z(), 3)
+            for v in command.group.mesh.vertices}
+    assert high == {20: 2.5, 40: 3.5}
+
+
+def test_the_balanced_level_is_where_the_cut_makes_the_fill():
+    from core import pads, roads
+    from core import terrain_platform as tp
+    _scene, history, terrain = _hillside()
+    command = tp.AddPlatformCommand(terrain, PLOT, 0.5, 50)
+    assert history.execute(command)
+    level = pads.balanced_level(terrain, command.group)
+    assert level == pytest.approx(3.0, abs=0.1)
+    assert history.execute(tp.EditPlatformCommand(
+        command.group, PLOT, level, [50] * 4))
+    got = roads.volumes(terrain)[command.group.uid]
+    assert got["cut"] == pytest.approx(got["fill"], rel=0.05)

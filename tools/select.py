@@ -992,7 +992,7 @@ class SelectTool(Tool):
         desc = describe(got[0])
         if desc is not None:
             handles.draw(viewport, painter, got[1], handles.State(*desc),
-                         hover=self._platform_hover)
+                         hover=self._platform_hover, platform=got[0])
 
     def _platform_hover_at(self, ctx: ToolContext) -> bool:
         """Track the handle under the cursor; True while one is (the status

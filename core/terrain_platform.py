@@ -410,6 +410,7 @@ class StampPercentCommand(Command):
 def signature(terrain) -> list:
     """What the terrain's shape depends on: every platform's uid, outline,
     level and slopes, rounded — compared after each command."""
+    from core import pads
     out = []
     for p in platforms_of(terrain):
         got = describe(p)
@@ -418,6 +419,8 @@ def signature(terrain) -> list:
         pts, h, sl = got
         out.append([p.uid, [[round(x, 6), round(y, 6)] for x, y in pts],
                     round(h, 6), [round(s, 4) for s in sl]])
+        if pads.special(p):
+            out[-1] += [pads.walls_of(p, len(pts)), list(pads.tilt_of(p))]
     from core import roads
     return out + roads.signature(terrain)
 
@@ -435,13 +438,15 @@ def mesh_print(mesh) -> list:
 
 def rebuilt(terrain):
     """The terrain mesh made again: its base with every platform stamped
-    in order. ``None`` without a base."""
+    in order — but those that are laid with the roads (:mod:`core.pads`).
+    ``None`` without a base."""
+    from core import pads
     mesh = base_mesh(terrain)
     if mesh is None:
         return None
     for p in platforms_of(terrain):
         got = describe(p)
-        if got is not None:
+        if got is not None and not pads.special(p):
             stamp(mesh, *got)
     return mesh
 
@@ -449,14 +454,29 @@ def rebuilt(terrain):
 def _lay_roads(terrain, mesh) -> list:
     """The roads of the terrain laid in ``mesh``; what is wrong with them, in
     words."""
-    from core import roads
-    if not roads.roads_of(terrain):
+    from core import pads, road_marks, roads
+    held = [p for p in platforms_of(terrain)]
+    if not roads.roads_of(terrain) and not any(map(pads.special, held)):
+        for p in held:
+            walls = pads.group_in(p, made=False)
+            if walls is not None:
+                p.children.remove(walls)
         return []
     roads.take_moves(terrain)
     roads.name_parts(terrain)
     wrong = []
-    for road, (body, problems) in roads.lay_all(terrain, mesh).items():
+    for road, (body, problems, paint) in roads.lay_all(
+            terrain, mesh).items():
+        if not roads.is_road(road):       # a platform: its walls
+            walls = pads.group_in(road, made=bool(body.faces))
+            if walls is not None:
+                walls.mesh.restore_state(body.capture_state())
+            entry = {**road.ext[PLATFORM_KEY], "measured": paint}
+            road.ext = {**road.ext, PLATFORM_KEY: entry}
+            wrong += [f"{road.name}: {text}" for text in problems]
+            continue
         road.mesh.restore_state(body.capture_state())
+        road_marks.group_in(road).mesh.restore_state(paint.capture_state())
         entry = {**road.ext[roads.KEY], "problems": problems}
         road.ext = {**road.ext, roads.KEY: entry}
         wrong += [f"{road.name}: {text}" for text in problems]
@@ -465,14 +485,18 @@ def _lay_roads(terrain, mesh) -> list:
 
 def _roads_state(terrain) -> list:
     from core import roads
-    return [(r, r.mesh.capture_state(), r.ext, r.xform)
-            for r in roads.roads_of(terrain)]
+    return [(r, r.mesh.capture_state(), r.ext, r.xform,
+             [(c, c.mesh.capture_state()) for c in r.children or ()])
+            for r in [*roads.roads_of(terrain), *platforms_of(terrain)]]
 
 
 def _roads_back(state) -> None:
-    for road, mesh, ext, xform in state:
+    for road, mesh, ext, xform, inside in state:
         road.mesh.restore_state(mesh)
         road.ext, road.xform = ext, xform
+        road.children[:] = [c for c, _m in inside]
+        for child, paint in inside:
+            child.mesh.restore_state(paint)
 
 
 def _set_entry(terrain, **values) -> None:
@@ -601,14 +625,18 @@ def follow(scene) -> list:
 
 # ---- Commands the tools run --------------------------------------------------
 
-def platform_mesh(poly, height: float):
-    """A one-face mesh: the level platform over the plan outline ``poly``."""
+def platform_mesh(poly, height: float, tilt=(0.0, 0.0)):
+    """A one-face mesh: the platform over the plan outline ``poly``, level
+    or tilted (:func:`core.pads.heights`)."""
     from core.mesh import Mesh
+    from core.pads import heights
     mesh = Mesh()
-    face = mesh.add_face([QVector3D(x, y, height) for x, y in poly])
+    corners = [QVector3D(x, y, z)
+               for (x, y), z in zip(poly, heights(poly, height, tilt))]
+    face = mesh.add_face(corners)
     if face is not None and face.normal().z() < 0.0:
         mesh.remove_face(face)
-        mesh.add_face([QVector3D(x, y, height) for x, y in reversed(poly)])
+        mesh.add_face(corners[::-1])
     return mesh
 
 
@@ -621,8 +649,10 @@ class AddPlatformCommand(Command):
 
     keeps_paint = True
 
-    def __init__(self, terrain, poly, height: float, slope: float) -> None:
+    def __init__(self, terrain, poly, height: float, slope: float,
+                 walls=(), tilt=(0.0, 0.0)) -> None:
         self.terrain = terrain
+        self.walls, self.tilt = list(walls), tuple(tilt)
         self.poly = [(float(x), float(y)) for x, y in poly]
         if not _ccw(self.poly):
             self.poly.reverse()
@@ -640,8 +670,14 @@ class AddPlatformCommand(Command):
         if not has_base(t):
             _set_entry(t, base=_pack(t.mesh), sig=[], fp=mesh_print(t.mesh))
         if self.group is None:
-            g = Group(platform_mesh(self.poly, self.height), tr("Platform"))
-            g.ext = {PLATFORM_KEY: {"slopes": [self.slope] * len(self.poly)}}
+            g = Group(platform_mesh(self.poly, self.height, self.tilt),
+                      tr("Ramp") if self.tilt[0] else tr("Platform"))
+            entry = {"slopes": [self.slope] * len(self.poly)}
+            if any(self.walls):
+                entry["walls"] = self.walls
+            if self.tilt[0]:
+                entry["tilt"] = list(self.tilt)
+            g.ext = {PLATFORM_KEY: entry}
             # A group that only carries a matrix, never a component.
             g.xform = QMatrix4x4()
             g.component = False
@@ -671,8 +707,16 @@ class EditPlatformCommand(Command):
 
     keeps_paint = True
 
-    def __init__(self, platform, poly, height: float, side_slopes) -> None:
+    def __init__(self, platform, poly, height: float, side_slopes,
+                 walls=None, tilt=None) -> None:
+        from core import pads
         self.platform = platform
+        was = describe(platform)
+        self.walls = (list(walls) if walls is not None else pads.kept_walls(
+            [tuple(p) for p in poly], was and was[0],
+            was and pads.walls_of(platform, len(was[0]))))
+        self.tilt = tuple(tilt if tilt is not None
+                          else pads.tilt_of(platform))
         self.poly = [(float(x), float(y)) for x, y in poly]
         self.height = float(height)
         self.slopes = [min(max(float(s), MIN_SLOPE), MAX_SLOPE)
@@ -686,7 +730,7 @@ class EditPlatformCommand(Command):
         inv = None
         if p.xform is not None:
             inv, _ok = p.xform.inverted()
-        fresh = platform_mesh(self.poly, self.height)
+        fresh = platform_mesh(self.poly, self.height, self.tilt)
         if inv is not None:
             for v in list(fresh.vertices):
                 fresh.place_vertex(v, inv.map(v.position))
@@ -694,6 +738,12 @@ class EditPlatformCommand(Command):
         ext = dict(p.ext) if isinstance(p.ext, dict) else {}
         entry = dict(ext.get(PLATFORM_KEY) or {})
         entry["slopes"] = list(self.slopes)
+        for key, value, there in (("walls", self.walls, any(self.walls)),
+                                  ("tilt", list(self.tilt), self.tilt[0])):
+            if there:
+                entry[key] = value
+            else:
+                entry.pop(key, None)
         ext[PLATFORM_KEY] = entry
         p.ext = ext
         _dirty(scene)

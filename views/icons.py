@@ -1743,6 +1743,32 @@ def _terrain_stamp(p, ink):
     p.restore()
 
 
+def _road(p, ink):
+    """Topography ▸ Road: a road going away, with the dashes of its middle."""
+    p.setBrush(Qt.NoBrush)
+    p.drawLine(QPointF(8, 41), QPointF(19, 7))
+    p.drawLine(QPointF(40, 41), QPointF(29, 7))
+    p.save()
+    pen = QPen(p.pen())
+    pen.setColor(_accent())
+    p.setPen(pen)
+    for a, b in ((39, 32), (26, 20), (15, 10)):
+        p.drawLine(QPointF(24, a), QPointF(24, b))
+    p.restore()
+
+
+def _crosswalk(p, ink):
+    """Topography ▸ Crosswalk: its bars between the two edges of a road."""
+    p.drawLine(QPointF(5, 9), QPointF(43, 9))
+    p.drawLine(QPointF(5, 39), QPointF(43, 39))
+    p.save()
+    p.setPen(Qt.NoPen)
+    p.setBrush(_accent())
+    for x in (8, 17, 26, 35):
+        p.drawRect(QRectF(x, 15, 5, 18))
+    p.restore()
+
+
 def _terrain_drape(p, ink):
     """Topography ▸ Drape, in section: an edge drawn above, dashed
     guides dropping from its ends, and where they land on the rolling
@@ -3876,6 +3902,7 @@ _DRAW = {
     "section_box_frame": _section_box_frame,
     "section_boxes_all": _section_boxes_all,
     "terrain_grid": _terrain_grid, "terrain_deform": _terrain_deform,
+    "crosswalk": _crosswalk, "road": _road,
     "terrain_stamp": _terrain_stamp, "terrain_drape": _terrain_drape,
     "terrain_contours": _terrain_contours, "terrain_points": _terrain_points,
     "terrain_height": _terrain_height,
@@ -4061,7 +4088,7 @@ def _fit_for(key: str, draw, weight: float):
 #: The tools of the BIM elements wear the ribbon's icons.
 BIM_ICONS = {
     "bim_door": "door", "bim_window": "window",
-    "road": "ramp",
+    "ramp": "ramp",
     "bim_wall_opening": "wall_opening", "bim_floor": "floor",
     "bim_ceiling": "ceiling", "bim_roof": "roof", "bim_hole": "shaft",
     "bim_room": "room", **{f"bim_{key}": words[0] for key, words in
