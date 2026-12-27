@@ -297,10 +297,47 @@ class _Sheet:
                 Row(self.word("prop-volume"), cubic(m["volume"]))]),
             self.materials(m["materials"])]
         out.insert(3, self._blocks(names))
+        out.insert(3, self._curtain())
         if m["painted"]:
             out.append(Section("painted", tr("Painted by hand"), materials=[
                 (name, area, None) for name, area in m["painted"]]))
         return out
+
+    def _curtain(self) -> Section | None:
+        """The grid, the bars and the panels of a curtain wall, changed in
+        its type."""
+        kinds = {e["type"]["id"] for e in self.all}
+        kind = bim_types.read(self.link, kinds.pop())
+        known = kind["params"].get("curtain")
+        if kinds or not known:
+            return None
+
+        def put(**what):
+            return bim_types.change_type(self.scene, kind["id"], kind["name"],
+                                         None, curtain={**known, **what})
+
+        def bars(**what):
+            return put(**{k: {**known[k], **what} for k in (
+                "border_mullion", "horizontal_mullion",
+                "vertical_mullion")})
+        bar = known["vertical_mullion"]
+        n = [self.link.query("curtain_get", element=i) for i in self.ids]
+        return Section("curtain", tr("Curtain wall"), [
+            Row(tr("Between vertical bars"), known["vertical"]["spacing"],
+                "length", lambda v: put(vertical={
+                    **known["vertical"], "spacing": max(v, 0.1)})),
+            Row(tr("Between horizontal bars"),
+                known["horizontal"]["spacing"], "length", lambda v: put(
+                    horizontal={**known["horizontal"],
+                                "spacing": max(v, 0.1)})),
+            Row(tr("Width of the bars"), bar["width"], "size",
+                lambda v: bars(width=max(v, 0.005))),
+            Row(tr("Depth of the bars"), bar["depth"], "size",
+                lambda v: bars(depth=max(v, 0.005))),
+            Row(tr("Panels"), str(sum(c["panel_count"] for c in n))),
+            Row(tr("Glazed area"), square(sum(c["glazed_area"] for c in n))),
+            Row(tr("Length of the bars"), fmt_len(sum(
+                c["mullion_length"] for c in n)))])
 
     def _blocks(self, names) -> Section | None:
         """How the walls are laid in blocks and what that takes; None when
@@ -435,6 +472,7 @@ class _Sheet:
             self.section("construction", rows)]
         if len(self.ids) == 1 and shape != "Flat":
             out.append(self._edges())
+        out.append(self._covering())
         volume, _thick, layers = self._slab()
         roofing = [e["derived"]["roofing"] for e in self.all]
         area = sum(r["sloped_area"] for r in roofing) or sum(
@@ -445,6 +483,70 @@ class _Sheet:
             Row(self.word("prop-volume"), cubic(volume))]))
         out.append(self.materials(layers))
         return out
+
+    def _covering(self) -> Section | None:
+        """What the roof is covered with and carried by, with what that
+        takes; changed in its type, or in one of its own when others have
+        it."""
+        kinds = {e["type"]["id"] for e in self.all}
+        if len(kinds) > 1:
+            return None
+        kind = bim_types.read(self.link, kinds.pop())
+        framing = kind["params"]["framing"]
+        own = bim_types.count(self.link, kind["id"]) == len(self.ids)
+
+        def put(**what):
+            return bim_types.change_type(
+                self.scene, kind["id"], kind["name"], None, **what
+            ) if own else bim_types.new_type(
+                self.scene, kind["id"], kind["name"], None, self.groups,
+                **what)
+        roofing = [e["derived"]["roofing"] for e in self.all]
+        rows = [
+            Row(self.word("prop-covering"), kind["params"].get("covering"),
+                "choice", lambda v: put(covering=v), tuple(
+                    (k, self.word("tile-" + w)) for k, w in (
+                        (None, "none"), ("CeramicColonial",
+                                         "ceramic-colonial"),
+                        ("CeramicFrench", "ceramic-french"),
+                        ("CeramicRoman", "ceramic-roman"),
+                        ("CeramicPortuguese", "ceramic-portuguese"),
+                        ("Concrete", "concrete"),
+                        ("FiberCement", "fiber-cement"),
+                        ("MetalTrapezoidal", "metal"),
+                        ("Sandwich", "sandwich")))),
+            Row(self.word("prop-framing"), framing["system"], "choice",
+                lambda v: put(framing={**framing, "system": v}), tuple(
+                    (k, self.word("framing-" + w)) for k, w in (
+                        ("None", "none"), ("Timber", "timber"),
+                        ("TimberTrusses", "trusses"), ("Steel", "steel"))))]
+        least = roofing[0]["min_slope"]
+        if least is not None:
+            rows.append(Row(
+                self.word("prop-min-slope"), localized(f"{least * 100:g} %")
+                + ("" if all(r["ok"] for r in roofing) else "  ⚠  "
+                   + tr("the roof is flatter"))))
+        for key, name, unit in (("tiles", tr("Tiles"), ""),
+                                ("weight", self.word("prop-covering-weight"),
+                                 " kg")):
+            total = sum(r[key] or 0 for r in roofing)
+            if total:
+                rows.append(Row(name, localized(f"{total:.0f}") + unit))
+        if framing["system"] != "None":
+            def total(key):
+                return sum(r["framing"][key] for r in roofing)
+            for key, name in (("purlins", self.word("prop-purlins")),
+                              ("rafters", tr("Rafters")),
+                              ("battens", tr("Battens")),
+                              ("truss_members", tr("Truss members"))):
+                if total(key):
+                    rows.append(Row(name, fmt_len(total(key))))
+            if total("trusses"):
+                rows.append(Row(self.word("prop-truss-count"),
+                                str(total("trusses"))))
+            rows.append(Row(tr("Volume of the framing"),
+                            cubic(total("volume"))))
+        return Section("covering", tr("Covering and framing"), rows)
 
     def _reshape(self, shape: str) -> BimCommand:
         now = self.first["params"]["shape"]

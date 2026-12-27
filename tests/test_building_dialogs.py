@@ -4,14 +4,18 @@ windows of finishes, units, pipe series and pressure, against the real
 engine."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from PySide6.QtWidgets import QComboBox, QLineEdit
 
-from core import bim_link, bim_pair, bim_place, bim_types, bim_walls
+from core import (bim_blocks, bim_link, bim_pair, bim_place, bim_sheet,
+                  bim_types, bim_walls, project_views)
 from tests.test_bim_phases import (_do, _named, _press, _wall, _Window,
                                    model, pytestmark)  # noqa: F401
 from views import building_dialogs
+from views.bim_actions import BimActions
 
 
 def _made(model, a, b) -> str:  # noqa: F811
@@ -164,3 +168,65 @@ def test_the_pressure_falls_along_the_pipes(model) -> None:  # noqa: F811
     assert answer["outlets"][0]["pressure_kpa"] < 100
     assert all(p["flow_m3_h"] == 1 for p in answer["pipes"])
     assert bim_types.count(link, link.row(link.id_of(one))["type"]) == 2
+
+
+def _rows(model, group, key: str) -> dict:  # noqa: F811
+    scene = model[0]
+    return {r.name: r for s in bim_sheet.sections(scene.bim, scene, [group])
+            if s.key == key for r in s.rows}
+
+
+def test_a_roof_gets_tiles_and_framing(model) -> None:  # noqa: F811
+    scene = model[0]
+    link = scene.bim
+    roof = _run(model, "roof_create", boundary=[[0, 20], [8, 20], [8, 26],
+                                                [0, 26]])["id"]
+    _run(model, "element_set", id=roof, params={
+        "shape": {"Gable": {"slope": 0.4, "ridge_deg": 0.0}}})
+    group = link.shown[link.id_of(roof)].group
+    rows = _rows(model, group, "covering")
+    _do(model, rows[link.word("prop-covering")].change("CeramicFrench"))
+    rows = _rows(model, group, "covering")
+    assert int(rows["Tiles"].value) > 500
+    _do(model, rows[link.word("prop-framing")].change("TimberTrusses"))
+    rows = _rows(model, group, "covering")
+    assert int(rows[link.word("prop-truss-count")].value) >= 3
+    _do(model, rows[link.word("prop-covering")].change(None))
+    assert "Tiles" not in _rows(model, group, "covering")
+
+
+def test_a_curtain_wall_has_its_grid(model) -> None:  # noqa: F811
+    scene = model[0]
+    link = scene.bim
+    wall = _wall(scene)
+    i = bim_link.element_id(wall)
+    kind = _run(model, "curtain_type_create", name="Glass")["id"]
+    _do(model, bim_types.set_type([wall], kind))
+    rows = _rows(model, wall, "curtain")
+    before = int(rows["Panels"].value)
+    _do(model, rows["Between vertical bars"].change(0.5))
+    assert int(_rows(model, wall, "curtain")["Panels"].value) > before
+    assert bim_blocks.frame(link, i) is None
+    assert len(scene.bim.shown[i].group.mesh.faces) > 20
+
+
+def test_an_element_is_hidden_in_one_drawing(model) -> None:  # noqa: F811
+    scene, history = model
+    link = scene.bim
+    view = project_views.first_plan(link)
+    window = _Window(scene, history)
+    window._active_view = lambda: SimpleNamespace(drawing_view=view)
+    window.viewport.flash_status = lambda *_a: None
+    actions = BimActions(window)
+    scene.selection.add(_wall(scene))
+
+    def hidden() -> int:
+        return len(link.query("view_graphics_get", view=view)["hidden"])
+    actions.in_drawing("view_hide")
+    assert hidden() == 1 and not _wall(scene).hidden
+    actions.in_drawing("view_show_all")
+    assert hidden() == 0
+    actions.in_drawing("view_isolate")
+    assert hidden() == 1
+    history.undo()
+    assert hidden() == 0

@@ -747,7 +747,7 @@ TOOLBARS_HIDDEN_BY_DEFAULT = ("terrain", "live", "components",
 CONTEXT_GROUPS = (
     ("Component", ("Make Unique", "Replace Component…", "Reload",
                    "Reload · ", "Reload From…", "Keep in File",
-                   "Save to My Library…")),
+                   "Save to My Library…", "Turn into Walls")),
     ("Modify", ("Flip Along", "Scale…", "Change Axes", "Align View")),
     ("Solid Tools", ("Outer Shell", "Solid Tools", "Split with Plane",
                      "Split with This Plane", "Intersect Faces",

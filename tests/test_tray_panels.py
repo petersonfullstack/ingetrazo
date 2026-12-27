@@ -38,8 +38,10 @@ def test_the_panels_menu_lists_every_tray_tab_extensions_included(win):
     titles = [a.text() for a in win._panels_menu.actions() if a.isCheckable()]
     assert titles == [d.windowTitle() for d in win._sidebar_docks()]
     names = {d.objectName() for d in win._sidebar_docks()}
-    assert {"tray_properties", "tray_bim", "tray_georef",
-            "extension_ai", "extension_render_blender"} <= names
+    assert {"tray_bim", "tray_georef", "extension_ai",
+            "extension_render_blender"} <= names
+    # Properties stands on its own, over them or beside them.
+    assert "tray_properties" not in names
 
 
 def test_hiding_a_tab_is_remembered_and_the_next_window_keeps_it_away(win):
@@ -51,7 +53,7 @@ def test_hiding_a_tab_is_remembered_and_the_next_window_keeps_it_away(win):
     other = MainWindow()
     try:
         assert _dock(other, "tray_bim").isHidden()
-        assert not _dock(other, "tray_properties").isHidden()
+        assert not other.tray.isHidden()
     finally:
         other._saved_version = other.viewport.scene.version
         other.close()

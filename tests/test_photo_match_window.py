@@ -493,22 +493,23 @@ def test_the_panel_is_a_tab_of_the_tray_while_editing(win, tmp_path):
     """A tab among the side tray's, in front while the lines are laid,
     gone when that ends — and the tab that was in front comes back."""
     vp = win.viewport
-    win.tray.show()
-    win.tray.raise_()
+    front = win.levels_dock
+    front.show()
+    front.raise_()
     QApplication.processEvents()
     win.start_camera_from_photo(str(make_photo(tmp_path / "a.jpg")))
     QApplication.processEvents()
     dock = win.photo_dock()
     panel = win.photo_panel()
     assert _tab_shown(win) and panel.tool is vp.active_tool
-    assert dock in win.tabifiedDockWidgets(win.tray)
-    assert win.dockWidgetArea(dock) == win.dockWidgetArea(win.tray)
+    assert dock in win.tabifiedDockWidgets(front)
+    assert win.dockWidgetArea(dock) == win.dockWidgetArea(front)
     assert dock.windowTitle() == "Camera from Photo"
     vp.active_tool.on_key(vp, Qt.Key_Return, Qt.NoModifier)
     QApplication.processEvents()
     assert dock.isHidden() and panel.tool is None
     assert dock not in win._sidebar_docks()       # never kept as a tray
-    assert not win.tray.visibleRegion().isEmpty()  # Properties back
+    assert not front.visibleRegion().isEmpty()    # it is back
     tool = win.edit_photo_lines()
     QApplication.processEvents()
     assert _tab_shown(win)

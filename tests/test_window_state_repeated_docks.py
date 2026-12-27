@@ -141,11 +141,12 @@ def _saved_state():
     return bytes(mw.QSettings().value("ui/window_state"))
 
 
-def _properties_among_the_tabs(w):
-    return w.project_browser in w.tabifiedDockWidgets(w.tray)
+def _properties_in_sight(w):
+    """Properties has a place of its own, or its tab among the panels'."""
+    return not w.tray.isHidden() and not w.project_browser.isHidden()
 
 
-def test_toolbar_reset_with_the_tray_folded_keeps_properties_in_its_tabs(
+def test_toolbar_reset_with_the_tray_folded_keeps_properties_in_sight(
         settings_file):
     w = _open()
     w._set_sidebar_visible(False)
@@ -158,7 +159,7 @@ def test_toolbar_reset_with_the_tray_folded_keeps_properties_in_its_tabs(
     assert window_state.repeated_docks(_saved_state()) == set()
     again = _open()
     try:
-        assert _properties_among_the_tabs(again)
+        assert _properties_in_sight(again)
     finally:
         _close(again)
 
@@ -189,7 +190,7 @@ def test_a_layout_already_saved_twice_heals_on_the_next_start(settings_file):
     mw.QSettings().setValue("ui/window_state", raw)
     again = _open()
     try:
-        assert _properties_among_the_tabs(again)
+        assert _properties_in_sight(again)
         assert not again.tray.isHidden()
     finally:
         _close(again)

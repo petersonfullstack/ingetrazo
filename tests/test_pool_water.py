@@ -37,10 +37,8 @@ def test_pool_swatch_paints_undoes_and_embeds_its_texture(tmp_path, monkeypatch)
     win = MainWindow()
     vp = win.viewport
     try:
-        root = win.tray.materials.layout()
-        section = next(root.itemAt(i).widget() for i in range(root.count())
-                       if isinstance(root.itemAt(i).widget(), QToolButton)
-                       and root.itemAt(i).widget().text().strip() == tr("Water") + "  (2)")
+        section = next(b for b in win.tray.materials.findChildren(QToolButton)
+                       if b.text().strip() == tr("Water") + "  (2)")
         section.setChecked(True)
         QApplication.processEvents()
         swatch = next(button for button in win.tray.materials.findChildren(QToolButton)

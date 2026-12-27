@@ -96,7 +96,7 @@ def test_the_floating_panels_end_on_the_screen(window):
     win = window
     win.resize(1200, _screen_height(win) + 300)      # the window they copy
     _settle()
-    win.set_panels_floating(True, win.tray)
+    win.set_panels_floating(True, win._sidebar_docks()[0])
     _settle()
     float_win = win._float_window()
     assert (float_win.frameGeometry().bottom()

@@ -26,7 +26,7 @@ def current_thickness(scene) -> float:
     """How thick a wall drawn now will be."""
     link = scene.bim
     kind = bim_types.next_type(link, "wall") if link is not None else None
-    return thickness_of(bim_types.read(link, kind)) if kind else 0.15
+    return (thickness_of(bim_types.read(link, kind)) if kind else 0) or 0.15
 
 
 # ---- Walls -------------------------------------------------------------------
@@ -468,7 +468,7 @@ def measure(link: BimLink, walls) -> dict:
         out["length"] += derived["length"]
         out["volume"] += derived["volume"]
         out["area"] += derived["volume"] / derived["thickness"]
-        for lay in derived["layers"]:
+        for lay in derived.get("layers") or ():
             row = materials.setdefault(lay["material"], [0.0, 0.0])
             row[0] += lay["volume"] / lay["thickness"]
             row[1] += lay["volume"]

@@ -76,6 +76,16 @@ WINDOWS = {
                 "cabling: what is in each and what feeds it.")}
 
 
+#: What is done to the selected elements in the open drawing alone.
+DRAWN = {
+    "view_hide": ("hide", "Hide in the Drawing", "The selected elements out "
+                  "of the open drawing; they stay in the model."),
+    "view_isolate": ("isolate", "Isolate in the Drawing", "Only the selected "
+                     "elements in the open drawing."),
+    "view_show_all": ("reveal-hidden", "Show All in the Drawing", "What was "
+                      "hidden in the open drawing, back.")}
+
+
 class BimActions:
     def __init__(self, window) -> None:
         self._window = window
@@ -107,6 +117,14 @@ class BimActions:
                   "how.", self.phases)
         for key, (icon, name, about) in WINDOWS.items():
             self._add(key, icon, name, about, self.open_window)
+        self._add("curtain", "curtain-grid", "Curtain Wall",
+                  "The selected walls, or the next ones drawn, of glass "
+                  "panels between bars.", self.curtain)
+        for key, (icon, name, about) in DRAWN.items():
+            self._add(key, icon, name, about, self.in_drawing)
+        self._add("panel_diagram", "systems", "Board Diagram",
+                  "The single-line diagram of the selected distribution "
+                  "board.", self.panel_diagram)
         self._add("load_component", "open", "Load Component…",
                   "A component from a file: ConstructCraft, SketchUp, glTF or "
                   "STEP.", self.load_component)
@@ -189,6 +207,75 @@ class BimActions:
              "parameters": project_dialogs.ParametersDialog,
              "systems": project_dialogs.SystemsDialog}[key](
                  self._window).show()
+
+    def curtain(self, _key: str) -> None:
+        link, scene = self._link(), self._window.viewport.scene
+        if link is None:
+            return
+        walls = bim_types.selected(scene, "wall")
+
+        def work(link, _scene):
+            kind = next((t["id"] for t in link.types("wall")
+                         if bim_types.read(link, t["id"])["params"].get(
+                             "curtain")), None)
+            if kind is None:
+                kind = link.run("curtain_type_create",
+                                name=tr("Curtain Wall"))["id"]
+            if walls:
+                link.run("elements_set_type", type=kind, ids=[
+                    bim_link.number(bim_link.element_id(g)) for g in walls])
+            link.next["wall"] = kind
+        if self._window.run_bim(bim_link.BimCommand(work)) and not walls:
+            self._window._activate_tool("wall")
+
+    def in_drawing(self, key: str) -> None:
+        """What is selected hidden in the open drawing, or alone in it; or
+        all that was hidden there back."""
+        view = self._drawing()
+        if view is None:
+            return
+        scene = self._window.viewport.scene
+        ids = [bim_link.number(bim_link.element_id(g))
+               for g in bim_types.selected(scene)]
+        if key == "view_show_all":
+            ids = [n["id"] if isinstance(n, dict) else n
+                   for n in scene.bim.query("view_graphics_get",
+                                            view=view)["hidden"]]
+        if not ids:
+            self._window.viewport.flash_status(
+                tr("There was nothing to do") if key == "view_show_all"
+                else tr("Select first: {what}", what=tr("elements")), 8000)
+            return
+
+        def work(link, _scene):
+            if key == "view_isolate":
+                link.run("view_temporary", view=view, action="isolate",
+                         ids=ids)
+                link.run("view_temporary_apply", view=view)
+            else:
+                link.run("element_hide_in_view", view=view, ids=ids,
+                         hidden=key == "view_hide")
+        self._window.run_bim(bim_link.BimCommand(work))
+
+    def panel_diagram(self, _key: str) -> None:
+        link = self._link()
+        if link is None:
+            return
+        sorts = {t["id"]: t["sort"] for t in link.project["types"]}
+        rows = link.project["elements"]
+        boards = [int(n) for n, row in rows.items()
+                  if sorts.get(row["type"]) == "DevicePanel"]
+        picked = [bim_link.number(bim_link.element_id(g))
+                  for g in bim_types.selected(self._window.viewport.scene)]
+        board = next((n for n in picked if n in boards),
+                     boards[0] if len(boards) == 1 else None)
+        if board is None:
+            self._window.viewport.flash_status(tr(
+                "Select first: {what}", what=tr("a distribution board")),
+                8000)
+            return
+        self._open(bim_link.BimCommand(lambda link, _s: link.run(
+            "view_create", kind="panel_diagram", panel=board)["id"]))
 
     def load_component(self, _key: str) -> None:
         if self._link() is not None:

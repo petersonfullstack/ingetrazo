@@ -122,7 +122,9 @@ TABS = (
             ("tool:bim_wall_opening", "wall_opening",
              "Wall Opening", BIG),
             ("tool:bim_niche", "niche",
-             "Niche", BIG))),
+             "Niche", BIG),
+            ("do:curtain", "curtain-grid",
+             "Curtain Wall", BIG))),
         ("Floors and roofs", (
             ("tool:bim_floor", "floor",
              "Floor", BIG),
@@ -313,7 +315,8 @@ TABS = (
                 "do:plumbing_plan",
                 "do:electrical_plan",
                 "do:communications_plan",
-                "do:lightning_plan")),
+                "do:lightning_plan",
+                "do:panel_diagram")),
             (LIST, "schedule", "Tables", (
                 "do:table_pipes",
                 "do:table_conduits",
@@ -459,7 +462,11 @@ TABS = (
         ("Drawings", (
             ("do:graphics", "visibility", "Visibility and Graphics", BIG),
             ("do:filters", "filter", "Filters", SMALL),
-            ("do:templates", "view-template", "View Templates", SMALL))),
+            ("do:templates", "view-template", "View Templates", SMALL),
+            ("do:view_hide", "hide", "Hide in the Drawing", SMALL),
+            ("do:view_isolate", "isolate", "Isolate in the Drawing", SMALL),
+            ("do:view_show_all", "reveal-hidden", "Show All in the Drawing",
+             SMALL))),
         ("Tables and sheets", (
             ("do:new_sheet", "sheet", "New Sheet", BIG),
             ("do:revisions", "revisions", "Revisions", SMALL),
