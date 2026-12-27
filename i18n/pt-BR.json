@@ -7757,5 +7757,14 @@
  "What is only in the first": "O que está só no primeiro",
  "Power of each inverter (kW, 0: none)": "Potência de cada inversor (kW, 0: nenhum)",
  "Highest voltage of the inverter (V)": "Tensão máxima do inversor (V)",
- "Coldest morning (°C)": "Manhã mais fria (°C)"
+ "Coldest morning (°C)": "Manhã mais fria (°C)",
+ "The weather file has no sun in it": "O arquivo climático não tem radiação solar",
+ "The weather file has no temperature or humidity for those hours": "O arquivo climático não tem temperatura ou umidade nessas horas",
+ "The pit goes past the edge of the terrain": "A cava passa da borda do terreno",
+ "Only the first {n} of {m} roads were made: choose fewer with “Only those with”": "Só as primeiras {n} de {m} ruas foram feitas: escolha menos em “Só os que têm”",
+ "The table shows {n} of {m} rows; the file has them all": "A tabela mostra {n} de {m} linhas; o arquivo salvo leva todas",
+ "Type a number in “{field}”": "Digite um número em “{field}”",
+ "The file is in degrees and does not say it: put its .prj beside it": "O arquivo está em graus e não diz isso: ponha o .prj ao lado dele",
+ "The file is in {system}: only degrees and UTM are read": "O arquivo está em {system}: só graus e UTM são lidos",
+ "The file does not say its coordinates: taken as metres, with no place on the Earth": "O arquivo não diz as suas coordenadas: entrou em metros, sem lugar no planeta"
 }

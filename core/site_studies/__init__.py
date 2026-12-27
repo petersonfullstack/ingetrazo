@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
+import math
 from dataclasses import dataclass, field
 from functools import cached_property
 
@@ -161,6 +163,12 @@ class Study:
         """Whether it changes the ground with those values."""
         return self.digs
 
+    #: Whether it tells directions from the north.
+    north = False
+    #: Whether it takes a road it is given as a line of its own: ``"line"``,
+    #: or ``"corners"`` for its bends alone.
+    from_road = ""
+
     #: Whether it looks at the other studies of the terrain.
     sees = False
 
@@ -220,23 +228,39 @@ def shown_fields(kind: Study, d: dict) -> list:
     return [f for f in kind.fields if f.when is None or f.when(d)]
 
 
+def north_of(terrain) -> float:
+    """Where true north lies for the terrain, in degrees clockwise from the
+    second of its own axes: the scene's, less what the terrain is turned."""
+    from core.scene import scene_of
+    from core.sun import scene_north_deg
+    scene = scene_of(terrain)
+    north = scene_north_deg(scene) if scene is not None else 0.0
+    if terrain.xform is not None:
+        m = terrain.xform.data()                 # column by column
+        north += math.degrees(math.atan2(m[1], m[0]))
+    return (north + 180) % 360 - 180
+
+
 _MADE: dict = {}
 
 
 def made(terrain, group) -> Made:
     """What comes out of a study now; the last one is kept while nothing it
     depends on changed."""
-    from core import roads
+    from core import lots, roads
     d, on = data(group), Ground(terrain)
     stamp = (json.dumps(group.ext[KEY], sort_keys=True),
              json.dumps(roads._KNOWN.get(on.key), default=str),
              json.dumps(roads._KNOWN.get(on.bare), default=str),
              [json.dumps(r.ext[roads.KEY], sort_keys=True, default=str)
               for r in roads.roads_of(terrain)],
+             round(north_of(terrain), 6), group.name,
              kind_of(group).sees and [
-                 ((terrain.ext or {}).get("weather") or {}).get("year")] + [
-                 json.dumps(g.ext[KEY], sort_keys=True)
-                 for g in studies_of(terrain)])
+                 json.dumps((terrain.ext or {}).get("weather"))] + [
+                 (g.name, json.dumps(g.ext[KEY], sort_keys=True))
+                 for g in studies_of(terrain)] + [
+                 (b.name, json.dumps(b.ext, sort_keys=True, default=str))
+                 for b in lots.blocks_of(terrain)])
     known = _MADE.get(group.uid)
     if known is None or known[0] != stamp:
         if len(_MADE) > 60:
@@ -248,9 +272,12 @@ def made(terrain, group) -> Made:
 def calculated(kind: Study, on: Ground, d: dict) -> Made:
     try:
         return kind.make(on, d)
-    except civil.CivilError as wrong:
+    except Exception as wrong:  # noqa: BLE001 — the terrain is made all the same
+        if not isinstance(wrong, civil.CivilError):
+            logging.getLogger(__name__).exception("study %s", kind.key)
         return Made(notes=[tr("It could not be worked out: {why}",
-                              why=str(wrong).splitlines()[0])])
+                              why=(str(wrong) or type(wrong).__name__)
+                              .splitlines()[0])])
 
 
 def mesh_of(out: Made):

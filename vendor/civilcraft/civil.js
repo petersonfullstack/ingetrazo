@@ -23206,9 +23206,6 @@ var civil = (() => {
 
   // vendor/civilcraft/host-more.js
   var host_more_default = {
-    standards() {
-      return STANDARDS.filter((s) => s.status === "entered").map((s) => ({ id: s.id, code: s.code, title: s.title, edition: s.edition, categories: s.categories.map((c) => ({ id: c.id, label: c.label })) }));
-    },
     /** The parts of a road one after the other, and what a standard finds in it. */
     roadCheck({ road, standard, category }) {
       const al = alignmentOf(road), pr = (road.pvis || []).length > 1 ? buildProfile(road.pvis) : null;

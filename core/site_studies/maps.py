@@ -20,6 +20,8 @@ TONES = ((0.36, 0.55, 0.78), (0.90, 0.55, 0.25), (0.45, 0.68, 0.40),
          (0.80, 0.35, 0.35), (0.60, 0.48, 0.72), (0.62, 0.47, 0.38),
          (0.85, 0.60, 0.75), (0.55, 0.55, 0.55), (0.74, 0.72, 0.30),
          (0.30, 0.70, 0.75))
+#: As many roads as are made of a map at once.
+MOST_ROADS = 60
 RAMP = ((0.95, 0.90, 0.60), (0.95, 0.75, 0.40), (0.90, 0.52, 0.30),
         (0.75, 0.28, 0.28), (0.45, 0.10, 0.30))
 WHAT = {"buildings": (0.88, 0.85, 0.80), "streets": (0.35, 0.36, 0.38),
@@ -32,6 +34,10 @@ def _value(text):
         return float(str(text).replace(",", "."))
     except ValueError:
         return None
+
+
+def _area(f):
+    return shapely.make_valid(shapely.Polygon(f["pts"], f.get("holes")))
 
 
 def _column(rows, name) -> str | None:
@@ -61,8 +67,11 @@ class MapLayer(Study):
             column = _column([f["row"] for f in found], name)
             if has and column:
                 value = value.strip().lower()
-                found = [f for f in found if str(f["row"].get(
-                    column, "")).strip().lower() == value]
+                number_ = _value(value)
+                found = [f for f in found if (
+                    _value(f["row"].get(column)) == number_
+                    if number_ is not None else str(f["row"].get(
+                        column, "")).strip().lower() == value)]
         return found
 
     def make(self, on, d):
@@ -80,14 +89,15 @@ class MapLayer(Study):
                 out.notes.append(tr("There is no column “{name}”",
                                     name=d[key]))
         ranks = self.steps(rows, by) if by else None
-        if ranks:                         # a number: five steps of it
-            found = [{**f, "row": {**f["row"], by: next(
-                name for most, name in ranks if v is None or v <= most)}}
-                if (v := _value(f["row"].get(by))) is not None else f
-                for f in found]
-            rows = [f["row"] for f in found]
-        classes = list(dict.fromkeys(str(r.get(by, "")) for r in rows)
-                       ) if by else [""]
+
+        def class_of(row) -> str:
+            if not by:
+                return ""
+            v = _value(row.get(by)) if ranks else None
+            if v is None:
+                return "" if row.get(by) is None else str(row[by])
+            return next(name for most, name in ranks if v <= most)
+        classes = list(dict.fromkeys(map(class_of, rows)))
         if ranks:
             order = [name for _m, name in ranks]
             classes.sort(key=lambda c: order.index(c) if c in order else 99)
@@ -96,7 +106,7 @@ class MapLayer(Study):
         count = {"points": 0, "lines": 0, "areas": 0}
         size = {c: [0, 0.0, 0.0] for c in classes}
         for f in found:
-            mine = str(f["row"].get(by, "")) if by else ""
+            mine = class_of(f["row"])
             count[f["kind"]] += 1
             size[mine][0] += 1
             high = _value(f["row"].get(tall)) if tall else None
@@ -109,7 +119,7 @@ class MapLayer(Study):
                                     cap_style="flat")
                 size[mine][2] += line.length
             else:
-                shape = shapely.make_valid(shapely.Polygon(f["pts"]))
+                shape = _area(f)
                 size[mine][1] += shape.area
             groups.setdefault((mine, bool(high)), []).append((shape, high,
                                                               f))
@@ -136,7 +146,7 @@ class MapLayer(Study):
                 out.flat.append((shapes.draped(on, whole, 0.04), paint))
         if said:
             for f in found[:800]:
-                p = (shapely.Polygon(f["pts"]).representative_point()
+                p = (_area(f).representative_point()
                      if f["kind"] == "areas" and len(f["pts"]) > 2 else
                      shapely.LineString(f["pts"]).interpolate(
                          0.5, normalized=True) if len(f["pts"]) > 1
@@ -155,6 +165,9 @@ class MapLayer(Study):
         out.tables = [Table(tr("Table of the map"), columns or ["–"], [[
             "" if r.get(k) is None else str(r.get(k)) for k in columns]
             for r in rows[:5000]])]
+        if len(rows) > 5000:
+            out.notes.append(tr("The table shows {n} of {m} rows; the file "
+                                "has them all", n=5000, m=len(rows)))
         if by:
             out.tables.insert(0, Table(by, [
                 tr("Value"), tr("How many"), tr("Area (m²)"),
@@ -179,11 +192,12 @@ class MapLayer(Study):
 
     def write_table(self, terrain, group) -> str:
         from core.site_studies import data
-        (table,) = self.make(Ground(terrain), {
-            **data(group), "tone": ""}).tables
+        rows = [f["row"] for f in self.chosen(data(group))]
+        columns = list(dict.fromkeys(k for r in rows for k in r))
         out = io.StringIO()
-        csv.writer(out, lineterminator="\n").writerows(
-            [table.heads, *table.rows])
+        csv.writer(out, lineterminator="\n").writerows([columns, *(
+            ["" if r.get(k) is None else r[k] for k in columns]
+            for r in rows)])
         return out.getvalue()
 
     def _roads(self, scene, terrain, group):
@@ -206,7 +220,14 @@ class MapLayer(Study):
                     commands.append(road_from(
                         terrain, list(part.coords),
                         width=max(_value(row.get("width")) or 7.0, 3.0)))
-        return CompoundCommand(commands[:40]) if commands else None
+        if not commands:
+            return None
+        command = CompoundCommand(commands[:MOST_ROADS])
+        if len(commands) > MOST_ROADS:
+            command.said = tr("Only the first {n} of {m} roads were made: "
+                              "choose fewer with “Only those with”",
+                              n=MOST_ROADS, m=len(commands))
+        return command
 
     files = (("Write the table…", "csv", "write_table"),)
     buttons = (("Make roads of its lines", "_roads"),)
@@ -249,8 +270,7 @@ class CrossMaps(Study):
         for g in studies_of(on.terrain):
             if g.name.lower() == name and g.ext["study"]["kind"] in (
                     MapLayer.key,):
-                return [(shapely.make_valid(shapely.Polygon(f["pts"])),
-                         f["row"]) for f in kind_of(g).chosen(data(g))
+                return [(_area(f), f["row"]) for f in kind_of(g).chosen(data(g))
                         if f["kind"] == "areas" and len(f["pts"]) > 2]
         return None
 

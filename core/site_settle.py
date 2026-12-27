@@ -24,8 +24,11 @@ def settling(scene):
                            for v in world_mesh(group).vertices])
         if not len(points):
             continue
-        # (the lowest of each place is what touches first)
-        points = points[np.argsort(points[:, 2])][:4000]
+        # (of those over one place, only the lowest may touch)
+        points = points[np.lexsort((points[:, 2], *(np.round(
+            points[:, k], 2) for k in (1, 0))))]
+        points = points[np.concatenate([[True], np.any(np.diff(np.round(
+            points[:, :2], 2), axis=0) != 0, axis=1)])]
         for terrain in grounds:
             here = points
             if terrain.xform is not None:

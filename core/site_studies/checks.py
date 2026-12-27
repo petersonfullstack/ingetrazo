@@ -11,7 +11,8 @@ import shapely
 
 from core import civil
 from core.i18n import tr
-from core.site_studies import (Field, Made, Plot, Study, Table, shapes, study)
+from core.site_studies import (Field, Made, Plot, Study, Table, north_of,
+                               shapes, study)
 from core.site_studies.road import (DESIGN, GROUND, no_road,
                                     number, road_from, the_road)
 from core.site_studies.survey import crosses, degrees
@@ -139,7 +140,7 @@ class RoadCheck(Study):
     key, name, icon = "roadcheck", "Parts and Check of a Road", "schedule"
     about = ("Each straight, bend and transition of a road in a table, and "
              "what a published standard finds wrong in it.")
-    pick = "road"
+    pick, north = "road", True
     fields = (Field("standard", "Standard", "", "choice", (
         ("", "Only the table"),
         ("ictaal-2015/L1", "France, motorway L1"),
@@ -173,6 +174,7 @@ class RoadCheck(Study):
                 z = on.heights([f["at"]])[0]
                 out.lines.append([(*f["at"], z), (*f["at"], z + 4)])
                 out.labels.append((str(n), (*f["at"], z + 4)))
+        north = north_of(on.terrain)
         kinds = {"line": tr("Straight stretch"), "arc": tr("Bend"),
                  "spiral": tr("Transition"), "cspiral": tr("Transition")}
         rows = got["elements"]
@@ -193,7 +195,7 @@ class RoadCheck(Study):
                     str(r["n"]), kinds[r["kind"]], station_text(r["sta0"]),
                     station_text(r["sta1"]), number(r["len"]),
                     number(r["R"]), number(r["A"]),
-                    degrees(r["gisement"] * 0.9), number(r["x"], 3),
+                    degrees(r["gisement"] * 0.9 - north), number(r["x"], 3),
                     number(r["y"], 3)] for r in rows]),
             Table(tr("Stretches of the profile"), [
                 tr("From"), tr("To"), tr("Slope (%)")], [[
@@ -207,7 +209,7 @@ class LineSlope(Study):
     key, name, icon = "lineslope", "Slope from a Line", "edit-boundary"
     about = ("From a line with its levels: a berm beside it and a slope down "
              "or up until it meets the ground.")
-    pick = "line"
+    pick, from_road = "line", "line"
     fields = (
         Field("z0", "Level at the start", 0.0, least=None),
         Field("z1", "Level at the end", 0.0, least=None),
@@ -308,6 +310,7 @@ class LineSlope(Study):
 @study
 class NearestLine(Study):
     key, name, icon = "fit", "Line through Points", "draw-spline"
+    north = True
     about = ("The straight line or the bend nearest to points taken in the "
              "field: the axis of a road that is there, a wall, a curb.")
     pick = "points"
@@ -352,7 +355,8 @@ class NearestLine(Study):
                            f"{number(got['c']['y'], 3)}", "info")]
         else:
             out.facts.append((tr("Azimuth"), degrees(
-                90 - math.degrees(got["dir"])), "info"))
+                90 - math.degrees(got["dir"]) - north_of(on.terrain)),
+                "info"))
         off = [r["off"] for r in got["residuals"]]
         worst = max(off, key=abs)
         out.facts += [
@@ -386,7 +390,7 @@ class Bearings(Study):
     key, name, icon = "bearings", "Bearings and Distances", "measure"
     about = ("The bearing, the distance and the fall of each side of a line, "
              "written beside it.")
-    pick = "line"
+    pick, from_road, north = "line", "corners", True
     fields = (
         Field("how", "Direction", "bearing", "choice", (
             ("bearing", "Bearing"), ("azimuth", "Azimuth"))),
@@ -401,6 +405,7 @@ class Bearings(Study):
 
     def make(self, on, d):
         out, rows, whole = Made(), [], 0.0
+        north = north_of(on.terrain)
         pts = [p[:2] for p in d["pts"]]
         high = on.heights(pts)
         for k, (a, b) in enumerate(zip(pts, pts[1:])):
@@ -409,7 +414,7 @@ class Bearings(Study):
             if long < 1e-6:
                 continue
             whole += long
-            azimuth = math.degrees(math.atan2(dx, dy)) % 360
+            azimuth = (math.degrees(math.atan2(dx, dy)) - north) % 360
             said = (self.bearing(azimuth) if d["how"] == "bearing"
                     else "Az " + degrees(azimuth))
             text = f"{said}   {number(long)} m"

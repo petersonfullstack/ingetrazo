@@ -414,8 +414,11 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
         elif action.startswith("study_do:"):
             from core import site_studies as studies
             work = road_sheet.the_work(self._scene())
-            self.run(getattr(studies.kind_of(work), action.split(":")[1])(
-                self._scene(), roads.terrain_of(self._scene(), work), work))
+            command = getattr(studies.kind_of(work), action.split(":")[1])(
+                self._scene(), roads.terrain_of(self._scene(), work), work)
+            self.run(command)
+            if getattr(command, "said", ""):
+                self._window.viewport.flash_status(command.said, 9000)
         elif action.startswith("study_lines:"):
             from views.survey_dialogs import edit_lines
             edit_lines(self._window, road_sheet.the_work(self._scene()),

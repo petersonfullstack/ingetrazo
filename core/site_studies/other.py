@@ -11,7 +11,8 @@ import shapely
 from core import civil, site_weather
 from core.bim_sheet import cubic, square
 from core.i18n import tr
-from core.site_studies import (Field, Made, Plot, Study, Table, shapes, study)
+from core.site_studies import (Field, Made, Plot, Study, Table, north_of,
+                               shapes, study)
 from core.site_studies.road import (CUT, DESIGN, FILL, GROUND, number)
 from core.site_studies.urban import bands_on, line_of
 from core.site_studies.water import by_hand
@@ -26,7 +27,7 @@ class Railway(Study):
     sees = True
     about = ("A railway along a line: its bed laid in the ground, sleepers "
              "and rails, the cant of its bends, switches and clearance.")
-    pick = "line"
+    pick, from_road = "line", "corners"
     fields = (
         Field("gauge", "Gauge", "1000", "choice", (
             ("1000", "1000 mm (metre)"), ("1067", "1067 mm"),
@@ -221,7 +222,7 @@ class PowerLine(Study):
     key, name, icon = "powerline", "Overhead Power Line", "conduit"
     about = ("Poles and wires over the ground: the sag of each span hot and "
              "in the wind, and how high the wires stay.")
-    pick = "line"
+    pick, from_road = "line", "corners"
     fields = (
         Field("wire", "Wire", "s-aluminium-steel-26-7-3-0-mm", "choice", (
             ("s-aluminium-steel-26-7-3-0-mm", "Aluminium and steel 26+7"),
@@ -364,7 +365,7 @@ class Service(Study):
     sees = True
     about = ("A pipe or a cable under the ground: its trench, the earth it "
              "moves and how close it passes to the others.")
-    pick = "line"
+    pick, from_road = "line", "line"
     fields = (
         Field("service", "What it carries", "power", "choice", tuple(
             (k, v[0]) for k, v in SERVICES.items())),
@@ -560,7 +561,7 @@ class RadioCover(Study):
 
 @study
 class SolarField(Study):
-    sees = True
+    sees = north = True
     key, name, icon = "solarfield", "Solar Field", "array"
     about = ("Tables of solar panels over a field, each row as close as its "
              "winter shadow allows on that ground: how much power fits.")
@@ -598,8 +599,10 @@ class SolarField(Study):
                 "tilt": float(max(10, round(abs(lat))))}
 
     def make(self, on, d):
+        north = math.radians(north_of(on.terrain))
         got = civil.call("solar", key=on.key, pts=[p[:2] for p in d["pts"]],
-                         site={"lat": d["lat"], "lon": d["lon"]}, opts={
+                         site={"lat": d["lat"], "lon": d["lon"], "north": [
+                             math.sin(north), math.cos(north)]}, opts={
             "tilt": d["tilt"], "perRow": int(d["row"]),
             "stack": int(d["stack"]), "setback": d["back"],
             "maxSlope": d["steep"], "hours": d["hours"], "module": {
@@ -626,8 +629,7 @@ class SolarField(Study):
         lot = shapely.make_valid(shapely.Polygon([p[:2] for p in d["pts"]]))
         year = site_weather.of(on.terrain)
         gives = (site_weather.energy(year, d["tilt"], (
-            0.0 if d["lat"] < 0 else 180.0) + on.terrain.ext["weather"].get(
-                "north", 0.0)) if year else
+            0.0 if d["lat"] < 0 else 180.0) + math.degrees(north)) if year else
                  {"total": d["yield"]})
         out.facts = [
             (tr("Tables"), str(len(got["tables"])), "info"),
@@ -748,6 +750,10 @@ class OpenPit(Study):
             return Made(lines=[shapes.on_ground(on, d["pts"], closed=True)],
                         notes=[tr("There is no room for a bench: make it "
                                   "steeper, lower or the outline larger")])
+        if not shapely.covers(on.outline.buffer(0.01), rings[0][0]):
+            return Made(lines=[shapes.on_ground(on, d["pts"], closed=True)],
+                        notes=[tr("The pit goes past the edge of the "
+                                  "terrain")])
         out, rows, whole = Made(), [], 0.0
         ground = on.heights(shapes.dense(d["pts"], 3.0, True), bare=True)
         cap = rings[0][0].area * max(float(np.mean(ground)) - d["level"],

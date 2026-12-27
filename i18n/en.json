@@ -2537,5 +2537,14 @@
  "What is only in the first": "What is only in the first",
  "Power of each inverter (kW, 0: none)": "Power of each inverter (kW, 0: none)",
  "Highest voltage of the inverter (V)": "Highest voltage of the inverter (V)",
- "Coldest morning (°C)": "Coldest morning (°C)"
+ "Coldest morning (°C)": "Coldest morning (°C)",
+ "The weather file has no sun in it": "The weather file has no sun in it",
+ "The weather file has no temperature or humidity for those hours": "The weather file has no temperature or humidity for those hours",
+ "The pit goes past the edge of the terrain": "The pit goes past the edge of the terrain",
+ "Only the first {n} of {m} roads were made: choose fewer with “Only those with”": "Only the first {n} of {m} roads were made: choose fewer with “Only those with”",
+ "The table shows {n} of {m} rows; the file has them all": "The table shows {n} of {m} rows; the file has them all",
+ "Type a number in “{field}”": "Type a number in “{field}”",
+ "The file is in degrees and does not say it: put its .prj beside it": "The file is in degrees and does not say it: put its .prj beside it",
+ "The file is in {system}: only degrees and UTM are read": "The file is in {system}: only degrees and UTM are read",
+ "The file does not say its coordinates: taken as metres, with no place on the Earth": "The file does not say its coordinates: taken as metres, with no place on the Earth"
 }

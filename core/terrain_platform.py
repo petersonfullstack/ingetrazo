@@ -422,6 +422,9 @@ def signature(terrain) -> list:
         if pads.special(p):
             out[-1] += [pads.walls_of(p, len(pts)), list(pads.tilt_of(p))]
     from core import roads
+    from core import site_studies as studies
+    if any(studies.kind_of(g).north for g in studies.studies_of(terrain)):
+        out.append(["north", round(studies.north_of(terrain), 4)])
     return out + roads.signature(terrain)
 
 

@@ -2,7 +2,7 @@
 // What is asked after the works are drawn: a road against a standard, a slope from a line, points on a line or an arc, ore in the ground.
 import { t } from 'app/i18n.js';
 import { buildProfile } from 'app/profile.js';
-import { STANDARDS, standardById, checkAlignment } from 'app/roadstd/roadstd.js';
+import { standardById, checkAlignment } from 'app/roadstd/roadstd.js';
 import { elementRows } from 'app/alignment-table.js';
 import { slopeToSurface, slopePolygon, longOffset, planLength } from 'app/feature-grade.js';
 import { fitLine, fitCircle, arcAlignment } from 'app/survey-tools.js';
@@ -12,7 +12,6 @@ import { designStrings } from 'app/pv/pv-string.js';
 import { U, xy, xyz, P3, grounds, alignmentOf } from './ground.js';
 
 export default {
-  standards() { return STANDARDS.filter((s) => s.status === 'entered').map((s) => ({ id: s.id, code: s.code, title: s.title, edition: s.edition, categories: s.categories.map((c) => ({ id: c.id, label: c.label })) })); },
   /** The parts of a road one after the other, and what a standard finds in it. */
   roadCheck({ road, standard, category }) {
     const al = alignmentOf(road), pr = (road.pvis || []).length > 1 ? buildProfile(road.pvis) : null;

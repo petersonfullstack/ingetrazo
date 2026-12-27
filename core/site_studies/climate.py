@@ -11,7 +11,8 @@ import shapely
 
 from core import site_weather
 from core.i18n import tr
-from core.site_studies import (Field, Made, Plot, Study, Table, shapes, study)
+from core.site_studies import (Field, Made, Plot, Study, Table, north_of,
+                               shapes, study)
 from core.site_studies.road import CUT, DESIGN, FILL, number
 from core.units import localized
 
@@ -65,7 +66,7 @@ def heat_rows(*years) -> list:
 
 @study
 class Weather(Study):
-    sees = True
+    sees = north = True
     key, name, icon = "weather", "Weather of the Place", "sun"
     about = ("The rose of the winds, the heat and the sun of a typical year "
              "of the town, from its weather file.")
@@ -84,7 +85,7 @@ class Weather(Study):
         if year is None:
             return no_weather()
         kept = on.terrain.ext[site_weather.KEY]
-        month, north = year["month"], kept.get("north", 0.0)
+        month, north = year["month"], north_of(on.terrain)
         some = np.ones(len(month), bool)
         if d["hours"] != "all":
             some &= (year["altitude"] > 0) == (d["hours"] == "day")
@@ -194,7 +195,7 @@ class Weather(Study):
 
 @study
 class Comfort(Study):
-    sees = True
+    sees = north = True
     key, name, icon = "comfort", "Comfort Outdoors", "sun"
     about = ("How a person feels on the ground between the buildings — sun, "
              "shade, sky, humidity and wind — over the hours of the year.")
@@ -256,6 +257,9 @@ class Comfort(Study):
         table = np.array([[site_weather.feels(
             now["ta"], site_weather.radiant(now, sun, s), now["ws"],
             now["rh"]) for s in few] for sun in (0.0, 1.0)])
+        if np.isnan(table).all(2).any():
+            return Made(notes=[tr("The weather file has no temperature or "
+                                  "humidity for those hours")])
         low = np.minimum((sky * 5).astype(int), 4)
         part = (sky * 5 - low)[:, None]
         value = np.zeros(len(spots))
@@ -329,7 +333,7 @@ class Comfort(Study):
 
 @study
 class SunEnergy(Study):
-    sees = True
+    sees = north = True
     key, name, icon = "sunenergy", "Sun on Roofs and Walls", "array"
     about = ("How much energy panels on the roof and on each wall of the "
              "buildings would give in a year, shade included.")
@@ -366,7 +370,7 @@ class SunEnergy(Study):
             faces = [(tr("Roof"), 0.0, 180.0, ring.area, np.column_stack([
                 spots, np.full(len(spots), b["top"] + 1e-3)]),
                 shapes.flat(ring, b["top"] + 0.06))]
-            north = on.terrain.ext[site_weather.KEY].get("north", 0.0)
+            north = north_of(on.terrain)
             ways = (tr("North"), tr("Northeast"), tr("East"),
                     tr("Southeast"), tr("South"), tr("Southwest"),
                     tr("West"), tr("Northwest"))
@@ -399,7 +403,9 @@ class SunEnergy(Study):
                               * d["eff"], 1 - gives["total"] / max(free,
                                                                    1e-9),
                               gives["months"], drawn))
-        most = max(f[4] for f in found)
+        most = max((f[4] for f in found), default=0.0)
+        if most < 1e-6:
+            return Made(notes=[tr("The weather file has no sun in it")])
         out, rows, months = Made(), [], np.zeros(12)
         tones = ((0.25, 0.30, 0.60), (0.35, 0.55, 0.75), (0.65, 0.78, 0.50),
                  (0.97, 0.80, 0.30), (0.93, 0.45, 0.15))

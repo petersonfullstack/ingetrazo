@@ -39,11 +39,16 @@ def asked(window, title: str, about: str, rows):
     buttons.accepted.connect(ask.accept)
     buttons.rejected.connect(ask.reject)
     form.addRow(buttons)
-    if ask.exec() != QDialog.Accepted:
-        return None
-    return {key: boxes[key].isChecked() if isinstance(value, bool)
-            else typed_number(boxes[key].text()) or value
-            for key, _words, value in rows}
+    while ask.exec() == QDialog.Accepted:
+        got = {key: boxes[key].isChecked() if isinstance(value, bool)
+               else typed_number(boxes[key].text())
+               for key, _words, value in rows}
+        wrong = [words for key, words, _v in rows if got[key] is None]
+        if not wrong:
+            return got
+        QMessageBox.warning(window, title, tr("Type a number in “{field}”",
+                                              field=wrong[0]))
+    return None
 
 
 def import_weather(window) -> None:
@@ -61,9 +66,6 @@ def import_weather(window) -> None:
         QMessageBox.warning(window, tr("Weather File…").rstrip("…"), tr(
             "That file is not a year of weather (EPW)"))
         return
-    datum = getattr(window.viewport.scene, "georef", None)
-    if datum is not None:
-        weather["north"] = datum.north
     window.viewport.history.execute(site_weather.WeatherCommand(terrain,
                                                                 weather))
     window.viewport.flash_status(tr(
@@ -97,7 +99,9 @@ def import_map(window) -> None:
     if not path:
         return
     try:
-        layers = maplayer.load(path)
+        layers = [(name, maplayer.in_terrain(window.viewport.scene, terrain,
+                                             found))
+                  for name, found in maplayer.load(path)]
     except maplayer.MapError:
         QMessageBox.warning(window, tr("Import failed"), tr(
             "The file does not say its coordinates, or they are neither "
@@ -107,8 +111,7 @@ def import_map(window) -> None:
         QMessageBox.warning(window, tr("Import failed"), str(exc))
         return
     done = 0
-    for name, found in layers:
-        mine = maplayer.in_terrain(window.viewport.scene, terrain, found)
+    for name, mine in layers:
         if mine:
             done += put(window.viewport, terrain, "maplayer", features=mine,
                         what=name)
@@ -185,15 +188,24 @@ def import_grid(window) -> None:
     if not path:
         return
     try:
+        grid = elevation.read(path)
         command = elevation.terrain_command(
-            window.viewport.scene, elevation.read(path), Path(path).stem)
+            window.viewport.scene, grid, Path(path).stem)
     except (ValueError, OSError) as exc:
         QMessageBox.warning(window, tr("Import failed"), tr(
+            "The file is in degrees and does not say it: put its .prj beside "
+            "it") if str(exc) == "degrees" else tr(
+            "The file is in {system}: only degrees and UTM are read",
+            system=str(exc)) if str(exc).startswith("EPSG") else tr(
             "That file is not a grid of heights: {why}", why=str(exc)))
         return
     window.viewport.history.execute(command)
     window.viewport.notify_scene_changed()
     window._on_zoom_extents()
+    if grid.where is None:
+        window.viewport.flash_status(tr(
+            "The file does not say its coordinates: taken as metres, with no "
+            "place on the Earth"), 9000)
 
 
 def export_grid(window) -> None:
@@ -243,9 +255,9 @@ def cloud_terrain(window) -> None:
         ("slope", tr("Steepest ground (%)"), 30.0)])
     if got is None:
         return
-    cell = max(got["cell"], size / 300)
-    ground, count = cloud_ground.bare(points, cell, got["building"],
-                                      got["slope"] / 100)
+    cell = max(got["cell"], size / 300, 0.01)
+    ground, count = cloud_ground.bare(points, cell, max(
+        got["building"], 0.0), max(got["slope"], 0.0) / 100)
     command = cloud_ground.terrain_command(ground, tr("Terrain"))
     if command is None or not window.viewport.history.execute(command):
         window.viewport.flash_status(tr(

@@ -5,13 +5,15 @@ a site."""
 from __future__ import annotations
 
 import json
+import math
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import shapely
 
-#: ``{"kind": "points" | "lines" | "areas", "spots": [(lat, lon)], "row"}``
+#: ``{"kind": "points" | "lines" | "areas", "spots": [(lat, lon)], "row"}``,
+#: and ``"holes"``, lists of spots, of an area that has them
 KINDS = {0: "points", 1: "lines", 3: "areas"}
 
 
@@ -33,7 +35,42 @@ def _parts(shape, row, spot) -> list:
         spots = [spot(p) for p in line.coords]
         out.append({"kind": kind, "row": dict(row), "spots": (
             spots[:-1] if kind == "areas" else spots)})
+        if kind == "areas" and part.interiors:
+            out[-1]["holes"] = [[spot(p) for p in ring.coords[:-1]]
+                                for ring in part.interiors]
     return out
+
+
+def _with_holes(rings, row) -> list:
+    """The areas of loose rings: one inside another is a hole of it, and
+    one inside a hole is an area again."""
+    rings = [r[:-1] if r[0] == r[-1] else r for r in rings if len(r) > 2]
+    shapes = [shapely.make_valid(shapely.Polygon(r)) for r in rings
+              if len(r) > 2]
+    rings = [r for r in rings if len(r) > 2]
+    order = sorted(range(len(rings)), key=lambda k: -shapes[k].area)
+    out: dict = {}
+    depth: dict = {}
+    for n, k in enumerate(order):
+        at = shapes[k].representative_point()
+        round_ = [j for j in order[:n] if shapes[j].contains(at)]
+        depth[k] = len(round_)
+        if len(round_) % 2:
+            owner = max((j for j in round_ if not depth[j] % 2),
+                        key=lambda j: depth[j])
+            out[owner].setdefault("holes", []).append(rings[k])
+        else:
+            out[k] = {"kind": "areas", "row": dict(row), "spots": rings[k]}
+    return list(out.values())
+
+
+def _whole(features) -> list:
+    """Those with as many good points as their kind takes."""
+    least = {"points": 1, "lines": 2, "areas": 3}
+    return [f for f in features if len(f["spots"]) >= least[f["kind"]]
+            and all(math.isfinite(a) and math.isfinite(b)
+                    and abs(a) <= 90 and abs(b) <= 360
+                    for a, b in f["spots"])]
 
 
 def _to_degrees(where):
@@ -47,6 +84,10 @@ def _to_degrees(where):
 
 def load(path) -> list:
     """``[(name, features)]`` of a file."""
+    return [(name, _whole(found)) for name, found in _load(path)]
+
+
+def _load(path) -> list:
     path = Path(path)
     ext = path.suffix.lower()
     if ext == ".gpkg":
@@ -61,12 +102,10 @@ def load(path) -> list:
                  shapefile.AREA: "areas"}
         out = []
         for s in shapefile.read(path):
-            for part in s.parts:
-                spots = [spot(p) for p in part]
-                if kinds[s.kind] == "areas" and spots[0] == spots[-1]:
-                    spots.pop()
-                out.append({"kind": kinds[s.kind], "spots": spots,
-                            "row": dict(s.row)})
+            parts = [[spot(p) for p in part] for part in s.parts if part]
+            out += (_with_holes(parts, s.row) if kinds[s.kind] == "areas"
+                    else [{"kind": kinds[s.kind], "spots": part,
+                           "row": dict(s.row)} for part in parts])
         return [(path.stem, out)]
     if ext in (".kml", ".kmz"):
         return [(path.stem, _kml(path))]
@@ -148,15 +187,17 @@ def _kml(path) -> list:
             tag = e.tag.split("}")[-1]
             if tag not in ("Point", "LineString", "Polygon"):
                 continue
-            where = next((c.text for c in e.iter()
-                          if c.tag.endswith("coordinates")), "") or ""
-            spots = [(float(c[1]), float(c[0])) for c in (
-                t.split(",") for t in where.split()) if len(c) > 1]
-            if tag == "Polygon" and spots[:1] == spots[-1:]:
-                spots.pop()
+            rings = [[(float(c[1]), float(c[0])) for c in (
+                t.split(",") for t in (where.text or "").split())
+                if len(c) > 1] for where in e.iter()
+                if where.tag.endswith("coordinates")]
+            if tag == "Polygon":
+                out += _with_holes([r for r in rings if r], row)
+                continue
+            spots = rings[0] if rings else []
             if spots:
                 out.append({"kind": {"Point": "points", "LineString":
-                                     "lines", "Polygon": "areas"}[tag],
+                                     "lines"}[tag],
                             "spots": spots, "row": row})
     return out
 
@@ -193,12 +234,16 @@ WIDTHS = {"motorway": 10.5, "trunk": 10.5, "primary": 10.0,
 def answer(data) -> dict:
     """``{"buildings" | "streets" | "water" | "green" | "rails": features}``
     of an answer of the service."""
-    out: dict = {}
-    for e in json.loads(data).get("elements", []):
+    got, out = json.loads(data), {}
+    if not got.get("elements") and "error" in str(got.get("remark")).lower():
+        raise ValueError(got["remark"])
+    for e in got.get("elements", []):
         tags = e.get("tags") or {}
-        rings = ([m["geometry"] for m in e.get("members", ())
-                  if m.get("role") == "outer" and m.get("geometry")]
+        parts = [m for m in e.get("members", ()) if m.get("geometry")]
+        rings = ([m["geometry"] for m in parts if m.get("role") == "outer"]
                  if e.get("type") == "relation" else [e.get("geometry")])
+        holes = [[(p["lat"], p["lon"]) for p in m["geometry"] if p]
+                 for m in parts if m.get("role") == "inner"]
         for ring in rings:
             spots = [(p["lat"], p["lon"]) for p in ring or () if p]
             if len(spots) < 2:
@@ -233,10 +278,14 @@ def answer(data) -> dict:
                                 or tags.get("natural"))
             else:
                 continue
-            out.setdefault(what, []).append({
-                "kind": kind, "row": row,
-                "spots": spots[:-1] if kind == "areas" else spots})
-    return out
+            if kind == "areas":
+                out.setdefault(what, []).extend(_with_holes(
+                    [spots, *(h for h in holes if shapely.Polygon(
+                        spots).contains(shapely.Point(h[0])))], row))
+            else:
+                out.setdefault(what, []).append({
+                    "kind": kind, "row": row, "spots": spots})
+    return {what: _whole(found) for what, found in out.items()}
 
 
 def ask(owner, box, done, failed) -> None:
@@ -279,17 +328,23 @@ def in_terrain(scene, terrain, features) -> list:
     back = terrain.xform.inverted()[0] if terrain.xform is not None else None
     site, out = Ground(terrain).outline, []
     shapely.prepare(site)
-    for f in features:
+    def place(spots) -> list:
         pts = []
-        for lat, lon in f["spots"]:
+        for lat, lon in spots:
             p = datum.geodetic_to_local(lat, lon, datum.alt)
             p = back.map(p) if back is not None else p
             pts.append([round(p.x(), 3), round(p.y(), 3)])
+        return pts
+    for f in features:
+        pts = place(f["spots"])
+        holes = [place(h) for h in f.get("holes") or ()]
         shape = (shapely.Point(pts[0]) if f["kind"] == "points" else
                  shapely.LineString(pts) if f["kind"] == "lines"
-                 else shapely.Polygon(pts) if len(pts) > 2 else None)
+                 else shapely.make_valid(shapely.Polygon(pts, holes))
+                 if len(pts) > 2 else None)
         if shape is not None and shapely.intersects(site, shape):
-            out.append({"kind": f["kind"], "pts": pts, "row": f["row"]})
+            out.append({"kind": f["kind"], "pts": pts, "row": f["row"],
+                        **({"holes": holes} if holes else {})})
     return out
 
 

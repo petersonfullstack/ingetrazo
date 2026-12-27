@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from core.history import Command
 from formats.geopackage import system
 from georef import geotiff
 
@@ -106,7 +107,13 @@ def _usgs(text: str) -> Grid:
 
 
 def _tiff(path) -> Grid:
-    info = geotiff.read_info(path)
+    try:
+        return _raster(path, geotiff.read_info(path))
+    except (zlib.error, struct.error, IndexError) as exc:
+        raise GridError(str(exc)) from None
+
+
+def _raster(path, info) -> Grid:
     kind = (info.sample_format or (1,))[0]
     code = {1: "u", 2: "i", 3: "f"}.get(kind)
     size = info.bits[0] // 8
@@ -136,15 +143,17 @@ def _tiff(path) -> Grid:
             if info.predictor == 3:       # the bytes of a row apart, summed
                 raw = np.frombuffer(data[:tall * wide * size], "u1").reshape(
                     tall, size, wide)
-                raw = np.cumsum(raw.reshape(tall, -1), 1, dtype="u1").reshape(
-                    tall, size, wide)
+                raw = np.cumsum(raw.reshape(tall, -1, many), 1,
+                                dtype="u1").reshape(tall, size, wide)
                 block = np.moveaxis(raw, 1, 2).copy().reshape(tall, -1).view(
                     f">{code}{size}")
             else:
                 block = np.frombuffer(data[:tall * wide * size],
                                       type_).reshape(tall, wide)
                 if info.predictor == 2:
-                    block = np.cumsum(block, 1, dtype=type_.newbyteorder("="))
+                    block = np.cumsum(block.reshape(
+                        tall, info.tile_w, many), 1,
+                        dtype=type_.newbyteorder("="))
             block = block.reshape(tall, info.tile_w, many)[:, :, 0]
             y = row * info.tile_h
             x = column * info.tile_w
@@ -162,9 +171,28 @@ def _tiff(path) -> Grid:
         raise GridError("rotated")
     where = ("degrees" if info.geographic else ("utm", info.zone, bool(
         info.northern)) if info.zone else system(info.epsg))
+    if where is None and info.epsg:
+        raise GridError(f"EPSG:{info.epsg}")
     if e > 0:
         z, f, e = z[::-1], f + e * info.height, -e
     return Grid(z, c + a / 2, f + e / 2, a, -e, where)
+
+
+class PlaceCommand(Command):
+    """The place of the scene on the Earth, where it had none."""
+
+    keeps_paint = keeps_groups = True
+
+    def __init__(self, datum) -> None:
+        self.datum = datum
+
+    def do(self, scene) -> None:
+        scene.georef = self.datum
+        scene.version += 1
+
+    def undo(self, scene) -> None:
+        scene.georef = None
+        scene.version += 1
 
 
 #: As many points as a terrain takes and stays light.
@@ -176,7 +204,7 @@ def terrain_command(scene, grid: Grid, name: str):
     Earth where the file says it."""
     from PySide6.QtGui import QVector3D
 
-    from core.history import InsertGroupCommand
+    from core.history import CompoundCommand, InsertGroupCommand
     from core.terrain_mesh import terrain_group
     from georef.datum import SceneDatum, utm_inverse
     z = grid.z
@@ -198,8 +226,10 @@ def terrain_command(scene, grid: Grid, name: str):
     x = grid.x0 + (np.arange(nx) * step + (step - 1) / 2) * grid.dx
     y = grid.y0 - (np.arange(ny) * step + (step - 1) / 2) * grid.dy
     low = float(z[good].min())
-    datum = getattr(scene, "georef", None)
+    datum, first = getattr(scene, "georef", None), []
     if grid.where is None:
+        if max(abs(x).max(), abs(y).max()) <= 360 and grid.dx < 0.05:
+            raise GridError("degrees")
         ox, oy = math.floor(x[0]), math.floor(y[-1])
 
         def place(px, py, pz):
@@ -212,7 +242,8 @@ def terrain_command(scene, grid: Grid, name: str):
             if grid.where != "degrees":
                 spot = utm_inverse(spot[1], spot[0], grid.where[1],
                                    grid.where[2])
-            datum = scene.georef = SceneDatum(*spot, math.floor(low))
+            datum = SceneDatum(*spot, math.floor(low))
+            first = [PlaceCommand(datum)]
         same = grid.where[1:] == (datum.zone, datum.northern)
 
         def place(px, py, pz):
@@ -234,8 +265,9 @@ def terrain_command(scene, grid: Grid, name: str):
         np.column_stack([a[s], c[s], b[s]]) for s in [ga & gb & gc]] + [
         np.column_stack([a[s], d[s], b[s]]) for s in [ga & gb & gd & ~gc]] + [
         np.column_stack([b[s], d[s], c[s]]) for s in [gb & gc & gd & ~ga]])
-    return InsertGroupCommand(terrain_group(
+    lay = InsertGroupCommand(terrain_group(
         points, [tuple(t) for t in tris.tolist()], name))
+    return CompoundCommand([*first, lay]) if first else lay
 
 
 def of_terrain(scene, terrain, cell: float) -> Grid:

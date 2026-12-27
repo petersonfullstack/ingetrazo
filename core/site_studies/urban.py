@@ -16,7 +16,7 @@ from core import civil
 from core.bim_sheet import cubic, square
 from core.i18n import tr
 from core.site_studies import (KINDS, Field, Ground, Made, Plot, Study, Table,
-                               shapes, study)
+                               north_of, shapes, study)
 from core.site_studies.road import DESIGN, FILL, GROUND, no_road, number
 from core.units import localized
 
@@ -1322,7 +1322,7 @@ class SiteBuilding(Study):
 
 @study
 class SunHours(Study):
-    sees = True
+    sees = north = True
     key, name, icon = "sunhours", "Hours of Sun", "sun"
     about = ("How long the sun shines on the ground and on the walls of the "
              "buildings on the site, on the days asked.")
@@ -1370,9 +1370,11 @@ class SunHours(Study):
             return Made(notes=[tr("Type the days as 06-21 12-21")])
         # (all told from one level: the ground's own shade is left out)
         low = min(m["zBottom"] for m in there)
+        north = north_of(on.terrain)      # (told with the north up, and back)
         got = civil.call("sun", key=on.key, masses=[{
-            **m, "z0": m["z0"] - low, "zBottom": m["zBottom"] - low}
-            for m in there], lat=d["lat"], lon=d["lon"], days=days,
+            **m, "z0": m["z0"] - low, "zBottom": m["zBottom"] - low,
+            "pts": [list(p) for p in affinity.rotate(shapely.LineString(
+                m["pts"]), north, (0, 0)).coords]} for m in there], lat=d["lat"], lon=d["lon"], days=days,
             zone=d["zone"], cell=d["fine"])
         hours = np.array(got["hours"]).reshape(got["ny"], got["nx"])
         most = max(got["daylight"], 0.1)
@@ -1389,8 +1391,8 @@ class SunHours(Study):
             name = localized(f"{low_h:.1f} – {min(high_h, most):.1f} h")
             rows.append([name, number(len(cells) * got["cell"] ** 2, 0)])
             if cells:
-                out.flat.append((shapes.draped(on, shapely.union_all(cells),
-                                               0.04), shapes.paint(
+                out.flat.append((shapes.draped(on, affinity.rotate(
+                    shapely.union_all(cells), -north, (0, 0)), 0.04), shapes.paint(
                     name, tone, opacity=0.6)))
         ways = (tr("East"), tr("Northeast"), tr("North"), tr("Northwest"),
                 tr("West"), tr("Southwest"), tr("South"), tr("Southeast"))

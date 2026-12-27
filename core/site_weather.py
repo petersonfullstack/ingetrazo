@@ -50,7 +50,14 @@ def read(text: str) -> dict:
         c = line.split(",")
         if len(c) < 22:
             continue
-        rows.append([float(c[1]), float(c[2]), float(c[3]),
+        try:
+            when = [int(float(c[k])) for k in (1, 2, 3)]
+        except ValueError:
+            raise WeatherError("hours") from None
+        if not (1 <= when[0] <= 12 and 1 <= when[1] <= 31
+                and 1 <= when[2] <= 24):
+            raise WeatherError("hours")
+        rows.append([*when,
                      value(c, 6, 90), value(c, 7, 90), value(c, 8, 999),
                      *(np.nan_to_num(value(c, k, 9999))
                        for k in (13, 14, 15)), value(c, 12, 9999),
@@ -76,7 +83,9 @@ def of(terrain):
         terrain, "ext", None) else None
     if not kept:
         return None
-    name = kept["year"], kept.get("north", 0.0)
+    from core.site_studies import north_of
+    north = round(north_of(terrain), 6)
+    name = kept["year"], kept["lat"], kept["lon"], kept["zone"], north
     if name not in _YEARS:
         _YEARS.clear()
         table = np.frombuffer(zlib.decompress(base64.b64decode(
@@ -87,7 +96,7 @@ def of(terrain):
             year["month"], year["day"], year["hour"] - 0.5 - kept["zone"],
             kept["lat"], kept["lon"])
         # (as the model is laid: its green axis may not point to the north)
-        year["azimuth"] = (year["azimuth"] + kept.get("north", 0.0)) % 360
+        year["azimuth"] = (year["azimuth"] + north) % 360
         _YEARS[name] = year
     return _YEARS[name]
 
@@ -108,7 +117,12 @@ class WeatherCommand(Command):
             self._before = self.terrain.ext
             self._others = _Others(self.terrain, None)
         self.terrain.ext = {**(self._before or {}), KEY: self.weather}
-        self._others.now()
+        try:
+            self._others.now()
+        except Exception:
+            self.terrain.ext = self._before
+            self._others.back()
+            raise
         tp._dirty(scene)
 
     def undo(self, scene) -> None:

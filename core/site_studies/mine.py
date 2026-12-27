@@ -103,8 +103,8 @@ class Ore(Study):
     def worked(self, on, d):
         """The blocks and the best pit, or why there are none."""
         name = json.dumps({k: v for k, v in d.items() if k != "show"},
-                          sort_keys=True), json.dumps(roads._KNOWN.get(
-                              on.bare), default=str)
+                          sort_keys=True), hash(roads.bare(
+                              on.terrain).tobytes())
         if name not in self._known:
             if len(self._known) > 20:
                 self._known.clear()
@@ -130,15 +130,17 @@ class Ore(Study):
         x0, y0, x1, y1 = lot.bounds
         x0, y0 = x0 - ring, y0 - ring
         x1, y1 = x1 + ring, y1 + ring
-        top = max(on.heights(shapes.dense(d["pts"], b / 2, True)
-                             + [lot.centroid.coords[0]], bare=True))
         n = [max(1, math.ceil((x1 - x0) / b)), max(1, math.ceil(
-            (y1 - y0) / b)), max(1, math.ceil((top - d["floor"]) / h))]
+            (y1 - y0) / b))]
+        cx, cy = np.meshgrid(x0 + (np.arange(n[0]) + 0.5) * b,
+                             y0 + (np.arange(n[1]) + 0.5) * b)
+        if len(cx.ravel()) <= MOST:       # as high as the highest column
+            top = max(on.heights(np.column_stack([cx.ravel(), cy.ravel()]),
+                                 bare=True))
+            n.append(max(1, math.ceil((top - d["floor"]) / h)))
         if math.prod(n) > MOST:
             return tr("{n} blocks are too many: make them larger or the "
                       "bottom higher", n=math.prod(n))
-        cx, cy = np.meshgrid(x0 + (np.arange(n[0]) + 0.5) * b,
-                             y0 + (np.arange(n[1]) + 0.5) * b)
         inside = shapely.contains_xy(lot, cx.ravel(), cy.ravel())
         got = civil.call(
             "ore", key=on.bare, samples=samples, origin=[x0, y0, d["floor"]],

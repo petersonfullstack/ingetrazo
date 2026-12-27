@@ -13,6 +13,7 @@ to rebuild its dynamic VBOs.
 """
 from __future__ import annotations
 
+import weakref
 from dataclasses import dataclass, field
 from typing import Iterable
 from uuid import uuid4
@@ -95,6 +96,17 @@ def _vertex_array(mesh, arrays: dict, kept: dict):
                     for v in mesh.vertices])
     kept[key] = (mesh, sig, arr)
     return arr
+
+
+#: The scenes there are, for what is in one to find it (:func:`scene_of`).
+_LIVE: list = []
+
+
+def scene_of(group):
+    """The scene a top-level ``group`` is in, or None."""
+    _LIVE[:] = [r for r in _LIVE if r() is not None]
+    return next((s for s in (r() for r in reversed(_LIVE)) if s is not None
+                 and any(g is group for g in s.groups)), None)
 
 
 @dataclass
@@ -1002,6 +1014,9 @@ class Scene:
         if self.last_selected is None and self.selection:
             self.last_selected = next(iter(self.selection))
         self.bump_view()
+
+    def __post_init__(self) -> None:
+        _LIVE.append(weakref.ref(self))
 
     def clear_selection(self) -> None:
         if self.selection:

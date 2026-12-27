@@ -318,3 +318,174 @@ def test_the_last_work_is_the_one_on_top():
     assert level() == pytest.approx(2.0, abs=0.1)
     history.undo()
     assert level() < -2
+
+
+# ---- What the review found ----------------------------------------------------------
+
+RING = [[10, 10], [50, 10], [50, 50], [10, 50]]
+HOLE = [[20, 20], [20, 40], [40, 40], [40, 20]]
+
+
+@pytest.mark.parametrize("ext", ["shp", "gpkg", "geojson", "kml"])
+def test_the_hole_of_an_area_is_kept(tmp_path, ext):
+    from formats import shapefile
+    from tools.road import world
+    scene, history, terrain = _site()
+    datum, path = scene.georef, tmp_path / f"zone.{ext}"
+
+    def geo(ring):
+        return [datum.local_to_geodetic(world(terrain, *p, 0))[1::-1]
+                for p in ring]
+    if ext in ("shp", "gpkg"):
+        rings = [[datum.local_to_utm(world(terrain, *p, 0))[:2] for p in r]
+                 for r in (RING[::-1], HOLE[::-1])]
+        if ext == "shp":
+            shapefile.write(path, [shapefile.Shape(shapefile.AREA, rings, {
+                "NAME": "Z"})], shapefile.utm_prj(23, False))
+        else:
+            geopackage.write(path, [("z", "POLYGON", [(shapely.Polygon(
+                rings[0], [rings[1]]), {"NAME": "Z"})])], (32723, "u", "x"))
+    elif ext == "geojson":
+        path.write_text(json.dumps({"type": "Feature", "properties": {
+            "NAME": "Z"}, "geometry": {"type": "Polygon", "coordinates": [
+                [*geo(r), geo(r)[0]] for r in (RING, HOLE)]}}))
+    else:
+        def ring(tag, r):
+            return (f"<{tag}><LinearRing><coordinates>" + " ".join(
+                f"{x},{y},0" for x, y in [*geo(r), geo(r)[0]])
+                + f"</coordinates></LinearRing></{tag}>")
+        path.write_text("<kml><Placemark><name>Z</name><Polygon>" + ring(
+            "outerBoundaryIs", RING) + ring("innerBoundaryIs", HOLE)
+            + "</Polygon></Placemark></kml>")
+    ((_name, found),) = maplayer.load(path)
+    assert len(found) == 1
+    mine = maplayer.in_terrain(scene, terrain, found)
+    _g, out = _more(history, terrain, "maplayer", features=mine, tone="name")
+    assert _n(out.tables[0].rows[0][2]) == pytest.approx(1200, abs=2)
+
+
+def test_one_column_gives_the_colour_and_the_height():
+    _s, history, terrain = _site()
+    group, out = _more(history, terrain, "maplayer", tone="high",
+                       tall="high", features=_squares(*(
+                           (4 + 9 * k, 10, 8, {"high": 3 + k})
+                           for k in range(12))))
+    assert max(v.position.z() for v in group.mesh.vertices) \
+        == pytest.approx(14, abs=0.01)
+    assert out.tables[1].rows[0] == ["3"]
+
+
+def test_a_number_is_a_number_in_the_filter_and_every_row_is_written():
+    _s, history, terrain = _site()
+    many = [{"kind": "points", "pts": [[5 + k % 100, 5 + k // 100]],
+             "row": {"ZONE": float(k % 2), "ID": k}} for k in range(5200)]
+    group, out = _more(history, terrain, "maplayer", features=many,
+                       only="zone=1")
+    assert out.facts[0][1] == "2600"
+    from core.site_studies.commands import EditStudyCommand
+    assert history.execute(EditStudyCommand(terrain, group, only=""))
+    kind = studies.kind_of(group)
+    assert len(kind.write_table(terrain, group).splitlines()) == 5201
+    assert history.execute(EditStudyCommand(terrain, group, only="zone=9"))
+    assert kind.write_table(terrain, group).strip() == ""
+
+
+def test_the_lots_are_seen_as_they_are_now():
+    from core import lots
+    _s, history, terrain = _site()
+    command = lots.AddBlockCommand(terrain, [[10, 10], [90, 10], [90, 40],
+                                             [10, 40]])
+    assert history.execute(command)
+    group, out = _more(history, terrain, "strip", pts=[[5, 25], [100, 25]])
+    before = len(out.tables[0].rows)
+    (block,) = lots.blocks_of(terrain)
+    key = lots.KEY
+    block.ext = {**block.ext, key: {**block.ext[key], "lots": block.ext[key][
+        "lots"][:1]}}
+    now = studies.made(terrain, group).tables[0].rows
+    assert before > 1 and len(now) == 1
+
+
+def test_a_grid_with_no_system_is_not_taken_for_metres(tmp_path):
+    scene, _h, _t = _site()
+    path = tmp_path / "a.asc"
+    rows = "\n".join(" ".join(str(100 + r + c) for c in range(4))
+                     for r in range(4))
+    path.write_text("ncols 4\nnrows 4\nxllcorner -46.6\nyllcorner -23.6\n"
+                    "cellsize 0.0005\n" + rows)
+    with pytest.raises(elevation.GridError, match="degrees"):
+        elevation.terrain_command(scene, elevation.read(path), "a")
+
+
+def test_importing_a_grid_is_undone_with_its_place(tmp_path):
+    scene, history, terrain = _site()
+    path = tmp_path / "g.tif"
+    elevation.write(path, elevation.of_terrain(scene, terrain, 5.0))
+    whole = path.read_bytes()
+    scene.georef, before = None, len(scene.groups)
+    assert history.execute(elevation.terrain_command(
+        scene, elevation.read(path), "g"))
+    assert scene.georef is not None and len(scene.groups) == before + 1
+    history.undo()
+    assert scene.georef is None and len(scene.groups) == before
+    path.write_bytes(whole[:200])
+    with pytest.raises((elevation.GridError, ValueError)):
+        elevation.read(path)
+
+
+def test_the_bands_of_a_grid_are_told_apart(tmp_path):
+    import struct
+    import zlib
+    first, second = [100, 101, 102, 103], [7, 7, 9, 9]
+    pixels = np.array([first, second], "<i2").T
+    steps = np.diff(pixels, axis=0, prepend=np.zeros((1, 2), "<i2"))
+    data = zlib.compress(steps.astype("<i2").tobytes() * 2)
+    tags = [(256, 4, 4), (257, 4, 2), (258, 3, 16 | 16 << 16), (259, 3, 8),
+            (262, 3, 1), (273, 4, 8), (277, 3, 2), (278, 4, 2),
+            (279, 4, len(data)), (317, 3, 2), (339, 3, 2 | 2 << 16)]
+    path = tmp_path / "two.tif"
+    at = 8 + len(data) + len(data) % 2
+    path.write_bytes(
+        b"II*\0" + struct.pack("<I", at) + data + b"\0" * (len(data) % 2)
+        + struct.pack("<H", len(tags)) + b"".join(struct.pack(
+            "<HHII", tag, kind, 2 if tag in (258, 339) else 1, v)
+            for tag, kind, v in tags) + b"\0" * 4)
+    assert elevation.read(path).z[0].tolist() == first
+
+
+def test_what_the_service_says_went_wrong_is_told():
+    with pytest.raises(ValueError, match="timed out"):
+        maplayer.answer('{"elements": [], "remark": "runtime error: Query '
+                        'timed out"}')
+
+
+def test_a_line_of_one_point_is_left_out(tmp_path):
+    path = tmp_path / "bad.kml"
+    path.write_text("<kml><Placemark><LineString><coordinates>-46.6,-23.6,0"
+                    "</coordinates></LineString></Placemark></kml>")
+    assert maplayer.load(path) == [("bad", [])]
+
+
+def test_a_large_object_rests_on_its_first_touch():
+    from PySide6.QtGui import QVector3D
+
+    from core.group import Group
+    from core.mesh import Mesh
+    from core.site_settle import settling
+    scene, history, terrain = _model(lambda x, y: x / 2, 120, 90, 6.0)
+    mesh, n = Mesh(), 65
+    for i in range(n - 1):
+        for j in range(n - 1):
+            z = 50 + i * 1e-3
+            mesh.add_face([QVector3D(20 + i, 10 + j, z), QVector3D(
+                21 + i, 10 + j, z), QVector3D(21 + i, 11 + j, z),
+                QVector3D(20 + i, 11 + j, z)])
+    slab = Group(mesh, "slab")
+    scene.groups.append(slab)
+    scene.select([slab])
+    assert history.execute(settling(scene))
+    from core.group import world_mesh
+    on = studies.Ground(terrain)
+    pts = [v.position.toTuple() for v in world_mesh(slab).vertices]
+    gaps = [p[2] - z for p, z in zip(pts, on.heights(pts))]
+    assert min(gaps) == pytest.approx(0, abs=1e-3)

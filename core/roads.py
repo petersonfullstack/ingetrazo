@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import math
 from functools import lru_cache
 
@@ -708,8 +709,10 @@ def _dig(terrain, group, soup, number) -> tuple:
     try:
         cuts = kind.dig(key, studies.data(group), *(
             [terrain] if kind.whole else [])) or ()
-    except civil.CivilError as wrong:
-        return soup, {}, [str(wrong)]
+    except Exception as wrong:  # noqa: BLE001 — the rest is laid all the same
+        if not isinstance(wrong, civil.CivilError):
+            logging.getLogger(__name__).exception("dig %s", kind.key)
+        return soup, {}, [str(wrong) or type(wrong).__name__]
     mine: dict = {}
     for region, points, lines, paint in cuts:
         who = number((group.uid, DUG))

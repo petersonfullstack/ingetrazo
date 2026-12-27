@@ -63,8 +63,10 @@ class AddStudyCommand(AddWorkCommand):
         self._others.back()
 
     def make(self):
-        d = self.kind.start(studies.Ground(self.terrain, self._scene),
-                            self.data)
+        on, d = studies.Ground(self.terrain, self._scene), self.data
+        if self.kind.from_road and not d.get("pts"):
+            d = {**d, "pts": self.taken(on, d)}
+        d = self.kind.start(on, d)
         group = self.nested(_named(self.terrain, tr(self.kind.name)),
                             {studies.KEY: d})
         out = studies.made(self.terrain, group)
@@ -74,6 +76,26 @@ class AddStudyCommand(AddWorkCommand):
                 tr("There is nothing to draw there")])[0])
         group.mesh.restore_state(studies.mesh_of(out).capture_state())
         return group
+
+
+    def taken(self, on, d) -> list:
+        """The line of the road it was given."""
+        import shapely
+
+        from core import roads
+        road = on.road(d.pop("road", None))
+        if road is None:
+            raise CommandRejected(tr("The road it followed is gone"))
+        if self.kind.from_road == "corners":
+            return [list(p[:2]) for p in roads.data(road[0])["pis"]]
+        return [list(p) for p in shapely.simplify(shapely.LineString(
+            civil_line(road)), 0.02).coords]
+
+
+def civil_line(road) -> list:
+    from core import civil
+    return [p[:2] for p in civil.call("alignment", road=road[1],
+                                      seg=2)["line"]]
 
 
 class EditStudyCommand(Command):
@@ -92,10 +114,15 @@ class EditStudyCommand(Command):
             self._others = _Others(self.terrain, g)
         if self._after is None:
             self._before = g.ext, g.mesh.capture_state()
-            g.ext = {**g.ext, studies.KEY: {
-                **studies.data(g), **copy.deepcopy(self.values)}}
-            g.mesh.restore_state(studies.mesh_of(studies.made(
-                self.terrain, g)).capture_state())
+            try:
+                g.ext = {**g.ext, studies.KEY: {
+                    **studies.data(g), **copy.deepcopy(self.values)}}
+                g.mesh.restore_state(studies.mesh_of(studies.made(
+                    self.terrain, g)).capture_state())
+            except Exception:
+                g.ext = self._before[0]
+                g.mesh.restore_state(self._before[1])
+                raise
             self._after = g.ext, g.mesh.capture_state()
         else:
             g.ext = self._after[0]

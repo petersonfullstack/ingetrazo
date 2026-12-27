@@ -331,3 +331,130 @@ def test_the_pit_is_dug_in_the_terrain_and_the_ore_is_lifted_to_be_seen():
     assert group.uid not in roads.volumes(terrain)
     assert min(v.position.z() for v in group.mesh.vertices) >= -0.1
     assert not roads.dug_in(group).mesh.faces
+
+
+# ---- What the review found -----------------------------------------------------------
+
+def _turned(degrees):
+    """A model with its north turned, with the weather in it."""
+    s, history, terrain = _model(lambda x, y: 0.0, 120, 90, 6.0)
+    s.north_deg = degrees
+    history.execute(site_weather.WeatherCommand(
+        terrain, site_weather.read(_epw(wind=(0, 5.0)))))
+    return s, history, terrain
+
+
+def _faces_at(group):
+    return np.mean([v.toTuple() for f in group.mesh.faces
+                    for v in f.vertices], 0)
+
+
+def test_directions_follow_the_north_and_the_turn_of_the_terrain():
+    from PySide6.QtGui import QMatrix4x4
+
+    from core.history import SetNorthCommand
+    s, history, terrain = _turned(90.0)          # the north at +X
+    group, _o = _more(history, terrain, "weather", pts=[[60, 45]])
+    assert _faces_at(group)[0] > 65                   # it blows from there
+    line, out = _more(history, terrain, "bearings", pts=[[10, 10], [10, 50]])
+    assert out.tables[0].rows[0][2].startswith("270°")
+    assert history.execute(SetNorthCommand(0.0))
+    assert _faces_at(group)[1] > 50                   # drawn again
+    assert studies.made(terrain, line).tables[0].rows[0][2].startswith("0°")
+    history.undo()
+    assert _faces_at(group)[0] > 65
+    s.north_deg = 0.0
+    m = QMatrix4x4()
+    m.rotate(90, 0, 0, 1)                      # the terrain turned, its +X
+    terrain.xform = m                          # to the north
+    assert studies.north_of(terrain) == pytest.approx(90)
+
+
+def test_the_panels_look_to_the_true_north():
+    s, history, terrain = _turned(0.0)
+    ring = [[10, 10], [110, 10], [110, 80], [10, 80]]
+
+    def way(group):
+        # the panels fall to where they look
+        for f in group.mesh.faces:
+            n = f.normal()
+            if 0.5 < abs(n.z()) < 0.99:
+                n = n if n.z() > 0 else -n
+                return math.degrees(math.atan2(n.x(), n.y())) % 360
+    a, _o = _more(history, terrain, "solarfield", pts=ring)
+    assert way(a) == pytest.approx(0, abs=1) or way(a) == pytest.approx(
+        360, abs=1)
+    s.north_deg = 40.0
+    b, _o = _more(history, terrain, "solarfield", pts=ring)
+    assert way(b) == pytest.approx(40, abs=1)
+
+
+def test_a_weather_with_no_sun_stops_nothing():
+    _s, history, terrain = _model(lambda x, y: 0.0, 120, 90, 6.0)
+    dark = "\n".join(
+        ",".join([*c[:13], "0", "0", "0", *c[16:]]) if len(c := row.split(
+            ",")) > 22 else row for row in _epw().split("\n"))
+    assert history.execute(site_weather.WeatherCommand(
+        terrain, site_weather.read(dark)))
+    _more(history, terrain, "mass", pts=[[50, 35], [70, 35], [70, 55]])
+    kind = studies.kinds()["sunenergy"]
+    out = kind.make(studies.Ground(terrain), studies.defaults(kind))
+    assert "no sun" in out.notes[0]
+    with pytest.raises(site_weather.WeatherError):
+        site_weather.read(_epw().replace("\n2020,1,2,3,", "\n2020,13,2,3,"))
+    with pytest.raises(site_weather.WeatherError):
+        site_weather.read(_epw().replace("\n2020,1,2,3,", "\n2020,x,2,3,"))
+
+
+def test_a_study_that_breaks_does_not_break_the_terrain(monkeypatch):
+    _s, history, terrain = _model(lambda x, y: 0.0, 120, 90, 6.0)
+    kind = studies.kinds()["issue"]
+    _more(history, terrain, "issue", pts=[[20, 20]])
+    faces = len(terrain.mesh.faces)
+
+    def broken(on, d):
+        raise ZeroDivisionError("float division by zero")
+    monkeypatch.setattr(kind, "make", broken)
+    _add(history, terrain, [[10, 45, 0], [110, 45, 0]])
+    assert len(roads.roads_of(terrain)) == 1
+    history.undo()
+    assert not roads.roads_of(terrain)
+    assert len(terrain.mesh.faces) == faces
+
+
+def test_a_hill_inside_the_lot_is_dug_too():
+    values = dict(samples="60 45 -10 3\n20 20 -10 0\n100 70 -10 0",
+                  block=5.0, high=5.0, floor=-25.0, price=60.0)
+    ring = [[10, 10], [110, 10], [110, 80], [10, 80]]
+    _g, flat, _h, _t = _made("ore", pts=ring, **values)
+    _g, hill, _h, _t = _made("ore", ground=lambda x, y: 12 * math.exp(
+        -((x - 60) ** 2 + (y - 45) ** 2) / 100), pts=ring, **values)
+
+    def dug(out):
+        return sum(float(_fact(out, k).replace(" ", "")) for k in (
+            "Ore (t)", "Waste (t)"))
+    # the hill weighs 12 · π · 100 · 2.7 = 10 179 t, in blocks of 337 t
+    assert 5000 < dug(hill) - dug(flat) < 12000
+
+
+@pytest.mark.parametrize("kind", ["lineslope", "bearings", "powerline",
+                                  "railway", "service"])
+def test_a_line_may_be_taken_from_a_road(kind):
+    _s, history, terrain = _model(lambda x, y: 0.0, 160, 120, 4.0)
+    road = _add(history, terrain, [[10, 60, 0], [80, 60, 30], [120, 100, 0]])
+    group, _out = _more(history, terrain, kind, road=road.uid)
+    pts = studies.data(group)["pts"]
+    assert pts[0][:2] == pytest.approx([10, 60], abs=0.01)
+    assert pts[-1][:2] == pytest.approx([120, 100], abs=0.01)
+
+
+def test_a_renamed_note_has_its_new_name():
+    group, _out, _h, terrain = _made("issue", pts=[[20, 20]], what="Wall")
+    group.name = "Gate"
+    assert studies.made(terrain, group).tables[0].rows[0][0] == "Gate"
+
+
+def test_a_pit_past_the_edge_is_refused():
+    _g, out, _h, _t = _made("pit", pts=[[500, 500], [530, 500], [530, 530],
+                                        [500, 530]])
+    assert out.notes and not out.facts
