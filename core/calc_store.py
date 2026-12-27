@@ -13,11 +13,16 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
+import zipfile
+import zlib
 from dataclasses import dataclass, field
 
 import numpy as np
 
 from core.history import Command, SetPluginDataCommand
+
+log = logging.getLogger(__name__)
 
 KEY = "calc"
 #: Of the sections below; a document from a later version is read, not
@@ -67,11 +72,12 @@ class Results:
     numbers: dict = field(default_factory=dict)
 
 
-def mark(model: dict) -> str:
-    """A name for the structure as it is given to the analysis: the same
-    for the same one, whatever order its dicts were filled in."""
-    text = json.dumps(model, sort_keys=True, separators=(",", ":"),
-                      allow_nan=False)
+def mark(model: dict, version: str) -> str:
+    """A name for the structure as it is given to the analysis, and for the
+    analysis (its ``version``): the same for the same two, whatever order
+    the dicts were filled in. What an earlier one worked out is out of date."""
+    text = json.dumps([version, model], sort_keys=True,
+                      separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -109,13 +115,20 @@ def files(scene) -> dict[str, bytes]:
 
 def adopt(scene, found: dict[str, bytes]) -> None:
     """Take a loaded document's results; none when a file is missing or
-    they are of a later version: they are asked for again."""
+    damaged, or they are of a later version: they are asked for again, and
+    never keep a document from opening."""
     scene.calc_results = None
     if SUMMARY not in found or NUMBERS not in found:
         return
-    text = json.loads(found[SUMMARY])
-    if text["version"] > VERSION:
-        return
-    with np.load(io.BytesIO(found[NUMBERS]), allow_pickle=False) as numbers:
-        scene.calc_results = Results(text["mark"], text["summary"],
-                                     {k: numbers[k] for k in numbers.files})
+    try:
+        text = json.loads(found[SUMMARY])
+        if text["version"] > VERSION:
+            return
+        with np.load(io.BytesIO(found[NUMBERS]),
+                     allow_pickle=False) as numbers:
+            scene.calc_results = Results(
+                text["mark"], text["summary"],
+                {k: numbers[k] for k in numbers.files})
+    except (ValueError, KeyError, TypeError, OSError, EOFError,
+            zlib.error, zipfile.BadZipFile) as exc:
+        log.warning("the results of the analysis could not be read: %s", exc)

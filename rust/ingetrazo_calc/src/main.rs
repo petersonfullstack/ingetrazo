@@ -63,12 +63,18 @@ impl Host {
     fn answer(&mut self, q: &Value, out: &mut Numbers) -> Result<Value, Refusal> {
         match q["do"].as_str().unwrap_or("") {
             "analyse" => {
-                let model: Model = serde_json::from_value(q["model"].clone())
-                    .map_err(|e| Refusal { code: "words", about: e.to_string() })?;
+                let model: Model =
+                    serde_json::from_value(q["model"].clone()).map_err(|e| Refusal {
+                        code: "words",
+                        about: e.to_string(),
+                    })?;
                 self.analyse(model, out)
             }
             "bar" => self.bar(q, out),
-            other => Err(Refusal { code: "words", about: other.to_string() }),
+            other => Err(Refusal {
+                code: "words",
+                about: other.to_string(),
+            }),
         }
     }
 
@@ -81,7 +87,10 @@ impl Host {
         let count = AtomicUsize::new(0);
         let mut answers = Vec::new();
         for how in &frame.model.analyses {
-            send(&json!({"doing": "solve", "analysis": how.id, "done": count.load(Ordering::Relaxed), "all": all}), &[]);
+            send(
+                &json!({"doing": "solve", "analysis": how.id, "done": count.load(Ordering::Relaxed), "all": all}),
+                &[],
+            );
             let solved = frame.run(how, &|set| {
                 let done = count.fetch_add(1, Ordering::Relaxed) + 1;
                 send(&json!({"doing": "solve", "analysis": how.id, "set": set, "done": done, "all": all}), &[]);
@@ -99,7 +108,15 @@ impl Host {
                 })
                 .collect();
             let periods = match &how.periods {
-                Some(set) => json!(frame.periods(how, set, 3)?),
+                Some(set) => {
+                    let modes = frame.periods(how, set, 6)?;
+                    json!(
+                        modes
+                            .iter()
+                            .map(|m| json!({"period": m.period, "mass": m.mass}))
+                            .collect::<Vec<_>>()
+                    )
+                }
                 None => Value::Null,
             };
             answers.push(json!({"id": how.id, "sets": sets, "periods": periods}));
@@ -109,6 +126,8 @@ impl Host {
         let answer = json!({
             "analyses": answers,
             "unknowns": frame.unknowns(),
+            "version": env!("CARGO_PKG_VERSION"),
+            "warnings": frame.warnings().iter().map(|w| json!({"code": w.code, "about": w.about})).collect::<Vec<_>>(),
             "points": out.f64(mesh.at.iter().flatten().copied()),
             "triangles": out.i32(mesh.triangles.iter().flat_map(|t| t.nodes)),
             "slab": out.i32(mesh.triangles.iter().map(|t| t.slab)),
@@ -120,12 +139,22 @@ impl Host {
     /// The forces and the movement along bars: `members` (all when absent),
     /// for each set of an analysis, rows of x, N, Vy, Vz, T, My, Mz, ux, uy, uz.
     fn bar(&self, q: &Value, out: &mut Numbers) -> Result<Value, Refusal> {
-        let words = |about: &str| Refusal { code: "words", about: about.to_string() };
+        let words = |about: &str| Refusal {
+            code: "words",
+            about: about.to_string(),
+        };
         let frame = self.frame.as_ref().ok_or_else(|| words("analyse"))?;
-        let a = frame.model.analyses.iter().position(|a| q["analysis"] == a.id).ok_or_else(|| words("analysis"))?;
+        let a = frame
+            .model
+            .analyses
+            .iter()
+            .position(|a| q["analysis"] == a.id)
+            .ok_or_else(|| words("analysis"))?;
         let how: &Analysis = &frame.model.analyses[a];
         let count = q["count"].as_u64().unwrap_or(20) as usize;
-        let named: Option<Vec<&str>> = q["members"].as_array().map(|m| m.iter().filter_map(Value::as_str).collect());
+        let named: Option<Vec<&str>> = q["members"]
+            .as_array()
+            .map(|m| m.iter().filter_map(Value::as_str).collect());
         let mut answer = serde_json::Map::new();
         for (k, m) in frame.model.members.iter().enumerate() {
             if named.as_ref().is_some_and(|n| !n.contains(&m.id.as_str())) {
@@ -139,7 +168,10 @@ impl Host {
                 let rows = frame.stations(how, s, k, count);
                 sets.insert(
                     s.id.clone(),
-                    out.f64(rows.iter().flat_map(|r| std::iter::once(r.x).chain(r.f).chain(r.u))),
+                    out.f64(
+                        rows.iter()
+                            .flat_map(|r| std::iter::once(r.x).chain(r.f).chain(r.u)),
+                    ),
                 );
             }
             answer.insert(m.id.clone(), Value::Object(sets));
@@ -148,7 +180,7 @@ impl Host {
     }
 }
 
-/// Moments and shears of the slabs: slab, point, and mx my mxy qx qy.
+/// Forces in the slabs: slab, point, and mx my mxy qx qy nx ny nxy.
 fn slabs(frame: &Frame, how: &Analysis, s: &Solved, out: &mut Numbers) -> Value {
     if frame.mesh.triangles.is_empty() {
         return Value::Null;
@@ -169,9 +201,19 @@ fn main() {
         let Ok(line) = line else { break };
         let mut out = Numbers::default();
         let answer = match serde_json::from_str::<Value>(&line) {
-            Ok(q) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| host.answer(&q, &mut out)))
-                .unwrap_or_else(|_| Err(Refusal { code: "inside", about: String::new() })),
-            Err(e) => Err(Refusal { code: "words", about: e.to_string() }),
+            Ok(q) => {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| host.answer(&q, &mut out)))
+                    .unwrap_or_else(|_| {
+                        Err(Refusal {
+                            code: "inside",
+                            about: String::new(),
+                        })
+                    })
+            }
+            Err(e) => Err(Refusal {
+                code: "words",
+                about: e.to_string(),
+            }),
         };
         let reply = match answer {
             Ok(v) => json!({"ok": v}),

@@ -23,7 +23,8 @@ STATION = ("x", "N", "Vy", "Vz", "T", "My", "Mz", "ux", "uy", "uz")
 
 class CalcRefused(RuntimeError):
     """What was given cannot be analysed: ``code`` says why (``loose``,
-    ``unstable``, ``slab-over``…) and ``about`` names the piece."""
+    ``unstable``, ``unbalanced``, ``slab-over``…) and ``about`` names the
+    piece."""
 
     def __init__(self, code: str, about: str) -> None:
         super().__init__(f"{code}: {about}")
@@ -55,11 +56,19 @@ class Calc(Served):
         except (OSError, ValueError, EngineError) as exc:
             self.close()
             raise EngineError(tr("the engine stopped")) from exc
+        except BaseException:
+            # Whoever listened gave up: the answer still to come would be
+            # taken for the next one's.
+            self.close()
+            raise
         if "error" in answer:
             raise CalcRefused(**answer["error"])
         return answer["ok"]
 
     def analyse(self, model: dict, told=None) -> dict:
+        """The answer has, beside each analysis, the ``warnings`` to be shown
+        (a bar that ends just short of a slab) and the ``version`` of what
+        worked it out, for :func:`core.calc_store.mark`."""
         return self.ask("analyse", told, model=model)
 
     def bars(self, analysis: str, set: str | None = None,

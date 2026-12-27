@@ -14,16 +14,21 @@ pub struct Refusal {
 }
 
 pub fn refuse<T>(code: &'static str, about: impl ToString) -> Result<T, Refusal> {
-    Err(Refusal { code, about: about.to_string() })
+    Err(Refusal {
+        code,
+        about: about.to_string(),
+    })
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Node {
     pub id: String,
     pub at: V3,
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Support {
     pub node: String,
     #[serde(default)]
@@ -36,6 +41,7 @@ pub struct Support {
 /// A straight bar. Local x runs from `i` to `j`; local z is `up` made square
 /// to it (the direction of the section's height), y completes the hand.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Member {
     pub id: String,
     /// `beam`, `column`, `rib`…: what the factors of an analysis go by.
@@ -73,6 +79,7 @@ pub struct Member {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Slab {
     pub id: String,
     pub outline: Vec<V3>,
@@ -93,6 +100,7 @@ pub struct Slab {
 
 /// A floor that moves in its plane as one piece.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Floor {
     pub id: String,
     pub z: f64,
@@ -102,9 +110,12 @@ pub struct Floor {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Load {
-    Node { node: String, f: [f64; 6] },
+    Node {
+        node: String,
+        f: [f64; 6],
+    },
     /// From `from` to `to` along the bar (m from node i; whole when absent),
     /// `q` at each of the two, kN/m of bar, in a global direction.
     Line {
@@ -116,13 +127,26 @@ pub enum Load {
         #[serde(default)]
         to: Option<f64>,
     },
-    Point { member: String, at: f64, f: [f64; 6] },
+    Point {
+        member: String,
+        at: f64,
+        f: [f64; 6],
+    },
     /// kN/m² of slab, global.
-    Area { slab: String, q: V3 },
+    Area {
+        slab: String,
+        q: V3,
+    },
     /// The own weight, times `factor`, downwards.
-    Weight { factor: f64 },
+    Weight {
+        factor: f64,
+    },
     /// Fx, Fy and Mz on a floor at a point.
-    Floor { floor: String, f: V3, at: [f64; 2] },
+    Floor {
+        floor: String,
+        f: V3,
+        at: [f64; 2],
+    },
     /// Free strain and curvatures (temperature, shrinkage) of a bar.
     Strain {
         member: String,
@@ -134,10 +158,14 @@ pub enum Load {
         kz: f64,
     },
     /// A support moved.
-    Settle { node: String, u: [f64; 6] },
+    Settle {
+        node: String,
+        u: [f64; 6],
+    },
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Case {
     pub id: String,
     #[serde(default)]
@@ -146,6 +174,7 @@ pub struct Case {
 
 /// Loads added up with their factors, solved as one.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Set {
     pub id: String,
     pub factors: BTreeMap<String, f64>,
@@ -164,6 +193,7 @@ pub enum Second {
 
 /// One stiffness, and what is solved with it.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Analysis {
     pub id: String,
     /// Bending stiffness by kind of bar; `slab` for the slabs. Else 1.
@@ -182,6 +212,7 @@ pub struct Analysis {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Model {
     pub nodes: Vec<Node>,
     #[serde(default)]
@@ -217,7 +248,11 @@ pub fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 pub fn cross(a: V3, b: V3) -> V3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 pub fn norm(a: V3) -> f64 {
     dot(a, a).sqrt()
@@ -227,8 +262,9 @@ pub fn unit(a: V3) -> V3 {
 }
 
 impl Model {
-    /// Every name is known and every number can be used.
+    /// Every name is known, none is given twice and every number can be used.
     pub fn check(&self) -> Result<(), Refusal> {
+        self.numbers()?;
         let mut nodes = BTreeMap::new();
         for n in &self.nodes {
             if !n.at.iter().all(|v| v.is_finite()) {
@@ -239,8 +275,30 @@ impl Model {
             }
         }
         let known = |id: &String| -> Result<(), Refusal> {
-            if nodes.contains_key(id.as_str()) { Ok(()) } else { refuse("node-unknown", id) }
+            if nodes.contains_key(id.as_str()) {
+                Ok(())
+            } else {
+                refuse("node-unknown", id)
+            }
         };
+        let once = |code: &'static str, ids: Vec<&String>| -> Result<(), Refusal> {
+            let mut seen = std::collections::BTreeSet::new();
+            ids.into_iter()
+                .find(|id| !seen.insert(*id))
+                .map_or(Ok(()), |id| refuse(code, id))
+        };
+        once(
+            "support-twice",
+            self.supports.iter().map(|s| &s.node).collect(),
+        )?;
+        once("floor-twice", self.floors.iter().map(|f| &f.id).collect())?;
+        once(
+            "analysis-twice",
+            self.analyses.iter().map(|a| &a.id).collect(),
+        )?;
+        for a in &self.analyses {
+            once("set-twice", a.sets.iter().map(|s| &s.id).collect())?;
+        }
         for s in &self.supports {
             known(&s.node)?;
             if s.spring.iter().any(|k| !k.is_finite() || *k < 0.0) {
@@ -251,14 +309,33 @@ impl Model {
         for m in &self.members {
             known(&m.i)?;
             known(&m.j)?;
-            let l = norm(sub(add(nodes[m.j.as_str()], m.offset[1]), add(nodes[m.i.as_str()], m.offset[0])));
-            if !(l > 1e-3) || m.rigid.iter().any(|r| !(*r >= 0.0)) || l - m.rigid[0] - m.rigid[1] < 1e-3 {
+            let l = norm(sub(
+                add(nodes[m.j.as_str()], m.offset[1]),
+                add(nodes[m.i.as_str()], m.offset[0]),
+            ));
+            if !(l > 1e-3)
+                || m.rigid.iter().any(|r| !(*r >= 0.0))
+                || l - m.rigid[0] - m.rigid[1] < 1e-3
+            {
                 return refuse("member-short", &m.id);
             }
-            if [m.e, m.g, m.a, m.iy, m.iz, m.it].iter().any(|v| !(v.is_finite() && *v > 0.0))
-                || [m.ay, m.az, m.weight].iter().any(|v| !(v.is_finite() && *v >= 0.0))
+            if [m.e, m.g, m.a, m.iy, m.iz, m.it]
+                .iter()
+                .any(|v| !(v.is_finite() && *v > 0.0))
+                || [m.ay, m.az, m.weight]
+                    .iter()
+                    .any(|v| !(v.is_finite() && *v >= 0.0))
             {
                 return refuse("member-section", &m.id);
+            }
+            if m.up.is_some_and(|u| {
+                let x = unit(sub(
+                    add(nodes[m.j.as_str()], m.offset[1]),
+                    add(nodes[m.i.as_str()], m.offset[0]),
+                ));
+                norm(cross(u, x)) <= 1e-3 * norm(u)
+            }) {
+                return refuse("member-up", &m.id);
             }
             if m.release.iter().flatten().flatten().any(|k| !(*k >= 0.0)) {
                 return refuse("member-release", &m.id);
@@ -271,6 +348,9 @@ impl Model {
         for s in &self.slabs {
             if s.outline.len() < 3 || s.holes.iter().any(|h| h.len() < 3) {
                 return refuse("slab-outline", &s.id);
+            }
+            if s.hinged.iter().any(|e| *e >= s.outline.len()) {
+                return refuse("slab-edge", &s.id);
             }
             if !(s.t > 0.0 && s.e > 0.0 && s.nu > -1.0 && s.nu < 0.5 && s.weight >= 0.0) {
                 return refuse("slab-section", &s.id);
@@ -295,10 +375,14 @@ impl Model {
                         if !members.contains_key(member.as_str()) {
                             return refuse("load-member", member);
                         }
-                        if let Load::Line { from, to, .. } = l {
-                            let (a, b) = (from.unwrap_or(0.0), to.unwrap_or(f64::MAX));
-                            if !(a >= 0.0 && b > a) {
+                        if let Load::Line { from, to, dir, .. } = l {
+                            let whole = members[member.as_str()];
+                            let (a, b) = (from.unwrap_or(0.0), to.unwrap_or(whole));
+                            if !(a >= 0.0 && b > a && b <= whole + 1e-6) {
                                 return refuse("load-place", member);
+                            }
+                            if (norm(*dir) - 1.0).abs() > 1e-6 {
+                                return refuse("load-direction", member);
                             }
                         }
                     }
@@ -324,14 +408,86 @@ impl Model {
                 return refuse("case-twice", &c.id);
             }
         }
-        for s in self.analyses.iter().flat_map(|a| a.sets.iter().chain(&a.periods)) {
+        for s in self
+            .analyses
+            .iter()
+            .flat_map(|a| a.sets.iter().chain(&a.periods))
+        {
             if let Some(c) = s.factors.keys().find(|c| !cases.contains_key(c.as_str())) {
                 return refuse("set-case", format!("{}: {c}", s.id));
             }
         }
         for a in &self.analyses {
-            if a.bending.values().chain(a.torsion.values()).any(|f| !(f.is_finite() && *f > 0.0)) {
+            if a.bending
+                .values()
+                .chain(a.torsion.values())
+                .any(|f| !(f.is_finite() && *f > 0.0))
+            {
                 return refuse("analysis-factor", &a.id);
+            }
+        }
+        Ok(())
+    }
+
+    /// No number is so large that sums of them lose their meaning.
+    fn numbers(&self) -> Result<(), Refusal> {
+        const MOST: f64 = 1e15;
+        let fine = |v: &[f64]| v.iter().all(|x| x.abs() <= MOST);
+        let say = |ok: bool, about: &String| if ok { Ok(()) } else { refuse("number", about) };
+        for n in &self.nodes {
+            say(n.at.iter().all(|v| v.abs() <= 1e6), &n.id)?;
+        }
+        for s in &self.supports {
+            say(fine(&s.spring), &s.node)?;
+        }
+        for m in &self.members {
+            let more: Vec<f64> = m.release.iter().flatten().flatten().copied().collect();
+            let rest = [
+                m.e, m.g, m.a, m.ay, m.az, m.iy, m.iz, m.it, m.weight, m.rigid[0], m.rigid[1],
+            ];
+            let up = m.up.unwrap_or_default();
+            say(
+                fine(&more) && fine(&rest) && fine(&up) && fine(&m.offset[0]) && fine(&m.offset[1]),
+                &m.id,
+            )?;
+        }
+        for s in &self.slabs {
+            let points = s
+                .outline
+                .iter()
+                .chain(s.holes.iter().flatten())
+                .chain(&s.axis);
+            say(
+                points.flatten().all(|v| v.abs() <= 1e6) && fine(&[s.t, s.e, s.nu, s.weight]),
+                &s.id,
+            )?;
+        }
+        for f in &self.floors {
+            say(f.z.abs() <= 1e6, &f.id)?;
+        }
+        for c in &self.cases {
+            for l in &c.loads {
+                say(
+                    match l {
+                        Load::Node { f, .. } | Load::Settle { u: f, .. } => fine(f),
+                        Load::Line {
+                            dir, q, from, to, ..
+                        } => {
+                            fine(dir) && fine(q) && fine(&[from.unwrap_or(0.0), to.unwrap_or(0.0)])
+                        }
+                        Load::Point { at, f, .. } => fine(&[*at]) && fine(f),
+                        Load::Area { q, .. } => fine(q),
+                        Load::Weight { factor } => fine(&[*factor]),
+                        Load::Floor { f, at, .. } => fine(f) && fine(at),
+                        Load::Strain { axial, ky, kz, .. } => fine(&[*axial, *ky, *kz]),
+                    },
+                    &c.id,
+                )?;
+            }
+        }
+        for a in &self.analyses {
+            for s in a.sets.iter().chain(&a.periods) {
+                say(s.factors.values().all(|f| f.abs() <= 1e6), &s.id)?;
             }
         }
         Ok(())

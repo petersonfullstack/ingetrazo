@@ -88,6 +88,7 @@ impl Host {
             "redo" => Ok(json!(self.session.doc.redo())),
             "changes" => Ok(self.changes(out)),
             "shape" => Ok(self.shape(q["id"].as_u64().ok_or("`id` is missing")?, out)),
+            "bars" => self.bars(q, out),
             "project" => Ok(self.project()),
             "commands" => Ok(json!(
                 self.session
@@ -188,6 +189,41 @@ impl Host {
             (None, Some(solids)) => parts(other.as_ref(), solids, out),
             (None, None) => json!([]),
         }
+    }
+
+    /// Where every bar of the sets of `hosts` lies (of all when absent): for
+    /// each set its host, type, diameter, layout and, bar by bar, the points
+    /// of its center line, whether it closes on itself, and its length.
+    fn bars(&mut self, q: &Value, out: &mut Buffers) -> Answer {
+        let hosts: Option<Vec<u64>> = q["hosts"].as_array().map(|h| h.iter().filter_map(Value::as_u64).collect());
+        let (project, geometry) = self.session.project_and_geometry();
+        let mut sets = serde_json::Map::new();
+        for (id, g) in &geometry.rebar {
+            let Some(e) = project.element(*id) else { continue };
+            let host = g.host.map(|h| h.0);
+            if hosts.as_ref().is_some_and(|only| host.is_none_or(|h| !only.contains(&h))) {
+                continue;
+            }
+            let set = match &e.kind {
+                ElementKind::Rebar(r) => serde_json::to_value(r).map_err(|e| e.to_string())?,
+                _ => Value::Null,
+            };
+            let count: Vec<i32> = g.bars.iter().map(|b| b.points.len() as i32).collect();
+            let points: Vec<f64> = g.bars.iter().flat_map(|b| b.points.iter().flat_map(|p| p.to_array())).collect();
+            let length: Vec<f64> = g.bars.iter().map(cc_geom::rebar::Bar::length).collect();
+            sets.insert(
+                id.0.to_string(),
+                json!({
+                    "host": host, "type": e.type_id.0, "diameter": g.diameter, "grade": g.grade, "set": set,
+                    "mass": g.mass_per_meter(),
+                    "count": out.i32(&count),
+                    "points": out.f64(&points),
+                    "closed": g.bars.iter().map(|b| b.closed).collect::<Vec<_>>(),
+                    "length": out.f64(&length),
+                }),
+            );
+        }
+        Ok(Value::Object(sets))
     }
 
     /// What the program keeps of the project beside the solids.

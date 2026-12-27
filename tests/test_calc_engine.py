@@ -85,3 +85,26 @@ def test_it_is_stopped_from_another_thread():
         calc.analyse(model)
     assert time.monotonic() - began < 5
     assert not calc.alive
+
+
+def test_who_stops_listening_does_not_get_the_answer_later():
+    calc = Calc()
+
+    def give_up(_doing):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        calc.analyse(_beam(), told=give_up)
+    assert not calc.alive
+    with pytest.raises(EngineError):
+        calc.analyse(_beam())
+
+
+def test_what_may_not_be_meant_is_told():
+    calc = Calc()
+    model = _beam()
+    model["analyses"][0]["bending"] = {"bean": .4}
+    got = calc.analyse(model)
+    assert got["warnings"] == [{"code": "kind-unknown", "about": "elu: bean"}]
+    assert got["version"]
+    calc.close()

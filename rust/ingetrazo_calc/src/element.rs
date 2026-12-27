@@ -14,11 +14,13 @@ pub type Axes = [V3; 3];
 pub fn axes(from: V3, to: V3, up: Option<V3>) -> Axes {
     let x = unit(sub(to, from));
     let vertical = x[2].abs() > 0.999;
-    let near = up.filter(|u| norm(cross(*u, x)) > 1e-6 * norm(*u).max(1e-12)).unwrap_or(if vertical {
-        [0.0, 1.0, 0.0]
-    } else {
-        [0.0, 0.0, 1.0]
-    });
+    let near = up
+        .filter(|u| norm(cross(*u, x)) > 1e-6 * norm(*u).max(1e-12))
+        .unwrap_or(if vertical {
+            [0.0, 1.0, 0.0]
+        } else {
+            [0.0, 0.0, 1.0]
+        });
     let z = unit(sub(near, mul(x, dot(near, x))));
     [x, cross(z, x), z]
 }
@@ -58,9 +60,10 @@ impl Bar {
         pair(3, 9, self.git / l);
         // uy with rz, and uz with ry: the turn that goes with a rising
         // displacement is positive about z and negative about y.
-        for (ei, ga, dofs, s) in
-            [(self.eiz, self.gay, [1, 5, 7, 11], 1.0), (self.eiy, self.gaz, [2, 4, 8, 10], -1.0)]
-        {
+        for (ei, ga, dofs, s) in [
+            (self.eiz, self.gay, [1, 5, 7, 11], 1.0),
+            (self.eiy, self.gaz, [2, 4, 8, 10], -1.0),
+        ] {
             let phi = 12.0 * ei / (ga * l * l);
             let c = ei / (l * l * l * (1.0 + phi));
             let b = [
@@ -93,7 +96,12 @@ impl Bar {
                     [3.0 * l, -l * l, -3.0 * l, 4.0 * l * l],
                 ]
             } else {
-                [[30.0, 0.0, -30.0, 0.0], [0.0; 4], [-30.0, 0.0, 30.0, 0.0], [0.0; 4]]
+                [
+                    [30.0, 0.0, -30.0, 0.0],
+                    [0.0; 4],
+                    [-30.0, 0.0, 30.0, 0.0],
+                    [0.0; 4],
+                ]
             };
             let c = n / (30.0 * l);
             let sign = [1.0, s, 1.0, s];
@@ -110,8 +118,18 @@ impl Bar {
     /// value at `a` to that at `b` (m from the start), with a point load as
     /// the limit: Gauss over the shapes the bar really takes.
     pub fn spread(&self, a: f64, b: f64, qa: V3, qb: V3) -> V12 {
-        const X: [f64; 4] = [-0.861_136_311_594_052_6, -0.339_981_043_584_856_3, 0.339_981_043_584_856_3, 0.861_136_311_594_052_6];
-        const W: [f64; 4] = [0.347_854_845_137_453_85, 0.652_145_154_862_546_2, 0.652_145_154_862_546_2, 0.347_854_845_137_453_85];
+        const X: [f64; 4] = [
+            -0.861_136_311_594_052_6,
+            -0.339_981_043_584_856_3,
+            0.339_981_043_584_856_3,
+            0.861_136_311_594_052_6,
+        ];
+        const W: [f64; 4] = [
+            0.347_854_845_137_453_85,
+            0.652_145_154_862_546_2,
+            0.652_145_154_862_546_2,
+            0.347_854_845_137_453_85,
+        ];
         let mut f = [0.0; 12];
         for k in 0..4 {
             let t = 0.5 * (1.0 + X[k]);
@@ -177,6 +195,7 @@ impl Bar {
 /// spring), and moves the load with it. False when nothing is left to hold.
 pub fn release(k: &mut M12, loads: &mut [V12], release: &[Option<f64>; 12]) -> bool {
     let scale = (0..12).map(|i| k[i][i].abs()).fold(0.0, f64::max);
+    let was: V12 = std::array::from_fn(|i| k[i][i].abs().sqrt());
     for r in 0..12 {
         let Some(spring) = release[r] else { continue };
         let pivot = k[r][r] + spring;
@@ -208,6 +227,14 @@ pub fn release(k: &mut M12, loads: &mut [V12], release: &[Option<f64>; 12]) -> b
             f[r] = spring * own / pivot;
         }
     }
+    // What is left of a stiffness that went away is a rounding, not one.
+    for a in 0..12 {
+        for b in 0..12 {
+            if k[a][b].abs() < 1e-12 * was[a] * was[b] {
+                k[a][b] = 0.0;
+            }
+        }
+    }
     true
 }
 
@@ -224,7 +251,7 @@ impl Tri {
     }
 
     /// Derivatives along x and y of the three area coordinates.
-    fn slopes(&self) -> [[f64; 2]; 3] {
+    pub fn slopes(&self) -> [[f64; 2]; 3] {
         let d = 2.0 * self.area();
         let p = self.p;
         [0, 1, 2].map(|i| {

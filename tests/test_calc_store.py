@@ -16,7 +16,7 @@ MODEL = {"nodes": [{"id": "1", "at": [0, 0, 0]}], "analyses": []}
 
 
 def _results(model=MODEL):
-    return Results(calc_store.mark(model), {"V1": {"used": .82}},
+    return Results(calc_store.mark(model, "1"), {"V1": {"used": .82}},
                    {"V1/u": np.arange(6.).reshape(2, 3)})
 
 
@@ -48,12 +48,12 @@ def test_a_document_keeps_both(tmp_path):
     assert again.calc_results.summary == {"V1": {"used": .82}}
     assert (again.calc_results.numbers["V1/u"]
             == scene.calc_results.numbers["V1/u"]).all()
-    assert calc_store.state(again, calc_store.mark(MODEL)) == "current"
+    assert calc_store.state(again, calc_store.mark(MODEL, "1")) == "current"
     # Opened over it, a document without results leaves none behind.
     igz.save_scene(Scene(), tmp_path / "b.igz")
     igz.load_into(again, tmp_path / "b.igz")
     assert again.calc_results is None
-    assert calc_store.state(again, calc_store.mark(MODEL)) == "none"
+    assert calc_store.state(again, calc_store.mark(MODEL, "1")) == "none"
 
 
 def test_another_structure_makes_them_stale():
@@ -61,8 +61,21 @@ def test_another_structure_makes_them_stale():
     scene.calc_results = _results()
     same = {"analyses": [], "nodes": [{"at": [0, 0, 0], "id": "1"}]}
     moved = {"nodes": [{"id": "1", "at": [0, 0, .1]}], "analyses": []}
-    assert calc_store.state(scene, calc_store.mark(same)) == "current"
-    assert calc_store.state(scene, calc_store.mark(moved)) == "stale"
+    assert calc_store.state(scene, calc_store.mark(same, "1")) == "current"
+    assert calc_store.state(scene, calc_store.mark(moved, "1")) == "stale"
+    # Worked out by an analysis put right since.
+    assert calc_store.state(scene, calc_store.mark(same, "2")) == "stale"
+
+
+@pytest.mark.parametrize("name", [calc_store.SUMMARY, calc_store.NUMBERS])
+@pytest.mark.parametrize("damage", [lambda b: b[:len(b) // 2],
+                                    lambda b: b"", lambda b: b"[]"])
+def test_damaged_results_do_not_keep_a_document_shut(name, damage):
+    files = calc_store.files(_with(_results()))
+    files[name] = damage(files[name])
+    scene = _with(_results())
+    calc_store.adopt(scene, files)
+    assert scene.calc_results is None
 
 
 def test_an_adjustment_is_one_step():

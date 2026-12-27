@@ -4,13 +4,13 @@
 
 use crate::element::Axes;
 use crate::model::{Model, Refusal, V3, add, cross, dot, mul, norm, refuse, sub, unit};
-use spade::{
-    AngleLimit, ConstrainedDelaunayTriangulation, Point2, RefinementParameters, Triangulation,
-};
+use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 use std::collections::HashMap;
 
 /// Points nearer than this are one, m.
 pub const NEAR: f64 = 1e-3;
+/// A bar this near a slab it is not joined to is told of, m.
+const TOLD: f64 = 0.05;
 
 #[derive(Debug, Clone)]
 pub struct Piece {
@@ -30,6 +30,8 @@ pub struct Mesh {
     pub along: Vec<Vec<(f64, usize)>>,
     /// The axes the moments of each slab are given in.
     pub axes: Vec<Axes>,
+    /// What can be solved and may not be what was meant.
+    pub warnings: Vec<Refusal>,
 }
 
 struct Points {
@@ -48,7 +50,12 @@ impl Points {
         for x in -1..=1 {
             for y in -1..=1 {
                 for z in -1..=1 {
-                    for &i in self.cells.get(&[c[0] + x, c[1] + y, c[2] + z]).into_iter().flatten() {
+                    for &i in self
+                        .cells
+                        .get(&[c[0] + x, c[1] + y, c[2] + z])
+                        .into_iter()
+                        .flatten()
+                    {
                         let d = norm(sub(self.at[i], p));
                         if d < NEAR && best.is_none_or(|(b, _)| d < b) {
                             best = Some((d, i));
@@ -62,7 +69,10 @@ impl Points {
 
     fn put(&mut self, p: V3) -> usize {
         self.at.push(p);
-        self.cells.entry(Self::cell(p)).or_default().push(self.at.len() - 1);
+        self.cells
+            .entry(Self::cell(p))
+            .or_default()
+            .push(self.at.len() - 1);
         self.at.len() - 1
     }
 
@@ -85,21 +95,82 @@ fn inside(p: [f64; 2], ring: &[[f64; 2]]) -> bool {
     let mut odd = false;
     for (k, a) in ring.iter().enumerate() {
         let b = ring[(k + 1) % ring.len()];
-        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+        {
             odd = !odd;
         }
     }
     odd
 }
 
+/// Whether two segments cross at a point inside both.
+fn cross_at(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> bool {
+    let side = |p: [f64; 2], s: [[f64; 2]; 2]| {
+        let d = [s[1][0] - s[0][0], s[1][1] - s[0][1]];
+        ((p[1] - s[0][1]) * d[0] - (p[0] - s[0][0]) * d[1]) / d[0].hypot(d[1]).max(1e-300)
+    };
+    let apart = |p: f64, q: f64| (p > NEAR && q < -NEAR) || (p < -NEAR && q > NEAR);
+    apart(side(a[0], b), side(a[1], b)) && apart(side(b[0], a), side(b[1], a))
+}
+
+/// The outline does not cross itself, and its holes lie inside it, apart.
+fn sound(rings: &[Vec<[f64; 2]>], id: &str) -> Result<(), Refusal> {
+    let sides = |r: &[[f64; 2]]| {
+        (0..r.len())
+            .map(|k| [r[k], r[(k + 1) % r.len()]])
+            .collect::<Vec<_>>()
+    };
+    for r in rings {
+        let s = sides(r);
+        if (0..s.len()).any(|i| s[i + 1..].iter().any(|b| cross_at(s[i], *b))) {
+            return refuse("slab-crossed", id);
+        }
+    }
+    let lies =
+        |p: [f64; 2], r: &[[f64; 2]]| sides(r).iter().any(|s| on(p, s[0], s[1], NEAR).is_some());
+    for (k, h) in rings.iter().enumerate().skip(1) {
+        let out = h
+            .iter()
+            .any(|p| !inside(*p, &rings[0]) && !lies(*p, &rings[0]));
+        let over = rings.iter().enumerate().any(|(j, r)| {
+            j != k
+                && sides(h)
+                    .iter()
+                    .any(|a| sides(r).iter().any(|b| cross_at(*a, *b)))
+                || (j > k && r.iter().any(|p| inside(*p, h) && !lies(*p, h)))
+        });
+        if out || over {
+            return refuse("slab-hole", id);
+        }
+    }
+    Ok(())
+}
+
 /// The normal of a closed outline (Newell), upwards.
 fn normal(ring: &[V3]) -> Option<V3> {
     let mut n = [0.0; 3];
     for (k, a) in ring.iter().enumerate() {
-        n = add(n, cross(sub(*a, ring[0]), sub(ring[(k + 1) % ring.len()], ring[0])));
+        n = add(
+            n,
+            cross(sub(*a, ring[0]), sub(ring[(k + 1) % ring.len()], ring[0])),
+        );
     }
     let up = if n[2].abs() > 1e-9 { n[2] } else { n[0] + n[1] };
     (norm(n) > 1e-6).then(|| mul(unit(n), if up < 0.0 { -1.0 } else { 1.0 }))
+}
+
+/// Where two bars that are not in line touch.
+fn meet(a: [V3; 2], b: [V3; 2]) -> Option<V3> {
+    let (u, v, w) = (sub(a[1], a[0]), sub(b[1], b[0]), sub(b[0], a[0]));
+    let n = cross(u, v);
+    let d = dot(n, n);
+    if d < 1e-6 * dot(u, u) * dot(v, v) || dot(w, n).abs() > NEAR * d.sqrt() {
+        return None;
+    }
+    let (s, t) = (dot(cross(w, v), n) / d, dot(cross(w, u), n) / d);
+    let (es, et) = (NEAR / norm(u), NEAR / norm(v));
+    ((-es..=1.0 + es).contains(&s) && (-et..=1.0 + et).contains(&t)).then(|| add(a[0], mul(u, s)))
 }
 
 struct Plane {
@@ -114,7 +185,10 @@ impl Plane {
         [dot(d, self.axes[0]), dot(d, self.axes[1])]
     }
     fn lift(&self, p: [f64; 2]) -> V3 {
-        add(self.origin, add(mul(self.axes[0], p[0]), mul(self.axes[1], p[1])))
+        add(
+            self.origin,
+            add(mul(self.axes[0], p[0]), mul(self.axes[1], p[1])),
+        )
     }
     fn off(&self, p: V3) -> f64 {
         dot(sub(p, self.origin), self.axes[2]).abs()
@@ -122,35 +196,67 @@ impl Plane {
 }
 
 pub fn build(model: &Model) -> Result<Mesh, Refusal> {
-    let mut points = Points { at: Vec::new(), cells: HashMap::new() };
+    let mut points = Points {
+        at: Vec::new(),
+        cells: HashMap::new(),
+    };
     for n in &model.nodes {
         if let Some(twin) = points.find(n.at) {
             return refuse("node-twin", format!("{} {}", model.nodes[twin].id, n.id));
         }
         points.put(n.at);
     }
-    let index: HashMap<&str, usize> = model.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
-    let ends: Vec<[usize; 2]> = model.members.iter().map(|m| [index[m.i.as_str()], index[m.j.as_str()]]).collect();
+    let index: HashMap<&str, usize> = model
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.id.as_str(), i))
+        .collect();
+    let ends: Vec<[usize; 2]> = model
+        .members
+        .iter()
+        .map(|m| [index[m.i.as_str()], index[m.j.as_str()]])
+        .collect();
 
     let mut planes: Vec<Plane> = Vec::new();
     let mut axes = Vec::new();
     for (k, s) in model.slabs.iter().enumerate() {
-        let Some(n) = normal(&s.outline) else { return refuse("slab-outline", &s.id) };
+        let Some(n) = normal(&s.outline) else {
+            return refuse("slab-outline", &s.id);
+        };
         let near = s.axis.unwrap_or([1.0, 0.0, 0.0]);
         let flat = sub(near, mul(n, dot(near, n)));
-        let x = if norm(flat) > 1e-3 { unit(flat) } else { unit(cross([0.0, 1.0, 0.0], n)) };
+        let x = if norm(flat) > 1e-3 {
+            unit(flat)
+        } else {
+            unit(cross([0.0, 1.0, 0.0], n))
+        };
         axes.push([x, cross(n, x), n]);
-        let own = Plane { origin: s.outline[0], axes: axes[k], slabs: vec![k] };
-        if s.outline.iter().chain(s.holes.iter().flatten()).any(|p| own.off(*p) > NEAR) {
+        let own = Plane {
+            origin: s.outline[0],
+            axes: axes[k],
+            slabs: vec![k],
+        };
+        if s.outline
+            .iter()
+            .chain(s.holes.iter().flatten())
+            .any(|p| own.off(*p) > NEAR)
+        {
             return refuse("slab-bent", &s.id);
         }
-        match planes.iter_mut().find(|p| s.outline.iter().all(|q| p.off(*q) < NEAR)) {
+        match planes
+            .iter_mut()
+            .find(|p| s.outline.iter().all(|q| p.off(*q) < NEAR))
+        {
             Some(p) => p.slabs.push(k),
             None => planes.push(own),
         }
     }
 
-    let mut mesh = Mesh { axes, ..Mesh::default() };
+    let mut mesh = Mesh {
+        axes,
+        ..Mesh::default()
+    };
     for plane in &planes {
         triangles(model, plane, &ends, &mut points, &mut mesh)?;
     }
@@ -179,10 +285,37 @@ pub fn build(model: &Model) -> Result<Mesh, Refusal> {
         mesh.along.push(on);
     }
 
+    // Bars that cross where neither has a point are not joined.
+    for i in 0..ends.len() {
+        for j in i + 1..ends.len() {
+            if let Some(p) = meet(
+                [points.at[ends[i][0]], points.at[ends[i][1]]],
+                [points.at[ends[j][0]], points.at[ends[j][1]]],
+            ) && !(mesh.along[i]
+                .iter()
+                .any(|(_, n)| norm(sub(points.at[*n], p)) < 2.0 * NEAR)
+                && mesh.along[j]
+                    .iter()
+                    .any(|(_, n)| norm(sub(points.at[*n], p)) < 2.0 * NEAR))
+            {
+                let about = format!("{} {}", model.members[i].id, model.members[j].id);
+                mesh.warnings.push(Refusal {
+                    code: "bars-cross",
+                    about,
+                });
+            }
+        }
+    }
+
     // A resting edge has points of its own, that move with those under it
     // and turn by themselves.
     let mut own: HashMap<(usize, usize), usize> = HashMap::new();
-    for (k, s) in model.slabs.iter().enumerate().filter(|(_, s)| !s.hinged.is_empty()) {
+    for (k, s) in model
+        .slabs
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| !s.hinged.is_empty())
+    {
         let sides: Vec<(V3, V3)> = s
             .hinged
             .iter()
@@ -225,14 +358,25 @@ fn triangles(
         .map(|&k| {
             let s = &model.slabs[k];
             let flat = |r: &Vec<V3>| r.iter().map(|p| plane.flat(*p)).collect::<Vec<_>>();
-            (k, std::iter::once(&s.outline).chain(&s.holes).map(flat).collect())
+            (
+                k,
+                std::iter::once(&s.outline)
+                    .chain(&s.holes)
+                    .map(flat)
+                    .collect(),
+            )
         })
         .collect();
+    for (k, r) in &rings {
+        sound(r, &model.slabs[*k].id)?;
+    }
     let holds = |rings: &[Vec<[f64; 2]>], p: [f64; 2]| {
         inside(p, &rings[0]) && !rings[1..].iter().any(|h| inside(p, h))
     };
     let edge = |rings: &[Vec<[f64; 2]>], p: [f64; 2]| {
-        rings.iter().any(|r| (0..r.len()).any(|k| on(p, r[k], r[(k + 1) % r.len()], NEAR).is_some()))
+        rings
+            .iter()
+            .any(|r| (0..r.len()).any(|k| on(p, r[k], r[(k + 1) % r.len()], NEAR).is_some()))
     };
     let covers = |p: [f64; 2]| rings.iter().any(|(_, r)| holds(r, p) || edge(r, p));
 
@@ -245,10 +389,28 @@ fn triangles(
             }
         }
     }
-    for e in ends {
+    // Where a bar goes through the slab without a node, one of the points.
+    let mut through: Vec<[f64; 2]> = Vec::new();
+    for (e, m) in ends.iter().zip(&model.members) {
         let (a, b) = (points.at[e[0]], points.at[e[1]]);
-        if plane.off(a) < NEAR && plane.off(b) < NEAR {
+        let off = |p: V3| dot(sub(p, plane.origin), plane.axes[2]);
+        let (da, db) = (off(a), off(b));
+        if da.abs() < NEAR && db.abs() < NEAR {
             lines.push([plane.flat(a), plane.flat(b)]);
+        } else if da * db < 0.0 && da.abs() >= NEAR && db.abs() >= NEAR {
+            through.push(plane.flat(add(a, mul(sub(b, a), da / (da - db)))));
+        }
+        // An end, or all of it, a little off the slab: not joined to it.
+        let close = |d: f64| (NEAR..TOLD).contains(&d.abs());
+        let near = [(a, da), (b, db)]
+            .into_iter()
+            .any(|(p, d)| close(d) && covers(plane.flat(p)));
+        let beside = close(da) && close(db) && covers(plane.flat(mul(add(a, b), 0.5)));
+        if (near || beside) && da * db >= 0.0 {
+            mesh.warnings.push(Refusal {
+                code: "bar-near-slab",
+                about: m.id.clone(),
+            });
         }
     }
     lines.retain(|[a, b]| (a[0] - b[0]).hypot(a[1] - b[1]) > NEAR);
@@ -256,7 +418,10 @@ fn triangles(
     // One list of points, those that are near being one.
     let mut dots: Vec<[f64; 2]> = Vec::new();
     let put = |dots: &mut Vec<[f64; 2]>, p: [f64; 2]| -> usize {
-        match dots.iter().position(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < NEAR) {
+        match dots
+            .iter()
+            .position(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < NEAR)
+        {
             Some(i) => i,
             None => {
                 dots.push(p);
@@ -272,19 +437,30 @@ fn triangles(
             }
         }
     }
+    for p in through {
+        if covers(p) {
+            put(&mut dots, p);
+        }
+    }
     for l in &lines {
         put(&mut dots, l[0]);
         put(&mut dots, l[1]);
     }
     for (k, a) in lines.iter().enumerate() {
         for b in &lines[k + 1..] {
-            let (r, s) = ([a[1][0] - a[0][0], a[1][1] - a[0][1]], [b[1][0] - b[0][0], b[1][1] - b[0][1]]);
+            let (r, s) = (
+                [a[1][0] - a[0][0], a[1][1] - a[0][1]],
+                [b[1][0] - b[0][0], b[1][1] - b[0][1]],
+            );
             let d = r[0] * s[1] - r[1] * s[0];
             if d.abs() < 1e-9 * r[0].hypot(r[1]) * s[0].hypot(s[1]) {
                 continue;
             }
             let q = [b[0][0] - a[0][0], b[0][1] - a[0][1]];
-            let (t, u) = ((q[0] * s[1] - q[1] * s[0]) / d, (q[0] * r[1] - q[1] * r[0]) / d);
+            let (t, u) = (
+                (q[0] * s[1] - q[1] * s[0]) / d,
+                (q[0] * r[1] - q[1] * r[0]) / d,
+            );
             if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
                 put(&mut dots, [a[0][0] + r[0] * t, a[0][1] + r[1] * t]);
             }
@@ -292,12 +468,18 @@ fn triangles(
     }
     let mut pieces: Vec<[usize; 2]> = Vec::new();
     for l in &lines {
-        let mut cut: Vec<(f64, usize)> =
-            dots.iter().enumerate().filter_map(|(i, p)| on(*p, l[0], l[1], NEAR).map(|t| (t, i))).collect();
+        let mut cut: Vec<(f64, usize)> = dots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| on(*p, l[0], l[1], NEAR).map(|t| (t, i)))
+            .collect();
         cut.sort_by(|a, b| a.0.total_cmp(&b.0));
         for w in cut.windows(2) {
             let (a, b) = (w[0].1.min(w[1].1), w[0].1.max(w[1].1));
-            let m = [0.5 * (dots[a][0] + dots[b][0]), 0.5 * (dots[a][1] + dots[b][1])];
+            let m = [
+                0.5 * (dots[a][0] + dots[b][0]),
+                0.5 * (dots[a][1] + dots[b][1]),
+            ];
             if a != b && !pieces.contains(&[a, b]) && covers(m) {
                 pieces.push([a, b]);
             }
@@ -305,14 +487,23 @@ fn triangles(
     }
 
     let mut cdt = ConstrainedDelaunayTriangulation::<Point2<f64>>::new();
-    let bad = |_| Refusal { code: "slab-mesh", about: model.slabs[plane.slabs[0]].id.clone() };
+    let bad = |_| Refusal {
+        code: "slab-mesh",
+        about: model.slabs[plane.slabs[0]].id.clone(),
+    };
     for [a, b] in &pieces {
         let (p, q) = (dots[*a], dots[*b]);
-        let n = ((p[0] - q[0]).hypot(p[1] - q[1]) / size - 1e-6).ceil().max(1.0) as usize;
+        let n = ((p[0] - q[0]).hypot(p[1] - q[1]) / size - 1e-6)
+            .ceil()
+            .max(1.0) as usize;
         let mut last = cdt.insert(Point2::new(p[0], p[1])).map_err(bad)?;
         for k in 1..=n {
             let t = k as f64 / n as f64;
-            let at = if k == n { q } else { [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t] };
+            let at = if k == n {
+                q
+            } else {
+                [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
+            };
             let next = cdt.insert(Point2::new(at[0], at[1])).map_err(bad)?;
             if last != next && cdt.can_add_constraint(last, next) {
                 cdt.add_constraint(last, next);
@@ -332,34 +523,51 @@ fn triangles(
         let n = [0, 1].map(|c| ((hi[c] - lo[c]) / size - 1e-6).ceil().max(1.0));
         for i in 1..n[0] as usize {
             for j in 1..n[1] as usize {
-                let p = [lo[0] + (hi[0] - lo[0]) * i as f64 / n[0], lo[1] + (hi[1] - lo[1]) * j as f64 / n[1]];
-                let clear = pieces.iter().all(|[a, b]| on(p, dots[*a], dots[*b], 0.45 * size).is_none());
+                let p = [
+                    lo[0] + (hi[0] - lo[0]) * i as f64 / n[0],
+                    lo[1] + (hi[1] - lo[1]) * j as f64 / n[1],
+                ];
+                let clear = pieces
+                    .iter()
+                    .all(|[a, b]| on(p, dots[*a], dots[*b], 0.45 * size).is_none());
                 if clear && holds(r, p) {
                     cdt.insert(Point2::new(p[0], p[1])).map_err(bad)?;
                 }
             }
         }
     }
-    let limits = RefinementParameters::<f64>::new()
-        .with_angle_limit(AngleLimit::from_deg(22.0))
-        .with_max_allowed_area(0.75 * size * size)
-        .with_max_additional_vertices(200_000);
-    if !cdt.refine(limits).refinement_complete {
-        return refuse("slab-mesh", &model.slabs[plane.slabs[0]].id);
-    }
 
     let mut known: HashMap<usize, usize> = HashMap::new();
     for face in cdt.inner_faces() {
         let v = face.vertices();
         let p = v.map(|v| [v.position().x, v.position().y]);
-        let mid = [(p[0][0] + p[1][0] + p[2][0]) / 3.0, (p[0][1] + p[1][1] + p[2][1]) / 3.0];
+        // Between a line and the points it was cut at, off it by a rounding:
+        // no triangle.
+        let longest = (0..3)
+            .map(|k| (p[k][0] - p[(k + 1) % 3][0]).hypot(p[k][1] - p[(k + 1) % 3][1]))
+            .fold(0.0, f64::max);
+        let area = crate::element::Tri { p }.area().abs();
+        if 2.0 * area < 1e-7 * longest {
+            continue;
+        }
+        let mid = [
+            (p[0][0] + p[1][0] + p[2][0]) / 3.0,
+            (p[0][1] + p[1][1] + p[2][1]) / 3.0,
+        ];
         let mut found = rings.iter().filter(|(_, r)| holds(r, mid));
-        let Some((slab, _)) = found.next() else { continue };
+        let Some((slab, _)) = found.next() else {
+            continue;
+        };
         if let Some((other, _)) = found.next() {
-            return refuse("slab-over", format!("{} {}", model.slabs[*slab].id, model.slabs[*other].id));
+            return refuse(
+                "slab-over",
+                format!("{} {}", model.slabs[*slab].id, model.slabs[*other].id),
+            );
         }
         let nodes = [0, 1, 2].map(|k| {
-            *known.entry(v[k].fix().index()).or_insert_with(|| points.place(plane.lift(p[k])))
+            *known
+                .entry(v[k].fix().index())
+                .or_insert_with(|| points.place(plane.lift(p[k])))
         });
         mesh.triangles.push(Piece { slab: *slab, nodes });
     }
