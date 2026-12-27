@@ -8,9 +8,9 @@ IngeTrazo **correctly located** to profile / measure it. This module parses the
 geometry to plain ``(lat, lon)`` features; the caller projects them through the
 scene datum into local :class:`~georef.geopath.GeoPath` traces.
 
-Pure parsing (stdlib only: ``xml.etree``, ``json``, ``zipfile``) — no GIS deps,
-no CRS handling (KML and GeoJSON are WGS84 lon/lat by definition). Projected
-formats (SHP/DXF, usually UTM) are a later addition that needs CRS support.
+Pure parsing (stdlib only: ``xml.etree``, ``json``, ``zipfile``) — no GIS deps.
+KML and GeoJSON are WGS84 lon/lat by definition; a shapefile
+(``formats/shapefile.py``) is in degrees or in UTM, as its ``.prj`` says.
 """
 from __future__ import annotations
 
@@ -155,10 +155,38 @@ def parse_geojson(text: str) -> list[GeoFeature]:
     return feats
 
 
+def parse_shapefile(path) -> list[GeoFeature]:
+    """The lines and the areas of a shapefile, by what its ``.prj`` says: in
+    degrees or in UTM."""
+    from formats import shapefile
+    from georef.datum import utm_inverse
+    where = shapefile.projection(path)
+    if where is None:
+        raise ValueError("the .prj of the shapefile is missing or is of a "
+                         "projection other than UTM")
+
+    def spot(p):
+        if where == "degrees":
+            return p[1], p[0]
+        return utm_inverse(p[0], p[1], where[1], where[2])
+    out = []
+    for shape in shapefile.read(path):
+        name = next((str(v) for k, v in shape.row.items()
+                     if "NAM" in k.upper() or "NOM" in k.upper()), "")
+        closed = shape.kind == shapefile.AREA
+        for part in shape.parts if shape.kind != shapefile.POINT else ():
+            pts = _drop_closing_dup([spot(p) for p in part], closed)
+            if len(pts) >= (3 if closed else 2):
+                out.append(GeoFeature(pts, closed, name))
+    return out
+
+
 def load_features(path) -> list[GeoFeature]:
-    """Parse a KML / KMZ / GeoJSON file at ``path`` into features."""
+    """Parse a KML / KMZ / GeoJSON / shapefile at ``path`` into features."""
     path = Path(path)
     ext = path.suffix.lower()
+    if ext == ".shp":
+        return parse_shapefile(path)
     if ext == ".kmz":
         return parse_kmz(path)
     text = path.read_text(encoding="utf-8", errors="replace")

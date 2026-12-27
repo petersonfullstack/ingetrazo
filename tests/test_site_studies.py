@@ -203,6 +203,30 @@ def test_a_study_follows_the_ground_and_goes_with_undo():
     assert not studies.studies_of(terrain)
 
 
+def test_the_studies_are_kept_in_the_file(tmp_path):
+    from formats.igz import load_into, save_scene
+    scene, history, terrain = _model()
+    pit = _study(history, terrain, "pit", benches=1, high=3.0, road=0.0, pts=[
+        [20, 15], [60, 15], [60, 45], [20, 45]])
+    _study(history, terrain, "drains", pts=[[5, 5], [70, 5]],
+           links=[[0, 1]])
+    dug = roads.volumes(terrain)[pit.uid]["cut"]
+    path = tmp_path / "site.igz"
+    save_scene(scene, path)
+    from core.scene import Scene
+    again = Scene()
+    load_into(again, path)
+    ground, = again.groups
+    found = studies.studies_of(ground)
+    assert [studies.data(g)["kind"] for g in found] == ["pit", "drains"]
+    assert roads.volumes(ground)[found[0].uid]["cut"] == pytest.approx(
+        dug, rel=1e-6)
+    from core.history import History
+    assert History(again).execute(EditStudyCommand(ground, found[0],
+                                                   high=2.0))
+    assert roads.volumes(ground)[found[0].uid]["cut"] < dug
+
+
 def test_every_kind_has_its_words_and_an_icon():
     from core.paths import app_root
     icons = {p.stem for p in (app_root() / "resources" / "icons" / "bim")

@@ -119,8 +119,8 @@ TABS = (
                 "menu:Topography>Terrain from the Map (3D)")),
             (LIST, "open", "Import and Export", (
                 "menu:Topography>Import", "do:points_in", "do:book_in",
-                "do:levels_in", "do:landxml_in", "do:epanet_in",
-                "do:landxml_out")),
+                "do:levels_in", "do:shape_in", "do:landxml_in",
+                "do:epanet_in", "do:landxml_out", "do:map_out")),
             ("menu:Topography>Search a place…", "search", "Search a place…",
              SMALL),
             ("menu:Topography>Simplify Terrain", "finish",
@@ -138,7 +138,11 @@ TABS = (
             ("tool:ramp", "ramp", "Ramp", SMALL),
             ("tool:terrain_drape", None, "Drape", SMALL),
             ("do:breakline", "edit-profile", "Breakline", SMALL),
-            ("do:study_mound", "topography", "Mound", SMALL))),
+            ("do:study_mound", "topography", "Mound", SMALL),
+            ("do:settle", "attach-top", "Rest on the Terrain", SMALL),
+            ("do:earthwork", "schedule", "Cut and Fill", BIG),
+            ("do:earth_colours", "fill-patterns", "Colours of Cut and Fill",
+             SMALL))),
         ("Roads", (
             ("tool:road", None, "Road", BIG),
             ("do:road_line", "pick-lines", "Road from Line", BIG),
@@ -184,10 +188,18 @@ TABS = (
             ("do:study_ditch", "trench", "Ditch", SMALL),
             ("do:study_basin", "pad", "Retention Basin", SMALL),
             ("do:study_river", "draw-spline", "River and Flood", SMALL))),
-        ("Earthwork", (
-            ("do:earthwork", "schedule", "Cut and Fill", BIG),
-            ("do:earth_colours", "fill-patterns", "Colours of Cut and Fill",
-             SMALL))),
+        ("Infrastructure", (
+            ("do:study_railway", "grid", "Railway", BIG),
+            ("do:study_powerline", "conduit", "Overhead Power Line", BIG),
+            ("do:study_service", "trench", "Buried Service", SMALL),
+            ("do:study_solarfield", "array", "Solar Field", SMALL),
+            ("do:study_pit", "shaft", "Open Pit", SMALL),
+            (LIST, "communications-plan", "Radio", (
+                "do:study_radiolink", "do:study_radiocover")),
+            (LIST, "footing", "Soils", (
+                "do:study_borings", "do:study_slopesafety",
+                "do:study_settlement")),
+            ("do:study_strip", "area-plan", "Strip along a Line", SMALL))),
         ("Reading", (
             ("menu:Topography>Topographic Look", "spot-coordinates",
              "Topographic Look", BIG),

@@ -10,7 +10,6 @@ package, each registered by :func:`study`."""
 from __future__ import annotations
 
 import copy
-import importlib
 import json
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -23,7 +22,6 @@ from core.i18n import tr
 KEY = "study"
 #: How far over the ground what is drawn on it is, so that it is seen.
 ABOVE = 0.05
-MODULES = ("road", "water", "survey", "urban", "other")
 
 
 @dataclass(frozen=True)
@@ -181,10 +179,10 @@ def study(kind):
 
 def kinds() -> dict:
     """Every kind there is; their modules are read the first time."""
-    if len(_read) < len(MODULES):
-        for name in MODULES:
-            _read.add(name)
-            importlib.import_module(f"core.site_studies.{name}")
+    if not _read:
+        _read.add(True)
+        from core.site_studies import (other, road, survey, urban,  # noqa: F401
+                                       water)
     return KINDS
 
 

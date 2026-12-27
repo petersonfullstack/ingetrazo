@@ -15606,7 +15606,7 @@ class MainWindow(QMainWindow):
         relay.deleteLater()
         return result.get("value"), result.get("exc")
 
-    def _on_import_georef(self) -> None:
+    def _on_import_georef(self, _on=False, shapes: bool = False) -> None:
         """Import a KML/KMZ/GeoJSON alignment as georeferenced GeoPath traces —
         located via the datum, ready to profile / measure (Track G)."""
         from georef.geoimport import load_features
@@ -15616,7 +15616,8 @@ class MainWindow(QMainWindow):
 
         path_str, _ = file_dialogs.getOpenFileName(
             self, tr("Import georef"), "",
-            tr("Georef (*.kml *.kmz *.geojson *.json);;All files (*)"))
+            "Shapefile (*.shp);;" * shapes
+            + tr("Georef (*.kml *.kmz *.geojson *.json);;All files (*)"))
         if not path_str:
             return
         try:

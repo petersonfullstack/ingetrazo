@@ -39,6 +39,12 @@ ACTIONS = {
               "each lot in words, as a deed asks.", False),
     "epanet_in": ("Import from EPANET…", "The water mains of a file of "
                   "EPANET, over the terrain.", False),
+    "shape_in": ("Import Shapefile…", "The lines and the areas of a "
+                 "shapefile, in their true place.", False),
+    "map_out": ("Export to a Map…", "Roads, lots, platforms, networks, points "
+                "and contour lines as KML, GeoJSON or shapefiles.", False),
+    "settle": ("Rest on the Terrain", "The selected objects brought down, or "
+               "up, until they touch the ground.", False),
     "landxml_out": ("Export LandXML…", "The terrains, as they are and as "
                     "built, and the roads, for other programs.", False),
     "lots_table": ("Table of Lots", "The number, the area and the sides of "
@@ -136,6 +142,38 @@ class SiteActions:
         window.viewport.flash_status("  ·  ".join([
             tr("{n} terrains and {m} roads", n=len(got["terrains"]),
                m=got["roads"]), *got["notes"][:3]]), 9000)
+
+    def _shape_in(self, _on=False) -> None:
+        self._window._on_import_georef(shapes=True)
+
+    def _map_out(self, _on=False) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        from formats import site_gis
+        from views.filedialogs import file_dialogs
+        window = self._window
+        path, _kind = file_dialogs.getSaveFileName(
+            window, tr("Export to a Map…"), "", "KML (*.kml);;GeoJSON "
+            "(*.geojson);;Shapefile (*.shp)")
+        if not path:
+            return
+        try:
+            count = site_gis.save(window.viewport.scene, path)
+        except (site_gis.NoPlaceError, OSError) as exc:
+            QMessageBox.warning(window, tr("Export to a Map…"), str(exc))
+            return
+        window.viewport.flash_status(tr("{n} things written", n=count), 6000)
+
+    def _settle(self, _on=False) -> None:
+        from core.site_settle import settling
+        viewport = self._window.viewport
+        command = settling(viewport.scene)
+        if command is None:
+            viewport.flash_status(tr("Select first the objects over a "
+                                     "terrain"), 6000)
+        else:
+            viewport.history.execute(command)
+            viewport.update()
 
     def _points_in(self, _on=False) -> None:
         from views.survey_dialogs import import_points
