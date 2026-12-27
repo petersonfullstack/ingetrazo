@@ -407,7 +407,7 @@ class ElidedLabel(QLabel):
 
     def _cut(self) -> None:
         self.setText(self.fontMetrics().elidedText(
-            self._whole, Qt.ElideRight, max(0, self.width())))
+            self._whole, Qt.ElideRight, max(0, self.contentsRect().width())))
 
     def resizeEvent(self, ev) -> None:             # noqa: N802 — Qt override
         super().resizeEvent(ev)

@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
+from core import bim_place
 from core import general_settings as _gs
 from core.i18n import (LANGUAGE_NAMES, SYSTEM, available_languages,
                        current_language, resolve_language, set_language, tr)
@@ -83,6 +84,11 @@ from tools.terrain import (TerrainDetailTool,
 from tools.tape import TapeMeasureTool
 from tools.text import TextTool
 from tools.move import MoveTool
+from tools.bim_place import PlaceTool
+from tools.bim import (CeilingTool, DoorTool,
+                       FloorByFaceTool, FloorTool, HoleTool, RoofByFaceTool,
+                       RoofTool, RoomTool, SectionTool, WallByFaceTool,
+                       WallOpeningTool, WindowTool)
 from tools.wall import ConvertWallTool, SplitWallTool, WallTool
 from tools.rotate import RotateTool
 from tools.scale import ScaleTool
@@ -449,20 +455,26 @@ class _DockHeader(QWidget):
 
     def __init__(self, window, dock, alone: bool) -> None:
         super().__init__(dock)
+        from views import side_panels, theme
+        self._dock = dock
+        self.setObjectName("panel_head")
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.setCursor(Qt.SizeAllCursor)
+        self.setToolTip(tr("Drag it to either side of the window, over or "
+                           "under another panel"))
+        theme.style(self, side_panels.HEAD)
         self.tab = _DockTitleTab(window, dock) if alone else None
         row = QHBoxLayout(self)
         if alone:
             row.setContentsMargins(0, 0, 0, 0)
         else:
-            row.setContentsMargins(8, 4, 8, 3)
+            row.setContentsMargins(12, 7, 8, 7)
         row.setSpacing(6)
         if self.tab is not None:
             row.addWidget(self.tab)
         self.label = QLabel(dock.windowTitle(), self)
-        self.label.setObjectName("dock_header_name")
-        font = self.label.font()
-        font.setBold(True)
-        self.label.setFont(font)
+        self.label.setObjectName("panel_title")
+        self.label.setAttribute(Qt.WA_TransparentForMouseEvents)
         row.addWidget(self.label)
         # Open for a while (MainWindow.show_tray_temporarily): «Pin» keeps
         # it, ✕ closes it — and it closes by itself when left.
@@ -495,6 +507,10 @@ class _DockHeader(QWidget):
                                       MainWindow._OPTIONS_PX)
             row.addWidget(self.options)
         dock.windowTitleChanged.connect(self.label.setText)
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802 — Qt override
+        from views.side_panels import panel_menu
+        panel_menu(self._dock).exec(event.globalPos())
 
 
 class _StayOpenMenu(QMenu):
@@ -836,6 +852,20 @@ class MainWindow(QMainWindow):
             "wall": WallTool(),
             "wall_convert": ConvertWallTool(),
             "wall_split": SplitWallTool(),
+            "bim_door": DoorTool(),
+            "bim_window": WindowTool(),
+            "bim_wall_opening": WallOpeningTool(),
+            "bim_floor": FloorTool(),
+            "bim_ceiling": CeilingTool(),
+            "bim_roof": RoofTool(),
+            "bim_hole": HoleTool(),
+            **{f"bim_{key}": PlaceTool(key, name, about) for key, (
+                _icon, name, about) in bim_place.WORDS.items()},
+            "bim_room": RoomTool(),
+            "bim_wall_face": WallByFaceTool(),
+            "bim_floor_face": FloorByFaceTool(),
+            "bim_roof_face": RoofByFaceTool(),
+            "bim_section": SectionTool(),
             "terrain_grid": TerrainGridTool(),
             "terrain_contours": TerrainFromContoursTool(),
             "terrain_points": TerrainFromPointsTool(),
@@ -1034,6 +1064,9 @@ class MainWindow(QMainWindow):
             self.restoreState(state)
         self._show_default_trays(st)
         self._place_new_toolbars(st)
+        from views.ribbon_mode import RibbonMode
+        #: The ribbon in place of the menu bar and the toolbars.
+        self.ribbon_mode = RibbonMode(self)
         # Packed on the first show (see showEvent): the toolbars have no
         # geometry to read their order from until the window is laid out.
         self._toolbars_packed = False
@@ -1739,6 +1772,8 @@ class MainWindow(QMainWindow):
     def _build_tray(self) -> None:
         # Two role-based right-side docks (tabbed): Properties (what you're
         # working with) and Georef (the location workspace).
+        from views.side_panels import NavigatorDock
+        self.navigator_dock = NavigatorDock(self)
         self.tray = Tray(self)
         self.bim_tray = BimTray(self)
         self.georef_tray = GeorefTray(self)
@@ -1751,10 +1786,9 @@ class MainWindow(QMainWindow):
             self.project_browser.outliner.on_layer_order_changed)
         # Scenes: a tab of its own beside Layers (#1158), no longer a
         # section of Properties.
-        from views.project_panel import LevelsDock, ProjectDock
+        from views.project_panel import LevelsDock
         from views.tray import ScenesDock, SectionsDock
         self.levels_dock = LevelsDock(self)
-        self.project_dock = ProjectDock(self)
         self.components_dock = SectionsDock(
             tr("Components"), "tray_components", self,
             [(tr("Components"), self.tray.components),
@@ -1784,8 +1818,6 @@ class MainWindow(QMainWindow):
         # bar — _style_dock_tabs puts the header there. Scenes (#1158) has
         # no panel icon of its own yet: its thumbnails view's.
         for dock, key in ((self.levels_dock, "panel_levels"),
-                          (self.project_dock, "panel_project"),
-                          (self.tray, "panel_properties"),
                           (self.components_dock, "panel_components"),
                           (self.materials_dock, "paint"),
                           (self.bim_tray, "panel_bim"),
@@ -1797,7 +1829,7 @@ class MainWindow(QMainWindow):
                           (self.styles_dock, "styles")):
             self.set_dock_icon(dock, key)
             dock.setTitleBarWidget(QWidget(dock))
-        self.tray.raise_()
+        self.lay_out_side_panels()
         self._build_sidebar_handle()
         self._setup_side_docks()
         # (The panels follow the viewport's changes: see _wire_viewport.)
@@ -1965,7 +1997,11 @@ class MainWindow(QMainWindow):
             ("terrain", tr("Terrain"), list(TERRAIN_TOOLS)),
             # The BIM engine's elements (core/bim_link.py).
             ("architecture", tr("Architecture"),
-             ["wall", "wall_convert", "wall_split"]),
+             ["wall", "wall_convert", "wall_split", "bim_door",
+              "bim_window", "bim_wall_opening", "bim_floor", "bim_ceiling",
+              "bim_roof", "bim_hole", "bim_room",
+              "bim_wall_face", "bim_floor_face", "bim_roof_face",
+              "bim_section", *(f"bim_{key}" for key in bim_place.WORDS)]),
         ]
         for oname, title, keys in layout:
             tb = self._new_toolbar(title, oname)
@@ -3412,8 +3448,8 @@ class MainWindow(QMainWindow):
             # first start; from here on the user's choice rules it.
             st.setValue("ui/hidden_trays", sorted(hidden))
         self._mark_trays_known(st, [d.objectName() for d in docks])
-        if not self.tray.isHidden():
-            self.tray.raise_()
+        if not self.levels_dock.isHidden():
+            self.levels_dock.raise_()
         # Filled now too, not only when it opens: F3 finds each tab there.
         menu = getattr(self, "_panels_menu", None)
         if menu is not None:
@@ -3453,13 +3489,23 @@ class MainWindow(QMainWindow):
             if self._seat_new_tray(dock, after, follow):
                 moved.add(dock)
         self._seat_role_tabs()
+        self._seat_side_panels()
+
+    def _seat_side_panels(self) -> None:
+        """The navigator and the properties leave the tabs an older layout
+        had Properties in, the first time; from then on they stay where the
+        user puts them."""
+        if not hasattr(self, "_seats_side_panels"):     # restored twice
+            self._seats_side_panels = str(
+                QSettings().value("ui/side_panels_seated", "")) != "1"
+        if self._seats_side_panels:
+            self.lay_out_side_panels()
 
     def _seat_role_tabs(self) -> None:
-        """Levels, Project, Components and Materials take their place of the
-        factory order in Properties' row the first time they are seen, and
-        the row that order; from then on it stays as the user leaves it."""
-        new = [self.levels_dock, self.project_dock, self.components_dock,
-               self.materials_dock]
+        """Levels, Components and Materials take their place of the factory
+        order in the row of tabs the first time they are seen, and the row
+        that order; from then on it stays as the user leaves it."""
+        new = [self.components_dock, self.materials_dock]
         st = QSettings()
         # The saved layout is restored twice while the window starts, and
         # each time it takes the tabs it does not know out of the row.
@@ -3468,10 +3514,13 @@ class MainWindow(QMainWindow):
                 st.value("ui/role_tabs_in_row", "")) != "1"
         if not self._seats_role_tabs:
             return
-        area = self.dockWidgetArea(self.tray)
+        # The row is the Browser's: an older layout may have the levels in
+        # a block of their own.
+        area = self.dockWidgetArea(self.project_browser)
         if area == Qt.NoDockWidgetArea:
             area = Qt.RightDockWidgetArea
-        row = [self.tray, *new, *self.tabifiedDockWidgets(self.tray)]
+        row = [self.levels_dock, *new, self.project_browser,
+               *self.tabifiedDockWidgets(self.project_browser)]
         order = [d for d in self._default_tray_order() if d in row]
         order += [d for d in row if d not in order]
         self.addDockWidget(area, order[0])
@@ -3483,14 +3532,14 @@ class MainWindow(QMainWindow):
         Whether it was moved."""
         if not follow and self.restoreDockWidget(dock):
             area = self.dockWidgetArea(dock)
-            mates = [d for d in (self.tray, *after)
+            mates = [d for d in (self.levels_dock, *after)
                      if self.dockWidgetArea(d) == area]
             tabbed = self.tabifiedDockWidgets(dock)
             if not mates or any(d in tabbed for d in mates):
                 return False
         anchor = next((d for d in after
                        if self.dockWidgetArea(d) != Qt.NoDockWidgetArea),
-                      self.tray)
+                      self.levels_dock)
         area = self.dockWidgetArea(anchor)
         if area == Qt.NoDockWidgetArea:
             area = Qt.RightDockWidgetArea
@@ -3532,8 +3581,8 @@ class MainWindow(QMainWindow):
                 dock.setTitleBarWidget(QWidget(dock))
             if self.dockWidgetArea(dock) != Qt.RightDockWidgetArea:
                 self.addDockWidget(Qt.RightDockWidgetArea, dock)
-            if dock is not self.tray:
-                self.tabifyDockWidget(self.tray, dock)
+            if dock is not self.levels_dock:
+                self.tabifyDockWidget(self.levels_dock, dock)
 
     def _hidden_tray_names(self, st) -> set:
         """The trays kept closed. A first run (nothing chosen yet) opens
@@ -3584,8 +3633,8 @@ class MainWindow(QMainWindow):
     #: Levels and Project first, Properties, the components and materials,
     #: the model's tree next, then the workspaces.
     def _default_tray_order(self) -> list:
-        return [self.levels_dock, self.project_dock, self.tray,
-                self.components_dock, self.materials_dock,
+        return [self.levels_dock, self.components_dock,
+                self.materials_dock,
                 self.project_browser, self.layers_dock, self.scenes_dock, self.variables_dock, self.bim_tray,
                 self.georef_tray, self.styles_dock]
 
@@ -3610,20 +3659,32 @@ class MainWindow(QMainWindow):
     #: this one over it (``_give_tray_factory_width``).
     FACTORY_TRAY_WIDTH = 400
 
+    def lay_out_side_panels(self) -> None:
+        """The navigator over the properties, at the left: their factory
+        place."""
+        pair = [self.navigator_dock, self.tray]
+        self.addDockWidget(Qt.LeftDockWidgetArea, pair[0])
+        self.splitDockWidget(*pair, Qt.Vertical)
+        for dock in pair:
+            dock.setFloating(False)
+            dock.show()
+        self.resizeDocks(pair[1:], [290], Qt.Horizontal)
+        self.resizeDocks(pair, [2, 3], Qt.Vertical)
+
     def _give_tray_factory_width(self) -> None:
         """The side tray at :attr:`FACTORY_TRAY_WIDTH` — now and once more
         after the pending layout settles (a dock resized before it has
         laid out keeps the old width)."""
         from PySide6.QtCore import QTimer
         width = self.FACTORY_TRAY_WIDTH
-        self.resizeDocks([self.tray], [width], Qt.Horizontal)
+        self.resizeDocks([self.levels_dock], [width], Qt.Horizontal)
         QTimer.singleShot(0, self, lambda: self.resizeDocks(
-            [self.tray], [width], Qt.Horizontal))
+            [self.levels_dock], [width], Qt.Horizontal))
 
     def restore_default_trays(self) -> None:
         """Window ▸ Panels ▸ Restore default panels: the factory layout of
-        the side tray back — Properties and the Browser open, the
-        rest closed and listed here, the tray as wide as on a first run,
+        both sides back — the navigator and the properties at the left, the
+        tray as wide as on a first run at the right, the rest closed,
         the Browser's columns in their factory order, fitted to it — and
         the choice
         forgotten, so it stands as a first run's would."""
@@ -3644,6 +3705,7 @@ class MainWindow(QMainWindow):
             self._set_temporary(d, False)
             d.hide()
         self._lay_out_trays()
+        self.lay_out_side_panels()
         hidden = self._hidden_tray_names(st)
         for d in self._sidebar_docks():
             d.setVisible(d.objectName() not in hidden)
@@ -3656,7 +3718,7 @@ class MainWindow(QMainWindow):
         self._left_was = []
         # Inside the Browser too: its columns in the factory order.
         self.project_browser.outliner.reset_columns()
-        self.tray.raise_()
+        self.levels_dock.raise_()
         # And the side tray's width: the factory one. Not the width the
         # window opened with — the layout is saved on closing, so a tray
         # left wide opened wide, and «restoring» to that changed nothing.
@@ -3692,13 +3754,13 @@ class MainWindow(QMainWindow):
 
     def _sync_project_tabs(self) -> None:
         self.levels_dock.sync_view()
-        self.project_dock.sync_view()
+        self.tray.sync_view()
 
     def show_tray_section(self, panel) -> None:
         """Bring the tab of ``panel`` forward with its section open and in
         view (the Components buttons of the toolbar)."""
         dock = next((d for d in (self.components_dock, self.materials_dock)
-                     if d.isAncestorOf(panel)), self.tray)
+                     if d.isAncestorOf(panel)), self.levels_dock)
         self._show_tray(dock)
         section = panel.parentWidget()
         if section is not None and hasattr(section, "unfold"):
@@ -3820,8 +3882,8 @@ class MainWindow(QMainWindow):
     def _show_all_trays(self) -> None:
         for dock in self._listed_trays():
             self.set_tray_shown(dock, True)
-        if not self.tray.isHidden():
-            self.tray.raise_()
+        if not self.levels_dock.isHidden():
+            self.levels_dock.raise_()
 
     def _tab_bar_at(self, pos):
         """The tab bar of the side trays under ``pos`` (window coordinates)
@@ -3856,8 +3918,6 @@ class MainWindow(QMainWindow):
 
     def _sidebar_docks(self) -> list:
         return [d for d in (getattr(self, "levels_dock", None),
-                            getattr(self, "project_dock", None),
-                            getattr(self, "tray", None),
                             getattr(self, "components_dock", None),
                             getattr(self, "materials_dock", None),
                             getattr(self, "bim_tray", None),
@@ -4044,6 +4104,8 @@ class MainWindow(QMainWindow):
             if win is not None and self.panels_floating():
                 win.show()
             self.menuBar().show()
+            if self.ribbon_mode.on:
+                self.ribbon_mode.settle()
             self.statusBar().show()
             from PySide6.QtCore import QTimer
             QTimer.singleShot(0, self, self._place_sidebar_handle)
@@ -4629,7 +4691,8 @@ class MainWindow(QMainWindow):
     def _dock_of_tab(self, bar, index):
         if index < 0:
             return None
-        return self._tab_panel(bar, index, self._sidebar_docks())
+        return self._tab_panel(bar, index, [
+            *self._sidebar_docks(), self.navigator_dock, self.tray])
 
     def _dock_tab_at(self, pos):
         """The tray whose tab is under ``pos`` (window coordinates)."""
@@ -5482,6 +5545,8 @@ class MainWindow(QMainWindow):
         if self._defer_extensions and set(self.findChildren(QToolBar)) - bars_before:
             if not self.restore_late_toolbars():
                 self._wrap_toolbar_rows()
+            if self.ribbon_mode.on:
+                self.ribbon_mode.settle()
         from PySide6.QtCore import QTimer
         QTimer.singleShot(0, self, self._fit_docks_to_screen)
 
@@ -5707,11 +5772,11 @@ class MainWindow(QMainWindow):
             # Tabbed with Properties, on whichever side it is: the last
             # tray of the list may have been moved to the other side, and
             # tabbing with it put the extensions in a group of their own.
-            area = self.dockWidgetArea(self.tray)
+            area = self.dockWidgetArea(self.levels_dock)
             if area == Qt.NoDockWidgetArea:
                 area = Qt.RightDockWidgetArea
             self.addDockWidget(area, dock)
-            self.tabifyDockWidget(self.tray, dock)
+            self.tabifyDockWidget(self.levels_dock, dock)
         self._extension_docks.append(dock)
         self._keep_docked(dock)
         # A panel added after start-up (the first time its tool runs) gets
@@ -6451,6 +6516,8 @@ class MainWindow(QMainWindow):
         else:
             name = ""
         self._refresh_repeat_hint()
+        if hasattr(self, "ribbon_mode"):
+            self.ribbon_mode.show_tool(name, text)
         if name and text:
             text = f"{name} — {text}"
         elif name:
@@ -6574,7 +6641,7 @@ class MainWindow(QMainWindow):
         self._tool_label.setText(tr("Tool: {name}", name=tr(tool.name)))
         self._refresh_vcb()
         self._update_status_hint()
-        self.tray.refresh_walls()
+        self.tray.properties_changed()
         # Select is where Repeat is pressed FROM, and the two tools entered
         # from a right-click need the face or group that click was on.
         if key not in ("select", "texture_position", "change_axes",
@@ -8068,36 +8135,74 @@ class MainWindow(QMainWindow):
             cam.yaw = _math.atan2(n.y(), n.x())
         vp.update()
 
+    def _let_elements_go(self) -> None:
+        from core import bim_types, bim_walls
+        self.run_bim(bim_walls.let_go(
+            bim_types.selected(self.viewport.scene)))
+
+    def run_bim(self, command) -> bool:
+        """Execute a change of the BIM project, show it, and say why not
+        when the engine refuses."""
+        from PySide6.QtWidgets import QApplication
+        viewport = self.viewport
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            done = viewport.history.execute(command)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not done:
+            viewport.flash_status(viewport.history.last_rejected
+                                  or viewport.history.last_error, 8000)
+        viewport.notify_scene_changed()
+        return done
+
     def open_project_view(self, key: tuple) -> None:
-        """Open a view of the Project tab (core.project_views) in the view
-        being worked in: a floor plan cut above its level, an elevation, a
-        section, the whole from above or in 3D."""
+        """Open a view of the navigator (core.project_views) in the view
+        being worked in: a plan, an elevation or a section as the BIM engine
+        draws it, the model in 3D, or a table, a sheet or a detail on its
+        own page."""
         from core.history import SetActiveSectionCommand
         from core.project_views import PLAN_CUT
         from core.section import PlanCut
         kind, *what = key
         vp, scene = self._active_view(), self.viewport.scene
+        self.tray.page.close_page()
         plane = None
         if kind == "section":
             plane = next((sp for sp in scene.section_planes
                           if sp.uid == what[0]), None)
             if plane is None:
                 return
+        known = (scene.bim.query("view_get", view=what[0])
+                 if kind == "view" else None)
+        if known is not None and known["category"] not in (
+                "floor_plan", "ceiling_plan", "elevation", "section", "3d",
+                "three_d"):
+            self.tray.page.open_page(what[0], known)
+            self._sync_project_tabs()
+            return
         scene.plan_cut = None
-        if kind != "plan" and scene.active_section() is not plane:
+        vp.open_drawing(None)
+        if scene.active_section() is not plane:
             self.viewport.history.execute(SetActiveSectionCommand(plane))
         if plane is not None:
             self._look_at_section(vp, plane)
+            vp.set_projection("parallel")
+        elif known is None:                      # the site, from above
+            self._show_standard_view("top")
+            vp.set_projection("parallel")
+        elif known["category"] in ("3d", "three_d"):
+            vp.set_projection("perspective")
+            self._show_standard_view("iso")
         else:
-            self._show_standard_view(what[0] if kind == "elevation"
-                                     else "iso" if kind == "3d" else "top")
-        vp.set_projection("perspective" if kind == "3d" else "parallel")
-        if kind == "plan" and vp.camera.standard_view() == "top":
-            scene.plan_cut = PlanCut(what[0], PLAN_CUT, id(vp))
-        bounds = self._extents_bounds()
-        if (vp is self.viewport and bounds is not None
-                and not self._box_in_view(*bounds)):
-            vp.camera.fit_box(*bounds)
+            vp.set_projection("parallel")
+            vp.open_drawing(what[0])
+            vp.look_at_drawing()
+            if known["category"] == "floor_plan":
+                level = next(lv["z"] for lv in scene.bim.levels()
+                             if lv["id"] == known["params"]["level"])
+                scene.plan_cut = PlanCut(level, known["params"].get(
+                    "cut_height") or PLAN_CUT, id(vp))
         for shown in self.shown_viewports():
             shown.update()
         self._sync_project_tabs()
@@ -8857,12 +8962,13 @@ class MainWindow(QMainWindow):
                         tr("Save to My Library…"),
                         lambda d=definition:
                             self.save_component_to_library(d))
-            from core import bim_walls
-            if bim_walls.selected(self.viewport.scene):
-                menu.addAction(tool_icon("wall_split"), tr("Split Wall"),
-                               lambda: self._activate_tool("wall_split"))
+            from core import bim_types
+            if bim_types.selected(self.viewport.scene):
+                if bim_types.selected(self.viewport.scene, "wall"):
+                    menu.addAction(tool_icon("wall_split"), tr("Split Wall"),
+                                   lambda: self._activate_tool("wall_split"))
                 menu.addAction(tr("Let go of the BIM"),
-                               self.tray.walls._let_go)
+                               self._let_elements_go)
             else:
                 menu.addAction(tool_icon("wall_convert"),
                                tr("Turn into Walls"),
@@ -11019,7 +11125,7 @@ class MainWindow(QMainWindow):
         if getattr(self, "_photo_dock_live", False) and not dock.isHidden():
             dock.raise_()
             return
-        area = self.dockWidgetArea(self.tray)
+        area = self.dockWidgetArea(self.levels_dock)
         if area == Qt.NoDockWidgetArea:
             area = Qt.RightDockWidgetArea
         mates = [d for d in self._sidebar_docks()
@@ -11032,7 +11138,7 @@ class MainWindow(QMainWindow):
         if self.dockWidgetArea(dock) != area:
             self.addDockWidget(area, dock)
         if mates:
-            anchor = self.tray if self.tray in mates else mates[0]
+            anchor = self.levels_dock if self.levels_dock in mates else mates[0]
             if dock not in self.tabifiedDockWidgets(anchor):
                 self.tabifyDockWidget(anchor, dock)
         self._photo_dock_live = True
@@ -11254,7 +11360,7 @@ class MainWindow(QMainWindow):
             live(lambda: self._sync_project_tabs()))
         # A trackpad's smart zoom (PR #788), on every project's view.
         vp.smartZoomRequested.connect(live(lambda: self._on_smart_zoom()))
-        for name in ("levels_dock", "project_dock", "tray", "bim_tray",
+        for name in ("levels_dock", "tray", "bim_tray",
                      "georef_tray", "project_browser",
                      "layers_dock", "scenes_dock", "variables_dock",
                      "layers_toolbar", "components_toolbar",
@@ -16147,6 +16253,7 @@ class MainWindow(QMainWindow):
         st = QSettings()
         # With the new tabs in their row (_seat_role_tabs).
         st.setValue("ui/role_tabs_in_row", "1")
+        st.setValue("ui/side_panels_seated", "1")
         st.setValue("ui/window_state",
                     clean_state if (act is not None and act.isChecked()
                                     and clean_state is not None)

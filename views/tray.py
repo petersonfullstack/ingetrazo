@@ -15,6 +15,7 @@ vertical stack of lightweight collapsibles inside a scroll area.
 """
 from __future__ import annotations
 
+from views.side_panels import SidePanel
 from views import prompts as _prompts
 
 import math
@@ -11191,29 +11192,22 @@ class BimPanel(QWidget):
             self.filter_btn.rect().bottomLeft()))
 
 
-class Tray(QDockWidget):
-    """Right-side **Properties** dock: what is selected, and nothing else.
-    The components and the materials have tabs of their own
-    (:class:`SectionsDock`); the window finds their panels here."""
+class Tray(SidePanel):
+    """The **Properties** panel: of what is selected, of the next element a
+    tool makes, or of the view shown. The components and the materials have
+    tabs of their own (:class:`SectionsDock`); the window finds their panels
+    here."""
 
     def __init__(self, window) -> None:
-        super().__init__(tr("Properties"), window)
-        self.setObjectName("tray_properties")
-        self.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
-        # Closable: without it Qt greys out the Window-menu entry, and a
-        # tray the sidebar fold left hidden had no way back (Marco, 0.5.1).
-        # The empty title bar shows no close button either way.
-        self.setFeatures(QDockWidget.DockWidgetMovable
-                         | QDockWidget.DockWidgetFloatable
-                         | QDockWidget.DockWidgetClosable)
-
+        super().__init__(tr("Properties"), "tray_properties", window)
         self.entity_info = EntityInfoPanel(window)
         from views.dynamic_panel import ComponentOptionsPanel
         #: Dynamic components: the selected one's options (core/dynamic).
         self.component_options = ComponentOptionsPanel(window)
-        from views.wall_panel import WallPanel
-        #: The selected walls of the BIM engine.
-        self.walls = WallPanel(window)
+        from views.bim_panel import BimPanel as ElementPanel
+        self._window = window
+        #: What the BIM engine keeps: elements, their next type, views.
+        self.elements = ElementPanel(window)
         self.materials = MaterialsPanel(window)
         self.components = ComponentsPanel(window)
         self.parts = PartsPanel(window)
@@ -11229,12 +11223,18 @@ class Tray(QDockWidget):
         # Styles, Shadows and Dimension style are NOT here: they live in
         # their own on-demand docks (toolbar toggles) — the always-open tray
         # was drowning.
-        self.setWidget(_scrolled([
-            (tr("Wall"), self.walls),
+        from PySide6.QtWidgets import QStackedWidget
+        self._cards = _scrolled([
             (tr("Entity info"), self.entity_info),
             (tr("Soften Edges"), self.soften),
             (tr("Component options"), self.component_options),
-        ], cards=True))
+        ], cards=True)
+        self._stack = QStackedWidget()
+        self._stack.addWidget(self._cards)
+        self._stack.addWidget(self.elements)
+        self.setWidget(self._stack)
+        from views.project_page import ProjectPage
+        self.page = ProjectPage(window)
         self._fit_to_selection()
 
     #: From this many selected entities on, Entity info refreshes once a
@@ -11243,7 +11243,19 @@ class Tray(QDockWidget):
     INFO_DEFER_FROM = 2000
     INFO_DEFER_MS = 250
 
+    def properties_changed(self) -> None:
+        """What the properties are of may be another thing."""
+        self._fit_to_selection()
+        self.elements.refresh()
+
+    def sync_view(self) -> None:
+        """Another view is shown, or worked in."""
+        self._window.navigator_dock.navigator.sync_view()
+        self.properties_changed()
+
     def on_scene_changed(self) -> None:
+        self._window.navigator_dock.navigator.on_scene_changed()
+        self.page.refresh()
         timer = getattr(self, "_info_timer", None)
         if (len(self.entity_info._window.viewport.scene.selection)
                 > self.INFO_DEFER_FROM):
@@ -11292,29 +11304,24 @@ class Tray(QDockWidget):
     def _refresh_info(self) -> None:
         self.entity_info.refresh()
         self.soften.refresh()
-        self._fit_to_selection()
-        self.walls.refresh()
-
-    def refresh_walls(self) -> None:
-        """A tool was picked: the Wall one has its type to show."""
-        self._fit_to_selection()
-        self.walls.refresh()
+        self.properties_changed()
 
     def _fit_to_selection(self) -> None:
-        """Only what the selection has: the softening of its edges, the
+        """Only what the selection has: an element of the BIM project or a
+        view its own properties; else the softening of its edges, the
         options of a component."""
+        ours = self.elements.concerns()
+        self._stack.setCurrentWidget(self.elements if ours else self._cards)
         from core.terrain_mesh import is_terrain
         window = self.entity_info._window
         sel = getattr(getattr(window, "viewport", None), "scene", None)
         sel = sel.selection if sel is not None else ()
         for panel, there in (
-                (self.walls, self.walls.concerns()),
                 (self.soften, bool(self.soften._held)
                  or any(isinstance(e, (Edge, Face)) for e in sel)),
                 (self.component_options,
                  len(sel) == 1 and isinstance(next(iter(sel)), Group)
-                 and not is_terrain(next(iter(sel)))
-                 and not self.walls.concerns())):
+                 and not is_terrain(next(iter(sel))))):
             section = panel.parentWidget()
             if section is not None:
                 section.setVisible(there)

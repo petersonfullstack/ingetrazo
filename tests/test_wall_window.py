@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Walls on screen (views/wall_panel.py, tools/wall.py): the card, the two
+"""Walls on screen (views/bim_panel.py, tools/wall.py): the properties, the two
 windows and the tools that open them, against the real engine."""
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QVector3D
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit
 
-from core import bim_engine, bim_link, bim_walls
+from core import bim_engine, bim_link, bim_types, bim_walls
 from core.group import Group
 from core.history import DeleteGroupCommand
 from core.mesh import Mesh
@@ -86,50 +86,70 @@ def _groups(window):
 
 
 def _said(panel) -> str:
-    return "|".join(label.text() for label in panel.findChildren(QLabel)
-                    if not label.isHidden())
+    return "|".join(w.text() for w in (*panel.findChildren(QLabel),
+                                       *panel.findChildren(QLineEdit)))
 
 
-def test_the_card_shows_with_a_wall_and_goes_without(stage):
+def test_the_properties_are_of_what_is_picked(stage):
     wall, block = _groups(stage)
-    panel = stage.tray.walls
+    panel = stage.tray.elements
     _pick(stage, wall)
-    assert panel.concerns() and not panel.parentWidget().isHidden()
-    assert "15.00 m²" in _said(panel) and "3.000 m³" in _said(panel)
-    assert "Ceramic brick" in _said(panel) and panel.kind.count() == 1
+    assert panel.concerns() and panel.title.text() == "Masonry 15 cm"
+    # 5 m long, up to the next level: 15 m² and 2.25 m³.
+    assert "15.00" in _said(panel) and "2.250" in _said(panel)
+    assert panel.kind.count() == len(stage.viewport.scene.bim.types("wall"))
     _pick(stage, block)
-    assert not panel.concerns() and panel.parentWidget().isHidden()
+    assert not panel._groups()
     # With the tool in hand: the type of the next one.
     _pick(stage)
     stage._activate_tool("wall")
-    assert panel.concerns() and panel.kind.currentText().startswith(
-        "Wall 20 cm")
+    QApplication.processEvents()
+    assert panel.concerns() and panel.kind.currentText() == "Masonry 15 cm"
+    assert stage.ribbon_mode is not None
+
+
+def test_a_property_typed_over_changes_the_wall_and_comes_back(stage):
+    wall, _block = _groups(stage)
+    panel, link = stage.tray.elements, stage.viewport.scene.bim
+    _pick(stage, wall)
+    i = bim_link.element_id(wall)
+    before = link.shown[i].points[:, 2].min()
+    edit = next(e for e in panel.table.findChildren(QLineEdit)
+                if e.accessibleName() and "ase" in e.accessibleName())
+    edit.setText("0.5")
+    edit.editingFinished.emit()
+    assert link.shown[i].points[:, 2].min() == pytest.approx(before + 0.5)
+    stage.viewport.history.undo()
+    assert link.shown[i].points[:, 2].min() == pytest.approx(before)
 
 
 def test_the_layers_are_changed_and_dragged_in_their_window(stage):
-    from views.wall_panel import LayersDialog
+    from views.type_editor import TypeDialog
     wall, _block = _groups(stage)
     scene = stage.viewport.scene
-    kind = bim_walls.type_of(scene.bim, bim_link.element_id(wall))
-    dialog = LayersDialog(scene, kind, 3, 1, stage)
+    kind = bim_types.of(scene.bim, bim_link.element_id(wall))
+    dialog = TypeDialog(scene, kind, 3, 1, stage)
     dialog.show()
     QApplication.processEvents()
     assert dialog.layers() == [dict(lay, color=pytest.approx(lay["color"],
                                                              abs=0.01))
                                for lay in kind["layers"]]
     rows = dialog._rows
-    rows[1].thick.setValue(1.25)
-    assert dialog.layers()[1]["thickness"] == 0.0125
-    rows[3].material.setCurrentText("Concrete block")
-    dialog._drag(rows[0], rows[2].mapToGlobal(QPoint(5, 30)))
-    assert [lay["material"] for lay in dialog.layers()][:4] == [
-        "Cement plaster", "Cement roughcast", "Paint coat", "Concrete block"]
-    rows[3].gone.emit(rows[3])             # the core taken out
-    assert not dialog.every.isEnabled()
-    dialog._rows[0].core.click()
+    rows[0].thick.setValue(1.25)
+    assert dialog.layers()[0]["thickness"] == 0.0125
+    rows[2].material.setCurrentText("Concrete")
+    dialog._drag(rows[0], rows[1].mapToGlobal(QPoint(5, 30)))
+    assert [lay["material"] for lay in dialog.layers()] == [
+        "Masonry", "Plaster", "Concrete"]
+    dialog._rows[0].gone.emit(dialog._rows[0])
     assert dialog.every.isEnabled() and dialog.one.isVisible()
     dialog.one.click()
     assert dialog.apart and dialog.result()
+    # The selected one alone wears it.
+    assert stage.run_bim(dialog.command([wall]))
+    now = bim_types.of(scene.bim, bim_link.element_id(wall))
+    assert now["id"] != kind["id"] and [
+        lay["material"] for lay in now["layers"]] == ["Plaster", "Concrete"]
 
 
 def _convert(window, group):
@@ -145,10 +165,9 @@ def test_a_block_is_looked_over_and_turned_into_walls(stage):
     scene = stage.viewport.scene
     tool, dialog = _convert(stage, block)
     assert dialog.table.rowCount() == 2 and tool.rubber_band_lines()
-    # The common type of a thickness is the one the project has.
-    twenty = dialog._types[0.2]
-    assert twenty.currentData() == bim_walls.masonry(scene.bim, 0.2)
-    assert dialog._types[0.15].currentData() is None
+    # The type of a thickness is the masonry the project has, else a new one.
+    assert dialog._types[0.15].currentText().startswith("Masonry 15 cm")
+    assert dialog._types[0.2].currentData() is None
     marked = len(tool.rubber_band_lines())
     dialog.table.item(1, 0).setCheckState(Qt.Unchecked)
     assert len(tool.rubber_band_lines()) < marked
@@ -214,5 +233,5 @@ def test_a_click_splits_the_wall_under_it(stage, monkeypatch):
     assert len(tool.rubber_band_lines()) == 4
     tool.on_click(at)
     assert len(viewport.scene.selection) == 2
-    assert bim_walls.count(viewport.scene.bim, bim_walls.type_of(
+    assert bim_types.count(viewport.scene.bim, bim_types.of(
         viewport.scene.bim, bim_link.element_id(wall))["id"]) == 2

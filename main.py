@@ -1104,6 +1104,7 @@ def main() -> int:
         # the next launch.
         app.aboutToQuit.connect(lambda: QLocalServer.removeServer(_SOCKET))
 
+    window.ribbon_mode.start()
     if getattr(window, "starts_maximized", False):
         window.showMaximized()
     else:

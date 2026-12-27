@@ -1,0 +1,150 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What the BIM tabs place and do (core/bim_place.py), against the real
+engine: everything in the table is made, undone, and says why when it cannot
+be."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from core import bim_engine, bim_link, bim_place, bim_types, bim_walls
+from core.history import History
+from core.scene import Scene
+from views import engine_report
+
+os.environ.setdefault(bim_engine.ENV, str(
+    Path.home() / "AppData" / "Local" / "IngeTrazo" / "bim-engine"))
+pytestmark = pytest.mark.skipif(bim_engine.find_engine() is None,
+                                reason="the BIM engine is not installed")
+
+POINTS = {"point": [(20, 1)], "host": [(2, 0)], "line": [(20, 0), (28, 0)],
+          "chain": [(20, 0), (24, 0)], "way": [(20, 5), (22, 5)],
+          "path": [(20, 0), (24, 0), (24, 3)],
+          "outline": [(1, 1), (3, 1), (3, 3), (1, 3)]}
+
+
+@pytest.fixture
+def house():
+    """Four walls of 5 m round (0, 0)-(5, 5)."""
+    scene = Scene()
+    history = History(scene)
+    for a, b in (((0, 0), (5, 0)), ((5, 0), (5, 5)), ((5, 5), (0, 5)),
+                 ((0, 5), (0, 0))):
+        assert history.execute(bim_walls.add_wall(a, b, 0.0))
+    yield scene, history
+    bim_link.close(scene)
+
+
+def _put(house, key, points=None, **values):
+    scene, history = house
+    what = bim_place.PLACES[key]
+    given = {o.key: o.default for o in what.options} | values
+    host = None
+    if what.host:
+        link = scene.bim
+        host = next(i for i in link.shown
+                    if link.row(i)["category"] == what.host)
+    command = bim_place.place(what, points or POINTS[what.gesture], 0.0,
+                              given, host=host)
+    assert history.execute(command), (key, history.last_rejected)
+    return command.result
+
+
+def _do(house, name):
+    scene, history = house
+    command = bim_place.act(name, scene, 0.0)
+    assert not isinstance(command, str), command
+    assert history.execute(command), (name, history.last_rejected)
+    return command.result
+
+
+def _pick(house, ids):
+    scene, _history = house
+    scene.selection.clear()
+    scene.selection.update(scene.bim.shown[i].group for i in ids)
+
+
+@pytest.mark.parametrize("key", sorted(bim_place.PLACES))
+def test_each_thing_is_placed_and_undone(house, key):
+    scene, history = house
+    if key == "valve":
+        _put(house, "pipe", [(0, 0), (4, 0)])
+    before = set(scene.bim.project["elements"])
+    made = _put(house, key)
+    assert made and all(str(bim_link.number(i)) in scene.bim.project[
+        "elements"] for i in made)
+    history.undo()
+    assert set(scene.bim.project["elements"]) == before
+
+
+def test_columns_and_beams_come_in_the_material_chosen(house):
+    link = house[0].bim
+    for sort in ("Steel", "Timber", "Concrete"):
+        for key in ("column", "beam"):
+            i, = _put(house, key, sort=sort)
+            kind = link.row(i)["type"]
+            assert next(t["sort"] for t in link.project["types"]
+                        if t["id"] == kind) == sort
+
+
+def test_a_pipe_takes_the_system_of_its_series(house):
+    link = house[0].bim
+    for name, kind in (("soldável", "cold_water"), ("esgoto", "sanitary")):
+        link.next["pipe"] = next(
+            t["id"] for t in link.types("pipe") if bim_types.read(
+                link, t["id"])["params"]["series"].endswith(
+                    "SOLD" if name == "soldável" else "ESG-N"))
+        i, = _put(house, "pipe")
+        system = link.params(i)["derived"]["systems"][0]["id"]
+        assert next(s["kind"] for s in link.query("systems_list")
+                    if s["id"] == system) == kind
+
+
+def test_a_frame_on_grids_with_its_footings_bars_and_marks(house):
+    link = house[0].bim
+    for x in (20, 24, 28):
+        _put(house, "grid", [(x, -1), (x, 9)])
+    for y in (0, 8):
+        _put(house, "grid", [(19, y), (29, y)])
+    columns = _do(house, "columns_at_grids")
+    assert len(columns) == 6 and len(_do(house, "beams_on_grids")) == 7
+    assert len(_do(house, "footings_under")) == 6
+    assert len(_do(house, "rebar_typical")) > 12
+    _do(house, "number_marks")
+    assert {link.row(i)["mark"][:1] for i in columns} == {"P"} or {
+        link.row(i)["mark"][:1] for i in columns} == {"C"}
+    assert len(_do(house, "strips_under")) == 4
+
+
+def test_what_needs_a_selection_asks_for_it(house):
+    scene, _history = house
+    assert isinstance(bim_place.act("tie_beams", scene, 0.0), str)
+    a, b = (_put(house, "pile_cap", [(x, 0)])[0] for x in (20, 24))
+    _pick(house, [a])
+    assert isinstance(bim_place.act("tie_beams", scene, 0.0), str)
+    _pick(house, [a, b])
+    assert len(_do(house, "tie_beams")) == 1
+
+
+def test_a_fixture_is_connected_and_its_pipes_are_sized(house):
+    scene, _history = house
+    _put(house, "pipe", [(1, 1), (4, 1)])
+    _pick(house, _put(house, "fixture", [(2, 2)]))
+    assert _do(house, "connect")
+    single, tables = engine_report.read(scene.bim.query("mep_sizing"))
+    names = [t[0] for t in tables]
+    assert len(names) == 1 and single
+    _title, fields, rows = tables[0]
+    assert "required_mm" in fields and len(rows) >= 2
+    assert all(len(row) == len(fields) for row in rows)
+
+
+def test_every_word_has_its_place_and_its_icon():
+    from views import ribbon_icons
+    assert set(bim_place.WORDS) == set(bim_place.PLACES)
+    assert set(bim_place.ACTION_WORDS) == set(bim_place.ACTIONS)
+    for icon, *_rest in (*bim_place.WORDS.values(),
+                         *bim_place.ACTION_WORDS.values()):
+        assert (ribbon_icons.FOLDER / f"{icon}.svg").exists(), icon

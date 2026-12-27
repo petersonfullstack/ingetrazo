@@ -48,7 +48,7 @@ def test_the_tabs_end_with_a_plus():
 def test_the_plus_follows_the_last_tab():
     win = _window()
     # Few tabs, so they fit: the «+» right after the last one.
-    keep = (win.tray, win.project_browser)
+    keep = (win.levels_dock, win.project_browser)
     for dock in win._sidebar_docks():
         win.set_tray_shown(dock, dock in keep)
     _app.processEvents()
@@ -81,7 +81,7 @@ def test_the_plus_stays_inside_the_bar_when_the_tabs_do_not_fit():
     for i in range(20):
         app.add_panel(f"Panel {i}", QLabel(str(i)), name=str(i))
     win._show_all_trays()
-    win.resizeDocks([win.tray], [220], Qt.Horizontal)
+    win.resizeDocks([win.levels_dock], [220], Qt.Horizontal)
     _app.processEvents()
     win._style_dock_tabs()
     _app.processEvents()

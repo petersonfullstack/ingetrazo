@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QVector3D
 from PySide6.QtWidgets import QApplication
 
-from core import bim_link, bim_walls, levels
+from core import bim_link, bim_types, bim_walls, levels
 from core.i18n import tr
 from core.wall_trace import NotAWall
 from tools.base import Tool
@@ -23,6 +23,8 @@ class WallTool(LineTool):
     shortcut = None
     description = ("Draw walls point by point on a level, in layers and up "
                    "to the next level.")
+    #: What it makes: Properties shows the type of the next one.
+    category = "wall"
 
     def on_activate(self, viewport) -> None:
         super().on_activate(viewport)
@@ -119,8 +121,8 @@ class SplitWallTool(Tool):
         if wall is None or bim_link.element_id(wall) is None or (
                 link is None or link.asleep()):
             return None
-        i = bim_link.element_id(wall)      # as it is with the engine up
-        if i not in link.shown:
+        i = bim_link.element_id(wall)
+        if i not in link.shown or link.row(i)["category"] != "wall":
             return None
         a, b = bim_walls.axis_of(link, i)
         point = np.array((ctx.world.x(), ctx.world.y()))
@@ -135,8 +137,8 @@ class SplitWallTool(Tool):
             way = (b - a) / np.linalg.norm(b - a)
             i = bim_link.element_id(wall)
             z = link.shown[i].points[:, 2]
-            half = bim_walls.thickness_of(
-                bim_walls.type_of(link, i)) / 2 + 0.01
+            half = bim_types.thickness_of(
+                bim_types.of(link, i)) / 2 + 0.01
             side = np.array((-way[1], way[0])) * half
             ring = [QVector3D(*p, h) for p, h in (
                 (at - side, z.min()), (at + side, z.min()),
@@ -156,8 +158,7 @@ class SplitWallTool(Tool):
             self._cut = []
             viewport.scene.selection.clear()
             viewport.scene.selection.update(
-                viewport.scene.bim.shown[i].group
-                for i in command.result["ids"])
+                viewport.scene.bim.shown[i].group for i in command.result)
             viewport.notify_scene_changed()
         else:
             viewport.flash_status(history.last_rejected or history.last_error)
@@ -169,7 +170,7 @@ class SplitWallTool(Tool):
 class ConvertWallTool(Tool):
     """Architecture ▸ Turn into Walls: finds the straight walls of the
     selected blocks (or of the one clicked) and shows them on the model and
-    in a list to look over (views/wall_panel.py)."""
+    in a list to look over (views/wall_convert.py)."""
 
     name = "Turn into Walls"
     description = ("Put layered walls, with their openings, in the place of "
@@ -248,14 +249,14 @@ class ConvertWallTool(Tool):
             return
         bim_link.of(viewport.scene).warm()
         viewport.scene.selection.clear()
-        from views.wall_panel import ConvertDialog
+        from views.wall_convert import ConvertDialog
         self._dialog = ConvertDialog(viewport.window(), found)
         self._dialog.finished.connect(
             lambda result: self._done(viewport, result))
         self._dialog.show()
 
     def _done(self, viewport, result) -> None:
-        from views.wall_panel import cubic
+        from core.bim_sheet import cubic
         dialog, self._dialog = self._dialog, None
         self._lines = []
         if dialog is None:                 # the tool was left
@@ -266,7 +267,7 @@ class ConvertWallTool(Tool):
                                      "walls over again"), 8000)
         elif result:
             command = dialog.command()
-            if window.tray.walls.run(command):
+            if window.run_bim(command):
                 link = viewport.scene.bim
                 made = command.commands[0].result
                 viewport.scene.selection.clear()

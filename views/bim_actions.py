@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What the BIM tabs do at once (core/bim_place.py's ``ACTIONS``), the plans
+of each discipline and the reports of the engine: one :class:`QAction` for
+each, by its key."""
+from __future__ import annotations
+
+from PySide6.QtGui import QAction
+
+from core import bim_link, bim_place, project_views
+from core.i18n import tr
+from tools.bim import level_z
+from views import ribbon_icons
+
+#: The plans of the level worked on: the engine's kind → icon and name.
+PLANS = {
+    "structural_plan": ("structural-plan", "Structural Plan"),
+    "plumbing_plan": ("plumbing-plan", "Plumbing Plan"),
+    "electrical_plan": ("electrical-plan", "Electrical Plan"),
+    "communications_plan": ("communications-plan", "Communications Plan"),
+    "lightning_plan": ("lightning-plan", "Lightning Protection Plan")}
+#: Tables of a category, and the bending schedule.
+TABLES = {
+    "table_columns": ("column", "Column Schedule", "column"),
+    "table_beams": ("beam", "Beam Schedule", "beam"),
+    "table_foundations": ("footing", "Foundation Schedule", "foundation"),
+    "table_pipes": ("pipe", "Pipe Schedule", "pipe"),
+    "table_conduits": ("conduit", "Conduit Schedule", "conduit"),
+    "table_walls": ("wall", "Wall Schedule", "wall"),
+    "table_doors": ("door", "Door Schedule", "door"),
+    "table_windows": ("window", "Window Schedule", "window"),
+    "table_rooms": ("room", "Room Schedule", "room")}
+#: Answers shown in a window: the engine's command → icon and name.
+REPORTS = {
+    "mep_sizing": ("mep-sizing", "Sizing"),
+    "circuit_loads": ("systems", "Circuit Loads"),
+    "systems_list": ("systems", "Systems and Circuits"),
+    "cabling_list": ("cabling", "Cabling per Rack"),
+    "lps_check": ("lps-check", "Lightning Protection Check"),
+    "pipe_takeoff": ("schedule", "Pipe Takeoff"),
+    "trench_takeoff": ("schedule", "Trench Takeoff"),
+    "analytical_model": ("analytical", "Analytical Model"),
+    "bar_marks_list": ("rebar", "Bar Marks")}
+
+
+class BimActions:
+    def __init__(self, window) -> None:
+        self._window = window
+        self.actions: dict = {}
+        for key, (icon, name, about) in bim_place.ACTION_WORDS.items():
+            self._add(key, icon, name, about, self.do)
+        for key, (icon, name) in PLANS.items():
+            self._add(key, icon, name, "", self.plan)
+        for key, (icon, name, _category) in TABLES.items():
+            self._add(key, icon, name, "", self.table)
+        self._add("bending", "schedule", "Bending Schedule", "", self.bending)
+        self._add("rebar_view", "rebar-view", "Reinforcement in the View",
+                  "Shows or hides the bars in the open plan, elevation or "
+                  "section.", self.rebar)
+        for key, (icon, name) in REPORTS.items():
+            self._add(key, icon, name, "", self.report)
+
+    def _add(self, key, icon, name, about, act) -> None:
+        action = QAction(ribbon_icons.icon(icon), tr(name), self._window)
+        if about:
+            action.setStatusTip(tr(about))
+        action.triggered.connect(lambda _on=False: act(key))
+        self.actions[key] = action
+
+    # ---- what they need ---------------------------------------------------------
+    def _link(self):
+        """The engine up; None, and why, when it cannot be had."""
+        link = bim_link.of(self._window.viewport.scene)
+        reason = link.asleep()
+        if reason:
+            self._window.viewport.flash_status(reason, 8000)
+            return None
+        return link
+
+    def _z(self) -> float:
+        scene = self._window.viewport.scene
+        shown = [link.points[:, 2].min() for link in scene.bim.shown.values()
+                 if link.group in scene.selection and len(link.points)]
+        return level_z(scene, float(min(shown, default=0.0)) + 1e-3)
+
+    # ---- doing ------------------------------------------------------------------
+    def do(self, key: str) -> None:
+        link, viewport = self._link(), self._window.viewport
+        if link is None:
+            return
+        command = bim_place.act(key, viewport.scene, self._z())
+        if isinstance(command, str):
+            viewport.flash_status(command, 8000)
+        elif self._window.run_bim(command):
+            viewport.flash_status(
+                tr("Made: {n}", n=len(command.result)) if command.result
+                else tr("Done") if command._stepped
+                else tr("There was nothing to do"), 6000)
+
+    def _open(self, command) -> None:
+        if self._window.run_bim(command):
+            self._window.open_project_view(("view", command.result))
+
+    def plan(self, key: str) -> None:
+        """The plan of that discipline of the level worked on, made the first
+        time it is asked for."""
+        link, scene = self._link(), self._window.viewport.scene
+        if link is None:
+            return
+        level = link.level_at(scene, self._z())["id"]
+        # A plan says its discipline in its parameters.
+        name = {"lightning_plan": "Lightning"}.get(
+            key, key.removesuffix("_plan").capitalize())
+        for view in link.query("views_list"):
+            if view["category"] == "floor_plan":
+                params = link.query("view_get", view=view["id"])["params"]
+                if params["level"] == level and name == (
+                        "Structural" if params.get("structural")
+                        else params.get("mep")):
+                    self._window.open_project_view(("view", view["id"]))
+                    return
+        self._open(bim_link.BimCommand(lambda link, _s: link.run(
+            "view_create", kind=key, level=level)["id"]))
+
+    def table(self, key: str) -> None:
+        link = self._link()
+        if link is None:
+            return
+        category = TABLES[key][2]
+        for view in link.query("views_list"):
+            if view["category"] == "schedule" and link.query(
+                    "view_get", view=view["id"])["params"].get(
+                        "category", "").lower() == category:
+                self._window.open_project_view(("view", view["id"]))
+                return
+        self._open(bim_link.BimCommand(lambda link, _s: link.run(
+            "view_create", kind="schedule", category=category)["id"]))
+
+    def bending(self, _key: str) -> None:
+        if self._link() is not None:
+            self._open(bim_link.BimCommand(lambda link, _s: link.run(
+                "bending_schedule_create")["id"]))
+
+    def rebar(self, _key: str) -> None:
+        link, view = self._link(), self._window._active_view().drawing_view
+        if link is None:
+            return
+        if view is None:
+            self._window.viewport.flash_status(
+                tr("Open a plan, an elevation or a section first"), 8000)
+            return
+        on = not project_views.info(link, view).get("rebar")
+        self._window.run_bim(bim_link.BimCommand(lambda link, _s: link.run(
+            "view_set", view=view, rebar=on)))
+
+    def report(self, key: str) -> None:
+        link = self._link()
+        if link is not None:
+            from views.engine_report import ReportDialog
+            ReportDialog(self._window, tr(REPORTS[key][1]),
+                         link.query(key)).show()

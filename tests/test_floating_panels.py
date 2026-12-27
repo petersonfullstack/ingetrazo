@@ -61,7 +61,7 @@ def _close(win) -> None:
 
 
 def _right_row(win) -> list:
-    return [d for d in win._tab_row(win.tray) if not d.isHidden()]
+    return [d for d in win._tab_row(win.levels_dock) if not d.isHidden()]
 
 
 def _settings():
@@ -85,7 +85,7 @@ def test_the_side_floats_in_its_order_and_comes_back(settings_file):
         assert len(row) >= 2                      # Properties, Browser, …
         win.project_browser.raise_()
         _settle()
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         float_win = win._float_window()
         assert win.panels_floating() and float_win.isVisible()
@@ -109,7 +109,7 @@ def test_the_side_floats_in_its_order_and_comes_back(settings_file):
 def test_the_floating_tabs_keep_their_gear_and_plus(settings_file):
     win = _window()
     try:
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         bar = _float_bar(win)
         assert bar.findChild(QToolButton, "panel_options_button") is not None
@@ -118,14 +118,14 @@ def test_the_floating_tabs_keep_their_gear_and_plus(settings_file):
         # The gear's menu there: the option ticked, unticking docks back.
         from PySide6.QtWidgets import QMenu
         menu = QMenu()
-        win._fill_panel_options_menu(menu, win.tray)
+        win._fill_panel_options_menu(menu, win.levels_dock)
         act = next(a for a in menu.actions()
                    if a.text() == "Floating panels")
         assert act.isCheckable() and act.isChecked()
         act.trigger()
         _settle()
         assert not win.panels_floating()
-        assert win.dockWidgetArea(win.tray) == Qt.RightDockWidgetArea
+        assert win.dockWidgetArea(win.levels_dock) == Qt.RightDockWidgetArea
     finally:
         _close(win)
 
@@ -135,14 +135,14 @@ def test_the_gear_offers_it_unticked_on_a_docked_side(settings_file):
     try:
         from PySide6.QtWidgets import QMenu
         menu = QMenu()
-        win._fill_panel_options_menu(menu, win.tray)
+        win._fill_panel_options_menu(menu, win.levels_dock)
         act = next(a for a in menu.actions()
                    if a.text() == "Floating panels")
         assert act.isCheckable() and not act.isChecked()
         act.trigger()
         _settle()
         assert win.panels_floating()
-        assert win.tray.parent() is win._float_window()
+        assert win.levels_dock.parent() is win._float_window()
     finally:
         _close(win)
 
@@ -152,14 +152,14 @@ def test_a_closed_tray_opened_from_the_floating_plus_opens_there(
     win = _window()
     try:
         assert win.bim_tray.isHidden()               # closed out of the box
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         area = win._area_of_bar(_float_bar(win))
         win.set_tray_shown(win.bim_tray, True, area)
         _settle()
         assert win.bim_tray.parent() is win._float_window()
         assert not win.bim_tray.isHidden()
-        assert win.bim_tray in win._tab_row(win.tray)
+        assert win.bim_tray in win._tab_row(win.levels_dock)
     finally:
         _close(win)
 
@@ -167,13 +167,13 @@ def test_a_closed_tray_opened_from_the_floating_plus_opens_there(
 def test_closing_the_floating_window_docks_them_back(settings_file):
     win = _window()
     try:
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         win._float_window().close()
         _settle()
         assert not win.panels_floating()
-        assert win.tray.parent() is win
-        assert win.dockWidgetArea(win.tray) == Qt.RightDockWidgetArea
+        assert win.levels_dock.parent() is win
+        assert win.dockWidgetArea(win.levels_dock) == Qt.RightDockWidgetArea
     finally:
         _close(win)
 
@@ -181,14 +181,14 @@ def test_closing_the_floating_window_docks_them_back(settings_file):
 def test_dragging_the_last_one_out_ends_the_floating(settings_file):
     win = _window()
     try:
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         for d in list(win._floating_docks()):
             win.move_dock(d, Qt.LeftDockWidgetArea)
         _settle()
         assert not win.panels_floating()
         assert not win._float_window().isVisible()
-        assert win.dockWidgetArea(win.tray) == Qt.LeftDockWidgetArea
+        assert win.dockWidgetArea(win.levels_dock) == Qt.LeftDockWidgetArea
     finally:
         _close(win)
 
@@ -197,7 +197,7 @@ def test_a_window_closed_floating_opens_floating(settings_file):
     win = _window()
     win.layers_dock.show()
     _settle()
-    win.set_panels_floating(True, win.tray)
+    win.set_panels_floating(True, win.levels_dock)
     _settle()
     row = win._floating_docks()
     names = [d.objectName() for d in row if not d.isHidden()]
@@ -218,7 +218,7 @@ def test_the_saved_layout_has_them_docked(settings_file):
     """An older version reads the same layout: the trays must be in it,
     on their side, not lost with the floating window."""
     win = _window()
-    win.set_panels_floating(True, win.tray)
+    win.set_panels_floating(True, win.levels_dock)
     _settle()
     _close(win)
     from views.main_window import MainWindow
@@ -226,9 +226,9 @@ def test_the_saved_layout_has_them_docked(settings_file):
     win = _window()
     try:
         assert not win.panels_floating()
-        assert win.tray.parent() is win
-        assert win.dockWidgetArea(win.tray) == Qt.RightDockWidgetArea
-        assert not win.tray.isHidden()
+        assert win.levels_dock.parent() is win
+        assert win.dockWidgetArea(win.levels_dock) == Qt.RightDockWidgetArea
+        assert not win.levels_dock.isHidden()
         assert isinstance(win, MainWindow)
     finally:
         _close(win)
@@ -237,13 +237,13 @@ def test_the_saved_layout_has_them_docked(settings_file):
 def test_restore_default_panels_docks_them_back(settings_file):
     win = _window()
     try:
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         win.restore_default_trays()
         _settle()
         assert not win.panels_floating()
-        assert win.tray.parent() is win
-        assert win.dockWidgetArea(win.tray) == Qt.RightDockWidgetArea
+        assert win.levels_dock.parent() is win
+        assert win.dockWidgetArea(win.levels_dock) == Qt.RightDockWidgetArea
         assert str(_settings().value("ui/panels_floating")) == "0"
     finally:
         _close(win)
@@ -252,7 +252,7 @@ def test_restore_default_panels_docks_them_back(settings_file):
 def test_ctrl_f5_hides_and_shows_the_floating_window(settings_file):
     win = _window()
     try:
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         float_win = win._float_window()
         win._act_sidebar.setChecked(False)
@@ -260,7 +260,7 @@ def test_ctrl_f5_hides_and_shows_the_floating_window(settings_file):
         assert not float_win.isVisible()
         win._act_sidebar.setChecked(True)
         _settle()
-        assert float_win.isVisible() and not win.tray.isHidden()
+        assert float_win.isVisible() and not win.levels_dock.isHidden()
     finally:
         _close(win)
 
@@ -269,7 +269,7 @@ def test_clean_screen_hides_the_floating_window_and_brings_it_back(
         settings_file):
     win = _window()
     try:
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         float_win = win._float_window()
         win._act_clean_screen.setChecked(True)
@@ -277,7 +277,7 @@ def test_clean_screen_hides_the_floating_window_and_brings_it_back(
         assert not float_win.isVisible()
         win._act_clean_screen.setChecked(False)
         _settle()
-        assert float_win.isVisible() and not win.tray.isHidden()
+        assert float_win.isVisible() and not win.levels_dock.isHidden()
     finally:
         _close(win)
 
@@ -286,7 +286,7 @@ def test_tabs_running_down_apply_to_the_floating_window(settings_file):
     from PySide6.QtWidgets import QTabWidget
     win = _window()
     try:
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         win.set_dock_tabs_vertical(True)
         _settle()
@@ -309,6 +309,11 @@ def _inner(win):
     return QRect(vp.mapToGlobal(vp.rect().topLeft()), vp.size())
 
 
+def _middle(win) -> int:
+    """Where the floating window stands clear of both sides."""
+    return _inner(win).center().x() - win._float_window().width() // 2
+
+
 def _drag_to(win, x, pointer=None):
     """The floating window moved (as by its title bar) to ``x``, the
     pointer at ``pointer`` (its title bar's middle by default)."""
@@ -329,7 +334,7 @@ def test_it_opens_clear_of_the_sides(settings_file):
     """Placed where it would dock at once, a drag would send it back."""
     win = _window()
     try:
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         float_win = win._float_window()
         frame = float_win.frameGeometry()
@@ -342,13 +347,13 @@ def test_it_opens_clear_of_the_sides(settings_file):
 def test_dragged_near_the_left_side_it_lights_and_docks_there(settings_file):
     win = _window()
     try:
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         float_win = win._float_window()
         before = bytes(float_win.saveGeometry())
         inner = _inner(win)
         win._float_drag_start()                      # the title bar pressed
-        _drag_to(win, inner.left() + 300)            # in the middle: nothing
+        _drag_to(win, _middle(win))                  # in the middle: nothing
         assert not any(z._hot for z in win._drop_zones())
         pointer = _drag_to(win, inner.left() + 10)   # its edge by the side
         hot = [z for z in win._drop_zones() if z._hot]
@@ -358,7 +363,7 @@ def test_dragged_near_the_left_side_it_lights_and_docks_there(settings_file):
         _settle()
         assert not win.panels_floating()
         assert not float_win.isVisible()
-        assert win.dockWidgetArea(win.tray) == Qt.LeftDockWidgetArea
+        assert win.dockWidgetArea(win.levels_dock) == Qt.LeftDockWidgetArea
         assert not any(z.isVisible() for z in win._drop_zones())
         # Floated again, it opens where it was before the drag.
         assert bytes(_settings().value("ui/panels_float_geometry")) == before
@@ -369,7 +374,7 @@ def test_dragged_near_the_left_side_it_lights_and_docks_there(settings_file):
 def test_dragged_near_the_right_side_it_docks_on_the_right(settings_file):
     win = _window()
     try:
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         float_win = win._float_window()
         inner = _inner(win)
@@ -378,7 +383,7 @@ def test_dragged_near_the_right_side_it_docks_on_the_right(settings_file):
         win._float_drag_end(pointer)
         _settle()
         assert not win.panels_floating()
-        assert win.dockWidgetArea(win.tray) == Qt.RightDockWidgetArea
+        assert win.dockWidgetArea(win.levels_dock) == Qt.RightDockWidgetArea
     finally:
         _close(win)
 
@@ -386,10 +391,10 @@ def test_dragged_near_the_right_side_it_docks_on_the_right(settings_file):
 def test_let_go_away_from_the_sides_it_keeps_floating(settings_file):
     win = _window()
     try:
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         inner = _inner(win)
-        pointer = _drag_to(win, inner.left() + 300)
+        pointer = _drag_to(win, _middle(win))
         win._float_drag_end(pointer)
         _settle()
         assert win.panels_floating()
@@ -405,7 +410,7 @@ def test_the_pointer_over_a_drop_zone_docks_it_too(settings_file):
     from PySide6.QtCore import QPoint
     win = _window()
     try:
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         inner = _inner(win)
         pointer = _drag_to(win, inner.left() + 300,
@@ -414,7 +419,7 @@ def test_the_pointer_over_a_drop_zone_docks_it_too(settings_file):
             [Qt.LeftDockWidgetArea]
         win._float_drag_end(pointer)
         _settle()
-        assert win.dockWidgetArea(win.tray) == Qt.LeftDockWidgetArea
+        assert win.dockWidgetArea(win.levels_dock) == Qt.LeftDockWidgetArea
     finally:
         _close(win)
 
@@ -424,7 +429,7 @@ def test_moves_the_program_makes_are_not_a_drag(settings_file):
     side or dock it."""
     win = _window()
     try:
-        win.set_panels_floating(True, win.tray)
+        win.set_panels_floating(True, win.levels_dock)
         _settle()
         assert not win.__dict__.get("_float_dragging")
         assert not any(z.isVisible() for z in win._drop_zones())

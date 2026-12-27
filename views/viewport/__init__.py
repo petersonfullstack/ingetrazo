@@ -99,6 +99,7 @@ from views.viewport.occlusion import OcclusionMixin
 from views.viewport.projection import ProjectionMixin
 from views.viewport.group_edit import GroupEditMixin
 from views.viewport.clipboard import ClipboardMixin
+from views.viewport.drawings import DrawingsMixin
 from views.viewport.overlay import OverlayMixin
 from views.viewport.sections import SectionPlaneMixin
 from views.viewport.render import RenderMixin
@@ -117,7 +118,7 @@ from views.viewport.gl_setup import GLSetupMixin
 class Viewport(TouchMixin, InteractionMixin, ValueInputMixin, SnappingMixin,
                PickingMixin,
                OcclusionMixin, ProjectionMixin, GroupEditMixin, ClipboardMixin,
-               OverlayMixin, SectionPlaneMixin, RenderMixin, InstancingMixin,
+               OverlayMixin, DrawingsMixin, SectionPlaneMixin, RenderMixin, InstancingMixin,
                BillboardMixin, ChunkCacheMixin, ImagePlaneMixin, GeoMixin,
                PointCloudMixin, StreamedCloudMixin, ShadowMixin,
                MovingObjectsMixin, GLSetupMixin, QOpenGLWidget):

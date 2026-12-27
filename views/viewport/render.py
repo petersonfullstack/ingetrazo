@@ -4638,7 +4638,7 @@ class RenderMixin:
                          background=(1.0, 1.0, 1.0))
         if self.style_override is not None:
             return self.style_override
-        style = self._view_style() or Style()
+        style = self._drawing_style(self._view_style() or Style())
         # A live piece open for editing (a hole's box, a cylinder) sits in
         # the wall it cuts: X-ray while it is open, so its edges show. Only
         # this frame's style — the document's stays as the user set it.

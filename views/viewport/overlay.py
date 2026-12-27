@@ -156,6 +156,8 @@ class OverlayMixin:
         if draw_photo is not None:
             draw_photo(painter)
 
+        self._draw_drawing(painter)
+
         # The camera's picture frame first: what lies outside it is
         # shaded, and everything below still draws over it.
         self._draw_camera_frame(painter)

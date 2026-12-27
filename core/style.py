@@ -540,8 +540,13 @@ def style_by_name(name: str) -> Style | None:
 MONOCHROME_GLASS_RGB: tuple | None = (0.5, 0.5, 0.5)
 
 
+#: The style a new document opens with, one of :data:`BUILTIN_STYLES`.
+new_document = "Default"
+
 BUILTIN_STYLES: list[Style] = [
     Style(name="Default"),
+    # A plain pale blue ground, as the CAD look has it (views/ribbon_mode.py).
+    Style(name="CAD", background=(0.84, 0.88, 0.93), sky=False),
     Style(name="Architectural", background=(1.0, 1.0, 1.0), sky=False),
     Style(name="Shaded", face_mode="shaded"),
     Style(name="Hidden line", face_mode="hidden_line",

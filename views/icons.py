@@ -16,6 +16,8 @@ for an unknown key (the action keeps its text label).
 """
 from __future__ import annotations
 
+from core import bim_place
+
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -4056,12 +4058,26 @@ def _fit_for(key: str, draw, weight: float):
     return fit
 
 
+#: The tools of the BIM elements wear the ribbon's icons.
+BIM_ICONS = {
+    "bim_door": "door", "bim_window": "window",
+    "bim_wall_opening": "wall_opening", "bim_floor": "floor",
+    "bim_ceiling": "ceiling", "bim_roof": "roof", "bim_hole": "shaft",
+    "bim_room": "room", **{f"bim_{key}": words[0] for key, words in
+                           bim_place.WORDS.items()},
+    "bim_wall_face": "wall-profile", "bim_floor_face": "foundation-slab",
+    "bim_roof_face": "attach-top", "bim_section": "section"}
+
+
 def tool_icon(key: str) -> QIcon:
     """Programmatic :class:`QIcon` for a tool/nav ``key`` (null if unknown),
     scaled to fill its canvas but for the _M margin. The «more tools»
     chevrons keep their own size: they sit on a 12 px button."""
     draw = _DRAW.get(key)
     if draw is None:
+        if key in BIM_ICONS:
+            from views import ribbon_icons
+            return ribbon_icons.icon(BIM_ICONS[key], 48)
         return QIcon()
     weight = 1.0 if key in FULL_WEIGHT else ICON_STROKE
     fit = None if key in FULL_WEIGHT else _fit_for(key, draw, weight)

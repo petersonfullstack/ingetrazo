@@ -771,3 +771,13 @@ Jaceguay Zukoski  (github.com/jaceguay)
 j-or-ge  (github.com/j-or-ge)
     For 0.6.6: the report of Push/Pull leaving some faces without volume
     (#1946).
+
+Programs whose work is in this one
+----------------------------------
+ConstructCraft  (github.com/francisreboucas/constructcraft, GPL-3.0-or-later)
+    Its engine makes, draws and measures the BIM elements
+    (rust/ingetrazo_bim links it), and its icons are in
+    resources/icons/bim. The ribbon, the navigator and the properties
+    follow its layout.
+Inter  (github.com/rsms/inter, SIL Open Font License 1.1)
+    The typeface of the CAD look (resources/fonts/OFL-Inter.txt).

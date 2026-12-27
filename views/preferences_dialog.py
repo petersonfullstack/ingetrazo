@@ -414,10 +414,11 @@ class PreferencesDialog(QDialog):
 
         # ---- Interface ▸ Appearance -----------------------------------------
         form = self._section("interface", "appearance", "Appearance")
-        from views.theme import (CAMPBELL, DARK, LIGHT, SAND, SLATE,
+        from views.theme import (CAD, CAD_DARK, CAMPBELL, DARK, LIGHT, SAND, SLATE,
                                  SOLARIZED, STUDIO, SYSTEM, saved_theme)
         self._theme = QComboBox()
-        for key, label in ((DARK, tr("Dark")), (SLATE, tr("Slate")),
+        for key, label in ((CAD, tr("CAD light")), (CAD_DARK, tr("CAD dark")),
+                           (DARK, tr("Dark")), (SLATE, tr("Slate")),
                            (STUDIO, tr("Studio")), (SOLARIZED, tr("Solarized")),
                            (CAMPBELL, tr("Campbell")),
                            (LIGHT, tr("Light")),

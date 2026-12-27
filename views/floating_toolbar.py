@@ -219,6 +219,8 @@ def _give_a_name(tb: QToolBar) -> None:
 
 def add_floating_title(tb: QToolBar) -> None:
     """Give ``tb`` the title strip and × for when it floats (once)."""
+    if not tb.isFloatable():
+        return
     _give_a_name(tb)
     if tb.findChild(_FloatingTitle, "float_title") is None:
         _FloatingTitle(tb)

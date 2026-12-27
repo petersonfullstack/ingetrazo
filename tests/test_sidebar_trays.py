@@ -53,7 +53,7 @@ def test_unfolding_the_sidebar_brings_back_the_tabs_behind(settings_file,
         _app.processEvents()
     # On a real screen a tray tabbed behind another is not visible; the
     # offscreen platform shows them all, so play the real screen here.
-    front = win.tray
+    front = win.levels_dock
     real = QDockWidget.isVisible
     monkeypatch.setattr(QDockWidget, "isVisible",
                         lambda d: real(d) and d is front)
@@ -84,26 +84,25 @@ def test_a_first_run_opens_the_everyday_trays_and_keeps_the_rest_ready(
         settings_file):
     from views.main_window import MainWindow
     win = _shown(MainWindow())
-    assert not win.tray.isHidden()                    # Properties
+    assert not win.levels_dock.isHidden()
     assert not win.project_browser.isHidden()          # the model's tree
-    assert win.project_browser in win.tabifiedDockWidgets(win.tray)
-    assert _tab_order(win)[:6] == FIRST
+    assert win.project_browser in win.tabifiedDockWidgets(win.levels_dock)
+    assert _tab_order(win)[:4] == FIRST
     assert win.bim_tray.isHidden() and win.georef_tray.isHidden()
     assert win.bim_tray.toggleViewAction().isEnabled()  # one click away
     _close(win)
 
 
 #: The first tabs of a first run, left to right.
-FIRST = ["Levels", "Project panel", "Properties", "Components",
-         "Materials library", "Browser"]
+FIRST = ["Levels", "Components", "Materials library", "Browser"]
 
 
 def _tab_order(win):
-    """The tabs of the group holding Properties, left to right."""
+    """The tabs of the group holding the Browser, left to right."""
     from PySide6.QtCore import QPoint
     for tb in win._dock_tab_bars():
         texts = [tb.tabText(i) for i in range(tb.count())]
-        if ("Properties" in texts and tb.isVisible()
+        if ("Browser" in texts and tb.isVisible()
                 and win.rect().contains(tb.mapTo(win, QPoint(0, 0)))):
             return texts
     return []
@@ -121,13 +120,13 @@ def test_a_layout_saved_before_the_new_tabs_takes_them_in_the_row(
         dock.show()
     for _ in range(5):
         _app.processEvents()
-    assert _tab_order(win)[:2] == ["Project panel", "Properties"]
+    assert _tab_order(win)[0] == "Browser"
     _close(win)
     QSettings(str(settings_file), QSettings.IniFormat).remove(
         "ui/role_tabs_in_row")
     for _ in range(2):                      # and there they stay
         win = _shown(MainWindow())
-        assert _tab_order(win)[:6] == FIRST
+        assert _tab_order(win)[:4] == FIRST
         _close(win)
 
 
@@ -144,8 +143,9 @@ def test_restore_default_panels_puts_everything_back(settings_file):
     assert all(win.dockWidgetArea(d) == Qt.RightDockWidgetArea
                for d in win._sidebar_docks())
     assert win.georef_tray.isHidden() and win.bim_tray.isHidden()
-    assert not win.tray.isHidden() and not win.project_browser.isHidden()
-    assert _tab_order(win)[:6] == FIRST
+    assert not win.levels_dock.isHidden() and not win.project_browser.isHidden()
+    assert win.navigator_dock.isVisible() and win.tray.isVisible()
+    assert _tab_order(win)[:4] == FIRST
     # The test's own INI: the QSettings name imported above is not the
     # patched one, and the shared store keeps what earlier tests wrote.
     assert not QSettings(str(settings_file), QSettings.IniFormat).contains(
@@ -166,14 +166,14 @@ def test_every_tray_opens_at_start_up_unless_the_menu_closed_it(settings_file):
     _close(win)                         # the layout is saved on close
 
     win = _shown(MainWindow())
-    assert not win.tray.isHidden()
+    assert not win.levels_dock.isHidden()
     assert not win.bim_tray.isHidden()
     assert win.georef_tray.isHidden()
     win.georef_tray.toggleViewAction().trigger()    # back from the menu
     _close(win)
 
     win = _shown(MainWindow())
-    assert not any(d.isHidden() for d in (win.tray, win.bim_tray,
+    assert not any(d.isHidden() for d in (win.levels_dock, win.bim_tray,
                                           win.georef_tray,
                                           win.project_browser))
     _close(win)
@@ -239,15 +239,15 @@ def test_restore_default_panels_gives_the_tray_its_first_run_width(
     win = MainWindow()
     win.resize(1400, 900)
     _shown(win)
-    assert win.tray.width() == MainWindow.FACTORY_TRAY_WIDTH
-    win.resizeDocks([win.tray], [700], Qt.Horizontal)
+    assert win.levels_dock.width() == MainWindow.FACTORY_TRAY_WIDTH
+    win.resizeDocks([win.levels_dock], [650], Qt.Horizontal)
     for _ in range(5):
         _app.processEvents()
-    assert win.tray.width() > 600
+    assert win.levels_dock.width() > MainWindow.FACTORY_TRAY_WIDTH + 50
     win.restore_default_trays()
     for _ in range(5):
         _app.processEvents()
-    assert win.tray.width() == MainWindow.FACTORY_TRAY_WIDTH
+    assert win.levels_dock.width() == MainWindow.FACTORY_TRAY_WIDTH
     _close(win)
 
 
@@ -258,20 +258,20 @@ def test_a_tray_left_wide_last_time_still_restores_to_the_factory_width(
     changed nothing. Restore default panels gives the factory width."""
     from views.main_window import MainWindow
     win = MainWindow()
-    win.resize(1400, 900)
+    win.resize(1700, 900)
     _shown(win)
-    win.resizeDocks([win.tray], [600], Qt.Horizontal)
+    win.resizeDocks([win.levels_dock], [600], Qt.Horizontal)
     for _ in range(5):
         _app.processEvents()
     _close(win)                                      # saves the layout
     win = MainWindow()
-    win.resize(1400, 900)
+    win.resize(1700, 900)
     _shown(win)
-    assert abs(win.tray.width() - 600) <= 2          # opened wide
+    assert abs(win.levels_dock.width() - 600) <= 2          # opened wide
     win.restore_default_trays()
     for _ in range(5):
         _app.processEvents()
-    assert win.tray.width() == MainWindow.FACTORY_TRAY_WIDTH
+    assert win.levels_dock.width() == MainWindow.FACTORY_TRAY_WIDTH
     _close(win)
 
 
@@ -346,7 +346,7 @@ def test_folding_takes_along_a_panel_an_extension_docked_by_itself(
     win._act_sidebar.setChecked(False)
     assert own.isHidden()                 # nothing left standing alone
     win._act_sidebar.setChecked(True)
-    assert not own.isHidden() and not win.tray.isHidden()
+    assert not own.isHidden() and not win.levels_dock.isHidden()
     win._set_left_sidebar_visible(False)
     assert left.isHidden()
     win._set_left_sidebar_visible(True)

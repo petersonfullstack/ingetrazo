@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtGui import QVector3D
 
-from core import bim_engine, bim_link, bim_walls, levels
+from core import bim_engine, bim_link, bim_types, bim_walls, levels
 from core.group import copy_group
 from core.history import (DeleteGroupCommand, History, InsertGroupCommand,
                           MoveGroupCommand, RenameMaterialCommand,
@@ -59,23 +59,44 @@ def _box(group):
 
 def _walls(scene):
     """The engine's walls: their ends."""
-    return sorted([n["props"]["start"] + n["props"]["end"]
-                   for n in scene.bim.nodes.values()
-                   if n["type"] == "IfcWall"])
+    link = scene.bim
+    if link is None:
+        return []
+    link.ready()
+    out = []
+    for n, row in link.project["elements"].items():
+        if row["category"] == "wall":
+            a, b = bim_walls.axis_of(link, link.id_of(int(n)))
+            out.append([round(v, 4) for v in (*a.tolist(), *b.tolist())])
+    return sorted(out)
 
 
 def _heights(scene):
-    return [s["z"] for s in bim_link._storeys(scene.bim.nodes)]
+    return [round(lv["z"], 4) for lv in scene.bim.levels()]
+
+
+def _brick(thickness):
+    return [{"material": "Brick", "color": (0.7, 0.3, 0.2),
+             "thickness": thickness, "function": "Structure"}]
+
+
+def _add_wall(link, y):
+    """A wall told straight to the engine, inside a command."""
+    return link.run("wall_create", level=link.levels()[0]["id"],
+                    type=bim_types.next_type(link, "wall"),
+                    start=[0.0, float(y)], end=[5.0, float(y)], height=3.0)
 
 
 def test_a_wall_goes_from_its_level_to_the_next_in_layers(model):
     scene, history = model
     wall, = scene.groups
-    assert _box(wall) == (0, -0.1, 0.2, 5, 0.1, 3.05)
-    assert {f.attrs["mat"] for f in wall.mesh.faces} == set(scene.materials)
-    assert len(scene.materials) == 4
+    assert _box(wall) == (0, -0.075, 0.2, 5, 0.075, 3.05)
+    kind = bim_types.of(scene.bim, _id(wall))
+    assert [lay["material"] for lay in kind["layers"]] == [
+        "Plaster", "Masonry", "Plaster"]
+    assert {f.attrs["mat"] for f in wall.mesh.faces} == {"Plaster"}
     history.undo()
-    assert scene.groups == [] and not scene.materials and not _walls(scene)
+    assert scene.groups == [] and not _walls(scene)
     history.redo()
     assert scene.groups == [wall] and _walls(scene) == [[0, 0, 5, 0]]
 
@@ -117,7 +138,7 @@ def test_moved_turned_copied_and_erased_with_the_common_tools(model):
     history.undo()
     history.undo()
     assert _walls(scene) == [[0, 0, 5, 0]]
-    assert _box(wall) == (0, -0.1, 0.2, 5, 0.1, 3.05)
+    assert _box(wall) == (0, -0.075, 0.2, 5, 0.075, 3.05)
     assert not history.notices
 
 
@@ -148,7 +169,7 @@ def test_saved_and_opened_again(model, tmp_path, fmt):
             _box(g) for g in scene.groups]
         again = History(other)
         # The engine is asleep until the levels need it.
-        assert other.bim.nodes == {}
+        assert not other.bim.awake
         again.execute(_levels(3.4))
         assert [_box(g)[5] for g in other.groups] == [3.4, 3.4]
         assert _walls(other) == _walls(scene)
@@ -169,8 +190,8 @@ def test_an_engine_that_stops_comes_back_with_its_undo(model):
     history.redo()
     history.redo()
     assert _walls(scene) == [[0, 0, 5, 0], [5, 0, 5, 4]]
-    assert {bim_link.element_id(g) for g in scene.groups} <= set(
-        scene.bim.nodes)
+    assert {str(bim_link.number(_id(g))) for g in scene.groups} <= set(
+        scene.bim.project["elements"])
 
 
 def test_without_the_engine_the_wall_is_refused_and_says_why(monkeypatch):
@@ -185,11 +206,10 @@ def test_without_the_engine_the_wall_is_refused_and_says_why(monkeypatch):
 def test_the_engines_table_measures_the_wall(model):
     scene, history = model
     made = bim_link.BimCommand(lambda link, _scene: link.run(
-        "architecture.createSchedule", kind="quantities", name="Q"))
-    history.execute(made)
-    row = scene.bim._engine.call("doc.query", name="schedule.csv", args={
-        "id": made.result["id"]}).split("\n")[1]
-    assert float(row.split(",")[-1]) == pytest.approx(5 * 2.85 * 0.2)
+        "view_create", kind="schedule", category="wall", name="Q"))
+    assert history.execute(made)
+    table = scene.bim.ask("schedule", view=made.result["id"])
+    assert "2.137" in str(table) or "2.138" in str(table)
 
 
 # ---- the engine and the model never part -------------------------------------
@@ -198,9 +218,9 @@ def test_an_engine_that_dies_halfway_through_a_change_forgets_it(model):
     scene, history = model
 
     def work(link, _scene):
-        link.run("architecture.addWall", x1=0, y1=8, x2=5, y2=8)
+        _add_wall(link, 8)
         _kill(_scene)
-        link.run("architecture.addWall", x1=0, y1=9, x2=5, y2=9)
+        _add_wall(link, 9)
     assert not history.execute(bim_link.BimCommand(work))
     assert history.execute(bim_walls.add_wall((0, 4), (5, 4), 0.2))
     assert _walls(scene) == [[0, 0, 5, 0], [0, 4, 5, 4]]
@@ -227,7 +247,7 @@ def test_without_its_engine_a_document_saves_and_undo_waits(
     igz.load_into(other, tmp_path / "house.igz")
     try:
         assert History(other).execute(_levels(3.4))
-        assert _walls(other) == [[0, -2, 5, -2], [5, -2, 5, 4]]
+        assert _walls(other) == [[0, -2, 5, -2], [5, 0, 5, 4]]
         assert [_box(g)[5] for g in other.groups] == [3.4, 3.4]
     finally:
         bim_link.close(other)
@@ -273,12 +293,14 @@ def test_a_face_erased_makes_the_wall_a_plain_group(model):
 
 def test_a_material_renamed_is_renamed_in_the_engine(model):
     scene, history = model
-    history.execute(RenameMaterialCommand("Ceramic brick", "Block"))
+    kind = bim_types.of(scene.bim, _id(scene.groups[0]))
+    history.execute(bim_types.change_type(scene, kind["id"], kind["name"],
+                                          kind["layers"]))
+    history.execute(RenameMaterialCommand("Plaster", "Render"))
     history.execute(_levels(3.4))
-    assert "Block" in {f.attrs["mat"] for f in scene.groups[0].mesh.faces}
-    names = {n["name"] for n in scene.bim.nodes.values()
-             if n["type"] == "IfcMaterial"}
-    assert "Block" in names and "Ceramic brick" not in names
+    assert {f.attrs["mat"] for f in scene.groups[0].mesh.faces} == {"Render"}
+    names = {m["name"] for m in scene.bim.project["materials"]}
+    assert "Render" in names and "Plaster" not in names
 
 
 def test_a_wall_pasted_in_another_document_is_a_wall_there(model):
@@ -362,7 +384,7 @@ def test_an_engine_that_breaks_while_starting_is_an_error_not_a_wait(
         monkeypatch):
     def broken(_engine):
         raise KeyError("x")
-    monkeypatch.setattr(bim_link, "_rehearse", broken)
+    monkeypatch.setattr(bim_link, "Engine", broken)
     scene = Scene()
     history = History(scene)
     assert not history.execute(bim_walls.add_wall((0, 0), (5, 0), 0.0))
@@ -413,8 +435,8 @@ def test_a_block_gives_way_to_walls_and_comes_back(model):
     made = [g for g in scene.groups if _id(g)][1:]
     link = scene.bim
     assert len(made) == 2 and {g.layer for g in made} == {"Walls"}
-    assert {t["name"] for t in bim_walls.types(link)} == {
-        "Wall 20 cm", "Wall 15 cm"}
+    assert {bim_types.of(link, _id(g))["name"] for g in made} == {
+        "Masonry 20 cm", "Masonry 15 cm"}
     assert bim_walls.measure(link, [_id(g) for g in made])[
         "volume"] == pytest.approx(size, abs=1e-3)
     # What was modelled is kept, out of sight; its paint is on the wall.
@@ -449,21 +471,21 @@ def test_the_layers_of_a_type_change_in_all_its_walls(model):
     scene, history = model
     history.execute(bim_walls.add_wall((0, 4), (5, 4), 0.2))
     link = scene.bim
-    kind = bim_walls.type_of(link, _id(scene.groups[0]))
-    assert bim_walls.count(link, kind["id"]) == 2
+    kind = bim_types.of(link, _id(scene.groups[0]))
+    assert bim_types.count(link, kind["id"]) == 2
     layers = [{"material": "Concrete block", "color": (0.6, 0.6, 0.6),
-               "thickness": 0.14, "core": True},
+               "thickness": 0.14, "function": "Structure"},
               {"material": "Gypsum plaster", "color": (0.9, 0.9, 0.9),
-               "thickness": 0.01, "core": False}]
+               "thickness": 0.01, "function": "Finish"}]
     side = max(scene.groups[0].mesh.faces, key=lambda f: f.area())
     side.attrs.update(color=(1.0, 0.0, 0.0), mat="Mine")
-    assert history.execute(bim_walls.change_type(scene, kind["id"], "Block",
+    assert history.execute(bim_types.change_type(scene, kind["id"], "Block",
                                                  layers))
-    now = bim_walls.type_of(link, _id(scene.groups[0]))
+    now = bim_types.of(link, _id(scene.groups[0]))
     assert now["name"] == "Block" and [
-        (lay["material"], lay["thickness"], lay["core"])
-        for lay in now["layers"]] == [("Concrete block", 0.14, True),
-                                      ("Gypsum plaster", 0.01, False)]
+        (lay["material"], lay["thickness"], lay["function"])
+        for lay in now["layers"]] == [("Concrete block", 0.14, "Structure"),
+                                      ("Gypsum plaster", 0.01, "Finish")]
     # The new layers show on both; what the user painted is still there
     # only where the side stands on the same plane.
     assert {f.attrs["mat"] for f in scene.groups[1].mesh.faces} == {
@@ -472,13 +494,13 @@ def test_the_layers_of_a_type_change_in_all_its_walls(model):
     assert [r[0] for r in m["materials"]] == ["Concrete block",
                                               "Gypsum plaster"]
     history.undo()
-    assert bim_walls.type_of(link, _id(scene.groups[0])) == kind
+    assert bim_types.of(link, _id(scene.groups[0])) == kind
     # Only one of them: a type of its own.
-    history.execute(bim_walls.new_type(scene, "Block", layers,
+    history.execute(bim_types.new_type(scene, kind["id"], "Block", layers,
                                        [scene.groups[0]]))
-    assert bim_walls.type_of(link, _id(scene.groups[1])) == kind
-    history.execute(bim_walls.set_type([scene.groups[0]], kind["id"]))
-    assert bim_walls.count(link, kind["id"]) == 2
+    assert bim_types.of(link, _id(scene.groups[1])) == kind
+    history.execute(bim_types.set_type([scene.groups[0]], kind["id"]))
+    assert bim_types.count(link, kind["id"]) == 2
 
 
 def test_a_wall_split_keeps_its_paint_on_both(model):
@@ -519,14 +541,15 @@ def test_after_the_engine_stops_every_wall_command_still_knows_its_wall(
         model):
     scene, history = model
     wall = scene.groups[0]
-    layers = bim_walls.default_layers(0.15)
-    history.execute(bim_walls.new_type(scene, "Thin", layers))
-    kind = scene.bim.wall_type
-    set_, cut = bim_walls.set_type([wall], kind), bim_walls.split(
+    layers = _brick(0.15)
+    history.execute(bim_types.new_type(scene, bim_types.next_type(
+        scene.bim, "wall"), "Thin", layers))
+    kind = scene.bim.next["wall"]
+    set_, cut = bim_types.set_type([wall], kind), bim_walls.split(
         scene.bim, wall, (2, 0))
     _kill(scene)
     assert history.execute(set_)
-    assert bim_walls.type_of(scene.bim, _id(wall))["name"] == "Thin"
+    assert bim_types.of(scene.bim, _id(wall))["name"] == "Thin"
     _kill(scene)
     assert history.execute(cut) and len(_walls(scene)) == 2
     _kill(scene)
@@ -609,25 +632,30 @@ def test_the_walls_make_the_volume_of_the_block(model, walls):
 def test_a_type_takes_a_free_name_and_its_materials_a_new_colour(model):
     scene, history = model
     link = scene.bim
-    kind = bim_walls.type_of(link, _id(scene.groups[0]))
-    history.execute(bim_walls.new_type(scene, "Other", kind["layers"]))
+    kind = bim_types.of(link, _id(scene.groups[0]))
+    history.execute(bim_types.new_type(scene, kind["id"], "Other",
+                                       kind["layers"]))
     red = [dict(lay, color=(1.0, 0.0, 0.0)) if lay["material"] ==
-           "Paint coat" else lay for lay in kind["layers"]]
-    assert history.execute(bim_walls.change_type(scene, link.wall_type,
+           "Plaster" else lay for lay in kind["layers"]]
+    assert history.execute(bim_types.change_type(scene, link.next["wall"],
                                                  kind["name"], red))
-    assert len({t["name"] for t in bim_walls.types(link)}) == 2
-    assert scene.materials["Paint coat"].color == (1.0, 0.0, 0.0)
-    paint = next(n for n in link.nodes.values() if n["name"] == "Paint coat")
-    assert paint["props"]["color"] == "#ff0000"
+    names = [t["name"] for t in link.types("wall")]
+    assert len(set(names)) == len(names) and f"{kind['name']} (2)" in names
+    assert scene.materials["Plaster"].color == (1.0, 0.0, 0.0)
+    paint = next(m for m in link.project["materials"]
+                 if m["name"] == "Plaster")
+    assert paint["color"] == [255, 0, 0]
     history.undo()
-    assert scene.materials["Paint coat"].color != (1.0, 0.0, 0.0)
+    assert scene.materials["Plaster"].color != (1.0, 0.0, 0.0)
 
 
-def test_a_refusal_of_every_day_is_said_in_the_users_words(model):
+def test_what_the_engine_refuses_is_said_and_changes_nothing(model):
     scene, history = model
-    assert not history.execute(bim_walls.split(
-        scene.bim, scene.groups[0], (0.01, 0)))
-    assert history.last_rejected.startswith("Too close to the end")
+    assert not history.execute(bim_link.BimCommand(lambda link, _s: link.run(
+        "element_split", id=bim_link.number(_id(scene.groups[0])),
+        point=[-3.0, 0.0])))
+    assert history.last_rejected.startswith("BIM engine: ")
+    assert _walls(scene) == [[0, 0, 5, 0]] and len(history.undo_stack) == 2
 
 
 def test_two_files_that_were_one_do_not_mix_their_walls(model, tmp_path):
@@ -639,14 +667,14 @@ def test_two_files_that_were_one_do_not_mix_their_walls(model, tmp_path):
         theirs = History(other)
         said = []
         theirs.on_notice = said.append
-        kind = bim_walls.type_of(scene.bim, _id(scene.groups[0]))["id"]
-        theirs.execute(bim_walls.change_type(other, kind, "Thick",
-                                             bim_walls.default_layers(0.3)))
+        kind = bim_types.of(scene.bim, _id(scene.groups[0]))["id"]
+        theirs.execute(bim_types.change_type(other, kind, "Thick",
+                                             _brick(0.3)))
         theirs.execute(DeleteGroupCommand(other.groups[0]))
         theirs.execute(InsertGroupCommand(copy_group(
             scene.groups[0], QVector3D(0, 3, 0))))
         assert _walls(other) == [[0, 3, 5, 3]] and not said
-        assert _box(other.groups[0])[1::3] == (2.9, 3.1)
+        assert _box(other.groups[0])[1::3] == (2.925, 3.075)
     finally:
         bim_link.close(other)
 
@@ -753,6 +781,6 @@ def test_the_open_floor_plan_says_the_level(tool, model):
 def test_a_wall_that_fails_ends_the_chain_and_says_why(tool, monkeypatch):
     wall, viewport, at = tool
     at("on_click", 0, 2)
-    monkeypatch.setattr(bim_walls, "current_type", lambda *_a: 1 / 0)
+    monkeypatch.setattr(bim_types, "next_type", lambda *_a: 1 / 0)
     at("on_click", 5, 2)
     assert "division" in viewport.said[-1] and wall.start_point is None

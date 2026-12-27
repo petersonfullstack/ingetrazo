@@ -413,6 +413,7 @@ class GLSetupMixin:
         if mode != getattr(self, "_shown_projection", None):
             self._shown_projection = mode
             self.projectionChanged.emit(mode)
+        self._follow_drawing()
         plan = getattr(self.scene, "plan_cut", None)
         if (plan is not None and plan.view == id(self)
                 and self.camera.standard_view() != "top"):

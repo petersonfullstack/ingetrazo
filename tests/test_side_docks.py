@@ -67,13 +67,13 @@ def test_each_side_folds_on_its_own():
     assert win._act_left_sidebar.shortcut().toString() == "Ctrl+F6"
     win._act_left_sidebar.setChecked(False)          # Ctrl+F6
     assert win.bim_tray.isHidden()
-    assert not win.tray.isHidden()                    # the right side stays
+    assert not win.levels_dock.isHidden()                    # the right side stays
     win._act_left_sidebar.setChecked(True)
     assert not win.bim_tray.isHidden()
     win._act_sidebar.setChecked(False)                # Ctrl+F5: right only
-    assert win.tray.isHidden() and not win.bim_tray.isHidden()
+    assert win.levels_dock.isHidden() and not win.bim_tray.isHidden()
     win._act_sidebar.setChecked(True)
-    assert not win.tray.isHidden()
+    assert not win.levels_dock.isHidden()
     win.move_dock(win.bim_tray, Qt.RightDockWidgetArea)
     _close(win)
 
@@ -132,7 +132,7 @@ def test_a_tabbed_tray_has_no_tab_of_its_own():
     win = _window()
     from views.main_window import _DockTitleTab
     win._style_dock_tabs()
-    assert win.tray.titleBarWidget().tab is None        # Qt's bar holds it
+    assert win.levels_dock.titleBarWidget().tab is None        # Qt's bar holds it
     win.move_dock(win.project_browser, Qt.LeftDockWidgetArea)
     _app.processEvents()
     win._style_dock_tabs()
@@ -168,15 +168,15 @@ def test_a_tab_dropped_on_a_zone_docks_on_that_side():
     win.show_drop_zones(True)
     left, right = win._drop_zones()
     # The event does not own its mime data: keep it alive while it is used.
-    mime = _dock_mime(win, win.tray.objectName())
+    mime = _dock_mime(win, win.levels_dock.objectName())
     ev = QDropEvent(QPointF(30, 30), Qt.MoveAction, mime, Qt.LeftButton,
                     Qt.NoModifier)
     left.dropEvent(ev)
-    assert win.dockWidgetArea(win.tray) == Qt.LeftDockWidgetArea
+    assert win.dockWidgetArea(win.levels_dock) == Qt.LeftDockWidgetArea
     ev = QDropEvent(QPointF(30, 30), Qt.MoveAction, mime, Qt.LeftButton,
                     Qt.NoModifier)
     right.dropEvent(ev)
-    assert win.dockWidgetArea(win.tray) == Qt.RightDockWidgetArea
+    assert win.dockWidgetArea(win.levels_dock) == Qt.RightDockWidgetArea
     win.show_drop_zones(False)
     _close(win)
 

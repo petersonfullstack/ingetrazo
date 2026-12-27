@@ -91,9 +91,9 @@ def test_every_panel_icon_is_drawn_and_its_own():
 
 def test_every_built_in_tray_has_its_icon(win):
     keys = {d.property("icon_key") for d in
-            (win.tray, win.bim_tray, win.georef_tray, win.project_browser,
+            (win.levels_dock, win.bim_tray, win.georef_tray, win.project_browser,
              win.layers_dock)}
-    assert keys == {"panel_properties", "panel_bim", "panel_terrain",
+    assert keys == {"panel_levels", "panel_bim", "panel_terrain",
                     "panel_browser", "panel_layers"}
     for dock in win._sidebar_docks():
         assert dock.testAttribute(Qt.WA_SetWindowIcon), dock.windowTitle()
@@ -101,9 +101,9 @@ def test_every_built_in_tray_has_its_icon(win):
 
 
 def test_a_tab_takes_the_icons_room_not_the_names(win):
-    bar, i = _bar_of(win, win.tray)
+    bar, i = _bar_of(win, win.levels_dock)
     hint = bar.tabSizeHint(i).width()
-    name = bar.fontMetrics().horizontalAdvance(win.tray.windowTitle())
+    name = bar.fontMetrics().horizontalAdvance(win.levels_dock.windowTitle())
     assert hint < bar.iconSize().width() + 32
     assert hint < name + bar.iconSize().width()     # what it took before
     # Every tab alike as drawn: the bar is about as wide as its icons.
@@ -149,16 +149,16 @@ def test_the_tab_draws_no_text():
 
 
 def test_the_panel_header_shows_the_name_and_follows_a_rename(win):
-    header = win.tray.titleBarWidget()
-    label = header.findChild(QLabel, "dock_header_name")
-    assert label is not None and label.text() == "Properties"
+    header = win.levels_dock.titleBarWidget()
+    label = header.findChild(QLabel, "panel_title")
+    assert label is not None and label.text() == "Levels"
     assert label.isVisible()
-    win.tray.setWindowTitle("Props")
+    win.levels_dock.setWindowTitle("Props")
     _app.processEvents()
     assert label.text() == "Props"
-    bar, i = _bar_of(win, win.tray)
+    bar, i = _bar_of(win, win.levels_dock)
     assert bar.tabToolTip(i) == "Props"
-    win.tray.setWindowTitle("Properties")
+    win.levels_dock.setWindowTitle("Levels")
 
 
 def test_a_tray_alone_has_its_icon_tab_beside_the_name(win):
@@ -171,7 +171,7 @@ def test_a_tray_alone_has_its_icon_tab_beside_the_name(win):
     assert isinstance(tab, _DockTitleTab)
     assert tab.tabToolTip(0) == "Browser" and not tab.tabIcon(0).isNull()
     assert tab.tabSizeHint(0).width() < tab.iconSize().width() + 32
-    label = header.findChild(QLabel, "dock_header_name")
+    label = header.findChild(QLabel, "panel_title")
     assert label.text() == "Browser"
     assert label.mapTo(header, QPoint(0, 0)).x() >= tab.width()
     win.move_dock(win.project_browser, Qt.RightDockWidgetArea)
@@ -229,7 +229,7 @@ def test_a_panel_without_an_icon_shows_its_initial(win):
 
 
 def test_the_icons_follow_the_theme(win):
-    before = _image(win.tray.windowIcon())
+    before = _image(win.levels_dock.windowIcon())
     from views import icons
     real = icons._ink
     from PySide6.QtGui import QColor
@@ -238,11 +238,11 @@ def test_the_icons_follow_the_theme(win):
         win._refresh_toolbar_icons()
     finally:
         icons._ink = real
-    assert _image(win.tray.windowIcon()) != before
-    bar, i = _bar_of(win, win.tray)                 # the tab redrawn too
-    assert _image(bar.tabIcon(i)) == _image(win.tray.windowIcon())
+    assert _image(win.levels_dock.windowIcon()) != before
+    bar, i = _bar_of(win, win.levels_dock)                 # the tab redrawn too
+    assert _image(bar.tabIcon(i)) == _image(win.levels_dock.windowIcon())
     win._refresh_toolbar_icons()
-    assert _image(win.tray.windowIcon()) == before
+    assert _image(win.levels_dock.windowIcon()) == before
     assert _image(bar.tabIcon(i)) == before
 
 
@@ -253,8 +253,8 @@ def test_a_panel_an_extension_builds_itself_gets_an_icon_too(win):
     dock = QDockWidget("Scenes", win)
     dock.setObjectName("own_scenes")
     dock.setWidget(QLabel("s"))
-    win.addDockWidget(win.dockWidgetArea(win.tray), dock)
-    win.tabifyDockWidget(win.tray, dock)
+    win.addDockWidget(win.dockWidgetArea(win.levels_dock), dock)
+    win.tabifyDockWidget(win.levels_dock, dock)
     _app.processEvents()
     win._style_dock_tabs()
     _app.processEvents()
@@ -274,9 +274,9 @@ def test_the_gear_is_fixed_at_the_end_of_the_tabs_row(win):
     # Wide enough for every tab: at the 280 px a tray has once a layout was
     # saved, the tabs (Scenes among them, #1158) reach under the gear and
     # the row scrolls instead.
-    win.resizeDocks([win.tray], [560], Qt.Horizontal)
+    win.resizeDocks([win.levels_dock], [560], Qt.Horizontal)
     _app.processEvents()
-    bar, _i = _bar_of(win, win.tray)
+    bar, _i = _bar_of(win, win.levels_dock)
     gear = _gear(bar)
     assert gear.isVisible() and not gear.icon().isNull()
     assert gear.toolTip() == "Panel options" and gear.autoRaise()
@@ -287,17 +287,17 @@ def test_the_gear_is_fixed_at_the_end_of_the_tabs_row(win):
     _app.processEvents()
     win._style_dock_tabs()
     _app.processEvents()
-    bar, _i = _bar_of(win, win.tray)
+    bar, _i = _bar_of(win, win.levels_dock)
     assert _gear(bar).geometry().right() == bar.width() - 1
     last = win._real_tab_rect(bar, bar.count() - 1)
     assert last.right() < _gear(bar).x()
     # Its header gets none: the name alone.
-    assert win.tray.titleBarWidget().options is None
+    assert win.levels_dock.titleBarWidget().options is None
     win.set_tray_shown(win.georef_tray, True)
 
 
 def test_the_room_after_the_last_tab_is_no_tab(win):
-    bar, _i = _bar_of(win, win.tray)
+    bar, _i = _bar_of(win, win.levels_dock)
     i = bar.count() - 1
     drawn = win._real_tab_rect(bar, i)
     assert drawn.width() < bar.tabRect(i).width()
@@ -326,11 +326,11 @@ def test_a_tab_dragged_from_the_end_does_not_keep_the_room_of_the_last(win):
     # last one was left with no room to be drawn in.
     # Wide enough for every tab, Variables among them: a row past the bar's
     # end scrolls, and the last tab lies under the scroll buttons.
-    win.resizeDocks([win.tray], [480], Qt.Horizontal)
+    win.resizeDocks([win.levels_dock], [480], Qt.Horizontal)
     _app.processEvents()
     win._style_dock_tabs()
     _app.processEvents()
-    bar, _i = _bar_of(win, win.tray)
+    bar, _i = _bar_of(win, win.levels_dock)
     name = bar.tabText(bar.count() - 1)
     plain = win._real_tab_rect(bar, 0).width()
 
@@ -374,7 +374,7 @@ def test_the_tabs_bring_out_the_arrows_before_reaching_the_gear(win):
         _app.processEvents()
         win._style_dock_tabs()
         _app.processEvents()
-        bar, _i = _bar_of(win, win.tray)
+        bar, _i = _bar_of(win, win.levels_dock)
         plus = bar.findChild(QToolButton, "add_panels_button")
         arrows = [b for b in bar.findChildren(QToolButton)
                   if b not in (plus, _gear(bar)) and b.isVisible()]
@@ -389,9 +389,9 @@ def test_the_gear_opens_the_panel_options(win, monkeypatch):
     shown = []
     monkeypatch.setattr(win, "_popup_menu",
                         lambda menu, pos: shown.append(menu))
-    win.tray.raise_()
+    win.levels_dock.raise_()
     _app.processEvents()
-    _gear(_bar_of(win, win.tray)[0]).click()
+    _gear(_bar_of(win, win.levels_dock)[0]).click()
     texts = [a.text() for a in shown[0].actions()]
     assert texts[:2] == ["Tabs on top", "Tabs on the right, vertical"]
     assert "Move to the left side" in texts
@@ -416,9 +416,9 @@ def _right_click(win, bar, point):
 def test_right_click_on_a_tab_opens_the_gears_menu_for_that_tab(win, monkeypatch):
     menus = []
     monkeypatch.setattr(win, "_popup_menu", lambda menu, pos: menus.append(menu))
-    win.tray.raise_()
+    win.levels_dock.raise_()
     _app.processEvents()
-    bar, _i = _bar_of(win, win.tray)
+    bar, _i = _bar_of(win, win.levels_dock)
     _gear(bar).click()
     bar, i = _bar_of(win, win.bim_tray)             # not the panel in front
     _right_click(win, bar, bar.tabRect(i).center())
@@ -430,7 +430,7 @@ def test_right_click_on_a_tab_opens_the_gears_menu_for_that_tab(win, monkeypatch
          if a.text() == "Move to the left side").trigger()
     _app.processEvents()
     assert win.dockWidgetArea(win.bim_tray) == Qt.LeftDockWidgetArea
-    assert win.dockWidgetArea(win.tray) == Qt.RightDockWidgetArea
+    assert win.dockWidgetArea(win.levels_dock) == Qt.RightDockWidgetArea
     win.move_dock(win.bim_tray, Qt.RightDockWidgetArea)
 
 
@@ -448,7 +448,7 @@ def test_right_click_off_the_tabs_lists_the_panels_for_that_side(win, monkeypatc
     drawn = win._real_tab_rect(bar, bar.count() - 1)
     _right_click(win, bar, QPoint(drawn.right() + 3, drawn.center().y()))
     texts = [a.text() for a in menus[0].actions()]
-    assert "Tabs on top" not in texts and win.tray.windowTitle() in texts
+    assert "Tabs on top" not in texts and win.levels_dock.windowTitle() in texts
     next(a for a in menus[0].actions()
          if a.text() == win.georef_tray.windowTitle()).trigger()
     assert win.dockWidgetArea(win.georef_tray) == Qt.LeftDockWidgetArea
@@ -519,10 +519,10 @@ def test_the_tabs_can_run_down_the_panels_right_edge(win):
     from PySide6.QtWidgets import QTabBar
     from views.main_window import DOCK_TAB_ICON_PX, _VERTICAL_TABS
     assert not win.dock_tabs_vertical()
-    assert _bar_of(win, win.tray)[0].shape() not in _VERTICAL_TABS
+    assert _bar_of(win, win.levels_dock)[0].shape() not in _VERTICAL_TABS
     _set_vertical(win, True)
     assert win.dock_tabs_vertical()
-    bar, _i = _bar_of(win, win.tray)
+    bar, _i = _bar_of(win, win.levels_dock)
     assert bar.shape() == QTabBar.RoundedEast
     tops = [bar.tabRect(j).top() for j in range(bar.count())]
     assert tops == sorted(tops) and len(set(tops)) == bar.count()
@@ -540,7 +540,7 @@ def test_the_tabs_can_run_down_the_panels_right_edge(win):
     assert _tip_over(bar, i) == "BIM"
     # And back on top.
     _set_vertical(win, False)
-    assert _bar_of(win, win.tray)[0].shape() not in _VERTICAL_TABS
+    assert _bar_of(win, win.levels_dock)[0].shape() not in _VERTICAL_TABS
 
 
 def test_a_vertical_tab_paints_its_icon_upright():
@@ -573,7 +573,7 @@ def test_a_vertical_tab_paints_its_icon_upright():
 def test_the_plus_follows_the_vertical_tabs(win):
     _set_vertical(win, True)
     from PySide6.QtWidgets import QToolButton
-    bar, _i = _bar_of(win, win.tray)
+    bar, _i = _bar_of(win, win.levels_dock)
     btn = bar.findChild(QToolButton, "add_panels_button")
     last = win._real_tab_rect(bar, bar.count() - 1)
     assert btn.isVisible()
@@ -593,7 +593,7 @@ def test_the_plus_stays_inside_a_vertical_bar_that_overflows(win):
         app.add_panel(f"Down {i}", QLabel(str(i)), name=str(i))
     win._show_all_trays()
     _set_vertical(win, True)
-    bar, _i = _bar_of(win, win.tray)
+    bar, _i = _bar_of(win, win.levels_dock)
     btn = bar.findChild(QToolButton, "add_panels_button")
     gear = _gear(bar)
     arrows = [b for b in bar.findChildren(QToolButton)
@@ -614,7 +614,7 @@ def test_the_choice_is_kept_and_a_saved_layout_does_not_undo_it(win):
     _set_vertical(win, True)
     win.restoreState(state)
     _app.processEvents()
-    assert _bar_of(win, win.tray)[0].shape() in _VERTICAL_TABS
+    assert _bar_of(win, win.levels_dock)[0].shape() in _VERTICAL_TABS
     # A new window reads it.
     from views.main_window import MainWindow
     other = MainWindow()
@@ -624,7 +624,7 @@ def test_the_choice_is_kept_and_a_saved_layout_does_not_undo_it(win):
     other._style_dock_tabs()
     _app.processEvents()
     assert other.dock_tabs_vertical()
-    assert _bar_of(other, other.tray)[0].shape() in _VERTICAL_TABS
+    assert _bar_of(other, other.levels_dock)[0].shape() in _VERTICAL_TABS
     other._saved_version = other.viewport.scene.version
     other.close()
     _set_vertical(win, False)
@@ -638,7 +638,7 @@ def test_restore_default_panels_puts_the_tabs_back_on_top(win):
     win._style_dock_tabs()
     _app.processEvents()
     assert not win.dock_tabs_vertical()
-    assert _bar_of(win, win.tray)[0].shape() not in _VERTICAL_TABS
+    assert _bar_of(win, win.levels_dock)[0].shape() not in _VERTICAL_TABS
 
 
 def _tip_over(bar, i):
@@ -661,8 +661,8 @@ def test_resting_the_pointer_on_an_icon_tells_its_name(win):
     # short; the icon alone never is, so the name never came.
     bar, i = _bar_of(win, win.bim_tray)
     assert _tip_over(bar, i) == "BIM"
-    bar, i = _bar_of(win, win.tray)
-    assert _tip_over(bar, i) == "Properties"
+    bar, i = _bar_of(win, win.levels_dock)
+    assert _tip_over(bar, i) == "Levels"
     # A tray alone on its side: its own tab tells it too.
     win.move_dock(win.project_browser, Qt.LeftDockWidgetArea)
     _app.processEvents()
@@ -679,8 +679,8 @@ def _own_dock(win, title, name):
     dock = QDockWidget(title, win)
     dock.setObjectName(name)
     dock.setWidget(QLabel(name))
-    win.addDockWidget(win.dockWidgetArea(win.tray), dock)
-    win.tabifyDockWidget(win.tray, dock)
+    win.addDockWidget(win.dockWidgetArea(win.levels_dock), dock)
+    win.tabifyDockWidget(win.levels_dock, dock)
     _app.processEvents()
     win._style_dock_tabs()
     _app.processEvents()

@@ -38,6 +38,7 @@ datas = [
     # The cloth «Material for the render» previews a material on.
     ('resources/preview/*.npz',    'resources/preview'),
     ('resources/icons/*.png',      'resources/icons'),
+    ('resources/icons/bim/*.svg',  'resources/icons/bim'),
     ('resources/icons/*.ico',      'resources/icons'),
     ('resources/icons/mimetypes/*.ico', 'resources/icons/mimetypes'),
     ('resources/mime/*.xml',       'resources/mime'),

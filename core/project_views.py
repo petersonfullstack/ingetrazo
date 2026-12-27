@@ -1,61 +1,118 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The project's views by discipline (Project tab, below the levels): each
-discipline with its kinds of view, as Revit's browser and Lapin's have them.
+"""The project's views, tables and sheets by kind, as the navigator lists
+them: those the BIM engine keeps (core/bim_link.py), with the 3D view and the
+section planes of the model among them.
 
-Nothing here is stored: the floor plans are the levels' (all but those kept
-only as a reference), the sections the
-model's section planes, the elevations and the 3D view the camera's own."""
+A view is named by a key: ``("view", n)`` is the engine's view ``n``,
+``("section", uid)`` a section plane of the model and ``("site",)`` the whole
+from above."""
 from __future__ import annotations
 
-from core import levels as L
+from core.bim_link import BimCommand
 from core.i18n import tr
 
 #: How far above its level a floor plan is cut (metres).
 PLAN_CUT = 1.2
-
-#: Discipline → its kinds of view, each with what fills it (None: nothing yet).
-DISCIPLINES = (
-    ("Architecture", (("Floor plans", "levels"), ("Site plan", "site"),
-                      ("Ceiling plans", None), ("Elevations", "elevations"),
-                      ("Section views", "sections"))),
-    ("Coordination", (("Working plans", None), ("3D views", "3d"))),
-    ("Electrical", (("Lighting plans", None), ("Power plans", None),
-                    ("Ceiling plans", None))),
-    ("Mechanical", (("Mechanical plans", None), ("Ceiling plans", None))),
-    ("Plumbing", (("Plumbing plans", None),)),
-    ("Structure", (("Structural plans", None),)),
-)
-
-ELEVATIONS = (("front", "Front"), ("right", "Right"),
-              ("back", "Back"), ("left", "Left"))
+#: The engine's kinds of view → the icon of each and whether the user makes
+#: more of them.
+KINDS = {"FloorPlan": ("floor-plan", True),
+         "CeilingPlan": ("ceiling-plan", True), "ThreeD": ("view-3d", False),
+         "Elevation": ("elevation", False), "Section": ("section", True),
+         "Legend": ("legend", True), "Drafting": ("drafting-view", True),
+         "Schedule": ("schedule", True), "Diagram": ("systems", False),
+         "Sheet": ("sheet", True)}
+#: Categories a table may be made of.
+TABLES = ("wall", "door", "window", "room", "floor", "roof", "column", "beam",
+          "foundation", "pipe", "conduit")
 
 
-def views_of(scene, source) -> list[tuple[tuple, str]]:
-    """The views a kind lists: ``(key, name)``, the lowest level first."""
-    if source == "levels":
-        return [(("plan", lv["z"]), lv["name"])
-                for lv in reversed(L.levels_of(scene)) if lv["plan"]]
-    if source == "site":
-        return [(("site",), tr("Site"))]
-    if source == "elevations":
-        return [(("elevation", key), tr(name)) for key, name in ELEVATIONS]
-    if source == "sections":
-        return [(("section", sp.uid), " ".join(filter(None, (
-                    sp.symbol, sp.name))) or tr("Section"))
+def tree(scene) -> list[dict]:
+    """``[{"kind", "name", "icon", "add", "views": [{"key", "name"}]}]``;
+    empty while the engine is not up."""
+    link = scene.bim
+    if link is None or not link.awake:
+        return []
+    out = []
+    for group in link.query("browser_tree")["tree"]:
+        kind = group["value"]
+        icon, add = KINDS[kind]
+        views = [{"key": ("view", v["view"]), "name": v["name"]}
+                 for v in group["children"]]
+        if kind == "FloorPlan":
+            views.append({"key": ("site",), "name": tr("Site")})
+        elif kind == "Section":
+            views += [{"key": ("section", sp.uid), "name": " ".join(filter(
+                None, (sp.symbol, sp.name))) or tr("Section")}
                 for sp in scene.section_planes if sp.owner is None]
-    if source == "3d":
-        return [(("3d",), "3D")]
-    return []
+        out.append({"kind": kind, "name": group["name"], "icon": icon,
+                    "add": add, "views": views})
+    return out
 
 
-def current(scene, camera) -> tuple:
+def current(scene, viewport) -> tuple | None:
     """The key of the view being shown."""
-    if scene.plan_cut is not None:
-        return ("plan", scene.plan_cut.level)
+    drawn = getattr(viewport, "drawing_view", None)
+    if drawn is not None:
+        return ("view", drawn)
     cut = scene.active_section()
     if cut is not None:
         return ("section", cut.uid)
-    view = camera.standard_view()
-    if view in dict(ELEVATIONS):
-        return ("elevation", view)
-    return ("site",) if view == "top" else ("3d",)
+    if viewport.camera.standard_view() == "top":
+        return ("site",)
+    three = view_of_kind(scene, "3d")
+    return ("view", three) if three is not None else None
+
+
+def info(link, view: int) -> dict:
+    """What the engine knows of a view."""
+    return link.query("view_get", view=view)
+
+
+def view_of_kind(scene, category: str) -> int | None:
+    """The first view of an engine's category (``floor_plan``, ``3d``…)."""
+    link = scene.bim
+    if link is None or not link.awake:
+        return None
+    return next((v["id"] for v in link.query("views_list")
+                 if v["category"] == category), None)
+
+
+# ---- Made, renamed, taken off --------------------------------------------------
+
+def _make(kind: str, **given) -> BimCommand:
+    def work(link, _scene):
+        made = link.run("view_create", kind=kind, **given)
+        return {"view": made["id"]}
+    return BimCommand(work)
+
+
+def new_entries(scene, kind: str) -> list:
+    """``(name, command or tool)`` of what the cross of a kind makes."""
+    link = scene.bim
+    if kind in ("FloorPlan", "CeilingPlan"):
+        what = "floor_plan" if kind == "FloorPlan" else "ceiling_plan"
+        return [(lv["name"], _make(what, level=lv["id"]))
+                for lv in link.levels()]
+    if kind == "Section":
+        return [(tr("Section"), "bim_section")]
+    if kind == "Schedule":
+        return [(link.names_of(c), _make("schedule", category=c))
+                for c in TABLES]
+    return [(tr("New"), _make({"Legend": "legend", "Drafting": "drafting",
+                               "Sheet": "sheet"}[kind]))]
+
+
+def rename(view: int, name: str) -> BimCommand:
+    return BimCommand(lambda link, _scene: link.run(
+        "view_set", view=view, name=name))
+
+
+def duplicate(view: int) -> BimCommand:
+    def work(link, _scene):
+        return {"view": link.run("view_duplicate", view=view)["id"]}
+    return BimCommand(work)
+
+
+def delete(view: int) -> BimCommand:
+    return BimCommand(lambda link, _scene: link.run(
+        "view_delete", view=view))

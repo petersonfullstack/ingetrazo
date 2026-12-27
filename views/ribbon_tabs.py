@@ -1,0 +1,411 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What the ribbon holds: ConstructCraft's tabs, with **Draw** — the tools
+that model freely by faces — after File, and **Topography** on its own, for
+a terrain is not made of faces.
+
+A button says what it does as ``"tool:<key>"`` (a tool of the window) or
+``"menu:<path>"`` (an entry of the menus, its path in English), the icon
+(ConstructCraft's by name; None: the tool's own), its words and whether it is
+a big one."""
+from __future__ import annotations
+
+from core.i18n import tr
+
+BIG, SMALL = True, False
+
+QUICK = (("menu:File>New", "new", "New"), ("menu:File>Open…", "open", "Open"),
+         ("menu:File>Save", "save", "Save"), None,
+         ("menu:Edit>Undo", "undo", "Undo"),
+         ("menu:Edit>Redo", "redo", "Redo"), None,
+         ("menu:Camera>Zoom Extents", "zoom-fit", "Zoom Extents"),
+         ("tool:tape", "measure", "Tape Measure"),
+         ("tool:section", "section", "Section"))
+
+TABS = (
+    ("file", "File", (
+        ("Project tab group", (
+            ("menu:File>New", "new", "New", BIG),
+            ("menu:File>Open…", "open", "Open…", BIG),
+            ("menu:File>Save", "save", "Save", BIG),
+            ("menu:File>Save As…", "save-as", "Save As…", BIG),
+            ("menu:File>Close Project", "close-project", "Close project",
+             BIG),
+            ("menu:File>Open Recent", "home", "Open Recent", SMALL),
+            ("menu:File>New from Template…", "view-template",
+             "New from Template…", SMALL),
+            ("menu:File>Save as Template…", "title-block",
+             "Save as Template…", SMALL))),
+        ("Import", (
+            ("menu:File>Import>AutoCAD DWG (.dwg)…", "cad-import",
+             "Import DWG…", BIG),
+            ("menu:File>Import>AutoCAD DXF (.dxf)…", "cad-import",
+             "Import DXF…", BIG),
+            ("menu:File>Import>SKP (.skp)…", "component", "Import SKP…",
+             BIG),
+            ("menu:File>Import>Image (PNG / JPG)…", "image",
+             "Import image…", BIG),
+            ("menu:File>Import", "plus", "Other formats", SMALL))),
+        ("Export", (
+            ("menu:File>Export>IFC (BIM)…", "export", "Export IFC…", BIG),
+            ("menu:File>Export>Image (PNG / JPG)…", "image",
+             "Export image…", BIG),
+            ("menu:File>Sheet composer…", "sheet", "Sheet composer…", BIG),
+            ("menu:File>Export", "plus", "Other formats", SMALL))),
+        ("Preferences", (
+            ("menu:Window>Preferences…", "settings", "Preferences…", BIG),
+            ("menu:Window>Language", "keyboard", "Language", SMALL))),
+        ("Help", (
+            ("menu:Help>About IngeTrazo", "about", "About", BIG),
+            ("menu:Help>Check for Updates…", "update", "Check for updates",
+             BIG))))),
+    ("draw", "Draw tab", (
+        ("Selection", (
+            ("tool:select", "select", "Select", BIG),
+            ("tool:lasso", None, "Lasso Select", SMALL),
+            ("tool:eraser", None, "Eraser", SMALL),
+            ("menu:Edit>Select All", "select-instances", "Select All",
+             SMALL))),
+        ("Lines", (
+            ("tool:line", "draw-line", "Line", BIG),
+            ("tool:freehand", "draw-spline", "Freehand", SMALL),
+            ("tool:arc", "draw-arc3", "Arc", SMALL),
+            ("tool:arc3", "draw-arc-tangent", "3-Point Arc", SMALL),
+            ("tool:center_arc", "draw-arc-center", "Center Arc", SMALL),
+            ("tool:pie", None, "Pie", SMALL))),
+        ("Shapes", (
+            ("tool:rectangle", "draw-rect", "Rectangle", BIG),
+            ("tool:circle", "draw-circle", "Circle", BIG),
+            ("tool:polygon", "draw-polygon", "Polygon", SMALL),
+            ("tool:rotated_rect", None, "Rotated Rect", SMALL),
+            ("menu:Tools>Annotations>3D Text…", "text", "3D Text…",
+             SMALL))),
+        ("Volume", (
+            ("tool:pushpull", "push-pull", "Push / Pull", BIG),
+            ("tool:followme", "sweep", "Follow Me", BIG),
+            ("tool:offset", "offset", "Offset", SMALL),
+            ("tool:fillet", "draw-fillet", "Fillet 3D", SMALL),
+            ("menu:Tools>Modify>Bridge", None, "Bridge", SMALL),
+            ("menu:Tools>Modify>Make Faces", "filled-region", "Make Faces",
+             SMALL),
+            ("menu:Tools>Modify>Make Faces and Extrude…", "extrusion",
+             "Make Faces and Extrude…", SMALL),
+            ("menu:Edit>Intersect Faces", "clash-detection",
+             "Intersect Faces", SMALL))),
+        ("Solids", (
+            ("tool:solid_union", "join-geometry", "Union", BIG),
+            ("tool:solid_subtract", "unjoin-geometry", "Subtract", BIG),
+            ("tool:solid_intersect", None, "Intersect", SMALL),
+            ("tool:solid_trim", None, "Trim", SMALL),
+            ("tool:solid_split", None, "Split", SMALL),
+            ("tool:outer_shell", None, "Outer Shell", SMALL),
+            ("tool:solid_split_plane", None, "Split with Plane", SMALL),
+            ("menu:Tools>Solid Tools", "plus", "Live booleans", SMALL))),
+        ("Materials and components", (
+            ("tool:paint", "paint", "Paint", BIG),
+            ("menu:Edit>Make Component…", "component", "Make Component…",
+             BIG),
+            ("menu:Edit>Make Group", "group", "Make Group", SMALL),
+            ("menu:Edit>Explode Group", "explode", "Explode Group", SMALL),
+            ("menu:Edit>Faces", "fill-patterns", "Faces", SMALL),
+            ("menu:Edit>Edges", "line-styles", "Edges", SMALL),
+            ("menu:Edit>Geometry", "mass", "Geometry", SMALL))))),
+    ("architecture", "Architecture", (
+        ("Build", (
+            ("tool:wall", "wall", "Wall", BIG),
+            ("tool:bim_door", "door", "Door", BIG),
+            ("tool:bim_window", "window", "Window", BIG),
+            ("tool:bim_wall_opening", "wall_opening", "Wall Opening", BIG),
+            ("tool:bim_niche", "niche", "Niche", SMALL),
+            ("tool:bim_column", "column", "Column", SMALL),
+            ("tool:bim_component", "component", "Component", SMALL))),
+        ("Floors and roofs", (
+            ("tool:bim_floor", "floor", "Floor", BIG),
+            ("tool:bim_ceiling", "ceiling", "Ceiling", BIG),
+            ("tool:bim_roof", "roof", "Roof", BIG),
+            ("tool:bim_hole", "edit-boundary", "Opening in Floor or Roof",
+             SMALL),
+            ("tool:bim_shaft", "shaft", "Shaft", SMALL),
+            ("tool:bim_sweep", "sweep", "Sweep", SMALL))),
+        ("Circulation", (
+            ("tool:bim_stair", "stair", "Stair", BIG),
+            ("tool:bim_ramp", "ramp", "Ramp", BIG),
+            ("tool:bim_railing", "railing", "Railing", BIG))),
+        ("By face", (
+            ("tool:bim_wall_face", "wall-profile", "Wall by Face", BIG),
+            ("tool:bim_floor_face", "foundation-slab", "Floor by Face", BIG),
+            ("tool:bim_roof_face", "attach-top", "Roof by Face", BIG),
+            ("tool:wall_convert", "wall-framing", "Turn into Walls",
+             SMALL))),
+        ("Room", (
+            ("tool:bim_room", "room", "Room", BIG),
+            ("tool:bim_separator", "room-separator", "Room Separator",
+             BIG))),
+        ("Datum", (("tool:bim_grid", "grid", "Grid Line", BIG),)),
+        ("Modify", (
+            ("tool:wall_split", "split", "Split Wall", BIG),)))),
+    ("structure", "Structure", (
+        ("Structure", (
+            ("tool:bim_column", "column", "Column", BIG),
+            ("tool:bim_beam", "beam", "Beam", BIG),
+            ("tool:bim_floor", "floor", "Slab", BIG),
+            ("tool:bim_grid", "grid", "Grid Line", SMALL),
+            ("tool:bim_truss", "truss", "Truss", SMALL),
+            ("tool:bim_bracing", "brace", "Bracing", SMALL))),
+        ("Framing", (
+            ("do:columns_at_grids", "columns-at-grids", "Columns at Grids",
+             SMALL),
+            ("do:beams_on_grids", "beams-on-grids", "Beams on Grids", SMALL),
+            ("do:beams_between", "beams-between-columns",
+             "Beams between Columns", SMALL),
+            ("do:grid_frame", "grid-frame", "Grid Frame", SMALL),
+            ("tool:bim_steel_building", "steel-building", "Steel Building",
+             SMALL),
+            ("do:slab_supports", "slab-supports", "Join Slabs to Supports",
+             SMALL),
+            ("do:steel_studs", "wall-framing", "Light Steel Frame", SMALL),
+            ("do:wood_studs", "wall-framing", "Wood Frame", SMALL))),
+        ("Connections", (
+            ("do:base_plates", "connection", "Base Plates", SMALL),
+            ("do:end_plates", "connection", "End Plates", SMALL),
+            ("do:fin_plates", "connection", "Fin Plates", SMALL),
+            ("do:timber_bolts", "connection", "Timber Bolts", SMALL),
+            ("do:hangers", "connection", "Hangers", SMALL))),
+        ("Foundation", (
+            ("tool:bim_footing", "footing", "Pad Footing", BIG),
+            ("tool:bim_strip_footing", "strip-footing", "Strip Footing",
+             BIG),
+            ("tool:bim_raft", "foundation-slab", "Foundation Slab", SMALL),
+            ("tool:bim_pile", "rebar-pile", "Pile", SMALL),
+            ("tool:bim_pile_cap", "rebar-pile-cap", "Pile Cap", SMALL),
+            ("do:footings_under", "footings-under-columns",
+             "Footings under Columns", SMALL),
+            ("do:strips_under", "strip-footing", "Strips under Walls",
+             SMALL),
+            ("do:caps_under", "rebar-pile-cap", "Pile Caps under Columns",
+             SMALL),
+            ("do:tie_beams", "beam", "Tie Beams", SMALL))),
+        ("Reinforcement", (
+            ("do:rebar_typical", "rebar", "Typical Reinforcement", BIG),
+            ("do:rebar_slabs", "rebar", "Slab Reinforcement", SMALL),
+            ("do:rebar_walls", "rebar", "Wall Reinforcement", SMALL),
+            ("do:rebar_strips", "rebar", "Strip Reinforcement", SMALL),
+            ("do:rebar_caps", "rebar-pile-cap", "Pile Cap Reinforcement",
+             SMALL),
+            ("do:rebar_piles", "rebar-pile", "Pile Reinforcement", SMALL),
+            ("do:rebar_view", "rebar-view", "Reinforcement in the View",
+             SMALL))),
+        ("Documentation", (
+            ("do:structural_plan", "structural-plan", "Structural Plan",
+             BIG),
+            ("do:number_marks", "number-marks", "Number the Marks", SMALL),
+            ("do:bending", "schedule", "Bending Schedule", SMALL),
+            ("do:bar_marks_list", "rebar", "Bar Marks", SMALL),
+            ("do:table_columns", "schedule", "Column Schedule", SMALL),
+            ("do:table_beams", "schedule", "Beam Schedule", SMALL),
+            ("do:table_foundations", "schedule", "Foundation Schedule",
+             SMALL),
+            ("do:analytical_model", "analytical", "Analytical Model",
+             SMALL))))),
+    ("services", "Services", (
+        ("Plumbing", (
+            ("tool:bim_pipe", "pipe", "Pipe", BIG),
+            ("tool:bim_fixture", "plumbing-fixture", "Plumbing Fixture",
+             BIG),
+            ("tool:bim_riser", "arrow-left", "Riser", SMALL),
+            ("tool:bim_valve", "valve", "Valve", SMALL),
+            ("do:supports", "pipe_supports", "Pipe Supports", SMALL),
+            ("do:trench", "trench", "Trench", SMALL),
+            ("do:trench_takeoff", "schedule", "Trench Takeoff", SMALL),
+            ("do:pipe_takeoff", "pipe_catalog", "Pipe Takeoff", SMALL))),
+        ("Electrical", (
+            ("tool:bim_conduit", "conduit", "Conduit", BIG),
+            ("tool:bim_device", "outlet", "Electrical Device", BIG),
+            ("tool:bim_cable_tray", "cable-tray", "Cable Tray", SMALL),
+            ("do:circuit_loads", "electrical-plan", "Circuit Loads",
+             SMALL))),
+        ("Communications", (
+            ("tool:bim_rack", "rack", "Rack", SMALL),
+            ("tool:bim_data_outlet", "data-outlet", "Data Outlet", SMALL),
+            ("do:cabling_list", "cabling", "Cabling per Rack", SMALL))),
+        ("Lightning Protection", (
+            ("tool:bim_lps_conductor", "lightning-conductor",
+             "Lightning Conductor", SMALL),
+            ("tool:bim_down_conductor", "lightning-conductor",
+             "Down Conductor", SMALL),
+            ("tool:bim_air_terminal", "air-terminal", "Air Terminal", SMALL),
+            ("tool:bim_earth_electrode", "earth-electrode",
+             "Earth Electrode", SMALL),
+            ("do:earth_ring", "earth-ring", "Earth Ring", SMALL),
+            ("do:lps_check", "lps-check", "Lightning Protection Check",
+             SMALL))),
+        ("Systems", (
+            ("do:connect", "mep-connect", "Connect to Network", BIG),
+            ("do:systems_list", "systems", "Systems and Circuits", BIG),
+            ("do:mep_sizing", "mep-sizing", "Sizing", SMALL),
+            ("do:size_pipes", "mep-sizing", "Apply Sizes", SMALL))),
+        ("Documentation", (
+            ("do:plumbing_plan", "plumbing-plan", "Plumbing Plan", SMALL),
+            ("do:electrical_plan", "electrical-plan", "Electrical Plan",
+             SMALL),
+            ("do:communications_plan", "communications-plan",
+             "Communications Plan", SMALL),
+            ("do:lightning_plan", "lightning-plan",
+             "Lightning Protection Plan", SMALL),
+            ("do:table_pipes", "schedule", "Pipe Schedule", SMALL),
+            ("do:table_conduits", "schedule", "Conduit Schedule", SMALL))))),
+    ("topography", "Topography", (
+        ("Terrain", (
+            ("tool:terrain_grid", "topography", "Terrain from Scratch", BIG),
+            ("tool:terrain_contours", "spot-slope", "Terrain from Contours",
+             BIG),
+            ("tool:terrain_points", "draw-point", "Terrain from Points",
+             BIG),
+            ("menu:Topography>Terrain from the Map (3D)", "site-location",
+             "Terrain from the Map (3D)", BIG),
+            ("menu:Topography>Import", "open", "Import", SMALL),
+            ("menu:Topography>Search a place…", "search", "Search a place…",
+             SMALL),
+            ("menu:Topography>Simplify Terrain", "finish",
+             "Simplify Terrain", SMALL))),
+        ("Shape", (
+            ("tool:terrain_deform", None, "Deform Terrain", BIG),
+            ("tool:terrain_flatten", None, "Flatten Terrain", BIG),
+            ("tool:terrain_smooth", None, "Smooth Terrain", BIG),
+            ("tool:terrain_contour_drag", None, "Drag Contour", SMALL),
+            ("tool:terrain_height", None, "Set Height", SMALL),
+            ("tool:terrain_detail", None, "Add Detail", SMALL),
+            ("tool:terrain_flip", None, "Flip Edge", SMALL))),
+        ("Works", (
+            ("tool:terrain_stamp", "pad", "Stamp Platform", BIG),
+            ("tool:terrain_drape", None, "Drape", BIG),
+            ("tool:geopath", None, "Path", SMALL),
+            ("menu:Topography>Terrain profile of selection",
+             "edit-profile", "Terrain profile of selection", SMALL),
+            ("menu:Topography>Terrain profile", "wall-profile",
+             "Terrain profile", SMALL))),
+        ("Reading", (
+            ("menu:Topography>Topographic Look", "spot-coordinates",
+             "Topographic Look", BIG),
+            ("menu:Topography>Contour Lines…", "line-styles",
+             "Contour Lines…", SMALL),
+            ("menu:Topography>Colours by Height", "fill-patterns",
+             "Colours by Height", SMALL),
+            ("menu:Topography>Site and terrain", "site-location",
+             "Site and terrain", SMALL))))),
+    ("modify", "Modify", (
+        ("Selection", (
+            ("tool:select", "select", "Select", BIG),
+            ("menu:Edit>Invert Selection", "interact", "Invert Selection",
+             SMALL),
+            ("menu:Edit>Select None", "close", "Select None", SMALL))),
+        ("Clipboard", (
+            ("menu:Edit>Paste", "paste", "Paste", BIG),
+            ("menu:Edit>Cut", "cut", "Cut", SMALL),
+            ("menu:Edit>Copy", "copy", "Copy", SMALL),
+            ("menu:Edit>Paste in Place", "paste", "Paste in Place",
+             SMALL))),
+        ("Modify", (
+            ("tool:move", "move", "Move", BIG),
+            ("tool:rotate", "rotate", "Rotate", BIG),
+            ("tool:scale", "mep-sizing", "Scale", BIG),
+            ("tool:flip", "mirror-pick", "Flip", BIG),
+            ("tool:offset", "offset", "Offset", BIG),
+            ("tool:pushpull", "push-pull", "Push / Pull", BIG))),
+        ("Group", (
+            ("menu:Edit>Make Group", "group", "Make Group", BIG),
+            ("menu:Edit>Explode Group", "ungroup", "Explode Group", BIG))),
+        ("Show", (
+            ("menu:Edit>Hide", "hide", "Hide", BIG),
+            ("menu:Edit>Unhide", "unhide", "Unhide", BIG))))),
+    ("annotate", "Annotate", (
+        ("Dimension", (
+            ("tool:dimension", "dimension", "Dimension", BIG),
+            ("tool:dimension_angular", "dim-angular", "Angular Dimension",
+             BIG))),
+        ("Text", (
+            ("tool:text", "text", "Text", BIG),
+            ("menu:Tools>Annotations>3D Text…", "extrusion", "3D Text…",
+             BIG))),
+        ("Guides", (
+            ("tool:tape", "measure", "Tape Measure", BIG),
+            ("tool:protractor", "dim-angular", "Protractor", BIG),
+            ("tool:guide_point", "draw-point", "Guide Point", SMALL),
+            ("tool:north", "spot-slope", "North", SMALL),
+            ("menu:Edit>Geometry>Delete Guides", "delete", "Delete Guides",
+             SMALL))))),
+    ("view", "View tab", (
+        ("Views", (
+            ("menu:Camera>Standard Views>Isometric", "view-3d", "3D", BIG),
+            ("menu:Camera>Standard Views>Top", "floor-plan", "Top", SMALL),
+            ("menu:Camera>Standard Views>Front", "elevation", "Front",
+             SMALL),
+            ("menu:Camera>Standard Views>Back", "elevation", "Back", SMALL),
+            ("menu:Camera>Standard Views>Left", "elevation", "Left", SMALL),
+            ("menu:Camera>Standard Views>Right", "elevation", "Right",
+             SMALL),
+            ("menu:Camera>Standard Views>Bottom", "ceiling-plan", "Bottom",
+             SMALL))),
+        ("Sections", (
+            ("tool:bim_section", "section", "Section View", BIG),
+            ("tool:section", "ref-plane", "Section Plane", BIG),
+            ("tool:section_box", "section_box", "Section Box", BIG),
+            ("menu:Camera>Sections", "visibility", "Show", SMALL))),
+        ("Graphics", (
+            ("menu:Camera>Style", "visual-style", "Style", BIG),
+            ("menu:Camera>Shadows", "sun", "Shadows", BIG),
+            ("menu:Camera>Toggle Perspective / Parallel", "projection",
+             "Toggle Perspective / Parallel", BIG),
+            ("menu:Camera>Display", "visibility", "Display", SMALL),
+            ("menu:Camera>Projection", "projection", "Projection", SMALL),
+            ("menu:Camera>Axes", "snap", "Axes", SMALL))),
+        ("Navigate", (
+            ("menu:Camera>Zoom Extents", "zoom-fit", "Zoom Extents", BIG),
+            ("menu:Camera>Zoom Selection", "isolate", "Zoom Selection",
+             SMALL),
+            ("menu:Camera>Previous View", "arrow-left", "Previous View",
+             SMALL),
+            ("menu:Camera>Navigation", "interact", "Navigation", SMALL),
+            ("menu:Camera>Scenes", "render", "Scenes", SMALL))),
+        ("Windows", (
+            ("menu:Window>Panels", "interface", "Panels", BIG),
+            ("call:classic", "interface", "Menus and toolbars", SMALL))))),
+    ("manage", "Manage", (
+        ("Project tab group", (
+            ("menu:Window>Preferences…", "settings", "Preferences…", BIG),
+            ("menu:Tools>Inferences", "snap", "Inferences", BIG))),
+        ("Extensions", (
+            ("menu:Extensions", "plugin", "Extensions", BIG),)),
+        ("Workspace", (
+            ("menu:Window>Workspace", "interface", "Workspace", BIG),
+            ("menu:Window", "plus", "Window", SMALL),
+            ("menu:Help", "about", "Help", SMALL))))),
+)
+
+
+def fill(ribbon, window) -> None:
+    """Put the quick actions and the tabs in the ``ribbon``."""
+    from views.icons import tool_icon
+    from views.ribbon import menu_action
+
+    def action(what: str):
+        kind, name = what.split(":", 1)
+        if kind == "tool":
+            return window._tool_actions[name]
+        if kind == "menu":
+            return menu_action(window, name)
+        return window.ribbon_actions[name]
+
+    def icon(what: str, name):
+        return name or (lambda key=what.split(":", 1)[1]: tool_icon(
+            {"menu": "bridge"}.get(what.split(":", 1)[0], key)))
+    for quick in QUICK:
+        if quick is None:
+            ribbon.add_quick_space()
+        else:
+            what, name, text = quick
+            ribbon.add_quick(action(what), name, tr(text))
+    for key, title, groups in TABS:
+        ribbon.add_tab(key, tr(title), [
+            (tr(caption), [(action(what), icon(what, name), tr(text), big, "")
+                           for what, name, text, big in buttons])
+            for caption, buttons in groups])

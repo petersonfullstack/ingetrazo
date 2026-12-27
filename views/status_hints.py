@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import sys
 
+from core import bim_place
 from core.i18n import tr
 
 #: Tool key → hint per phase. A plain string is the same hint always.
@@ -65,6 +66,26 @@ HINTS: dict = {
              "Click the end point, or type the length and Enter."),
     "wall_convert": "Click a modelled block to turn it into walls.",
     "wall_split": "Click the point where the wall divides.",
+    "bim_door": "Click the point of a wall where the door goes.",
+    "bim_window": "Click the point of a wall where the window goes.",
+    "bim_wall_opening": "Click the point of a wall where the opening goes.",
+    "bim_floor": ("Draw the outline of a floor corner by corner, or "
+                  "double-click inside the walls."),
+    "bim_ceiling": ("Draw the outline of a ceiling corner by corner, or "
+                    "double-click inside the walls."),
+    "bim_roof": ("Draw the outline of a roof corner by corner, or "
+                 "double-click to cover the walls."),
+    "bim_hole": "Draw the opening corner by corner; Enter closes it.",
+    **{f"bim_{key}": words[2] for key, words in bim_place.WORDS.items()},
+    "bim_room": "Click inside closed walls: the room takes its area.",
+    "bim_wall_face": ("Click a vertical face of what you modelled: the wall "
+                      "stands behind it."),
+    "bim_floor_face": ("Click a level face of what you modelled: the floor "
+                       "takes its outline."),
+    "bim_roof_face": ("Click a sloped or level face of what you modelled: "
+                      "the roof lies on it."),
+    "bim_section": ("Click the two ends of the section; it looks to the "
+                    "right of the way you go."),
     "freehand": "Press and drag to draw a freehand line.",
     "rectangle": ("Click the first corner. Arrows pick the plane; Ctrl = centre.",
                   "Click the opposite corner, or type width;height and Enter."),

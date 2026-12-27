@@ -4,192 +4,29 @@ modelled blocks, split, measured, and let go back into plain groups. Each
 function that changes the model returns the command to execute."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 from PySide6.QtGui import QMatrix4x4, QVector3D
 
+from core import bim_types
 from core.bim_engine import EngineRefused
 from core.bim_link import (BimCommand, BimLink, _Found, carry_paint,
-                           element_id, matrix_of, why)
+                           element_id, matrix_of, number, why)
+from core.bim_types import centimetres, thickness_of
 from core.history import (AssignLayerCommand, Command, CompoundCommand,
-                          InsertGroupCommand, RestampMaterialCommand,
-                          SetLayersVisibleCommand)
+                          InsertGroupCommand, SetLayersVisibleCommand)
 from core.i18n import tr
-from core.units import localized
 
 #: A wall on the last level is this tall (metres).
 TALL = 3.0
 
-PAINT = ("Paint coat", (0.96, 0.95, 0.93))
-PLASTER = ("Cement plaster", (0.82, 0.80, 0.76))
-ROUGHCAST = ("Cement roughcast", (0.62, 0.61, 0.59))
-BRICK = ("Ceramic brick", (0.72, 0.42, 0.29))
-#: What the layers window offers beside the document's own materials.
-MATERIALS = (PAINT, PLASTER, ROUGHCAST, BRICK,
-             ("Concrete block", (0.66, 0.67, 0.67)),
-             ("Reinforced concrete", (0.57, 0.58, 0.58)),
-             ("Gypsum plaster", (0.93, 0.93, 0.91)),
-             ("Drywall board", (0.88, 0.88, 0.85)),
-             ("Laying mortar", (0.70, 0.69, 0.65)),
-             ("Ceramic tile", (0.90, 0.89, 0.86)),
-             ("Stone cladding", (0.55, 0.53, 0.50)),
-             ("Insulation", (0.93, 0.83, 0.55)),
-             ("Waterproofing", (0.20, 0.21, 0.23)))
-#: The finish of a masonry wall's side, from the outside in (metres).
-FINISH = ((PAINT, 0.001), (PLASTER, 0.019), (ROUGHCAST, 0.005))
-
-
-def default_layers(thickness: float) -> list[dict]:
-    """A masonry wall of ``thickness`` metres: brick between two finishes,
-    or bare where they would leave it no core."""
-    finish = sum(t for _m, t in FINISH)
-    bare = thickness < 2 * finish + 0.04
-    side = [] if bare else [_layer(m, t) for m, t in FINISH]
-    core = _layer(BRICK, thickness if bare else
-                  round(thickness - 2 * finish, 4), True)
-    return [*side, core, *side[::-1]]
-
-
-def _layer(material, thickness: float, core: bool = False) -> dict:
-    return {"material": tr(material[0]), "color": material[1],
-            "thickness": thickness, "core": core}
-
-
-def type_name(thickness: float) -> str:
-    return tr("Wall {n} cm", n=localized(f"{thickness * 100:.2f}".rstrip(
-        "0").rstrip(".")))
-
-
-# ---- Types -------------------------------------------------------------------
-
-def types(link: BimLink) -> list[dict]:
-    """The project's wall types by name: ``id``, ``name``, ``layers``."""
-    return sorted((_type(link, i) for i, n in link.nodes.items()
-                   if n["type"] == "IfcWallType"), key=lambda t: t["name"])
-
-
-def _type(link: BimLink, i: str) -> dict:
-    layers = next((link.nodes[r["relating"]]["props"]["layers"]
-                   for r in link.nodes.values()
-                   if r["type"] == "IfcRelAssociatesMaterial"
-                   and i in r["related"]), [])
-    out = []
-    for lay in layers:
-        material = link.nodes[lay["material"]]
-        out.append({"material": material["name"],
-                    "color": _rgb(material["props"]["color"]),
-                    "thickness": lay["thickness"],
-                    "core": bool(lay.get("core"))})
-    return {"id": i, "name": link.nodes[i]["name"], "layers": out}
-
-
-def _rgb(color: str) -> tuple:
-    return tuple(int(color[k:k + 2], 16) / 255 for k in (1, 3, 5))
-
-
-def type_of(link: BimLink, wall: str) -> dict | None:
-    """The type of the wall ``wall``."""
-    return next((_type(link, r["relating"]) for r in link.nodes.values()
-                 if r["type"] == "IfcRelDefinesByType"
-                 and wall in r["related"]), None)
-
-
-def count(link: BimLink, kind: str) -> int:
-    """How many walls have the type ``kind``."""
-    return sum(sum(i in link.shown for i in r["related"])
-               for r in link.nodes.values()
-               if r["type"] == "IfcRelDefinesByType"
-               and r["relating"] == kind)
-
-
-def thickness_of(kind: dict) -> float:
-    return sum(lay["thickness"] for lay in kind["layers"])
-
-
-def _spec(link: BimLink, scene, layers) -> list[dict]:
-    for lay in layers:
-        link.material(scene, lay["material"], lay["color"])
-    return [{k: lay[k] for k in ("material", "thickness", "core")}
-            for lay in layers]
-
-
-def _make_type(link: BimLink, scene, name: str, layers) -> str:
-    return link.run("architecture.createWallType",
-                    name=_free_name(link, name),
-                    layers=_spec(link, scene, layers))["id"]
-
-
-def _free_name(link: BimLink, name: str, but: str | None = None) -> str:
-    """``name``, numbered when a type other than ``but`` has it."""
-    taken = {t["name"] for t in types(link) if t["id"] != but}
-    free, n = name, 2
-    while free in taken:
-        free, n = f"{name} ({n})", n + 1
-    return free
-
-
-def current_type(link: BimLink, scene) -> str:
-    """The type new walls take, made when the project has none."""
-    link.wall_type = next_type(link) or _type_for(link, scene, 0.2)
-    return link.wall_type
-
-
-def next_type(link: BimLink) -> str | None:
-    """The type the next wall takes: the last one chosen, else the common
-    one; None before the project has it."""
-    return (link.wall_type if link.wall_type in link.nodes
-            else masonry(link, 0.2))
-
 
 def current_thickness(scene) -> float:
     """How thick a wall drawn now will be."""
-    kind = next_type(scene.bim) if scene.bim is not None else None
-    return thickness_of(_type(scene.bim, kind)) if kind else 0.2
-
-
-def change_type(scene, kind: str, name: str, layers) -> CompoundCommand:
-    """The type ``kind`` with another name and other layers, in every wall
-    that has it."""
-    def work(link, scene):
-        mine = link.now(kind)
-        link.run("architecture.updateWallType", id=mine,
-                 name=_free_name(link, name, mine),
-                 layers=_spec(link, scene, layers))
-    return CompoundCommand([*_recolored(scene, layers), BimCommand(work)])
-
-
-def new_type(scene, name: str, layers, walls=()) -> CompoundCommand:
-    """A type more, for the ``walls`` (groups) given; with none, for the
-    next ones drawn."""
-    def work(link, scene):
-        kind = _make_type(link, scene, name, layers)
-        if walls:
-            link.run("architecture.setWallType",
-                     ids=[element_id(g) for g in walls], typeId=kind)
-        else:
-            link.wall_type = kind
-        return kind
-    return CompoundCommand([*_recolored(scene, layers), BimCommand(work)])
-
-
-def _recolored(scene, layers) -> list:
-    """The document's materials whose colour the layers change."""
-    out = {}
-    for lay in layers:
-        mine = scene.materials.get(lay["material"])
-        if mine is not None and mine.color is not None and max(
-                abs(a - b) for a, b in zip(mine.color, lay["color"])) > 0.004:
-            out[mine.name] = RestampMaterialCommand(mine.name, replace(
-                mine, color=tuple(lay["color"][:3])))
-    return list(out.values())
-
-
-def set_type(walls, kind: str) -> BimCommand:
-    """The type ``kind`` for the ``walls`` (groups)."""
-    return BimCommand(lambda link, _scene: link.run(
-        "architecture.setWallType", ids=[element_id(g) for g in walls],
-        typeId=kind))
+    link = scene.bim
+    kind = bim_types.next_type(link, "wall") if link is not None else None
+    return thickness_of(bim_types.read(link, kind)) if kind else 0.15
 
 
 # ---- Walls -------------------------------------------------------------------
@@ -198,28 +35,28 @@ def add_wall(a, b, z: float) -> BimCommand:
     """A wall from ``a`` to ``b`` (x, y) on the level at ``z``, up to the
     next one."""
     def work(link, scene):
-        storey = link.storey_at(scene, z)
-        top = link.top_of(storey)
-        return _add(link, a, b, storey, current_type(link, scene),
-                    **({"top": top} if top else
-                       {"top": "unconnected", "height": TALL}))
+        level = link.level_at(scene, z)
+        top = link.top_of(level)
+        return _add(link, a, b, level, bim_types.next_type(link, "wall"),
+                    top_level=top, height=None if top else TALL)
     return BimCommand(work)
 
 
-def _add(link, a, b, storey, kind, **args) -> str:
-    return link.run("architecture.addWall", storeyId=storey["id"],
-                    typeId=kind, x1=float(a[0]), y1=float(a[1]),
-                    x2=float(b[0]), y2=float(b[1]), **args)["id"]
+def _add(link, a, b, level, kind: int, **args) -> str:
+    return link.id_of(link.run(
+        "wall_create", level=level["id"], type=kind,
+        start=[float(a[0]), float(a[1])], end=[float(b[0]), float(b[1])],
+        **args)["id"])
 
 
 def axis_of(link: BimLink, wall: str):
-    """The ends ``(a, b)`` of the wall's axis in plan."""
-    props = link.nodes[wall]["props"]
-    return np.array(props["start"]), np.array(props["end"])
+    """The ends ``(a, b)`` of the wall's line in plan."""
+    params = link.params(wall)["params"]
+    return np.array(params["start"]), np.array(params["end"])
 
 
 def split(link: BimLink, wall, point) -> BimCommand:
-    """The ``wall`` (its group) in two at the point of its axis nearest
+    """The ``wall`` (its group) in two at the point of its line nearest
     ``point`` (x, y); its paint, layer and holder are those of both."""
     a, b = axis_of(link, element_id(wall))
     way = b - a
@@ -228,17 +65,21 @@ def split(link: BimLink, wall, point) -> BimCommand:
     mesh, given = wall.mesh, link.shown[element_id(wall)].given
     matrix = matrix_of(link.home(), wall)
 
+    def work(link, _scene):
+        made = link.run("element_split", id=number(element_id(wall)),
+                        point=at)
+        return [link.id_of(made[k]) for k in ("original", "created")]
+
     def then(link, scene, step):
-        for i in step.result["ids"]:
+        for i in step.result:
             part = link.shown[i].group
             carry_paint(mesh, part.mesh, matrix, given,
                         at=matrix_of(scene, part))
-    return BimCommand(lambda link, _scene: link.run(
-        "element.split", id=element_id(wall), at=at), then, beside=wall)
+    return BimCommand(work, then, beside=wall)
 
 
 def let_go(groups) -> BimCommand:
-    """These walls as plain groups: out of the engine and its tables."""
+    """These elements as plain groups: out of the engine and its tables."""
     found = _Found()
     found.loose = [(g, element_id(g)) for g in groups]
     return BimCommand(lambda link, scene: link.catch_up(found, ()))
@@ -330,7 +171,7 @@ class _RetireCommand(Command):
 
 def convert(blocks) -> CompoundCommand:
     """Walls in the place of modelled blocks. ``blocks``: ``[(block, [(wall,
-    type id or None)], left)]`` — the :class:`core.wall_trace.Wall` taken
+    type or None)], left)]`` — the :class:`core.wall_trace.Wall` taken
     from each :class:`Block`, their types (None: a masonry type of that
     thickness), and the group of what stays modelled, or None. The blocks
     themselves go to a hidden layer: nothing that was modelled is lost."""
@@ -354,13 +195,18 @@ def convert(blocks) -> CompoundCommand:
                         "Wall {n}: {reason}", n=n,
                         reason=why(str(exc)))) from exc
                 made.append((block, wall, i))
+        for k, (_b, wall, i) in enumerate(made):
+            for _b2, other, j in made[k + 1:]:
+                if _cross(wall, other):
+                    link.run("geometry_join", first=number(i),
+                             second=number(j))
         return [i for _b, _w, i in made]
 
     def then(link, _scene, _step):
         for block, wall, i in made:
             mine = link.shown[i].group
             mine.layer = block.layer
-            thick = thickness_of(type_of(link, i))
+            thick = thickness_of(bim_types.of(link, i))
             carry_paint(block.group.mesh, mine.mesh, block.matrix, (),
                         block.paint,
                         reach=abs(thick - wall.thickness) / 2 + 1e-3)
@@ -374,47 +220,80 @@ def convert(blocks) -> CompoundCommand:
         SetLayersVisibleCommand([hidden], False)])
 
 
+def _cross(one, other) -> bool:
+    """Whether two traced walls go through each other: what they share is
+    one's alone."""
+    if min(one.top, other.top) <= max(one.base, other.base):
+        return False
+    def sides(wall, by):
+        n = np.array((-wall.along[1], wall.along[0]))
+        return ((by.a - wall.a) @ n) * ((by.b - wall.a) @ n) < -1e-6
+    return sides(one, other) and sides(other, one)
+
+
 def nominal(thickness: float) -> float:
     """A modelled thickness as walls are named, to the millimetre."""
     return round(thickness, 3)
 
 
-def _type_for(link, scene, thickness: float) -> str:
-    """The project's masonry type of that thickness, made when missing."""
-    return masonry(link, thickness) or _make_type(
-        link, scene, type_name(thickness), default_layers(thickness))
+def _core(kind: dict) -> dict:
+    return max(kind["layers"], key=lambda lay: lay["thickness"])
 
 
-def masonry(link: BimLink, thickness: float) -> str | None:
-    """The project's type with just the layers of :func:`default_layers`,
-    whatever its name."""
-    def plain(layers):
-        return [(lay["material"], round(lay["thickness"], 4), lay["core"])
-                for lay in layers]
-    wanted = plain(default_layers(thickness))
-    return next((t["id"] for t in types(link)
-                 if plain(t["layers"]) == wanted), None)
+def _model_type(link) -> tuple:
+    """``(the next wall's type, all of them)``, of those made of layers."""
+    first = bim_types.next_type(link, "wall")
+    kinds = [k for k in (bim_types.read(link, t["id"])
+                         for t in link.types("wall")) if k["layers"]]
+    return next((k for k in kinds if k["id"] == first), None) or min(
+        kinds, key=lambda k: k["id"]), kinds
 
 
-def _place(link, scene, wall, kind: str, taken) -> str:
+def fitting_type(link, thickness: float) -> int | None:
+    """The project's type of that thickness with the core of the next
+    wall's."""
+    like, kinds = _model_type(link)
+    same = [k["id"] for k in kinds
+            if _core(k)["material"] == _core(like)["material"]
+            and abs(thickness_of(k) - thickness) < 5e-4]
+    return like["id"] if like["id"] in same else min(same, default=None)
+
+
+def _type_for(link, scene, thickness: float) -> int:
+    """:func:`fitting_type`, else a copy of the next wall's type with its
+    finishes and another core."""
+    found = fitting_type(link, thickness)
+    if found is not None:
+        return found
+    like, _kinds = _model_type(link)
+    layers = [dict(lay) for lay in like["layers"]]
+    core = _core({"layers": layers})
+    rest = thickness_of(like) - core["thickness"]
+    if thickness - rest < 0.04:           # bare: no room for the finishes
+        layers = [{**core, "thickness": thickness}]
+    else:
+        core["thickness"] = round(thickness - rest, 4)
+    return bim_types.make(link, scene, like["id"], tr(
+        "{material} {n} cm", material=core["material"],
+        n=centimetres(thickness)), layers)
+
+
+def _place(link, scene, wall, kind: int, taken) -> str:
     # The corner with a wall that stays modelled is all this one's.
     start, end = (0.0 if met is None or id(met) in taken else reach
                   for met, reach in zip(wall.meets, wall.reach))
-    storey = link.storey_at(scene, wall.base)
-    top = link.level_at(wall.top)
+    level = link.level_at(scene, wall.base)
+    top = next((lv["id"] for lv in link.levels()
+                if lv["id"] in link.level_ids.values()
+                and abs(lv["z"] - wall.top) < 1e-3), None)
     i = _add(link, (wall.a - wall.along * start).round(4),
-             (wall.b + wall.along * end).round(4), storey, kind,
-             baseOffset=round(wall.base - storey["z"], 4),
-             **({"top": top} if top else
-                {"top": "unconnected",
-                 "height": round(wall.top - wall.base, 4)}))
+             (wall.b + wall.along * end).round(4), level, kind,
+             base_offset=round(wall.base - level["z"], 4), top_level=top,
+             height=None if top else round(wall.top - wall.base, 4))
     for along, sill, width, height in wall.openings:
-        hole = link.run("architecture.addWallOpening", wallId=i,
-                        along=round(along + start, 4), sill=round(sill, 4),
-                        sillFrom="structural", width=round(width, 4),
-                        height=round(height, 4))["id"]
-        # The block says nothing of a lintel: none is made up.
-        link.run("architecture.updateWallOpening", id=hole, lintel="none")
+        link.run("wall_opening_create", wall=number(i),
+                 offset=round(along + start, 4), sill=round(sill, 4),
+                 width=round(width, 4), height=round(height, 4))
     return i
 
 
@@ -507,6 +386,17 @@ def _prism(mesh, poly, z0: float, z1: float) -> None:
 
 # ---- Measures ----------------------------------------------------------------
 
+def _open_area(link: BimLink, n: int, wall: int) -> float:
+    """The hole the opening ``n`` makes in its wall (m²)."""
+    known = link.query("element_get", id=n)["derived"]
+    if "area" in known:
+        return known["area"]
+    a, b = axis_of(link, link.id_of(wall))
+    points = link.shown[link.id_of(n)].points
+    along = points[:, :2] @ ((b - a) / np.linalg.norm(b - a))
+    return float(np.ptp(along) * np.ptp(points[:, 2]))
+
+
 def measure(link: BimLink, walls) -> dict:
     """The engine's quantities of the walls together: ``length``, ``area``
     of one side (m²), ``volume``, how many ``openings`` and their area
@@ -516,25 +406,21 @@ def measure(link: BimLink, walls) -> dict:
     from core.bim import face_net_area
     out = {"length": 0.0, "area": 0.0, "volume": 0.0, "openings": 0,
            "open": 0.0}
-    names = {"Length": "length", "NetSideArea": "area",
-             "NetVolume": "volume"}
-    for r in link.nodes.values():
-        if r["type"] == "IfcRelVoidsElement" and r["relating"] in walls:
-            for i in r["related"]:
-                hole = link.nodes[i]["props"]
-                out["openings"] += 1
-                out["open"] += hole["width"] * hole["height"]
     materials: dict = {}
-    for sets in link.quantities(list(walls)).values():
-        for group in sets:
-            values = {q["name"]: q["value"] for q in group["quantities"]}
-            if group["name"] == "Qto_WallBaseQuantities":
-                for name, key in names.items():
-                    out[key] += values.get(name, 0.0)
-            elif group["name"] == "Lapin_WallLayerQuantities":
-                row = materials.setdefault(group["partName"], [0.0, 0.0])
-                row[0] += values.get("NetSideArea", 0.0)
-                row[1] += values.get("NetVolume", 0.0)
+    for wall in walls:
+        derived = link.params(wall)["derived"]
+        out["length"] += derived["length"]
+        out["volume"] += derived["volume"]
+        out["area"] += derived["volume"] / derived["thickness"]
+        for lay in derived["layers"]:
+            row = materials.setdefault(lay["material"], [0.0, 0.0])
+            row[0] += lay["volume"] / lay["thickness"]
+            row[1] += lay["volume"]
+    hosts = {number(w) for w in walls}
+    for n, row in link.project["elements"].items():
+        if row["host"] in hosts:
+            out["openings"] += 1
+            out["open"] += _open_area(link, int(n), row["host"])
     painted: dict = {}
     for wall in walls:
         shown = link.shown.get(wall)
@@ -554,11 +440,3 @@ def measure(link: BimLink, walls) -> dict:
     out["painted"] = sorted(([n, v] for n, v in painted.items()),
                             key=lambda r: -r[1])
     return out
-
-
-def selected(scene) -> list:
-    """The selected groups that are walls of the project."""
-    from core.group import Group
-    return [g for g in scene.selection if isinstance(g, Group)
-            and element_id(g) is not None
-            and (g.ifc or {}).get("class") == "IfcWall"]

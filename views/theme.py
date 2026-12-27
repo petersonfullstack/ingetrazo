@@ -42,7 +42,11 @@ SYSTEM, LIGHT, DARK, SLATE = "system", "light", "dark", "slate"
 SOLARIZED, CAMPBELL, SAND = "solarized", "campbell", "sand"
 # And one after the 3D suites' neutral studio grey.
 STUDIO = "studio"
-THEMES = (SYSTEM, LIGHT, DARK, SLATE, SOLARIZED, CAMPBELL, SAND, STUDIO)
+# ConstructCraft's look, light and dark: its colours, its type and its blue,
+# what the ribbon opens with (views/ribbon_mode.py).
+CAD, CAD_DARK = "cad", "cad_dark"
+THEMES = (SYSTEM, LIGHT, DARK, SLATE, SOLARIZED, CAMPBELL, SAND, STUDIO, CAD,
+          CAD_DARK)
 _KEY = "theme"          # a General setting: core.general_settings (#266)
 
 # The one accent both themes share — selection and the IngeTrazo blue.
@@ -58,6 +62,7 @@ _HIGHLIGHT = QColor(42, 93, 143)
 ORANGE, SYSTEM_ACCENT = "orange", "system"
 ACCENTS = (
     (ORANGE, "IngeTrazo orange", (243, 115, 41)),
+    ("cad", "CAD blue", (31, 111, 235)),
     ("blue", "Blue", (53, 132, 228)),
     ("green", "Green", (46, 160, 67)),
     ("red", "Red", (224, 27, 36)),
@@ -274,15 +279,48 @@ SAND_COLOURS = {
     "disabled": "#a3a89a",
 }
 
+#: ConstructCraft's tokens (crates/cc_app/src/theme.rs): the panels, the soft
+#: ground of their headers, the lines, the accent and its two companions.
+CAD_TOKENS = {
+    CAD: {"app": "#e9ebef", "panel": "#f7f8fa", "surface": "#eff1f4",
+          "canvas": "#ffffff", "line": "#d9dce1", "line_strong": "#b8bec6",
+          "text": "#1f2328", "muted": "#5b636e", "faint": "#8a929c",
+          "accent": "#1f6feb", "accent_soft": "#dce9fd",
+          "accent_ink": "#124fb8", "hover": "#e6e9ed", "pressed": "#d6dbe1",
+          "tint": "#1f6feb"},
+    CAD_DARK: {"app": "#17191d", "panel": "#212429", "surface": "#2a2e34",
+               "canvas": "#1c1f23", "line": "#383d44",
+               "line_strong": "#4c535c", "text": "#e6e8eb",
+               "muted": "#aeb4bc", "faint": "#808790", "accent": "#4c8df6",
+               "accent_soft": "#1f3557", "accent_ink": "#8cb8ff",
+               "hover": "#2f3339", "pressed": "#3a3f46", "tint": "#6aa2fa"},
+}
+
+
+def _cad_shades(mode: str) -> dict:
+    """The tokens of ``mode`` in the roles of :data:`SLATE_COLOURS`."""
+    t = CAD_TOKENS[mode]
+    return {"deep": t["canvas"], "window": t["panel"], "raised": t["panel"],
+            "button": t["canvas"], "border": t["line"],
+            "edge": t["line_strong"], "thumb": t["line_strong"],
+            "grip": t["line"], "active": t["accent"], "text": t["text"],
+            "bright": t["text"], "muted": t["muted"], "disabled": t["faint"]}
+
+
 #: Every theme drawn with :data:`SLATE_SHEET`, by its shades.
-SHEET_THEMES = {SLATE: SLATE_COLOURS,
+SHEET_THEMES = {CAD: _cad_shades(CAD), CAD_DARK: _cad_shades(CAD_DARK),
+                SLATE: SLATE_COLOURS,
                 SOLARIZED: SOLARIZED_COLOURS, CAMPBELL: CAMPBELL_COLOURS,
                 SAND: SAND_COLOURS, STUDIO: STUDIO_COLOURS}
 #: Those of them that are light.
-LIGHT_SHEET_THEMES = frozenset({SAND})
+LIGHT_SHEET_THEMES = frozenset({SAND, CAD})
 #: What a theme of its own colour adds: the icons' ink, the selection, its
 #: text and the links. Slate keeps IngeTrazo's blue.
 SHEET_EXTRAS = {
+    CAD: {"ink": "#1f2328", "highlight": "#1f6feb", "link": "#124fb8",
+          "shadow": "#8a929c", "alternate": "#eff1f4", "mid": "#b8bec6"},
+    CAD_DARK: {"ink": "#e6e8eb", "highlight": "#4c8df6", "link": "#8cb8ff",
+               "alternate": "#2a2e34", "mid": "#4c535c"},
     SLATE: {"ink": "#c3c4c7"},
     SOLARIZED: {"ink": "#93a1a1", "highlight": "#268bd2", "link": "#2aa198"},
     CAMPBELL: {"ink": "#c0c0c0", "highlight": "#3b78ff", "link": "#61d6d6"},
@@ -301,7 +339,8 @@ def sheet_palette(mode: str) -> QPalette:
     p.setColor(QPalette.Window, c["window"])
     p.setColor(QPalette.WindowText, c["text"])
     p.setColor(QPalette.Base, c["deep"])
-    p.setColor(QPalette.AlternateBase, c["window"])
+    p.setColor(QPalette.AlternateBase, QColor(extra.get(
+        "alternate", c["window"])))
     p.setColor(QPalette.Text, c["text"])
     p.setColor(QPalette.PlaceholderText, c["disabled"])
     p.setColor(QPalette.Button, c["raised"])
@@ -315,7 +354,7 @@ def sheet_palette(mode: str) -> QPalette:
     p.setColor(QPalette.Link, QColor(extra.get("link", "#60a6e2")))
     p.setColor(QPalette.Light, c["border"])
     p.setColor(QPalette.Midlight, c["border"])
-    p.setColor(QPalette.Mid, c["raised"])
+    p.setColor(QPalette.Mid, QColor(extra.get("mid", c["raised"])))
     p.setColor(QPalette.Dark, c["deep"])
     p.setColor(QPalette.Shadow, QColor(extra.get("shadow", "#0a0c0f")))
     for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText,
@@ -606,10 +645,37 @@ def tokens() -> dict[str, str]:
     dark = (app is None
             or app.palette().color(QPalette.Window).lightness() < 128)
     accent = accent_color()
-    return {"muted": "#8a94a0" if dark else "#5a6472",
+    look = CAD_TOKENS[_applied if _applied in CAD_TOKENS
+                      else CAD_DARK if dark else CAD]
+    return {**look,
+            "muted": look["muted"] if _applied in CAD_TOKENS
+            else "#8a94a0" if dark else "#5a6472",
             "accent_rgb": f"{accent.red()}, {accent.green()}, "
                           f"{accent.blue()}",
-            "accent_text": text_on(accent).name()}
+            "accent_text": text_on(accent).name(),
+            "arrow": _arrow(look["muted"])}
+
+
+def _arrow(color: str) -> str:
+    """The file of the arrow of a drop-down list in ``color``: a stylesheet
+    takes a picture by its name only."""
+    from core.paths import user_log_dir
+    path = user_log_dir() / "ui" / f"down-{color[1:]}.png"
+    if not path.is_file():
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QPixmap, QPolygonF
+        path.parent.mkdir(parents=True, exist_ok=True)
+        pm = QPixmap(18, 18)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(color))
+        p.drawPolygon(QPolygonF([QPointF(2, 5), QPointF(16, 5),
+                                 QPointF(9, 14)]))
+        p.end()
+        pm.save(str(path))
+    return path.as_posix()
 
 
 # ---- stylesheet templates that follow the theme ----------------------------
@@ -754,6 +820,31 @@ def _set_app_sheet(app, sheet: str) -> None:
     _app_sheet = sheet
 
 
+#: The desktop's own font, put back by the themes without one of theirs.
+_system_font = None
+
+
+def _set_type(app, mode: str) -> None:
+    """ConstructCraft's look is written in Inter (resources/fonts, OFL)."""
+    global _system_font
+    from PySide6.QtGui import QFont, QFontDatabase
+
+    from core.paths import app_root
+    if mode not in CAD_TOKENS:
+        if _system_font is not None:
+            app.setFont(_system_font)
+            _system_font = None
+        return
+    if _system_font is None:
+        _system_font = QFont(app.font())
+        for path in sorted((app_root() / "resources" / "fonts").glob(
+                "Inter-*.ttf")):
+            QFontDatabase.addApplicationFont(str(path))
+    font = QFont("Inter")
+    font.setPixelSize(13)
+    app.setFont(font)
+
+
 def _system_scheme(app) -> Qt.ColorScheme:
     # With the override cleared (see apply_theme) styleHints reports the
     # desktop's own scheme.
@@ -783,6 +874,7 @@ def apply_theme(app, mode: str | None = None) -> bool:
     app.setPalette(sheet_palette(mode) if mode in SHEET_THEMES
                    else dark_palette() if dark else light_palette())
     _set_app_sheet(app, app_sheet(mode))
+    _set_type(app, mode)
     _reinherit_palettes(app)
     global _applied
     _applied = mode

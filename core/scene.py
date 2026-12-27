@@ -25,8 +25,8 @@ from core.ifc_identity import new_identity
 
 
 def _make_style():
-    from core.style import Style
-    return Style()
+    from core import style
+    return style.style_by_name(style.new_document) or style.Style()
 
 
 def _make_shadows():

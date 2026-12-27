@@ -109,13 +109,13 @@ def test_the_button_opens_it_for_a_while_and_a_second_click_closes_it(
         settings_file, real_tabs):
     from views.main_window import MainWindow, _DockHeader
     win = _shown(MainWindow())
-    win.tray.raise_()
+    win.levels_dock.raise_()
     dock = win.styles_dock
     _button(win).click()
     _settle()
     assert not dock.isHidden() and dock.isVisible()
     assert win.tray_is_temporary(dock)
-    assert dock in win.tabifiedDockWidgets(win.tray)   # a tab among the others
+    assert dock in win.tabifiedDockWidgets(win.levels_dock)   # a tab among the others
     win._style_dock_tabs()
     header = dock.titleBarWidget()
     assert isinstance(header, _DockHeader) and header.temporary
@@ -133,7 +133,7 @@ def test_the_button_opens_it_for_a_while_and_a_second_click_closes_it(
     _button(win).click()                                # again: it goes
     _settle()
     assert dock.isHidden() and not win.tray_is_temporary(dock)
-    assert win._test_front is win.tray                  # Properties is back
+    assert win._test_front is win.levels_dock                  # Properties is back
     win._style_dock_tabs()
     assert not dock.titleBarWidget().temporary
     _close(win)
@@ -142,7 +142,7 @@ def test_the_button_opens_it_for_a_while_and_a_second_click_closes_it(
 def test_choosing_another_tab_closes_it_unless_pinned(settings_file, real_tabs):
     from views.main_window import MainWindow
     win = _shown(MainWindow())
-    win.tray.raise_()
+    win.levels_dock.raise_()
     dock = win.styles_dock
     _button(win).click()
     _settle()
@@ -156,7 +156,7 @@ def test_choosing_another_tab_closes_it_unless_pinned(settings_file, real_tabs):
     _settle()
     win._style_dock_tabs()
     dock.titleBarWidget().pin.click()
-    win.tray.raise_()
+    win.levels_dock.raise_()
     dock.visibilityChanged.emit(False)
     _settle()
     assert not dock.isHidden()
@@ -219,7 +219,7 @@ def test_enabled_in_the_panels_list_the_button_only_brings_it_forward(
     _menu_entry(win).trigger()                          # enabled
     assert not win.styles_dock.isHidden()
     assert not win.tray_is_temporary(win.styles_dock)
-    win.tray.raise_()
+    win.levels_dock.raise_()
     _button(win).click()
     assert win._test_front is win.styles_dock
     _button(win).click()                                # stays: it is enabled
