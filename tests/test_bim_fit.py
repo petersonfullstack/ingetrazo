@@ -68,3 +68,58 @@ def test_it_goes_over_the_column_below() -> None:
     got = fit(CORNER, (5.1, -0.1), (0.2, 0.2), over=[Fit((5.02, -0.02),
                                                          30.0)])
     assert got.at == (5.02, -0.02) and got.angle == 30
+
+
+# ---- against the real engine ---------------------------------------------------
+
+@pytest.mark.parametrize("section", (
+    {"Rectangular": {"width": 0.15, "depth": 0.40}},
+    {"Rectangular": {"width": 0.20, "depth": 0.60}},
+    {"Round": {"diameter": 0.30}}))
+@pytest.mark.parametrize("a, b", (
+    ((0, 0), (5, 0)), ((0, 0), (0, 5)), ((5, 5), (0, 0))))
+@pytest.mark.parametrize("turn", (0.0, 90.0))
+def test_the_real_column_stands_as_the_ghost_says(section, a, b,
+                                                  turn) -> None:
+    import os
+    from pathlib import Path
+
+    from core import bim_engine, bim_fit, bim_link, bim_place, bim_types
+    from core import bim_walls
+    from core.history import History
+    from core.scene import Scene
+    os.environ.setdefault(bim_engine.ENV, str(
+        Path.home() / "AppData" / "Local" / "IngeTrazo" / "bim-engine"))
+    if bim_engine.find_engine() is None:
+        pytest.skip("the BIM engine is not installed")
+    scene = Scene()
+    history = History(scene)
+    try:
+        assert history.execute(bim_walls.add_wall(a, b, 0.0))
+        link = scene.bim
+        like = min(t["id"] for t in link.types("column"))
+        made = bim_types.new_type(scene, like, "Mine", section=section)
+        assert history.execute(made), history.last_rejected
+        kind = link.next["column"]
+        size = bim_fit.size_of(link, kind)
+        lines = bim_fit.lines(link, 0.0)
+        for mode in ("line", "face"):
+            middle = (np.array(a) + np.array(b)) / 2 + (0.03, 0.04)
+            got = bim_fit.fit(lines, middle, size, turn, mode=mode)
+            put = bim_place.place(bim_place.PLACES["column"], [got.at], 0.0,
+                                  {"sort": "Concrete"}, angle=got.angle)
+            assert history.execute(put), history.last_rejected
+            wall = lines[0]
+            points = link.shown[put.result[0]].points
+            local = np.array([wall.local(p) for p in points[:, :2]])
+            low, high = local.min(0), local.max(0)
+            assert (high[0] - low[0]) / 2 == pytest.approx(got.half,
+                                                           abs=2e-3)
+            if mode == "line":
+                assert low[1] + high[1] == pytest.approx(0, abs=2e-3)
+            else:                         # a face with a face of the wall
+                assert min(abs(low[1] + wall.half),
+                           abs(high[1] - wall.half)) < 2e-3
+            history.undo()
+    finally:
+        bim_link.close(scene)

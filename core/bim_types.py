@@ -55,9 +55,10 @@ def next_type(link: BimLink, category: str) -> int | None:
     """The type the next element of ``category`` takes: the last one chosen,
     else the project's first; None when it has none."""
     kinds = {t["id"] for t in link.types(category)}
-    chosen = link.next.get(category)
-    if chosen in kinds:
-        return chosen
+    # Chosen for a tool of one material, or for the category at large.
+    for key in (category, category.partition(":")[0]):
+        if link.next.get(key) in kinds:
+            return link.next[key]
     return min(kinds, default=None)
 
 
@@ -117,7 +118,11 @@ def new_type(scene, like: int, name: str, layers=None, groups=(),
             link.run("elements_set_type", type=kind,
                      ids=[number(element_id(g)) for g in groups])
         else:
-            link.next[read(link, kind)["category"]] = kind
+            category = read(link, kind)["category"]
+            for key in [k for k in link.next
+                        if k.startswith(category + ":")]:
+                del link.next[key]
+            link.next[category] = kind
         return kind
     return CompoundCommand([*_recolored(scene, layers), BimCommand(work)])
 
