@@ -4,6 +4,8 @@ options, clash tests, zones of rooms, parameters of its own, and systems and
 circuits."""
 from __future__ import annotations
 
+from datetime import date
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QListWidget,
                                QListWidgetItem, QVBoxLayout)
@@ -216,6 +218,54 @@ class ClashDialog(ListDialog):
                 self.link.write("bcf_export", tests=[one["id"]], path=path)
             except (EngineError, EngineRefused) as exc:
                 self.wrong.setText(str(exc))
+
+
+class RevisionsDialog(EngineDialog):
+    def __init__(self, window) -> None:
+        super().__init__(window, window.viewport.scene.bim.word(
+            "dlg-revisions"), (980, 460))
+
+    def fill(self, box) -> None:
+        known = self.link.query("revisions_list")
+        rows = known["revisions"]
+        self.hint(box, self.word("rev-hint") if rows
+                  else self.word("rev-empty"))
+        box.addWidget(self.row(
+            self.word("rev-numbering"), self.choice(known["numbering"], [
+                (n, self.word("rev-numbering-" + n))
+                for n in ("numeric", "alphabetic")], lambda v: self.do(
+                    "revision_set", numbering=v),
+                self.word("rev-numbering")), None,
+            self.button(self.word("rev-add"), lambda: self.do(
+                "revision_create", date=date.today().isoformat()), self.word("rev-add-tip"))))
+        fields = ("date", "description", "issued_by", "issued_to")
+        table = self.grid(box, [self.word("rev-number"), *(
+            self.word("rev-" + f.replace("_", "-")) for f in fields),
+            self.word("rev-issued"), self.word("rev-clouds"), ""], (2, 3, 4))
+        for k, r in enumerate(rows):
+            def put(r=r, **what):
+                self.do("revision_set", revision=r["id"], **what)
+            other = rows[k - 1] if k else rows[1] if len(rows) > 1 else None
+
+            def drop(r=r, other=other):
+                self.do("revision_delete", revision=r["id"], **(
+                    {} if not r["clouds"] else {"move_to": other["id"]}
+                    if other else {"delete_clouds": True}))
+            self.line(
+                table, r["number"], *(self.edit(
+                    r[f] or "", lambda t, f=f, put=put: put(**{f: t}),
+                    self.word("rev-" + f.replace("_", "-")))
+                    for f in fields),
+                self.check(r["issued"], lambda on, put=put: put(issued=on),
+                           "", self.word("rev-issued")),
+                str(r["clouds"]), self.row(
+                    self.small("chevron-up", self.word("rev-earlier"),
+                               lambda put=put, k=k: put(index=k), k > 0),
+                    self.small("chevron-down", self.word("rev-later"),
+                               lambda put=put, k=k: put(index=k + 2),
+                               k + 1 < len(rows)),
+                    self.small("delete", self.word(
+                        "rev-delete", number=r["number"]), drop)))
 
 
 class ZonesDialog(ListDialog):

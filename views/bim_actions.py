@@ -50,6 +50,20 @@ WINDOWS = {
                 "hide them or draw them otherwise in a view."),
     "templates": ("view-template", "View Templates", "The look of a view, "
                   "kept for others."),
+    "revisions": ("revisions", "Revisions", "What was changed after the "
+                  "sheets were issued, by number and date."),
+    "library": ("library", "Component Library", "The components of your "
+                "folders, to load into the project."),
+    "info": ("project-info", "Project Information", "The names the title "
+             "blocks of the sheets write."),
+    "units": ("measure", "Project Units", "How the plans and the tables "
+              "write lengths, areas and volumes."),
+    "finishes": ("finishes", "Finishes", "What the floors, walls, ceilings "
+                 "and skirtings of the rooms are finished with, measured."),
+    "pipe_series": ("pipe_catalog", "Pipe Series", "The makers' lines of "
+                    "pipe the project uses, with their sizes."),
+    "pressure": ("mep-sizing", "Pressure in the Network", "The flow, the "
+                 "speed and the pressure from the source to each outlet."),
     "options": ("design-options", "Design Options", "Alternatives for a part "
                 "of the project, one shown at a time."),
     "clash": ("clash-detection", "Clash Detection", "Where elements of the "
@@ -93,6 +107,9 @@ class BimActions:
                   "how.", self.phases)
         for key, (icon, name, about) in WINDOWS.items():
             self._add(key, icon, name, about, self.open_window)
+        self._add("load_component", "open", "Load Component…",
+                  "A component from a file: ConstructCraft, SketchUp, glTF or "
+                  "STEP.", self.load_component)
         self._add("demolish", "demolish", "Demolish",
                   "The selected elements are demolished in the phase the "
                   "model shows.", self.demolish)
@@ -145,7 +162,8 @@ class BimActions:
     def open_window(self, key: str) -> None:
         if self._link() is None:
             return
-        from views import graphics_dialog, project_dialogs
+        from views import (building_dialogs, component_library,
+                           graphics_dialog, project_dialogs)
         if key == "graphics":
             view = self._drawing()
             if view is not None:
@@ -160,10 +178,22 @@ class BimActions:
         else:
             {"options": project_dialogs.OptionsDialog,
              "clash": project_dialogs.ClashDialog,
+             "revisions": project_dialogs.RevisionsDialog,
+             "library": component_library.LibraryDialog,
+             "info": building_dialogs.InfoDialog,
+             "units": building_dialogs.UnitsDialog,
+             "finishes": building_dialogs.FinishesDialog,
+             "pipe_series": building_dialogs.PipeSeriesDialog,
+             "pressure": building_dialogs.PressureDialog,
              "zones": project_dialogs.ZonesDialog,
              "parameters": project_dialogs.ParametersDialog,
              "systems": project_dialogs.SystemsDialog}[key](
                  self._window).show()
+
+    def load_component(self, _key: str) -> None:
+        if self._link() is not None:
+            from views import component_library
+            component_library.ask_file(self._window)
 
     def demolish(self, _key: str) -> None:
         link, viewport = self._link(), self._window.viewport

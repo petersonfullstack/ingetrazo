@@ -10,7 +10,8 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit
 from core import bim_link, bim_phases, bim_sheet, bim_walls, project_views
 from tests.test_bim_phases import (_do, _named, _press, _wall, _Window,
                                    model, pytestmark)  # noqa: F401
-from views import graphics_dialog, project_dialogs
+from views import component_library, graphics_dialog, project_dialogs
+from views.project_page import Paper
 
 
 
@@ -136,3 +137,80 @@ def test_a_zone_is_made(model) -> None:  # noqa: F811
     _press(dialog, bim_phases.named(
         link, "zone-delete", name=link.query("zones_list")[0]["name"]))
     assert link.query("zones_list") == []
+
+
+def test_a_revision_is_added_and_issued(model) -> None:  # noqa: F811
+    scene, history = model
+    link = scene.bim
+    dialog = project_dialogs.RevisionsDialog(_Window(scene, history))
+    _press(dialog, link.word("rev-add"))
+    what = _named(dialog, QLineEdit, link.word("rev-description"))[0]
+    what.setText("Kitchen moved")
+    what.editingFinished.emit()
+    _named(dialog, QCheckBox, link.word("rev-issued"))[0].click()
+    known, = link.query("revisions_list")["revisions"]
+    assert (known["number"], known["description"], known["issued"]) == (
+        "1", "Kitchen moved", True)
+
+
+def test_a_component_goes_to_a_folder_and_comes_back(
+        model, tmp_path, monkeypatch) -> None:  # noqa: F811
+    scene, history = model
+    link = scene.bim
+    kind = next(t for t in link.types("component") if t["sort"] == "Object")
+    name = link.query("type_get", type=kind["id"])["params"]["component"]
+    link.write("component_save", component=name,
+               path=str(tmp_path / "one.ccomp"))
+    _do(model, bim_link.BimCommand(lambda link, _s: link.run(
+        "type_delete", type=kind["id"])))
+    monkeypatch.setattr(component_library, "folders",
+                        lambda: [str(tmp_path)])
+    window = _Window(scene, history)
+    window._activate_tool = lambda key: taken.append(key)
+    taken: list = []
+    dialog = component_library.LibraryDialog(window)
+    assert [r["name"] for r in dialog.rows()] == [name]
+    _press(dialog, link.word("lib-load"))
+    assert taken == ["bim_component"]
+    assert kind["name"] in {t["name"] for t in link.types("component")}
+
+
+def test_a_view_is_dragged_on_its_sheet(model) -> None:  # noqa: F811
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    scene, _history = model
+    link = scene.bim
+    view = project_views.first_plan(link)
+    sheet = bim_link.BimCommand(lambda link, _s: link.run(
+        "view_create", kind="sheet")["id"])
+    _do(model, sheet)
+    _do(model, bim_link.BimCommand(lambda link, _s: link.run(
+        "sheet_place_view", sheet=sheet.result, view=view,
+        move_from_sheet=True)))
+    answer = link.ask("sheet", view=sheet.result)
+    paper = Paper()
+    paper.resize(840, 600)
+    paper.show_drawing(answer["drawing"], answer["paper"])
+    paper.fit()
+    paper.show_placed(answer["viewports"])
+    moved: list = []
+    paper.moved.connect(lambda *what: moved.append(what))
+    x, y = answer["viewports"][0]["center"]
+    at = QPointF(paper._origin.x() + x * paper._zoom,
+                 paper._origin.y() - y * paper._zoom)
+
+    def mouse(kind, point, held):
+        paper.event(QMouseEvent(kind, point, point, Qt.LeftButton, held,
+                                Qt.NoModifier))
+    mouse(QEvent.MouseButtonPress, at, Qt.LeftButton)
+    there = at + QPointF(20 * paper._zoom, 0)
+    mouse(QEvent.MouseMove, there, Qt.LeftButton)
+    mouse(QEvent.MouseButtonRelease, there, Qt.NoButton)
+    (one, center), = moved
+    assert one == view == paper.picked
+    assert center == pytest.approx([x + 20, y])
+    size = next(r for s in bim_sheet.view_sections(
+        link, link.query("view_get", view=sheet.result))
+        for r in s.rows if r.name == link.word("prop-sheet-size"))
+    _do(model, size.change("A1"))
+    assert max(link.ask("sheet", view=sheet.result)["paper"]) == 841

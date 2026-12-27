@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from core import bim_place
+from core import bim_pair, bim_place
 from core import general_settings as _gs
 from core.i18n import (LANGUAGE_NAMES, SYSTEM, available_languages,
                        current_language, resolve_language, set_language, tr)
@@ -84,6 +84,7 @@ from tools.terrain import (TerrainDetailTool,
 from tools.tape import TapeMeasureTool
 from tools.text import TextTool
 from tools.move import MoveTool
+from tools.bim_pair import PairTool
 from tools.bim_place import PlaceTool
 from tools.bim import (CeilingTool, DoorTool,
                        FloorByFaceTool, FloorTool, HoleTool, RoofByFaceTool,
@@ -861,6 +862,7 @@ class MainWindow(QMainWindow):
             "bim_hole": HoleTool(),
             **{f"bim_{key}": PlaceTool(key, name, about) for key, (
                 _icon, name, about) in bim_place.WORDS.items()},
+            **{f"bim_{key}": PairTool(key) for key in bim_pair.PAIRS},
             "bim_room": RoomTool(),
             "bim_wall_face": WallByFaceTool(),
             "bim_floor_face": FloorByFaceTool(),
@@ -2001,7 +2003,8 @@ class MainWindow(QMainWindow):
               "bim_window", "bim_wall_opening", "bim_floor", "bim_ceiling",
               "bim_roof", "bim_hole", "bim_room",
               "bim_wall_face", "bim_floor_face", "bim_roof_face",
-              "bim_section", *(f"bim_{key}" for key in bim_place.WORDS)]),
+              "bim_section", *(f"bim_{key}" for key in (
+                  *bim_place.WORDS, *bim_pair.PAIRS))]),
         ]
         for oname, title, keys in layout:
             tb = self._new_toolbar(title, oname)

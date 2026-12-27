@@ -230,7 +230,11 @@ def _mesh_of(parts, look):
     for e in mesh.edges:
         if len(e.faces) == 2:
             a, b = e.faces
-            e.soft = QVector3D.dotProduct(a.normal(), b.normal()) > 0.9999
+            one, other = a.normal(), b.normal()
+            # The sides of a curved wall are one surface.
+            round_ = abs(one.z()) < 1e-3 and abs(other.z()) < 1e-3
+            e.soft = QVector3D.dotProduct(one, other) > (
+                0.96 if round_ else 0.9999)
     return mesh
 
 

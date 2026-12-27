@@ -229,5 +229,12 @@ pub fn table(t: &Table) -> Value {
 /// A sheet as its drawing, in millimetres of its paper, and where each view
 /// stands on it.
 pub fn sheet(s: &Sheet, out: &mut Buffers) -> Value {
-    json!({"paper": [s.paper.x, s.paper.y], "drawing": drawing(&s.drawing, out)})
+    let placed: Vec<_> = s
+        .viewports
+        .iter()
+        .map(|v| {
+            json!({"view": v.view.0, "center": [v.center.x, v.center.y], "half": [v.half.x, v.half.y]})
+        })
+        .collect();
+    json!({"paper": [s.paper.x, s.paper.y], "drawing": drawing(&s.drawing, out), "viewports": placed})
 }

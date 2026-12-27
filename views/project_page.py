@@ -4,10 +4,10 @@ or a detail of the navigator, on its own ground, to move about and to export.
 The model stays under it, as it was."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView,
-                               QLabel, QPushButton, QStackedWidget,
+                               QLabel, QMenu, QPushButton, QStackedWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
@@ -19,7 +19,13 @@ from views.drawing_paint import Drawing
 
 class Paper(QWidget):
     """A drawing on white: the wheel zooms, a drag moves, a double click
-    fits."""
+    fits. On a sheet a view is dragged by itself, taken off with Delete and
+    opened with a double click."""
+
+    #: ``(view, its new centre in millimetres)``.
+    moved = Signal(int, list)
+    removed = Signal(int)
+    opened = Signal(int)
 
     def __init__(self) -> None:
         super().__init__()
@@ -30,6 +36,18 @@ class Paper(QWidget):
         self._held = None
         self._fitted = False
         self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.ClickFocus)
+        #: The views on a sheet, to pick and to drag, and the one picked.
+        self._placed: list = []
+        self.picked: int | None = None
+        self._drag = None
+
+    def show_placed(self, placed) -> None:
+        """``placed``: ``[{"view", "center", "half"}]`` in millimetres."""
+        self._placed = list(placed)
+        if self.picked not in {p["view"] for p in self._placed}:
+            self.picked = None
+        self.update()
 
     def show_drawing(self, answer: dict, paper=None, scale=1) -> None:
         """``paper``: the sheet's size in millimetres, whose drawing is in
@@ -75,20 +93,57 @@ class Paper(QWidget):
         self._zoom *= k
         self.update()
 
+    def _on_paper(self, at: QPointF) -> tuple:
+        return ((at.x() - self._origin.x()) / self._zoom,
+                (self._origin.y() - at.y()) / self._zoom)
+
+    def _under(self, at: QPointF) -> dict | None:
+        x, y = self._on_paper(at)
+        return next((p for p in reversed(self._placed)
+                     if abs(x - p["center"][0]) <= p["half"][0]
+                     and abs(y - p["center"][1]) <= p["half"][1]), None)
+
     def mousePressEvent(self, event) -> None:  # noqa: N802 — Qt override
         self._held = event.position()
+        under = (self._under(event.position())
+                 if event.button() == Qt.LeftButton else None)
+        self.picked = under and under["view"]
+        self._drag = (under, QPointF()) if under else None
+        self.update()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 — Qt override
+        if (event.key() in (Qt.Key_Delete, Qt.Key_Backspace)
+                and self.picked is not None):
+            self.removed.emit(self.picked)
+        else:
+            super().keyPressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802 — Qt override
-        if self._held is not None and event.buttons():
+        if self._drag is not None and event.buttons() & Qt.LeftButton:
+            self._drag = (self._drag[0], event.position() - self._held)
+            self.update()
+        elif self._held is not None and event.buttons():
             self._origin += event.position() - self._held
             self._held = event.position()
             self.update()
 
     def mouseReleaseEvent(self, _event) -> None:  # noqa: N802 — Qt override
         self._held = None
+        if self._drag is None:
+            return
+        (one, by), self._drag = self._drag, None
+        if by.manhattanLength() > 4:
+            self.moved.emit(one["view"], [
+                one["center"][0] + by.x() / self._zoom,
+                one["center"][1] - by.y() / self._zoom])
+        self.update()
 
-    def mouseDoubleClickEvent(self, _event) -> None:  # noqa: N802
-        self.fit()
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        under = self._under(event.position())
+        if under is not None:
+            self.opened.emit(under["view"])
+        else:
+            self.fit()
 
     def paintEvent(self, _event) -> None:  # noqa: N802 — Qt override
         p = QPainter(self)
@@ -104,7 +159,27 @@ class Paper(QWidget):
         if self._drawing is not None:
             self._drawing.paint(p, self._zoom, self._origin,
                                 self._zoom / self._unit)
+        self._frame_picked(p)
         p.end()
+
+    def _frame_picked(self, p) -> None:
+        """The outline of the view picked on the sheet, where it is being
+        dragged to."""
+        from views.theme import accent_color
+        one = next((v for v in self._placed if v["view"] == self.picked),
+                   None)
+        if one is None:
+            return
+        x, y = one["center"]
+        w, h = one["half"]
+        box = QRectF(self._origin.x() + (x - w) * self._zoom,
+                     self._origin.y() - (y + h) * self._zoom,
+                     2 * w * self._zoom, 2 * h * self._zoom)
+        if self._drag is not None:
+            box.translate(self._drag[1])
+        p.setPen(QPen(accent_color(), 1.5))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(box)
 
 
 class ProjectPage(QWidget):
@@ -137,7 +212,10 @@ class ProjectPage(QWidget):
         close.clicked.connect(self.close_page)
         self.define = QPushButton(tr("Fields and Sorting…"))
         self.define.clicked.connect(self._define)
-        for button in (self.define, self.csv, self.pdf, close):
+        self.put = QPushButton(tr("Place View…"))
+        self.put.setMenu(QMenu(self.put))
+        self.put.menu().aboutToShow.connect(self._views_to_put)
+        for button in (self.put, self.define, self.csv, self.pdf, close):
             button.setCursor(Qt.PointingHandCursor)
             head.addWidget(button)
         box.addLayout(head)
@@ -154,6 +232,12 @@ class ProjectPage(QWidget):
             Qt.AlignLeft | Qt.AlignVCenter)
         self.table.itemSelectionChanged.connect(self._row_picked)
         self.paper = Paper()
+        self.paper.moved.connect(lambda view, at: self._sheet(
+            "sheet_viewport_set", view=view, center=at))
+        self.paper.removed.connect(lambda view: self._sheet(
+            "sheet_remove_viewport", view=view))
+        self.paper.opened.connect(
+            lambda view: window.open_project_view(("view", view)))
         self.pages.addWidget(self.table)
         self.pages.addWidget(self.paper)
         box.addWidget(self.pages, 1)
@@ -214,8 +298,10 @@ QTableWidget::item {{ padding: 0 10px; }}""")
                 self._answer = link.ask("sheet", view=self.view)
                 self.paper.show_drawing(self._answer["drawing"],
                                         self._answer["paper"])
+                self.paper.show_placed(self._answer["viewports"])
                 self.pages.setCurrentWidget(self.paper)
             else:
+                self.paper.show_placed(())
                 self._answer = link.ask("drawing", view=self.view)
                 self.paper.show_drawing(self._answer,
                                         scale=self._answer["scale"])
@@ -225,7 +311,36 @@ QTableWidget::item {{ padding: 0 10px; }}""")
             return
         self.csv.setVisible(self._category == "schedule")
         self.define.setVisible(self._category == "schedule")
+        self.put.setVisible(self._category == "sheet")
         self.pdf.setVisible(self._category != "schedule")
+
+    def _sheet(self, command: str, **args) -> None:
+        """A change of the sheet shown."""
+        from core.bim_link import BimCommand
+        sheet = self.view
+        self._window.run_bim(BimCommand(lambda link, _s: link.run(
+            command, sheet=sheet, **args)))
+        self.refresh()
+
+    def _views_to_put(self) -> None:
+        """The views that may go on the sheet: those of no sheet yet."""
+        from core.bim_sheet import view_look
+        link, menu = self._window.viewport.scene.bim, self.put.menu()
+        menu.clear()
+        views = link.query("views_list")
+        there = {p["view"] for v in views if v["category"] == "sheet"
+                 for p in link.query("view_get", view=v["id"])["params"][
+                     "viewports"]}
+        for v in views:
+            if v["category"] == "sheet" or v["id"] in there:
+                continue
+            icon, about = view_look(link, link.query("view_get",
+                                                     view=v["id"]))
+            menu.addAction(ribbon_icons.icon(icon, 16),
+                           f"{v['name']}  ·  {about}", lambda n=v["id"]:
+                           self._sheet("sheet_place_view", view=n))
+        if menu.isEmpty():
+            menu.addAction(tr("Every view is on a sheet")).setEnabled(False)
 
     def _define(self) -> None:
         from views.schedule_dialog import ScheduleDialog

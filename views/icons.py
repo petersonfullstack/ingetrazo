@@ -16,7 +16,7 @@ for an unknown key (the action keeps its text label).
 """
 from __future__ import annotations
 
-from core import bim_place
+from core import bim_pair, bim_place
 
 import math
 
@@ -4065,6 +4065,7 @@ BIM_ICONS = {
     "bim_ceiling": "ceiling", "bim_roof": "roof", "bim_hole": "shaft",
     "bim_room": "room", **{f"bim_{key}": words[0] for key, words in
                            bim_place.WORDS.items()},
+    **{f"bim_{key}": pair.icon for key, pair in bim_pair.PAIRS.items()},
     "bim_wall_face": "wall-profile", "bim_floor_face": "foundation-slab",
     "bim_roof_face": "attach-top", "bim_section": "section"}
 

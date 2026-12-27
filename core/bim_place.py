@@ -424,9 +424,18 @@ class Action:
     #: How many must be selected; with 0 and none, all of the level.
     least: int = 0
     fixed: dict = field(default_factory=dict)
+    #: Whether the command takes one element at a time.
+    each: bool = False
 
+
+#: Said of a category: any of them.
+ANY = "*"
 
 ACTIONS = {
+    "pin": Action("elements_pin", ANY, "ids", 1, {"pinned": True}),
+    "unpin": Action("elements_pin", ANY, "ids", 1, {"pinned": False}),
+    "turn": Action("elements_turn", ANY, "ids", 1),
+    "roof_unjoin": Action("roof_unjoin", "roof", "roof", 1, each=True),
     "columns_at_grids": Action("columns_at_grids"),
     "beams_on_grids": Action("beams_on_grids"),
     "beams_between": Action("beams_between_columns", "column", "columns", 2),
@@ -466,6 +475,13 @@ ACTIONS = {
 }
 #: ``(icon, name, what it does)`` of each of them, in English.
 ACTION_WORDS = {
+    "pin": ("pin", "Pin", "The selected elements stay where they are: they "
+            "cannot be moved or deleted."),
+    "unpin": ("unpin", "Unpin", "The selected elements can be moved again."),
+    "turn": ("rotate", "Turn or Flip", "A quarter turn for columns and "
+             "components; doors, windows and walls change sides."),
+    "roof_unjoin": ("roof", "Unjoin Roofs", "The selected roof as it was "
+                    "before it was joined."),
     "columns_at_grids": ("columns-at-grids", "Columns at Grids", "A column "
                          "at every crossing of the grid lines."),
     "beams_on_grids": ("beams-on-grids", "Beams on Grids", "A beam between "
@@ -534,15 +550,21 @@ def act(name: str, scene, z: float) -> BimCommand | str:
     what = ACTIONS[name]
     link = scene.bim
     groups = [g for g in bim_types.selected(scene)
-              if link.row(element_id(g))["category"] in what.of.split()
+              if what.of == ANY
+              or link.row(element_id(g))["category"] in what.of.split()
               ] if what.of else []
     if len(groups) < what.least:
-        return tr("Select first: {what}", what=", ".join(
-            link.names_of(c) for c in what.of.split()).lower())
+        return tr("Select first: {what}", what=tr(
+            "elements") if what.of == ANY else ", ".join(
+                link.names_of(c) for c in what.of.split()).lower())
     ids = [number(element_id(g)) for g in groups]
 
     def work(link, scene):
         given = dict(what.fixed)
+        if what.each:
+            for n in ids:
+                link.run(what.command, **given, **{what.given: n})
+            return None
         if ids:
             given[what.given] = ids
         elif what.command not in _WHOLE:

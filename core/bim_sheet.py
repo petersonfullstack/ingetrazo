@@ -680,6 +680,43 @@ def view_look(link: BimLink, known: dict) -> tuple[str, str]:
             link.word(words.get(category, "browser-title")))
 
 
+PAPERS = ("A0", "A1", "A2", "A3", "A4")
+
+
+def _paper_of(link: BimLink, sheet: int, params: dict) -> list[Section]:
+    """A sheet's number, paper and title block, with its fields."""
+    known = link.query("sheet_fields", sheet=sheet)
+
+    def put(**what):
+        return BimCommand(lambda link, _scene: link.run(
+            "sheet_set", sheet=sheet, **what))
+    size = params["size"]
+    wide, high = link.ask("sheet", view=sheet)["paper"]
+    papers = [(p, p) for p in PAPERS]
+    if size not in PAPERS:
+        papers.append((size, size if isinstance(size, str) else
+                       f"{wide:g} x {high:g} mm"))
+    blocks = [(t["id"], t["name"]) for t in link.types("titleblock")]
+    rows = [
+        Row(link.word("prop-sheet-number"), params["number"], "text",
+            lambda v: put(number=v)),
+        Row(link.word("prop-sheet-size"), size, "choice",
+            lambda v: put(size=v), tuple(papers)),
+        Row(link.word("prop-portrait"), high > wide, "check",
+            lambda v: put(portrait=v)),
+        Row(link.word("prop-title-block"), params.get("title_block"),
+            "choice", lambda v: put(title_block=NOTHING if v is None else v),
+            ((None, link.word("prop-title-block-none")), *blocks)),
+        Row(link.word("prop-issue-date"), known["fields"]["issue_date"],
+            "text", lambda v: put(issue_date=v))]
+    fields = [Row(p.get("label") or p["name"], p.get("value") or "", "text",
+                  lambda v, p=p: put(fields={p["name"]: v or None}))
+              for p in known["params"]]
+    return [Section("sheet", link.word("browser-sheets"), rows),
+            Section("sheet-fields", link.word("section-sheet-fields"),
+                    fields)]
+
+
 def _options_of(link: BimLink, known: dict) -> list[Row]:
     """The option a view shows of each set."""
     if known.get("design_options") is None:
@@ -756,6 +793,7 @@ def view_sections(link: BimLink, known: dict) -> list[Section]:
                     (f["id"], f["name"])
                     for f in bim_phases.filters(link))))]
     out = [
+        *(_paper_of(link, view, params) if category == "sheet" else ()),
         Section("phasing", link.word("section-phasing"), phasing),
         Section("design-options", link.word("section-design-options"),
                 _options_of(link, known)),

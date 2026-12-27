@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import sys
 
-from core import bim_place
+from core import bim_pair, bim_place
 from core.i18n import tr
 
 #: Tool key → hint per phase. A plain string is the same hint always.
@@ -77,6 +77,7 @@ HINTS: dict = {
                  "double-click to cover the walls."),
     "bim_hole": "Draw the opening corner by corner; Enter closes it.",
     **{f"bim_{key}": words[2] for key, words in bim_place.WORDS.items()},
+    **{f"bim_{key}": pair.about for key, pair in bim_pair.PAIRS.items()},
     "bim_room": "Click inside closed walls: the room takes its area.",
     "bim_wall_face": ("Click a vertical face of a mass: the wall takes its "
                       "place."),

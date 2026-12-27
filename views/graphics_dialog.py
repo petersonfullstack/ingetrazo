@@ -168,7 +168,7 @@ class ListDialog(EngineDialog):
         both.addLayout(left)
         page = QWidget()
         inside = QVBoxLayout(page)
-        inside.setContentsMargins(0, 0, 6, 0)
+        inside.setContentsMargins(0, 2, 6, 2)
         inside.setSpacing(8)
         if self.picked is None:
             self.hint(inside, self.word(self.empty))

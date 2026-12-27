@@ -156,6 +156,10 @@ TABS = (
         ("Model", (
             ("tool:bim_component", "component",
              "Component", BIG),
+            ("do:load_component", "open",
+             "Load Component…", SMALL),
+            ("do:library", "library",
+             "Component Library", SMALL),
             ("tool:bim_sweep", "sweep",
              "Sweep", BIG))),
         ("Reference", (
@@ -167,7 +171,13 @@ TABS = (
             ("tool:wall_split", "split",
              "Split Wall", BIG),
             ("tool:bim_hole", "edit-boundary",
-             "Opening in Floor or Roof", BIG))))),
+             "Opening in Floor or Roof", BIG),
+            ("tool:bim_roof_join", "roof-join",
+             "Join Roofs", SMALL),
+            ("do:roof_unjoin", "roof",
+             "Unjoin Roofs", SMALL),
+            ("do:finishes", "finishes",
+             "Finishes", SMALL))))),
     ("structure", "Structure", (
         ("Structure", (
             ("tool:bim_column", "column",
@@ -295,6 +305,8 @@ TABS = (
             (LIST, "mep-sizing", "Sizing", (
                 "do:mep_sizing",
                 "do:size_pipes",
+                "do:pressure",
+                "do:pipe_series",
                 "do:circuit_loads")))),
         ("Documentation", (
             (LIST, "plumbing-plan", "Plans", (
@@ -365,6 +377,15 @@ TABS = (
             ("tool:flip", "mirror-pick", "Flip", BIG),
             ("tool:offset", "offset", "Offset", BIG),
             ("tool:pushpull", "push-pull", "Push / Pull", BIG))),
+        ("Elements", (
+            ("tool:bim_trim", "trim-corner", "Trim to a Corner", BIG),
+            ("tool:bim_extend", "trim-extend", "Trim or Extend", BIG),
+            ("tool:bim_align", "align", "Align", BIG),
+            ("tool:bim_mirror", "mirror-pick", "Mirror", SMALL),
+            ("do:turn", "rotate", "Turn or Flip", SMALL),
+            ("tool:bim_fillet", "draw-fillet", "Round Corner", SMALL),
+            ("do:pin", "pin", "Pin", SMALL),
+            ("do:unpin", "unpin", "Unpin", SMALL))),
         ("Group", (
             ("menu:Edit>Make Group", "group", "Make Group", BIG),
             ("menu:Edit>Explode Group", "ungroup", "Explode Group", BIG))),
@@ -441,6 +462,7 @@ TABS = (
             ("do:templates", "view-template", "View Templates", SMALL))),
         ("Tables and sheets", (
             ("do:new_sheet", "sheet", "New Sheet", BIG),
+            ("do:revisions", "revisions", "Revisions", SMALL),
             ("do:area_plan", "area-plan", "Area Plan", SMALL),
             ("do:room_colors", "legend", "Room Colours", SMALL),
             ("do:table_walls", "schedule", "Wall Schedule", SMALL),
@@ -455,9 +477,11 @@ TABS = (
             ("do:phases", "phases", "Phases", BIG),
             ("do:options", "design-options", "Design Options", BIG))),
         ("Project tab group", (
+            ("do:info", "project-info", "Project Information", BIG),
+            ("do:units", "measure", "Project Units", SMALL),
             ("do:parameters", "project-parameters", "Project Parameters",
-             BIG),
-            ("do:zones", "zones", "Zones", BIG))),
+             SMALL),
+            ("do:zones", "zones", "Zones", SMALL))),
         ("Coordination", (
             ("do:clash", "clash-detection", "Clash Detection", BIG),)),
         ("Program", (
