@@ -15,6 +15,15 @@ ACTIONS = {
                      "its levels, to drag against it.", False),
     "road_sections": ("Cross Sections", "The road cut across at every "
                       "stake, with its cut and its fill.", False),
+    "road_sheets": ("Sheets of the Road…", "Its plan over its profile and "
+                    "its cross sections, as a PDF to print.", False),
+    "breakline": ("Breakline", "The terrain through the selected lines, at "
+                  "their heights: the top and the foot of a bank, a ditch.",
+                  False),
+    "landxml_in": ("Import LandXML…", "The grounds and the roads of a file "
+                   "of a surveyor or a road designer.", False),
+    "landxml_out": ("Export LandXML…", "The terrains, as they are and as "
+                    "built, and the roads, for other programs.", False),
     "lots_table": ("Table of Lots", "The number, the area and the sides of "
                    "each lot.", False),
     "earthwork": ("Cut and Fill", "How much earth each road and platform "
@@ -45,8 +54,69 @@ class SiteActions:
     def _road_sections(self, _on=False) -> None:
         self._window.show_road(None, 1)
 
+    def _breakline(self, _on=False) -> None:
+        from core.breaklines import BreaklineCommand, chains
+        from core.mesh import Edge
+        from tools.road import the_terrain
+        viewport = self._window.viewport
+        scene = viewport.scene
+        terrain = the_terrain(scene)
+        edges = [e for e in scene.selection if isinstance(e, Edge)]
+        if terrain is None or not edges:
+            viewport.flash_status(tr(
+                "Select the terrain too: there are several") if edges else tr(
+                "Select first the lines the ground must pass through"), 6000)
+            return
+        into = (terrain.xform.inverted()[0] if terrain.xform is not None
+                else None)
+
+        def at(p):
+            return (into.map(p) if into is not None else p).toTuple()
+        command = BreaklineCommand(terrain, chains(
+            [(at(e.a), at(e.b)) for e in edges]))
+        if self._window.run_bim(command) and not command.result:
+            viewport.flash_status(tr(
+                "The selected edges are not over this ground."), 6000)
+
+    def _landxml_in(self, _on=False) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        from formats import landxml
+        from views.filedialogs import file_dialogs
+        window = self._window
+        path, _kind = file_dialogs.getOpenFileName(
+            window, tr("Import LandXML…"), "", "LandXML (*.xml *.landxml)")
+        if not path:
+            return
+        try:
+            got = landxml.bring(window.viewport.scene,
+                                window.viewport.history, path)
+        except landxml.LandXmlError as exc:
+            QMessageBox.warning(window, "LandXML", str(exc))
+            return
+        window.viewport.notify_scene_changed()
+        window._on_zoom_extents()
+        window.viewport.flash_status("  ·  ".join([
+            tr("{n} terrains and {m} roads", n=len(got["terrains"]),
+               m=got["roads"]), *got["notes"][:3]]), 9000)
+
+    def _landxml_out(self, _on=False) -> None:
+        from formats import landxml
+        self._window._export("LandXML", "xml", "LandXML (*.xml)",
+                             lambda scene, path: landxml.save(scene, path))
+
     def _lots_table(self, _on=False) -> None:
         self._window.show_road(None, 3)
+
+    def _road_sheets(self, _on=False) -> None:
+        from views.road_sheets_dialog import RoadSheetsDialog
+        dock = self._window.road_dock
+        dock.show_road(None, 0)
+        if dock.road is None:
+            self._window.viewport.flash_status(tr("There is no road yet"),
+                                               5000)
+            return
+        RoadSheetsDialog(self._window, dock.terrain, dock.road).exec()
 
     def _earthwork(self, _on=False) -> None:
         self._window.show_road(None, 2)

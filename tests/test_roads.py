@@ -217,6 +217,16 @@ def test_the_line_in_the_middle_stops_at_the_corners():
     assert painted() < whole - 7 * 0.12
 
 
+def test_a_corner_near_the_end_of_a_road_stops_where_the_road_does():
+    _s, history, terrain = _model()
+    _add(history, terrain, [(5, 45, 0), (75, 45, 0)])
+    # It crosses and ends eleven metres on: the corners do not all fit.
+    _add(history, terrain, [(40, 5, 0), (40, 55, 0)], radius=8.0)
+    far = max(v.position.y() for r in roads.roads_of(terrain)
+              for v in r.mesh.vertices)
+    assert far == pytest.approx(55, abs=1e-3)
+
+
 def test_undo_takes_the_paint_back_too():
     _s, history, terrain = _model()
     road = _add(history, terrain, [(5, 20, 0), (75, 20, 0)])
@@ -225,3 +235,44 @@ def test_undo_takes_the_paint_back_too():
     assert not _bars(road)
     history.undo()
     assert len(_bars(road)) == before
+
+
+def test_a_road_is_shown_at_the_level_it_is_laid_at_where_it_meets_another():
+    _s, history, terrain = _model(_hill)
+    main = _add(history, terrain, [(5, 20, 0), (75, 20, 0)])
+    side = _add(history, terrain, [(40, 5, 0), (40, 55, 0)])
+    assert history.execute(roads.EditRoadCommand(
+        terrain, side, pvis=[[0, 0.0, 0], [50, 0.0, 0]]))
+    levels = roads.levels(roads.data(side))
+    (sta, z, _l, met), = [p for p in levels if p[3]]
+    assert met == main.uid and sta == pytest.approx(15, abs=1e-6)
+    line = np.array(civil.call("profile", key=roads.ground_key(terrain),
+                               road=roads.asked("r", roads.data(main)))[
+                                   "design"])
+    assert z == pytest.approx(np.interp(35, *line.T), abs=1e-3)
+    # What the profile says is what stands there.
+    high, = civil.call("heights", key=roads.ground_key(terrain, works=True),
+                       at=[(40, 20)])
+    assert high == pytest.approx(z, abs=0.02)
+    # Its own levels are still the ones it was given.
+    assert roads.data(side)["pvis"] == [[0, 0.0, 0], [50, 0.0, 0]]
+    terrain_level = roads.EditRoadCommand(terrain, main, pvis=[
+        [0, 3.0, 0], [70, 3.0, 0]])
+    assert history.execute(terrain_level)
+    assert [p[1] for p in roads.levels(roads.data(side)) if p[3]] == [
+        pytest.approx(3.0)]
+
+
+def test_the_sheets_of_a_road_are_a_pdf_of_its_plan_and_its_sections(
+        tmp_path):
+    from core import road_sheets
+    _s, history, terrain = _model(_hill)
+    road = _add(history, terrain, [(5, 20, 0), (75, 40, 0)])
+    made = road_sheets.sheets(terrain, road, "a4", 200, 5, "Rua A")
+    assert len(made["sheets"]) >= 3         # two stretches and the sections
+    count = road_sheets.write(tmp_path / "r.pdf", made)
+    data = (tmp_path / "r.pdf").read_bytes()
+    assert data.startswith(b"%PDF") and data.count(b"/Type /Page\n") in (
+        0, count) and count == len(made["sheets"])
+    assert road_sheets.said("est. 0+107.50 sq m") in (
+        "est. 5 + 7.50 m²", "est. 5 + 7,50 m²")

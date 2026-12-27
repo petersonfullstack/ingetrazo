@@ -115,6 +115,13 @@ def _at(line, x):
     return None
 
 
+def own(levels) -> list:
+    """Of the levels a road is laid at, those that are its own to give: its
+    ends always, the rest but where it meets another road."""
+    return [list(p[:3]) for k, p in enumerate(levels)
+            if p[3] is None or k in (0, len(levels) - 1)]
+
+
 def _between(plot, p, ground, design) -> None:
     """The earth to take away and to bring between two lines."""
     marks = sorted({x for x, _z in ground} | {x for x, _z in design})
@@ -155,6 +162,8 @@ class ProfilePlot(_Plot):
         self._drag = None
         self._cursor = None
         self.message = ""
+        #: ``{road: its name}``, of those it may meet.
+        self.names: dict = {}
 
     def show_line(self, runs, length) -> None:
         self._road, self.pvis, self.made, self.keys = None, [], {}, []
@@ -165,7 +174,7 @@ class ProfilePlot(_Plot):
 
     def show_road(self, road: dict, key: str) -> None:
         self._road = road
-        self.pvis = [list(p) for p in road["pvis"]]
+        self.pvis = [list(p) for p in roads.levels(road)]
         got = civil.call("profile", key=key, road=roads.asked("r", road))
         self.message = "" if got["ok"] else "\n".join(got["problems"])
         self.ground = got.get("ground", [])
@@ -184,15 +193,15 @@ class ProfilePlot(_Plot):
     def _again(self) -> None:
         """The road's levels worked out once more, the ground as it is."""
         got = civil.call("profile", key="", road=roads.asked(
-            "r", {**self._road, "pvis": self.pvis}))
+            "r", {**self._road, "laid": self.pvis}))
         self.made = {**self.made, **{k: got.get(k) for k in (
             "design", "grades", "curves", "problems")}}
 
     # ---- the mouse ------------------------------------------------------------
     def _point_at(self, at):
-        for k, (s, z, _l) in enumerate(self.pvis):
+        for k, (s, z, _l, met) in enumerate(self.pvis):
             q = self.spot(s, z)
-            if math.hypot(q.x() - at.x(), q.y() - at.y()) < 9:
+            if met is None and math.hypot(q.x() - at.x(), q.y() - at.y()) < 9:
                 return k
         return None
 
@@ -257,7 +266,8 @@ class ProfilePlot(_Plot):
         z = _at(self.made.get("design") or [], sta)
         if z is None or any(abs(p[0] - sta) < 1.0 for p in self.pvis):
             return
-        self._send(sorted([*self.pvis, [round(sta, 2), round(z, 2), 0.0]]))
+        self._send(sorted([*self.pvis, [round(sta, 2), round(z, 2), 0.0,
+                                        None]], key=lambda p: p[0]))
 
     def leaveEvent(self, _event) -> None:  # noqa: N802 — Qt override
         self._cursor = None
@@ -265,7 +275,7 @@ class ProfilePlot(_Plot):
         self.update()
 
     def _send(self, pvis) -> None:
-        self.edited.emit([list(p) for p in pvis])
+        self.edited.emit(own(pvis))
 
     # ---- drawing --------------------------------------------------------------
     def said(self) -> str:
@@ -333,12 +343,25 @@ class ProfilePlot(_Plot):
                 q = self.spot(middle, z)
                 p.drawText(QRectF(q.x() - 50, q.y() - 20, 100, 16),
                            Qt.AlignCenter, roads.grade_text(g["g"]))
-        for k, (s, z, _l) in enumerate(self.pvis):
+        for k, (s, z, _l, met) in enumerate(self.pvis):
             q = self.spot(s, z)
-            p.setPen(QPen(DESIGN, 1.6))
-            p.setBrush(QColor(255, 210, 120) if self._drag
-                       and self._drag[0] == k else QColor(look["canvas"]))
-            p.drawEllipse(q, 5, 5)
+            if met is not None:           # at the level of another road
+                p.setPen(QPen(QColor(look["muted"]), 1, Qt.DashLine))
+                p.drawLine(QPointF(q.x(), self.frame().top()),
+                           QPointF(q.x(), self.frame().bottom()))
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(look["muted"]))
+                p.drawRect(QRectF(q.x() - 4, q.y() - 4, 8, 8))
+                p.setPen(QColor(look["muted"]))
+                p.drawText(QRectF(q.x() + 5, self.frame().top() + 1, 90, 15),
+                           Qt.AlignLeft | Qt.AlignVCenter,
+                           self.names.get(met, ""))
+            else:
+                p.setPen(QPen(DESIGN, 1.6))
+                p.setBrush(QColor(255, 210, 120) if self._drag
+                           and self._drag[0] == k
+                           else QColor(look["canvas"]))
+                p.drawEllipse(q, 5, 5)
             p.setPen(QColor(look["text"]))
             wide = 60
             x = min(max(q.x() - wide / 2, LEFT + 2),
@@ -672,8 +695,9 @@ class RoadDock(QDockWidget):
         self.levels.setVisible(self.road is not None)
         if self.road is not None:
             d = roads.data(self.road)
+            self.plot.names = {r.uid: r.name for r, _g in self._all()}
             self.plot.show_road(d, roads.ground_key(self.terrain))
-            self._fill_levels(d["pvis"])
+            self._fill_levels(roads.levels(d))
         elif self._line is not None:
             from tools.road import local
             terrain, points = self._line
@@ -688,13 +712,16 @@ class RoadDock(QDockWidget):
 
     def _fill_levels(self, pvis) -> None:
         rows, last = [], len(pvis) - 1
-        for k, (s, z, long) in enumerate(pvis):
+        for k, (s, z, long, _met) in enumerate(pvis):
             rise = ("" if k == last else roads.grade_text(
                 (pvis[k + 1][1] - z) / (pvis[k + 1][0] - s)))
             rows.append((roads.station_text(s), _level(z), rise,
                          localized(f"{long:.1f}") if 0 < k < last else ""))
+        held = {(k, c) for k, p in enumerate(pvis) if p[3] is not None
+                for c in (0, 1, 3)} | {
+            (k - 1, 2) for k, p in enumerate(pvis) if p[3] is not None}
         self.levels.fill(rows, {(0, 0), (last, 0), (last, 2), (0, 3),
-                                (last, 3)})
+                                (last, 3), *held})
 
     def _show_sections(self) -> None:
         self._rows = []
@@ -839,7 +866,7 @@ class RoadDock(QDockWidget):
 
     def _typed(self, item) -> None:
         value = _number(item.text())
-        pvis = [list(p) for p in roads.data(self.road)["pvis"]]
+        pvis = [list(p) for p in roads.levels(roads.data(self.road))]
         r, c = item.row(), item.column()
         if value is not None:
             if c == 0 and pvis[r - 1][0] < value < pvis[r + 1][0]:
@@ -851,7 +878,7 @@ class RoadDock(QDockWidget):
                     pvis[r + 1][0] - pvis[r][0]), 3)
             elif c == 3 and value >= 0:
                 pvis[r][2] = value
-        self._edit(pvis)
+        self._edit(own(pvis))
 
     def _factors(self) -> None:
         from core.terrain_contours import SetContoursCommand

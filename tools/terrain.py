@@ -1120,10 +1120,22 @@ class TerrainFromPointsTool(_BuildTool):
         return "Select the points first, or add guide points."
 
     def source(self, scene):
+        from core.mesh import Edge
+        # The lines selected with them are breaklines: no triangle crosses
+        # one.
+        self._lines = [[e.a.toTuple(), e.b.toTuple()] for e in
+                       scene.selection if isinstance(e, Edge)]
         return selected_points(scene)
 
     def make(self, source):
         from core.terrain_build import points_terrain
+        if self._lines and not self.value:
+            from core import civil
+            made = civil.call("mesh", points=[p.toTuple() for p in source],
+                              lines=self._lines)
+            if made["tris"]:
+                return ([QVector3D(*p) for p in made["pts"]],
+                        [tuple(t) for t in made["tris"]])
         return points_terrain(source, self.value or 0.0)
 
     def status_clause(self) -> str:

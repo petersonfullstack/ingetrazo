@@ -3570,9 +3570,38 @@ var civil = (() => {
   var MIXED = new RegExp("^(" + NUM + ")(?:(?:\\s+|\\s*-\\s*)(\\d+)\\s*/\\s*(\\d+))?$|^(\\d+)\\s*/\\s*(\\d+)$");
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/units.js
+  var UNITS2 = {
+    ft: { key: "ft", get name() {
+      return t("units.ft");
+    }, short: "ft", area: "sq ft", vol: "cu yd", volPer: 27, staLen: 100, staDec: 2, dec: 2, landxml: "USSurveyFoot" },
+    // i18n-ignore: unit symbols and the LandXML unit name
+    m: { key: "m", get name() {
+      return t("units.m");
+    }, short: "m", area: "sq m", vol: "cu m", volPer: 1, staLen: 1e3, staDec: 3, dec: 3, landxml: "meter" }
+    // i18n-ignore: unit symbols and the LandXML unit name
+  };
+  var unitOf = (u4) => UNITS2[u4] || UNITS2.ft;
   var TABLE_ID = Object.freeze({ ft: "usft", m: "m" });
   var M_PER_UNIT = { ft: 1200 / 3937, m: 1 };
   var METRES_PER = { USSurveyFoot: 1200 / 3937, foot: 0.3048, ft: 0.3048, meter: 1, m: 1, metre: 1, millimeter: 1e-3, centimeter: 0.01, kilometer: 1e3 };
+  function formatStation(sta, unit3 = "ft", dec) {
+    if (!Number.isFinite(sta)) return "";
+    const u4 = unitOf(unit3), d = dec != null ? dec : u4.staDec;
+    const neg = sta < 0;
+    const r = Number(Math.abs(sta).toFixed(d));
+    const big = Math.floor(r / u4.staLen + 1e-9);
+    let rest = r - big * u4.staLen;
+    if (rest < 0) rest = 0;
+    const w = String(u4.staLen).length - 1;
+    const restStr = rest.toFixed(d).padStart(w + (d ? d + 1 : 0), "0");
+    return (neg ? "-" : "") + big + "+" + restStr;
+  }
+  function fixed(n, d = 2) {
+    if (!Number.isFinite(n)) return "";
+    const v2 = Math.abs(n) < 0.5 * Math.pow(10, -d) ? 0 : n;
+    return v2.toFixed(d);
+  }
+  var pct = (g, d = 2) => Number.isFinite(g) ? (g * 100 >= 0 ? "+" : "") + fixed(g * 100, d) + "%" : "";
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/point-table.js
   var BLOCK = 4096;
@@ -3582,6 +3611,33 @@ var civil = (() => {
   function groupKey(desc) {
     const w = String(desc || "").trim().split(/\s+/)[0];
     return w ? w.toUpperCase() : "(no description)";
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/point-markers.js
+  function markerShape(kind, size) {
+    const r = size / 2, segs = [], circles = [];
+    let disc = 0;
+    const ring = (pts) => pts.forEach((p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      segs.push([p[0], p[1], q[0], q[1]]);
+    });
+    const plus = (a) => {
+      segs.push([-a, 0, a, 0], [0, -a, 0, a]);
+    };
+    if (kind === "cross") plus(r);
+    else if (kind === "x") segs.push([-r, -r, r, r], [-r, r, r, -r]);
+    else if (kind === "circle") circles.push(r);
+    else if (kind === "circle-cross") {
+      circles.push(r);
+      plus(r);
+    } else if (kind === "dot") disc = r;
+    else if (kind === "square") ring([[-r, -r], [r, -r], [r, r], [-r, r]]);
+    else if (kind === "diamond") ring([[0, -r], [r, 0], [0, r], [-r, 0]]);
+    else if (kind === "triangle") {
+      const h = size * Math.sqrt(3) / 2;
+      ring([[-r, -h / 3], [r, -h / 3], [0, 2 * h / 3]]);
+    }
+    return { segs, circles, disc };
   }
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/dwg/model.js
@@ -3841,6 +3897,21 @@ var civil = (() => {
       return t("scene.layer.prob");
     } }
   ];
+  function eachPoint(it, fn) {
+    var _a;
+    const t2 = it.table, skip = it.skip;
+    let i = 0;
+    for (const b of t2.blocks) for (let k = 0; k < b.n; k++, i++) {
+      if (skip && skip[i]) continue;
+      const o = b.irr && b.irr.get(k);
+      if (o) {
+        fn(o.x, o.y, (_a = o.z) != null ? _a : 0);
+        continue;
+      }
+      const z = b.z[k];
+      fn(b.x[k], b.y[k], z !== z ? 0 : z);
+    }
+  }
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/sides.js
   if (!LAYERS.some((l) => l.name === "C-GRAD-WALL")) LAYERS.push({ name: "C-GRAD-WALL", token: "major", aci: 7, get label() {
@@ -6563,6 +6634,366 @@ var civil = (() => {
     return { points, balance, spans, totals: { cut, cutAdj: cut * k, fill: fill2, end, kind: Math.abs(end) < 1e-6 * Math.max(1, cut + fill2) ? "balanced" : end > 0 ? "waste" : "borrow" }, factor: k };
   }
 
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/plot.js
+  function markerStroke(it, tx, keep = null) {
+    const shape = markerShape(it.marker.kind, it.marker.size), segs = [], circles = [], discs = [];
+    for (let i = 0; i < it.x.length; i++) {
+      if (keep && !keep(it.x[i], it.y[i])) continue;
+      const p = tx({ x: it.x[i], y: it.y[i] });
+      for (const g of shape.segs) segs.push([{ x: p.x + g[0], y: p.y + g[1] }, { x: p.x + g[2], y: p.y + g[3] }]);
+      for (const r of shape.circles) circles.push({ x: p.x, y: p.y, r });
+      if (shape.disc) discs.push({ x: p.x, y: p.y, r: shape.disc });
+    }
+    return { color: it.color, width: 0.18, segs, circles, discs };
+  }
+  var PAPERS = [
+    { key: "letter", get name() {
+      return t("plot.paper.letter");
+    }, w: 279.4, h: 215.9 },
+    { key: "tabloid", get name() {
+      return t("plot.paper.tabloid");
+    }, w: 431.8, h: 279.4 },
+    { key: "ansi-d", get name() {
+      return t("plot.paper.ansi-d");
+    }, w: 863.6, h: 558.8 },
+    { key: "arch-d", get name() {
+      return t("plot.paper.arch-d");
+    }, w: 914.4, h: 609.6 },
+    { key: "a4", get name() {
+      return t("plot.paper.a4");
+    }, w: 297, h: 210 },
+    { key: "a3", get name() {
+      return t("plot.paper.a3");
+    }, w: 420, h: 297 },
+    { key: "a1", get name() {
+      return t("plot.paper.a1");
+    }, w: 841, h: 594 }
+  ];
+  var paperBy = (k) => PAPERS.find((p) => p.key === k) || PAPERS[1];
+  var MARGIN = 12;
+  var TITLE_H = 16;
+  function orient(paper, landscape) {
+    return landscape ? { w: Math.max(paper.w, paper.h), h: Math.min(paper.w, paper.h) } : { w: Math.min(paper.w, paper.h), h: Math.max(paper.w, paper.h) };
+  }
+  var WIDTH = { "C-TOPO-MAJR": 0.35, "C-TOPO-MINR": 0.13, "C-TOPO-TINN": 0.09, "C-ROAD-CNTR": 0.5, "C-GRAD-PADS": 0.5, "C-GRAD-DAYL": 0.35, "C-GRAD-SLOP": 0.09, "C-TOPO-BRKL": 0.25, "C-STRM-PIPE": 0.5, "C-STRM-STRC": 0.35, "C-STRM-PROB": 0.5 };
+  var RGB = { 1: "#c00000", 2: "#b09000", 3: "#008000", 4: "#007a8a", 5: "#1e48c8", 6: "#9a1f86", 7: "#000000", 8: "#808080", 30: "#c05000" };
+  function tint(color, strength) {
+    const k = Math.min(100, Math.max(0, strength)) / 100;
+    return "#" + [1, 3, 5].map((i) => Math.round(255 - (255 - parseInt(color.slice(i, i + 2), 16)) * k).toString(16).padStart(2, "0")).join("");
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/pp-sheets.js
+  function designIn(profile, a, b) {
+    if (!(profile == null ? void 0 : profile.ok)) return [];
+    const st = /* @__PURE__ */ new Set([a, b]);
+    for (const q of profile.sample(Math.max((b - a) / 300, 0.05))) if (q.sta > a && q.sta < b) st.add(q.sta);
+    return [...st].sort((m, n) => m - n).map((sta) => ({ sta, z: profile.elevationAt(sta) })).filter((q) => q.z !== null);
+  }
+  var INK = "#000000";
+  var EG = "#606060";
+  var FG = "#c00000";
+  var GRID = "#b8b8b8";
+  var VEXES = [10, 5, 4, 2, 1];
+  function layout(paper, landscape) {
+    const P = orient(paperBy(paper), landscape);
+    const ix0 = MARGIN + 16, ix1 = P.w - MARGIN - 16;
+    const top = P.h - MARGIN - 3, bottom = MARGIN + TITLE_H + 9;
+    const span = top - bottom;
+    const profile = { x0: ix0, x1: ix1, y0: bottom, y1: bottom + span * 0.4 };
+    const plan = { x0: ix0, x1: ix1, y0: profile.y1 + 10, y1: top };
+    return { P, plan, profile };
+  }
+  function sheetPlan(al, { paper = "tabloid", landscape = true, scale: scale2, from, to, units = "ft" } = {}) {
+    const L = layout(paper, landscape);
+    const a0 = Math.max(al.start, Number.isFinite(from) ? from : al.start), a1 = Math.min(al.end, Number.isFinite(to) ? to : al.end);
+    const fits = (L.plan.x1 - L.plan.x0) / scale2.mmPerUnit;
+    const round = units === "m" ? fits > 200 ? 20 : fits > 25 ? 5 : 0 : fits > 500 ? 50 : fits > 50 ? 10 : 0;
+    const length = round ? Math.floor(fits / round) * round : fits;
+    const stations = [];
+    for (let a = a0; a < a1 - 1e-6 && stations.length < 500; a += length) stations.push([a, Math.min(a1, a + length)]);
+    return { length, stations, window: L };
+  }
+  function rotation(al, a, b) {
+    const p = al.pointAt(a), q = al.pointAt(b);
+    return Math.atan2(q.y - p.y, q.x - p.x);
+  }
+  function planProfileSheets(scene, { alignment: al, eg = [], profile = null, paper = "tabloid", landscape = true, scale: scale2, vex = 10, units = "ft", title = "", name = "", from, to, cant = null }) {
+    var _a, _b;
+    const plan = sheetPlan(al, { paper, landscape, scale: scale2, from, to, units });
+    const { P, plan: PW, profile: VW0 } = plan.window;
+    const band = ((_a = cant == null ? void 0 : cant.curves) == null ? void 0 : _a.some((c) => c.cant)) ? { y0: VW0.y0, y1: VW0.y0 + 10 } : null;
+    const VW = band ? __spreadProps(__spreadValues({}, VW0), { y0: VW0.y0 + 16 }) : VW0;
+    const s = scale2.mmPerUnit, notes = [];
+    const N = plan.stations.length;
+    const hAvail = VW.y1 - VW.y0 - 8;
+    const zRange = ([a, b]) => {
+      let lo = Infinity, hi = -Infinity;
+      for (const p of eg) if (p.z !== null && p.sta >= a - 1e-9 && p.sta <= b + 1e-9) {
+        lo = Math.min(lo, p.z);
+        hi = Math.max(hi, p.z);
+      }
+      for (const q of designIn(profile, a, b)) {
+        lo = Math.min(lo, q.z);
+        hi = Math.max(hi, q.z);
+      }
+      return Number.isFinite(lo) ? [lo, hi] : null;
+    };
+    const ranges = plan.stations.map(zRange);
+    const need2 = Math.max(1e-9, ...ranges.filter(Boolean).map(([lo, hi]) => hi - lo));
+    const want = VEXES.includes(vex) ? vex : 10;
+    const used = (_b = VEXES.filter((v2) => v2 <= want).find((v2) => need2 * s * v2 <= hAvail)) != null ? _b : 1;
+    if (used !== want) notes.push(t("pp.vex.lowered", { want, used }));
+    if (need2 * s * used > hAvail) notes.push(t("pp.vex.clipped"));
+    const sv = s * used;
+    const layerAci = new Map(scene.layers.map((l) => [l.name, l.aci]));
+    const sheets = plan.stations.map(([a, b], k) => {
+      const th = rotation(al, a, b), c = Math.cos(-th), sn = Math.sin(-th), pa = al.pointAt(a);
+      const rot = (p) => ({ x: (p.x - pa.x) * c - (p.y - pa.y) * sn, y: (p.x - pa.x) * sn + (p.y - pa.y) * c });
+      let ylo = Infinity, yhi = -Infinity;
+      for (let i = 0; i <= 40; i++) {
+        const q = rot(al.pointAt(a + (b - a) * i / 40));
+        ylo = Math.min(ylo, q.y);
+        yhi = Math.max(yhi, q.y);
+      }
+      const ymid = (ylo + yhi) / 2, cy = (PW.y0 + PW.y1) / 2;
+      const tx = (p) => {
+        const q = rot(p);
+        return { x: PW.x0 + q.x * s, y: cy + (q.y - ymid) * s };
+      };
+      const inv = (X2, Y2) => {
+        const qx = (X2 - PW.x0) / s, qy = (Y2 - cy) / s + ymid;
+        return { x: pa.x + qx * Math.cos(th) - qy * Math.sin(th), y: pa.y + qx * Math.sin(th) + qy * Math.cos(th) };
+      };
+      const corners = [inv(PW.x0, PW.y0), inv(PW.x1, PW.y0), inv(PW.x1, PW.y1), inv(PW.x0, PW.y1)];
+      const wb = { minX: Math.min(...corners.map((q) => q.x)), maxX: Math.max(...corners.map((q) => q.x)), minY: Math.min(...corners.map((q) => q.y)), maxY: Math.max(...corners.map((q) => q.y)) };
+      const hit = (pts) => {
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (const p of pts) {
+          x0 = Math.min(x0, p.x);
+          x1 = Math.max(x1, p.x);
+          y0 = Math.min(y0, p.y);
+          y1 = Math.max(y1, p.y);
+        }
+        return !(x1 < wb.minX || x0 > wb.maxX || y1 < wb.minY || y0 > wb.maxY);
+      };
+      const strokes = [], texts = [], points = [], fills = [];
+      for (const it of scene.items) {
+        const color = it.color || RGB[layerAci.get(it.layer)] || INK, width = it.width || WIDTH[it.layer] || 0.18;
+        if (it.kind === "fill") {
+          if (hit(it.pts)) fills.push({ color: tint(it.color, it.strength), pts: it.pts.map(tx) });
+        } else if (it.kind === "segs") strokes.unshift({ color, width, segs: it.segs.filter((g) => hit([{ x: g[0], y: g[1] }, { x: g[2], y: g[3] }])).map((g) => [tx({ x: g[0], y: g[1] }), tx({ x: g[2], y: g[3] })]) });
+        else if (it.kind === "poly") {
+          if (it.pts.length && hit(it.pts)) strokes.push({ color, width, pts: it.pts.map(tx), closed: !!it.closed });
+        } else if (it.kind === "arc") {
+          if (hit([{ x: it.c.x - it.r, y: it.c.y - it.r }, { x: it.c.x + it.r, y: it.c.y + it.r }])) strokes.push({ color, width, arc: __spreadProps(__spreadValues({}, tx(it.c)), { r: it.r * s, a0: it.a0 - th, a1: it.a1 - th }) });
+        } else if (it.kind === "point") {
+          if (hit([it])) points.push(__spreadValues({ color }, tx(it)));
+        } else if (it.kind === "points") eachPoint(it, (x, y) => {
+          if (hit([{ x, y }])) points.push(__spreadValues({ color }, tx({ x, y })));
+        });
+        else if (it.kind === "markers") strokes.push(markerStroke(it, tx, (x, y) => hit([{ x, y }])));
+        else if (it.kind === "text") {
+          if (hit([it])) texts.push(__spreadProps(__spreadValues({ color }, tx(it)), { h: it.mm, rot: (it.rot || 0) - th, text: it.text, align: it.align, middle: it.middle }));
+        }
+      }
+      const half = (PW.y1 - PW.y0) / 2 / s;
+      for (const [sta, other] of [[a, k], [b, k + 2]]) {
+        if (other < 1 || other > N || sta === a && k === 0 || sta === b && k === N - 1) continue;
+        const p = al.pointAt(sta), nx2 = Math.sin(p.dir), ny2 = -Math.cos(p.dir);
+        const e1 = tx({ x: p.x - nx2 * half, y: p.y - ny2 * half }), e2 = tx({ x: p.x + nx2 * half, y: p.y + ny2 * half });
+        strokes.push({ color: INK, width: 0.7, dash: [6, 1.5, 1, 1.5], pts: [e1, e2] });
+        const up = e1.y > e2.y ? e1 : e2, dn = up === e1 ? e2 : e1, ang = Math.atan2(up.y - dn.y, up.x - dn.x);
+        const at = { x: dn.x + (up.x - dn.x) * 0.95, y: dn.y + (up.y - dn.y) * 0.95 };
+        texts.push({ color: INK, x: at.x + (sta === a ? 2.2 : -2.2), y: at.y, h: 2.2, rot: ang, align: "right", middle: true, text: t("pp.match", { sta: formatStation(sta, units), sheet: other }) });
+      }
+      const pv = { strokes: [], texts: [], clip: { x0: VW.x0 - 15, y0: VW.y0 - 8, x1: VW.x1 + 15, y1: VW.y1 + 2 } };
+      const r = ranges[k] || [0, 1];
+      const zmid = (r[0] + r[1]) / 2, zSpan = (VW.y1 - VW.y0) / sv;
+      const zStepRaw = 6 / sv, zStep = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100].find((v2) => v2 >= zStepRaw) || 100;
+      const z0 = Math.floor((zmid - zSpan / 2) / zStep) * zStep;
+      const X = (sta) => VW.x0 + (sta - a) * s, Y = (z) => VW.y0 + (z - z0) * sv;
+      const xEnd = X(b);
+      const sStepRaw = 12 / s, sStep = [5, 10, 20, 25, 50, 100, 200, 500, 1e3].find((v2) => v2 >= sStepRaw) || 1e3;
+      for (let st = Math.ceil(a / sStep - 1e-9) * sStep; st <= b + 1e-9; st += sStep) {
+        pv.strokes.push({ color: GRID, width: 0.1, pts: [{ x: X(st), y: VW.y0 }, { x: X(st), y: VW.y1 }] });
+        pv.texts.push({ color: INK, x: X(st), y: VW.y0 - 4, h: 1.8, rot: 0, align: "center", text: formatStation(st, units, 0) });
+      }
+      for (let z = z0; z <= z0 + zSpan + 1e-9; z += zStep) {
+        const y = Y(z);
+        if (y > VW.y1 + 1e-6) break;
+        pv.strokes.push({ color: GRID, width: 0.1, pts: [{ x: VW.x0, y }, { x: xEnd, y }] });
+        const lbl = fixed(z, zStep < 1 ? 1 : 0).replace(/,/g, "");
+        pv.texts.push({ color: INK, x: VW.x0 - 1.5, y, h: 1.8, rot: 0, align: "right", middle: true, text: lbl }, { color: INK, x: xEnd + 1.5, y, h: 1.8, rot: 0, align: "left", middle: true, text: lbl });
+      }
+      pv.strokes.push({ color: INK, width: 0.35, pts: [{ x: VW.x0, y: VW.y0 }, { x: xEnd, y: VW.y0 }, { x: xEnd, y: VW.y1 }, { x: VW.x0, y: VW.y1 }], closed: true });
+      let run = [];
+      const flush = () => {
+        if (run.length >= 2) pv.strokes.push({ color: EG, width: 0.3, dash: [2, 1], pts: run });
+        run = [];
+      };
+      for (const p of eg) {
+        if (p.sta < a - 1e-9 || p.sta > b + 1e-9) continue;
+        if (p.z === null) {
+          flush();
+          continue;
+        }
+        run.push({ x: X(p.sta), y: Y(p.z) });
+      }
+      flush();
+      if (profile == null ? void 0 : profile.ok) {
+        const q = designIn(profile, a, b);
+        if (q.length >= 2) pv.strokes.push({ color: FG, width: 0.6, pts: q.map((v2) => ({ x: X(v2.sta), y: Y(v2.z) })) });
+        for (const g of profile.grades) {
+          const m = (Math.max(g.from, a) + Math.min(g.to, b)) / 2;
+          if (Math.min(g.to, b) - Math.max(g.from, a) < 30 / s) continue;
+          const zm = profile.elevationAt(m);
+          if (zm === null) continue;
+          pv.texts.push({ color: FG, x: X(m), y: Y(zm) + 2.5, h: 1.8, rot: Math.atan(g.g * used), align: "center", text: pct(g.g) });
+        }
+        for (const cv of profile.curves) {
+          if (cv.pvi < a || cv.pvi > b) continue;
+          pv.texts.push({ color: INK, x: X(cv.pvi), y: Y(cv.zPvi) + (cv.kind === "crest" ? 5 : -6), h: 1.8, rot: 0, align: "center", text: t("pp.vc", { sta: formatStation(cv.pvi, units), z: fixed(cv.zPvi, 2), L: fixed(cv.L, 2), K: fixed(cv.K, 1) }) });
+        }
+      }
+      if (band) {
+        const top = Math.max(10, ...cant.curves.map((c2) => Math.abs(c2.cant))), BY = (v2) => band.y0 + 1 + Math.max(0, v2) / top * (band.y1 - band.y0 - 4.5);
+        pv.strokes.push({ color: INK, width: 0.25, pts: [{ x: VW.x0, y: band.y0 }, { x: xEnd, y: band.y0 }, { x: xEnd, y: band.y1 }, { x: VW.x0, y: band.y1 }], closed: true });
+        pv.texts.push({ color: INK, x: VW.x0 - 1.5, y: (band.y0 + band.y1) / 2, h: 1.8, rot: 0, align: "right", middle: true, text: t("pp.cant") });
+        for (const [k2, dash, color] of [["L", null, FG], ["R", [1.5, 1], INK]]) {
+          const pts = [];
+          for (let i = 0; i <= 200; i++) {
+            const st = a + (b - a) * i / 200;
+            pts.push({ x: X(st), y: BY(cantAt(cant, st)[k2]) });
+          }
+          pv.strokes.push(__spreadProps(__spreadValues({ color, width: 0.35 }, dash ? { dash } : {}), { pts }));
+        }
+        for (const c2 of cant.curves) {
+          const m = (c2.sc + c2.cs) / 2;
+          if (c2.cant && m >= a && m <= b) pv.texts.push({ color: INK, x: X(m), y: band.y1 - 3, h: 1.6, rot: 0, align: "center", text: t("pv.cant.curve", { cant: fixed(c2.cant, 0) }) });
+        }
+      }
+      const chrome = [], tt = [];
+      chrome.push({ color: INK, width: 0.5, pts: [{ x: MARGIN, y: MARGIN }, { x: P.w - MARGIN, y: MARGIN }, { x: P.w - MARGIN, y: P.h - MARGIN }, { x: MARGIN, y: P.h - MARGIN }], closed: true });
+      chrome.push({ color: INK, width: 0.35, pts: [{ x: MARGIN, y: MARGIN + TITLE_H }, { x: P.w - MARGIN, y: MARGIN + TITLE_H }] });
+      chrome.push({ color: INK, width: 0.25, pts: [{ x: PW.x0, y: PW.y0 }, { x: PW.x1, y: PW.y0 }, { x: PW.x1, y: PW.y1 }, { x: PW.x0, y: PW.y1 }], closed: true });
+      const hLabel = scale2.label, vLabel = units === "m" ? "1:" + Math.round(1e3 / sv) : '1" = ' + String(+(25.4 / sv).toFixed(1)) + "'";
+      tt.push({ color: INK, x: MARGIN + 4, y: MARGIN + TITLE_H - 6, h: 4, rot: 0, align: "left", text: title || name });
+      tt.push({ color: INK, x: MARGIN + 4, y: MARGIN + 3.5, h: 2.2, rot: 0, align: "left", text: t("pp.strip", { name, a: formatStation(a, units), b: formatStation(b, units), h: hLabel, v: vLabel, vex: used }) });
+      tt.push({ color: INK, x: P.w - MARGIN - 4, y: MARGIN + TITLE_H - 6, h: 4, rot: 0, align: "right", text: t("pp.sheet", { n: k + 1, N }) });
+      tt.push({ color: INK, x: P.w - MARGIN - 4, y: MARGIN + 3.5, h: 2.2, rot: 0, align: "right", text: t("pp.made", { date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) }) });
+      const na = { x: PW.x1 - 10, y: PW.y1 - 14 }, nd = { x: Math.sin(th), y: Math.cos(th) };
+      const nx = -nd.y, ny = nd.x;
+      chrome.push({ color: INK, width: 0.35, pts: [{ x: na.x - nd.x * 6, y: na.y - nd.y * 6 }, { x: na.x + nd.x * 8, y: na.y + nd.y * 8 }] });
+      chrome.push({ color: INK, width: 0.35, pts: [{ x: na.x + nd.x * 3 + nx * 3, y: na.y + nd.y * 3 + ny * 3 }, { x: na.x + nd.x * 8, y: na.y + nd.y * 8 }, { x: na.x + nd.x * 3 - nx * 3, y: na.y + nd.y * 3 - ny * 3 }] });
+      tt.push({ color: INK, x: na.x + nd.x * 11, y: na.y + nd.y * 11, h: 3, rot: 0, align: "center", middle: true, text: t("pp.north") });
+      return {
+        w: P.w,
+        h: P.h,
+        name: (title || name) + " " + (k + 1),
+        views: [{ clip: PW, fills, strokes, texts, points }, pv],
+        chrome,
+        chromeTexts: tt,
+        stations: [a, b],
+        theta: th
+      };
+    });
+    return { sheets, vex: used, notes, plan };
+  }
+
+  // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/section-sheets.js
+  var INK2 = "#000000";
+  var EG2 = "#606060";
+  var FG2 = "#c00000";
+  var GRID2 = "#c4c4c4";
+  var CUT = "#f3c9a6";
+  var FILL = "#bfe3c4";
+  var MARK = "#8a6200";
+  var SHEET_VEXES = [10, 5, 2, 1];
+  function sectionSheets(set, { paper = "tabloid", landscape = true, scale: scale2, vex = 5, units = "ft", title = "", name = "", from = -Infinity, to = Infinity } = {}) {
+    var _a;
+    const secs = ((set == null ? void 0 : set.sections) || []).filter((x) => x.sta >= from - 1e-9 && x.sta <= to + 1e-9);
+    const notes = [];
+    if (!secs.length) return { sheets: [], cell: null, perPage: 0, vex, notes: [t("xs.none")] };
+    const P = orient(paperBy(paper), landscape);
+    const area2 = { x0: MARGIN + 4, x1: P.w - MARGIN - 4, y0: MARGIN + TITLE_H + 4, y1: P.h - MARGIN - 4 };
+    const s = scale2.mmPerUnit;
+    const left = secs[0].left, right = secs[0].right;
+    const relief = (x) => {
+      let lo = Infinity, hi = -Infinity;
+      for (const r of [...x.ground, ...x.design]) for (const q of r) {
+        lo = Math.min(lo, q.z);
+        hi = Math.max(hi, q.z);
+      }
+      return Number.isFinite(lo) ? [lo, hi] : null;
+    };
+    const rel = secs.map(relief);
+    const maxRel = Math.max(1, ...rel.filter(Boolean).map(([lo, hi]) => hi - lo));
+    const padX = 14, padTop = 6, padBot = 13;
+    const cw = (left + right) * s + padX + 4;
+    if (cw > area2.x1 - area2.x0) notes.push(t("xs.wide"));
+    const fitV = (v2) => maxRel * 1.2 * s * v2 + padTop + padBot <= area2.y1 - area2.y0;
+    const want = SHEET_VEXES.includes(vex) ? vex : 5;
+    const used = (_a = SHEET_VEXES.filter((v2) => v2 <= want).find(fitV)) != null ? _a : 1;
+    if (used !== want) notes.push(t("xs.vex", { want, used }));
+    const sv = s * used;
+    const ch = maxRel * 1.2 * sv + padTop + padBot;
+    const cols = Math.max(1, Math.floor((area2.x1 - area2.x0) / cw)), rows = Math.max(1, Math.floor((area2.y1 - area2.y0) / ch));
+    const perPage = cols * rows;
+    const pages = Math.ceil(secs.length / perPage);
+    const oStepRaw = 10 / s, oStep = [1, 2, 5, 10, 20, 25, 50, 100, 200].find((v2) => v2 >= oStepRaw) || 200;
+    const zStepRaw = 5 / sv, zStep = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50].find((v2) => v2 >= zStepRaw) || 50;
+    const hLabel = scale2.label, vLabel = units === "m" ? "1:" + Math.round(1e3 / sv) : '1" = ' + String(+(25.4 / sv).toFixed(1)) + "'";
+    const areaU = unitOf(units).area;
+    const sheets = [];
+    for (let pg = 0; pg < pages; pg++) {
+      const strokes = [], texts = [], fills = [];
+      const here = secs.slice(pg * perPage, (pg + 1) * perPage);
+      here.forEach((x, k) => {
+        const col = k % cols, row = Math.floor(k / cols);
+        const cx0 = area2.x0 + col * cw + padX, cy1 = area2.y1 - row * ch - padTop, cy0 = cy1 - (ch - padTop - padBot);
+        const r = rel[pg * perPage + k] || [0, 1], zmid = (r[0] + r[1]) / 2, zSpan = (cy1 - cy0) / sv;
+        const z0 = Math.floor((zmid - zSpan / 2) / zStep) * zStep;
+        const X = (o) => cx0 + (o + left) * s, Y = (z) => cy0 + (z - z0) * sv;
+        const xr = X(right);
+        for (let o = Math.ceil(-left / oStep) * oStep; o <= right + 1e-9; o += oStep) {
+          strokes.push({ color: GRID2, width: 0.08, pts: [{ x: X(o), y: cy0 }, { x: X(o), y: cy1 }] });
+          texts.push({ color: INK2, x: X(o), y: cy0 - 2.6, h: 1.3, rot: 0, align: "center", text: (o > 0 ? "+" : "") + fixed(o, 0) });
+        }
+        for (let z = z0; z <= z0 + zSpan + 1e-9; z += zStep) {
+          const y = Y(z);
+          if (y > cy1 + 1e-6) break;
+          strokes.push({ color: GRID2, width: 0.08, pts: [{ x: cx0, y }, { x: xr, y }] });
+          texts.push({ color: INK2, x: cx0 - 1, y, h: 1.3, rot: 0, align: "right", middle: true, text: fixed(z, zStep < 1 ? 1 : 0).replace(/,/g, "") });
+        }
+        strokes.push({ color: INK2, width: 0.25, pts: [{ x: cx0, y: cy0 }, { x: xr, y: cy0 }, { x: xr, y: cy1 }, { x: cx0, y: cy1 }], closed: true });
+        strokes.push({ color: FG2, width: 0.15, dash: [3, 1, 0.5, 1], pts: [{ x: X(0), y: cy0 }, { x: X(0), y: cy1 }] });
+        const os = [...new Set([...x.ground, ...x.design].flat().map((q) => q.o))].sort((a, b) => a - b);
+        for (const part of x.parts) {
+          const xs = [part.o0, ...os.filter((o) => o > part.o0 && o < part.o1), part.o1];
+          const top = xs.map((o) => ({ x: X(o), y: Y(zAt(x.design, o)) })), bot = xs.slice().reverse().map((o) => ({ x: X(o), y: Y(zAt(x.ground, o)) }));
+          if (top.concat(bot).every((q) => Number.isFinite(q.y))) fills.push({ color: part.kind === "cut" ? CUT : FILL, pts: [...top, ...bot] });
+        }
+        for (const run of x.ground) strokes.push({ color: EG2, width: 0.25, dash: [1.5, 0.8], pts: run.map((q) => ({ x: X(q.o), y: Y(q.z) })) });
+        if (x.design !== x.ground) for (const run of x.design) strokes.push({ color: FG2, width: 0.4, pts: run.map((q) => ({ x: X(q.o), y: Y(q.z) })) });
+        for (const L of x.layers || []) strokes.push({ color: INK2, width: 0.13, dash: [1, 0.5], pts: [{ x: X(L.a.o), y: Y(L.a.z) }, { x: X(L.b.o), y: Y(L.b.z) }] });
+        for (const m of x.marks || []) if (Number.isFinite(m.z)) {
+          const q = { x: X(m.o), y: Y(m.z) };
+          strokes.push({ color: MARK, width: 0.25, pts: [{ x: q.x - 0.6, y: q.y - 0.6 }, { x: q.x + 0.6, y: q.y + 0.6 }, { x: q.x - 0.6, y: q.y + 0.6 }, { x: q.x + 0.6, y: q.y - 0.6 }] });
+        }
+        texts.push({ color: INK2, x: (cx0 + xr) / 2, y: cy0 - 7.5, h: 1.8, rot: 0, align: "center", text: t("xs.cell", { sta: formatStation(x.sta, units), cut: fixed(x.cut, 2), fill: fixed(x.fill, 2), u: areaU }) });
+      });
+      const chrome = [], tt = [];
+      chrome.push({ color: INK2, width: 0.5, pts: [{ x: MARGIN, y: MARGIN }, { x: P.w - MARGIN, y: MARGIN }, { x: P.w - MARGIN, y: P.h - MARGIN }, { x: MARGIN, y: P.h - MARGIN }], closed: true });
+      chrome.push({ color: INK2, width: 0.35, pts: [{ x: MARGIN, y: MARGIN + TITLE_H }, { x: P.w - MARGIN, y: MARGIN + TITLE_H }] });
+      tt.push({ color: INK2, x: MARGIN + 4, y: MARGIN + TITLE_H - 6, h: 4, rot: 0, align: "left", text: title || name });
+      tt.push({ color: INK2, x: MARGIN + 4, y: MARGIN + 3.5, h: 2.2, rot: 0, align: "left", text: t("xs.strip", { name, a: formatStation(here[0].sta, units), b: formatStation(here[here.length - 1].sta, units), h: hLabel, v: vLabel, vex: used }) });
+      tt.push({ color: INK2, x: P.w - MARGIN - 4, y: MARGIN + TITLE_H - 6, h: 4, rot: 0, align: "right", text: t("pp.sheet", { n: pg + 1, N: pages }) });
+      tt.push({ color: INK2, x: P.w - MARGIN - 4, y: MARGIN + 3.5, h: 2.2, rot: 0, align: "right", text: t("pp.made", { date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) }) });
+      sheets.push({ w: P.w, h: P.h, name: (title || name) + " " + (pg + 1), views: [{ clip: { x0: MARGIN, y0: MARGIN + TITLE_H, x1: P.w - MARGIN, y1: P.h - MARGIN }, strokes, texts, fills }], chrome, chromeTexts: tt, stations: here.map((x) => x.sta) });
+    }
+    return { sheets, cell: { w: cw, h: ch, cols, rows }, perPage, vex: used, notes };
+  }
+
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/alignment-from-line.js
   var MAX_SEGMENTS = 5e3;
   var DEG = Math.PI / 180;
@@ -8853,6 +9284,28 @@ var civil = (() => {
     const t2 = ((e.x - s.x) * b.y - (e.y - s.y) * b.x) / den;
     return { x: s.x + a.x * t2, y: s.y + a.y * t2 };
   }
+  function scaleImport(d, k) {
+    if (k === 1) return d;
+    const p = (q) => q ? __spreadValues(__spreadProps(__spreadValues({}, q), { x: q.x * k, y: q.y * k }), q.z !== void 0 && q.z !== null ? { z: q.z * k } : {}) : q;
+    d.points = d.points.map(p);
+    for (const s of d.surfaces) {
+      s.pts = s.pts.map(p);
+      s.breaklines = s.breaklines.map((b) => __spreadProps(__spreadValues({}, b), { pts: b.pts.map(p) }));
+      s.boundary = s.boundary && s.boundary.map(p);
+    }
+    for (const a of d.alignments) {
+      a.start *= k;
+      a.pis = a.pis.map((q) => __spreadValues(__spreadValues(__spreadValues(__spreadProps(__spreadValues({}, p(q)), { r: q.r * k }), q.ls1 ? { ls1: q.ls1 * k } : {}), q.ls2 ? { ls2: q.ls2 * k } : {}), q.tr ? { tr: q.tr } : {}));
+      for (const pr of a.profiles) pr.pvis = pr.pvis.map((v2) => ({ sta: v2.sta * k, z: v2.z * k, L: v2.L * k }));
+      for (const ps of a.surfProfiles) ps.pts = ps.pts.map((v2) => ({ sta: v2.sta * k, z: v2.z * k }));
+    }
+    for (const f of d.features || []) f.pts = f.pts.map(p);
+    for (const n of d.networks || []) {
+      n.structures = n.structures.map((x) => __spreadProps(__spreadValues({}, x), { x: x.x * k, y: x.y * k, rim: x.rim === null ? null : x.rim * k, sumpDepth: x.sumpDepth * k }));
+      n.pipes = n.pipes.map((p2) => __spreadProps(__spreadValues({}, p2), { invUp: p2.invUp === null ? null : p2.invUp * k, invDn: p2.invDn === null ? null : p2.invDn * k }));
+    }
+    return d;
+  }
 
   // ../Users/Peterson/Cerebro/temp/civilcraft/fonte/app/thin.js
   var Thinner = class {
@@ -9223,6 +9676,24 @@ var civil = (() => {
     }
     return out;
   }
+  function network(roads) {
+    const recs = [], byKey = /* @__PURE__ */ new Map();
+    for (const r of roads) {
+      const al = alignmentOf(r);
+      byKey.set(r.id, { r, al, pr: buildProfile(r.pvis || []) });
+      if (al.ok && r.corridor.join !== false) recs.push({ key: r.id, alId: r.id, al, from: al.start, to: al.end, w: nominalWidths(__spreadValues(__spreadValues({}, defaultAssembly(U)), r.corridor), U) });
+    }
+    const jn = findJunctions(recs, { units: U }), order = [], mark = /* @__PURE__ */ new Map();
+    const visit = (id) => {
+      if (mark.has(id)) return;
+      mark.set(id, 1);
+      for (const j of jn) if (j.minor === id && mark.get(j.major) !== 1) visit(j.major);
+      mark.set(id, 2);
+      order.push(id);
+    };
+    for (const r of roads) visit(r.id);
+    return { recs, byKey, jn, order };
+  }
   var roadsDone = /* @__PURE__ */ new Map();
   function remembered(k, make) {
     if (roadsDone.has(k)) {
@@ -9316,26 +9787,38 @@ var civil = (() => {
       }
       return { length: d, runs: out };
     },
+    /** The levels of each road where it meets one laid before it: there it is at the other's. { road: [[station, level, curve, the other or null]] } */
+    levels({ roads }) {
+      const { byKey, jn, order } = network(roads), done = /* @__PURE__ */ new Map(), out = {};
+      for (const id of order) {
+        const { r, al } = byKey.get(id), P = (r.pvis || []).map((p) => [p.sta, p.z, p.L || 0, null]), last = P.length - 1;
+        if (al.ok && P.length > 1) {
+          for (const j of jn) {
+            const other = j.minor === id && done.get(j.major), z = other ? other.elevationAt(j.staMajor) : null;
+            if (z === null) continue;
+            const sta = Math.min(Math.max(j.staMinor, P[0][0]), P[last][0] > P[0][0] ? P[P.length - 1][0] : j.staMinor);
+            const near = P.findIndex((p) => Math.abs(p[0] - sta) < 4);
+            if (near === 0 || near === P.length - 1) {
+              P[near][1] = z;
+              P[near][3] = j.major;
+            } else if (near > 0) P[near] = [sta, z, 0, j.major];
+            else {
+              P.push([sta, z, 0, j.major]);
+              P.sort((a, b) => a[0] - b[0]);
+            }
+          }
+        }
+        out[id] = P;
+        done.set(id, buildProfile(P.map((p) => ({ sta: p[0], z: p[1], L: p[2] }))));
+      }
+      return out;
+    },
     /** Every road and pad worked out on the ground, in the order they are laid: what each covers, its points and its lines. */
     site({ key, stamp = "", roads = [], pads = [] }) {
       var _a, _b, _c;
       const surf = new Laid(grounds.get(key)), out = [];
-      const recs = [], byKey = /* @__PURE__ */ new Map();
-      for (const r of roads) {
-        const al = alignmentOf(r);
-        byKey.set(r.id, { r, al, pr: buildProfile(r.pvis || []) });
-        if (al.ok && r.corridor.join !== false) recs.push({ key: r.id, alId: r.id, al, from: al.start, to: al.end, w: nominalWidths(__spreadValues(__spreadValues({}, defaultAssembly(U)), r.corridor), U) });
-      }
-      const jn = findJunctions(recs, { units: U }), done = /* @__PURE__ */ new Map();
+      const { recs, byKey, jn, order } = network(roads), done = /* @__PURE__ */ new Map();
       const padHits = recs.flatMap((q) => padEnds(q, pads.filter((p) => p.pts.length >= 3), { units: U }).map((h) => __spreadValues({ road: q.key }, h)));
-      const order = [], mark = /* @__PURE__ */ new Map();
-      const visit = (id) => {
-        if (mark.has(id)) return;
-        mark.set(id, 1);
-        for (const j of jn) if (j.minor === id && mark.get(j.major) !== 1) visit(j.major);
-        mark.set(id, 2);
-        order.push(id);
-      };
       for (const p of pads) {
         const t2 = padPatch(surf, __spreadProps(__spreadValues({}, p), { pts: p.pts.map((q) => __spreadValues({}, q)) }));
         out.push({
@@ -9349,7 +9832,6 @@ var civil = (() => {
         });
         if (t2.region && !t2.problems.length) surf.lay(t2.region, t2.points, t2.breaklines, JSON.stringify(p));
       }
-      for (const r of roads) visit(r.id);
       for (const id of order) {
         const { r, al, pr } = byKey.get(id), c = r.corridor;
         const widenOf = (k) => {
@@ -9509,6 +9991,15 @@ var civil = (() => {
       }
       return { ok: true, rows, haul: haul && { points: haul.points.map((q) => [q.sta, q.m]), balance: haul.balance, totals: haul.totals } };
     },
+    /** The sheets of a road: its plan over its profile, and its cross sections, as strokes, fills and texts in millimetres of paper. */
+    sheets({ key, built, road, items, paper, scale: scale2, vex = 10, title, name, step = 20, half = 10, sections = true }) {
+      const al = alignmentOf(road), pr = buildProfile(road.pvis || []), eg = grounds.get(key), sc = { mmPerUnit: 1e3 / scale2, label: "1:" + scale2 };
+      if (!al.ok) return { sheets: [], notes: al.errors };
+      const a = planProfileSheets({ layers: [], items }, { alignment: al, eg: sampleSurface(eg, al, {}), profile: pr, paper, scale: sc, vex, units: U, title, name });
+      const set = sections ? buildSections({ alignment: al, ground: eg, design: grounds.get(built), sampling: { step, left: half, right: half, extra: [] } }) : null;
+      const b = set ? sectionSheets(set, { paper, scale: { mmPerUnit: 1e3 / Math.min(scale2, 200), label: "1:" + Math.min(scale2, 200) }, vex: 2, units: U, title, name }) : { sheets: [], notes: [] };
+      return { sheets: [...a.sheets, ...b.sheets].map((s) => ({ w: s.w, h: s.h, views: s.views, chrome: s.chrome, chromeTexts: s.chromeTexts })), notes: [...a.notes, ...b.notes] };
+    },
     /** One free section through the ground and what is built. */
     cross({ key, built, a, b }) {
       const A = { x: a[0], y: a[1] }, B2 = { x: b[0], y: b[1] }, L = Math.hypot(B2.x - A.x, B2.y - A.y);
@@ -9526,11 +10017,19 @@ var civil = (() => {
       const r = rightOfWay(alignmentOf(road), { left, right });
       return r.ok ? { ok: true, pts: r.pts.map((p) => [p.x, p.y, p.b || 0]), area: r.area } : { ok: false, code: r.code };
     },
+    /** A LandXML file, in metres. */
     readXml({ text }) {
-      return readLandXml(text);
+      const d = readLandXml(text), per = { foot: 0.3048, ussurveyfoot: 1200 / 3937, inch: 0.0254, millimeter: 1e-3, centimeter: 0.01, kilometer: 1e3, mile: 1609.344 };
+      return scaleImport(d, per[String(d.linearUnit || "meter").toLowerCase()] || 1);
     },
-    writeXml({ data }) {
-      return writeLandXml(__spreadProps(__spreadValues({}, data), { date: new Date(data.date) }));
+    writeXml({ name, surfaces, roads, date }) {
+      return writeLandXml({
+        name,
+        units: U,
+        surfaces: surfaces.map((s) => ({ name: s.name, surface: surfaceFromFaces(s).surface })),
+        date: new Date(date),
+        alignments: roads.map((r) => ({ name: r.id, alignment: alignmentOf(r), profile: { name: r.id, profile: buildProfile(r.pvis) } })).filter((a) => a.alignment.ok)
+      });
     },
     contours({ lines, opts }) {
       const r = groundFromContours(lines.map((l) => ({ pts: l.map(P3) })), opts || {});

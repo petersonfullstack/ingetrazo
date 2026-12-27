@@ -69,7 +69,8 @@ def _road(terrain, road) -> list:
         return Row(name, d[key], kind, change)
     long = roads.length_of(d)
     rises = [(b[1] - a[1]) / (b[0] - a[0])
-             for a, b in zip(d["pvis"], d["pvis"][1:]) if b[0] > a[0]]
+             for a, b in zip(roads.levels(d), roads.levels(d)[1:])
+             if b[0] > a[0]]
     out = [
         Section("road", tr("Road"), [
             Row(tr("Length"), long, "length"),

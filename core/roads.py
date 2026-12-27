@@ -105,11 +105,19 @@ def asked(road_id: str, d: dict) -> dict:
     return {
         "id": road_id, "start": d["start"],
         "pis": [{"x": x, "y": y, "r": r} for x, y, r in d["pis"]],
-        "pvis": [{"sta": s, "z": z, "L": long} for s, z, long in d["pvis"]],
+        "pvis": [{"sta": p[0], "z": p[1], "L": p[2]}
+                 for p in d.get("laid") or d["pvis"]],
         "corridor": {
             "parts": {"L": _side(d, d["left"]), "R": _side(d, d["right"])},
             "cut": 1 / d["cut"], "fill": 1 / d["fill"], "step": d["step"],
             "radius": d["radius"]}}
+
+
+def levels(d: dict) -> list:
+    """``[[station, level, curve, the road it meets there or None]]``: the
+    levels it was given and, where it meets a road that was there before,
+    that road's — which are not its own to move."""
+    return d.get("laid") or [[*p, None] for p in d["pvis"]]
 
 
 def half_width(d: dict) -> float:
@@ -317,7 +325,29 @@ class _Areas:
                 for k in range(len(points))]
 
 
-def _corner(piece, minor: dict, major: dict, paved, lanes):
+def _past_ends(line: dict, stations, wide) -> tuple:
+    """The ground past the two ends of a road, square to it — a corner near
+    one stops where the road does, and does not turn round behind it — and
+    its paving gone on over a stretch of it, ``wide`` to the left and to the
+    right."""
+    out, on_it = [], []
+    for (x, y, way), sign in zip(civil.call(
+            "pointAt", road=line, stas=[stations[0], stations[-1]]),
+            (-1, 1)):
+        on = np.array((math.cos(way), math.sin(way))) * sign
+        side, at = np.array((-on[1], on[0])), np.array((x, y))
+        out.append(shapely.Polygon([
+            at + side * 30, at + side * 30 + on * 30,
+            at - side * 30 + on * 30, at - side * 30]))
+        # (looking out of the start, its left is at the right)
+        left, right = wide if sign > 0 else wide[::-1]
+        on_it.append(shapely.Polygon([
+            at + side * left - on * 0.02, at + side * left + on * 3,
+            at - side * right + on * 3, at - side * right - on * 0.02]))
+    return shapely.union_all(out), shapely.union_all(on_it)
+
+
+def _corner(piece, minor: dict, major: dict, paved, lanes, past):
     """A corner of two roads rounded: ``(region, lines, areas)``. It is taken
     off the outlines of the two as they are, straight or in a bend:
     ``paved`` is what both pave, out to the back of the curbs, and ``lanes``
@@ -352,7 +382,7 @@ def _corner(piece, minor: dict, major: dict, paved, lanes):
     paving = shapely.union_all([lane.outline for lane in lanes])
     region = shapely.difference(
         fill.buffer(reach + (0.35 if walked else 0.002), quad_segs=6),
-        paving)
+        shapely.union_all([paving, past]))
     region = max(shapely.get_parts(region), key=lambda q: q.area)
 
     def level(places):
@@ -425,7 +455,10 @@ def lay_all(terrain, mesh) -> dict:
     if _KNOWN.get(key) != stamp or not civil.call("knows", key=key):
         send(soup.tris, key)
         _KNOWN[key] = stamp
-    about = {r.uid: data(r) for r in roads}
+    about = {r.uid: {**data(r), "laid": None} for r in roads}
+    for uid, line in civil.call("levels", roads=[
+            asked(uid, d) for uid, d in about.items()]).items():
+        about[uid]["laid"] = line
     made = civil.call("site", key=key, stamp=str(stamp), pads=[
         held.asked(p, got) for p, got in special], roads=[
         asked(r.uid, about[r.uid]) for r in roads])
@@ -434,6 +467,7 @@ def lay_all(terrain, mesh) -> dict:
     whose = {r.uid: r for r in roads}
     problems = {r: [] for r in roads}
     backs: dict = {}
+    past: dict = {}
     bodies, pads = {}, [shapely.make_valid(shapely.MultiPolygon(
         [shapely.Polygon(t[:, :2]) for t in more]).buffer(1e-4))
         for _g, more in _platform_tris(terrain)]
@@ -485,6 +519,14 @@ def lay_all(terrain, mesh) -> dict:
                    owner_of(_Bands(item["bands"])))
         bodies[road.uid] = shapely.make_valid(shapely.Polygon(item["body"]))
         backs[road.uid] = _backs(item["bands"])
+        past[road.uid], on = _past_ends(
+            asked(road.uid, about[road.uid]), item["stations"], [
+                sum(p["w"] for p in _side(about[road.uid], about[
+                    road.uid][side]) if p["type"] in ("lane", "gutter",
+                                                      "curb"))
+                for side in ("left", "right")])
+        # (paved on past its ends, for the curb not to turn round there)
+        backs[road.uid] = shapely.union_all([backs[road.uid], on])
         for piece in item["more"]:
             pair = road.uid, piece["major"]
             laid = []
@@ -504,7 +546,8 @@ def lay_all(terrain, mesh) -> dict:
                 piece, *(about[uid] for uid in pair),
                 shapely.union_all([shapely.clip_by_rect(
                     backs[uid], *(spot - 90), *(spot + 90))
-                    for uid in pair]), laid) or None
+                    for uid in pair]), laid, shapely.union_all(
+                    [past[uid] for uid in pair])) or None
             if made_of is not None:
                 shape, lines, areas = made_of
                 soup = lay(soup, shape, [], lines, owner_of(areas))
@@ -523,6 +566,9 @@ def lay_all(terrain, mesh) -> dict:
             line, d, length_of(d), places, road.uid), paving)
             if paving is not None and road.uid in bodies
             else (np.empty((0, 3, 3)), []))
+    for road in roads:
+        road.ext = {**road.ext, KEY: {**road.ext[KEY],
+                                      "laid": about[road.uid]["laid"]}}
     return {**out, **{road: (_road_mesh(road, soup, owners, alike),
                              problems[road], painted[road])
                       for road in roads}}
@@ -756,7 +802,7 @@ def signature(terrain) -> list:
 
 
 def _plain(d: dict) -> dict:
-    return {k: v for k, v in d.items() if k != "problems"}
+    return {k: v for k, v in d.items() if k not in ("problems", "laid")}
 
 
 def _still(road) -> bool:
@@ -770,7 +816,7 @@ def take_moves(terrain) -> None:
     for road in roads_of(terrain):
         if _still(road):
             continue
-        d = copy.deepcopy(road.ext[KEY])
+        d = {**copy.deepcopy(road.ext[KEY]), "laid": None}
         there = [road.xform.map(QVector3D(x, y, 0.0)) for x, y, _r in
                  d["pis"]]
         rise = sum(p.z() for p in there) / len(there)
@@ -852,7 +898,7 @@ class EditRoadCommand(Command):
         road = self.road
         self._before = road.ext
         if self._after is None:
-            d = {**data(road), **copy.deepcopy(self.values)}
+            d = {**data(road), **copy.deepcopy(self.values), "laid": None}
             if "pvis" in self.values:
                 d["given"] = True
             wrong = problems_of(d)

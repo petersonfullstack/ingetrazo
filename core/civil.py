@@ -57,7 +57,7 @@ def _ask(name: str, args: dict):
     return json.loads(out.toString())
 
 
-def call(name: str, **args):
+def call(name: str, /, **args):
     if _call is None:
         _start()
     _speak()

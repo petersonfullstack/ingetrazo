@@ -10,7 +10,8 @@ endorsed by them.
 Changed here, as the license asks to say: the modules are joined in one file and
 their syntax lowered to ECMAScript 2015 for Qt's JavaScript engine, with what that
 engine lacks put before them (`before.js`), and nothing else; none of their screens
-are in it. `words.json` has the messages they give, from their language files. `host.js` is ours: it answers the calls of
+are in it. `words.json` has the messages they give, from their language files (but the
+name of the program on the sheets). `host.js` is ours: it answers the calls of
 `core/civil.py`. Its `site()` follows `designItems()` and
 `junctionCornerPieces()` of CivilCraft's `project.js`.
 

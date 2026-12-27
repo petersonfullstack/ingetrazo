@@ -117,7 +117,9 @@ TABS = (
                 "tool:terrain_grid", "tool:terrain_contours",
                 "tool:terrain_points",
                 "menu:Topography>Terrain from the Map (3D)")),
-            ("menu:Topography>Import", "open", "Import", SMALL),
+            (LIST, "open", "Import and Export", (
+                "menu:Topography>Import", "do:landxml_in",
+                "do:landxml_out")),
             ("menu:Topography>Search a place…", "search", "Search a place…",
              SMALL),
             ("menu:Topography>Simplify Terrain", "finish",
@@ -134,13 +136,14 @@ TABS = (
             ("tool:terrain_stamp", "pad", "Stamp Platform", BIG),
             ("tool:ramp", "ramp", "Ramp", SMALL),
             ("tool:terrain_drape", None, "Drape", SMALL),
-            ("tool:geopath", None, "Path", SMALL))),
+            ("do:breakline", "edit-profile", "Breakline", SMALL))),
         ("Roads", (
             ("tool:road", None, "Road", BIG),
             ("do:road_line", "pick-lines", "Road from Line", BIG),
             ("do:road_profile", "edit-profile", "Profile of the Road", BIG),
             ("tool:crosswalk", None, "Crosswalk", SMALL),
-            ("do:road_sections", "section", "Cross Sections", SMALL))),
+            ("do:road_sections", "section", "Cross Sections", SMALL),
+            ("do:road_sheets", "sheet", "Sheets of the Road…", SMALL))),
         ("Lots", (
             ("tool:lots", "property-line", "Lots", BIG),
             ("do:lots_table", "property-line-table", "Table of Lots",
@@ -158,6 +161,7 @@ TABS = (
              "Colours by Height", SMALL),
             ("menu:Topography>Terrain profile of selection",
              "wall-profile", "Terrain profile of selection", SMALL),
+            ("tool:geopath", None, "Path", SMALL),
             ("menu:Topography>Site and terrain", "site-location",
              "Site and terrain", SMALL))))),
     ("architecture", "Architecture", (
