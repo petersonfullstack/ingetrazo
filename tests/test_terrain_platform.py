@@ -126,14 +126,27 @@ def test_erasing_the_platform_gives_the_ground_back():
     assert _z(t.mesh, 10, 10) is None
 
 
-def test_deforming_the_terrain_settles_its_platforms():
+def test_deforming_the_terrain_leaves_its_platforms_live():
     scene, history, t, p = _setup()
     notes = []
     history.on_notice = notes.append
     history.execute(DeformTerrainCommand(t.mesh, QVector3D(2, 2, 0), 1.5,
                                          1.0, t.xform))
-    assert not tp.has_base(t) and notes
+    assert tp.has_base(t) and not notes
     assert _z(t.mesh, 2, 2) == pytest.approx(1.0)        # the push stays
+    assert tp.ground_z(t, 2, 2) == pytest.approx(1.0)
+    history.undo()
+    assert tp.ground_z(t, 2, 2) == pytest.approx(0.0)
+
+
+def test_other_work_on_the_ground_by_hand_settles_the_platforms():
+    from core.terrain_mesh import AddDetailCommand
+    scene, history, t, p = _setup()
+    notes = []
+    history.on_notice = notes.append
+    history.execute(AddDetailCommand(t.mesh, QVector3D(2, 2, 0), 1.5,
+                                     t.xform))
+    assert not tp.has_base(t) and notes
     history.undo()
     assert tp.has_base(t)
 

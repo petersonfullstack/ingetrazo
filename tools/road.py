@@ -375,6 +375,9 @@ def work_under(viewport, screen_x: float, screen_y: float, group):
     from core.terrain_platform import is_platform
     if not is_terrain(group) or not group.children:
         return None
+    block = _block_line_under(viewport, screen_x, screen_y, group)
+    if block is not None:
+        return block
     face, placed = viewport.pick_face_placement(screen_x, screen_y)
     if face is None or placed is None:
         return None
@@ -383,6 +386,23 @@ def work_under(viewport, screen_x: float, screen_y: float, group):
                  and (c.mesh is placed.mesh or any(
                      k.mesh is placed.mesh for k in c.children or ()))),
                 None)
+
+
+def _block_line_under(viewport, sx: float, sy: float, terrain):
+    """The block one of whose lines passes under the cursor."""
+    from core.lots import blocks_of
+    for block in blocks_of(terrain):
+        for e in block.mesh.edges:
+            p, q = (viewport._world_to_pixel(world(terrain, *v.toTuple()))
+                    for v in (e.a, e.b))
+            if p is None or q is None:
+                continue
+            dx, dy = q[0] - p[0], q[1] - p[1]
+            t = max(0.0, min(1.0, ((sx - p[0]) * dx + (sy - p[1]) * dy)
+                             / (dx * dx + dy * dy or 1.0)))
+            if math.hypot(p[0] + t * dx - sx, p[1] + t * dy - sy) < 6:
+                return block
+    return None
 
 
 def _high(terrain, spots) -> list:

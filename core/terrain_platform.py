@@ -483,11 +483,55 @@ def _lay_roads(terrain, mesh) -> list:
     return wrong
 
 
+#: The points of the last terrain made, to tell what a hand moved in it:
+#: ``{uid: (its print, its points)}``.
+_AS_MADE: dict = {}
+
+
+def _points(mesh):
+    import numpy as np
+    return np.array([v.position.toTuple() for v in mesh.vertices],
+                    dtype=np.float64).reshape(-1, 3)
+
+
+def _remember(terrain, printed) -> None:
+    if (_AS_MADE.get(terrain.uid) or (None,))[0] != printed:
+        if len(_AS_MADE) > 8:
+            _AS_MADE.clear()
+        _AS_MADE[terrain.uid] = printed, _points(terrain.mesh)
+
+
+def _take_edit(terrain) -> bool:
+    """The ground was raised or lowered by hand round what is built in it:
+    its base takes the same, so that everything goes on being live. False
+    when more than heights changed."""
+    import numpy as np
+    was = _AS_MADE.get(terrain.uid)
+    entry = _entry(terrain)
+    if was is None or was[0] != entry.get("fp"):
+        return False
+    old, now = was[1], _points(terrain.mesh)
+    if (old.shape != now.shape or was[0][1] != len(terrain.mesh.faces)
+            or np.abs(old[:, :2] - now[:, :2]).max() > 1e-4):
+        return False
+    rise = {(round(x, 3), round(y, 3)): dz for (x, y, _z), dz in zip(
+        old.tolist(), (now - old)[:, 2].tolist()) if abs(dz) > 1e-6}
+    base = base_mesh(terrain)
+    for v in list(base.vertices):
+        p = v.position
+        dz = rise.get((round(p.x(), 3), round(p.y(), 3)))
+        if dz is not None:
+            base.place_vertex(v, QVector3D(p.x(), p.y(), p.z() + dz))
+    _set_entry(terrain, base=_pack(base))
+    return True
+
+
 def _roads_state(terrain) -> list:
-    from core import roads
+    from core import lots, roads
     return [(r, r.mesh.capture_state(), r.ext, r.xform,
              [(c, c.mesh.capture_state()) for c in r.children or ()])
-            for r in [*roads.roads_of(terrain), *platforms_of(terrain)]]
+            for r in [*roads.roads_of(terrain), *platforms_of(terrain),
+                      *lots.blocks_of(terrain)]]
 
 
 def _roads_back(state) -> None:
@@ -551,6 +595,7 @@ class RebuildTerrainCommand(Command):
         self._ext_after = None
 
     def apply(self, scene, settle: bool = False) -> None:
+        from core import lots
         t = self.terrain
         if settle:
             self.settled = True
@@ -561,6 +606,8 @@ class RebuildTerrainCommand(Command):
                 self.problems = _lay_roads(t, mesh)
                 t.mesh.restore_state(mesh.capture_state())
             _set_entry(t, sig=signature(t), fp=mesh_print(t.mesh))
+            _remember(t, _entry(t)["fp"])
+            lots.redraw(t)
         self._mesh_after = t.mesh.capture_state()
         self._ext_after = _ext_state(t)
         self._roads_after = _roads_state(t)
@@ -618,8 +665,10 @@ def follow(scene) -> list:
             out.append(cmd)
         elif mesh_print(t.mesh) != entry.get("fp"):
             cmd = RebuildTerrainCommand(t)
-            cmd.apply(scene, settle=True)
+            cmd.apply(scene, settle=not _take_edit(t))
             out.append(cmd)
+        else:
+            _remember(t, entry.get("fp"))
     return out
 
 

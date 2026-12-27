@@ -15,6 +15,8 @@ ACTIONS = {
                      "its levels, to drag against it.", False),
     "road_sections": ("Cross Sections", "The road cut across at every "
                       "stake, with its cut and its fill.", False),
+    "lots_table": ("Table of Lots", "The number, the area and the sides of "
+                   "each lot.", False),
     "earthwork": ("Cut and Fill", "How much earth each road and platform "
                   "takes away and brings.", False),
     "earth_colours": ("Colours of Cut and Fill", "The terrain red where it "
@@ -42,6 +44,9 @@ class SiteActions:
 
     def _road_sections(self, _on=False) -> None:
         self._window.show_road(None, 1)
+
+    def _lots_table(self, _on=False) -> None:
+        self._window.show_road(None, 3)
 
     def _earthwork(self, _on=False) -> None:
         self._window.show_road(None, 2)

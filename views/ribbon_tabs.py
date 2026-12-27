@@ -141,6 +141,10 @@ TABS = (
             ("do:road_profile", "edit-profile", "Profile of the Road", BIG),
             ("tool:crosswalk", None, "Crosswalk", SMALL),
             ("do:road_sections", "section", "Cross Sections", SMALL))),
+        ("Lots", (
+            ("tool:lots", "property-line", "Lots", BIG),
+            ("do:lots_table", "property-line-table", "Table of Lots",
+             BIG))),
         ("Earthwork", (
             ("do:earthwork", "schedule", "Cut and Fill", BIG),
             ("do:earth_colours", "fill-patterns", "Colours of Cut and Fill",

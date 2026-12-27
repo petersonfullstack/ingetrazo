@@ -5980,7 +5980,7 @@ var civil = (() => {
     }
     const stamp = new Int32Array(B2.nT).fill(-1);
     const cut = new Sum(), fill2 = new Sum(), cutA = new Sum(), fillA = new Sum();
-    let maxCut = 0, maxFill = 0, count = 0, truncated = false;
+    let maxCut = 0, maxFill = 0, count2 = 0, truncated = false;
     const pieces = [], zero = [];
     const tiny = 1e-12 * scale2 * scale2;
     const take = (poly, planeA, planeB, ta, tb) => {
@@ -5995,7 +5995,7 @@ var civil = (() => {
         if (!part) continue;
         const pr = prismOf(part);
         if (!(pr.a > tiny)) continue;
-        count++;
+        count2++;
         if (visit) visit(part.xy, part.d, planeA, planeB, cx, cy, ta, tb, pr.a);
         let top = 0;
         for (const v2 of part.d) top = Math.max(top, Math.abs(v2));
@@ -6056,7 +6056,7 @@ var civil = (() => {
         }
       }
     }
-    return { ok: true, method: "prism", cut: cut.v, fill: fill2.v, cutArea: cutA.v, fillArea: fillA.v, maxCut, maxFill, count, pieces, zero, truncated };
+    return { ok: true, method: "prism", cut: cut.v, fill: fill2.v, cutArea: cutA.v, fillArea: fillA.v, maxCut, maxFill, count: count2, pieces, zero, truncated };
   }
   function niceCell(v2) {
     if (!(v2 > 0)) return 1;
@@ -9170,6 +9170,7 @@ var civil = (() => {
   var xyz = (p) => [p.x, p.y, p.z];
   var P3 = (a) => ({ x: a[0], y: a[1], z: a[2] });
   var faces = (pts, tris) => surfaceFromFaces({ pts: pts.map(P3), faces: tris }).surface;
+  var count = 0;
   var grounds = /* @__PURE__ */ new Map();
   var Laid = class {
     constructor(base) {
@@ -9182,15 +9183,19 @@ var civil = (() => {
     elevationAt(x, y, tol) {
       for (let i = this.over.length - 1; i >= 0; i--) {
         const o = this.over[i];
-        if (x < o.x0 || x > o.x1 || y < o.y0 || y > o.y1 || !pointInPoly(x, y, o.region)) continue;
+        if (x < o.x0 || x > o.x1 || y < o.y0 || y > o.y1) continue;
         const z = o.surface.elevationAt(x, y, tol);
-        if (z !== null) return z;
+        if (z !== null && pointInPoly(x, y, o.region)) return z;
       }
       return this.base.elevationAt(x, y, tol);
     }
-    lay(region, points, breaklines) {
+    lay(...given) {
+      const o = this.made(...given);
+      if (o) this.over.push(o);
+    }
+    made(region, points, breaklines, name = "") {
       const r = buildSurface({ points, breaklines });
-      if (!r.surface || !region || region.length < 3) return;
+      if (!r.surface || !region || region.length < 3) return null;
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const p of region) {
         x0 = Math.min(x0, p.x);
@@ -9198,7 +9203,7 @@ var civil = (() => {
         x1 = Math.max(x1, p.x);
         y1 = Math.max(y1, p.y);
       }
-      this.over.push({ region, surface: r.surface, x0, y0, x1, y1 });
+      return { name, region, surface: r.surface, x0, y0, x1, y1 };
     }
   };
   var alignmentOf = (r) => buildAlignment({ pis: r.pis, start: Number(r.start) || 0 });
@@ -9217,6 +9222,19 @@ var civil = (() => {
       }
     }
     return out;
+  }
+  var roadsDone = /* @__PURE__ */ new Map();
+  function remembered(k, make) {
+    if (roadsDone.has(k)) {
+      const v3 = roadsDone.get(k);
+      roadsDone.delete(k);
+      roadsDone.set(k, v3);
+      return v3;
+    }
+    const v2 = make();
+    roadsDone.set(k, v2);
+    if (roadsDone.size > 160) roadsDone.delete(roadsDone.keys().next().value);
+    return v2;
   }
   var API = {
     words({ locale: locale2, strings }) {
@@ -9299,7 +9317,7 @@ var civil = (() => {
       return { length: d, runs: out };
     },
     /** Every road and pad worked out on the ground, in the order they are laid: what each covers, its points and its lines. */
-    site({ key, roads = [], pads = [] }) {
+    site({ key, stamp = "", roads = [], pads = [] }) {
       var _a, _b, _c;
       const surf = new Laid(grounds.get(key)), out = [];
       const recs = [], byKey = /* @__PURE__ */ new Map();
@@ -9329,7 +9347,7 @@ var civil = (() => {
           breaklines: t2.breaklines.map((b) => b.pts.map(xyz)),
           walls: ((_b = (_a = t2.info) == null ? void 0 : _a.walls) == null ? void 0 : _b.length) ? { runs: t2.info.walls.map((w) => ({ closed: !!w.closed, pts: w.pts.map((q) => [q.x, q.y, q.ox, q.oy, q.zPad, q.zGround]) })), q: wallQuantities(t2.info.walls) } : null
         });
-        if (t2.region && !t2.problems.length) surf.lay(t2.region, t2.points, t2.breaklines);
+        if (t2.region && !t2.problems.length) surf.lay(t2.region, t2.points, t2.breaklines, JSON.stringify(p));
       }
       for (const r of roads) visit(r.id);
       for (const id of order) {
@@ -9353,12 +9371,15 @@ var civil = (() => {
           const n = Math.ceil((q.st - q.ts) / Math.max(1, q.r * 0.1));
           return Array.from({ length: Math.max(n - 1, 0) }, (_, i) => q.ts + (q.st - q.ts) * (i + 1) / n);
         });
-        const t2 = corridorPatch(surf, al, pr, __spreadProps(__spreadValues(__spreadValues({}, defaultAssembly(U)), c), { extraStations }), {
+        const openings = jn.filter((j) => j.major === id).flatMap((j) => j.openings), xs = r.pis.map((p) => p.x), ys = r.pis.map((p) => p.y);
+        const under = surf.over.filter((o) => o.x1 > Math.min(...xs) - 60 && o.x0 < Math.max(...xs) + 60 && o.y1 > Math.min(...ys) - 60 && o.y0 < Math.max(...ys) + 60).map((o) => o.name);
+        const name = remembered("name" + JSON.stringify([stamp, r, openings, ties.map((q) => [q.kind, q.id, q.end]), under]), () => "r" + (count += 1));
+        const t2 = remembered(name, () => corridorPatch(surf, al, pr, __spreadProps(__spreadValues(__spreadValues({}, defaultAssembly(U)), c), { extraStations }), {
           units: U,
           ties,
-          openings: jn.filter((j) => j.major === id).flatMap((j) => j.openings),
+          openings,
           widen: mine.map((w) => ({ side: w.side, knots: w.knots, jid: w.jid, approach: w.approach, turn: w.turn }))
-        });
+        }));
         const item = { id, kind: "road", problems: t2.problems, region: null };
         out.push(item);
         if (!t2.info.sections.length) continue;
@@ -9411,9 +9432,9 @@ var civil = (() => {
           ties: (t2.info.ties || []).map((q) => ({ kind: q.kind, id: q.id, from: q.from, to: q.to, dz: q.dz, len: q.len })),
           courses: courseQuantities(t2.info).map((q) => ({ side: q.side, part: q.part, name: q.name, t: q.t, area: q.area, volume: q.volume }))
         });
-        if (!t2.problems.length) {
-          surf.lay(t2.region, t2.points, t2.breaklines);
-          for (const q of more) surf.lay(q.region.map(P3), q.points.map(P3), q.breaklines.map((b) => ({ pts: b.map(P3) })));
+        if (!t2.problems.length && order.indexOf(id) < order.length - 1) {
+          const o = remembered("laid" + name, () => surf.made(t2.region, t2.points, t2.breaklines, name));
+          if (o) surf.over.push(o);
         }
       }
       return { items: out };

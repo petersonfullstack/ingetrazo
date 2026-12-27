@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import math
 
-from core import pads, roads
+from core import lots, pads, roads
 from core import terrain_platform as tp
 from core.bim_sheet import Row, Section, cubic, square
 from core.i18n import tr
@@ -16,13 +16,16 @@ def the_work(scene):
     """The road or the platform selected alone, else None."""
     chosen = list(scene.selection)
     if len(chosen) == 1 and (roads.is_road(chosen[0])
-                             or tp.is_platform(chosen[0])):
+                             or tp.is_platform(chosen[0])
+                             or lots.is_block(chosen[0])):
         return chosen[0]
     return None
 
 
 def look(work) -> tuple:
     """``(icon, what it is)``."""
+    if lots.is_block(work):
+        return "property-line", tr("Block of lots")
     return (("ramp", tr("Road")) if roads.is_road(work)
             else ("pad", tr("Platform")))
 
@@ -31,7 +34,8 @@ def sections(scene, work) -> list:
     terrain = roads.terrain_of(scene, work)
     if terrain is None:
         return []
-    return (_road if roads.is_road(work) else _platform)(terrain, work)
+    return (_road if roads.is_road(work) else _block if lots.is_block(work)
+            else _platform)(terrain, work)
 
 
 def _earth(terrain, work) -> Section:
@@ -95,6 +99,29 @@ def _road(terrain, road) -> list:
         out.insert(0, Section("wrong", tr("To put right"),
                               [Row(text, "") for text in wrong]))
     return out
+
+
+def _block(terrain, block) -> list:
+    d = lots.data(block)
+    area = sum(lots.measures(lot)["area"] for lot in d["lots"])
+
+    def row(key, name, kind="length", good=lambda v: v > 0):
+        return Row(name, d[key], kind, lambda v: lots.EditBlockCommand(
+            terrain, block, **{key: v}) if good(v) else None)
+    return [
+        Section("block", tr("Block of lots"), [
+            Row(tr("Lots"), str(len(d["lots"])),
+                button=(tr("Table of lots…"), "lots_table")),
+            row("front", tr("Front of each lot"), good=lambda v: v >= 1),
+            row("deep", tr("Depth of each lot"), good=lambda v: v >= 1),
+            Row(tr("First number"), d["first"], "number",
+                lambda v: lots.EditBlockCommand(terrain, block,
+                                                first=int(v))),
+            row("prefix", tr("Before the number"), "text",
+                lambda _v: True)]),
+        Section("block_area", tr("Areas"), [
+            Row(tr("Area of the block"), square(area)),
+            Row(tr("Mean area of a lot"), square(area / len(d["lots"])))])]
 
 
 def _marks(terrain, road, d, row) -> Section:

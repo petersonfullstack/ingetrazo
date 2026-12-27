@@ -23,6 +23,7 @@ const U = 'm', EPS = 0.003;
 const xyz = (p) => [p.x, p.y, p.z];
 const P3 = (a) => ({ x: a[0], y: a[1], z: a[2] });
 const faces = (pts, tris) => tin.surfaceFromFaces({ pts: pts.map(P3), faces: tris }).surface;
+let count = 0;
 const grounds = new Map();   // name → surface: what was sent once is asked about many times
 
 /** Several surfaces read as one: the last that has the place answers. */
@@ -32,18 +33,19 @@ class Laid {
   elevationAt(x, y, tol) {
     for (let i = this.over.length - 1; i >= 0; i--) {
       const o = this.over[i];
-      if (x < o.x0 || x > o.x1 || y < o.y0 || y > o.y1 || !tin.pointInPoly(x, y, o.region)) continue;
+      if (x < o.x0 || x > o.x1 || y < o.y0 || y > o.y1) continue;
       const z = o.surface.elevationAt(x, y, tol);
-      if (z !== null) return z;
+      if (z !== null && tin.pointInPoly(x, y, o.region)) return z;
     }
     return this.base.elevationAt(x, y, tol);
   }
-  lay(region, points, breaklines) {
+  lay(...given) { const o = this.made(...given); if (o) this.over.push(o); }
+  made(region, points, breaklines, name = '') {
     const r = tin.buildSurface({ points, breaklines });
-    if (!r.surface || !region || region.length < 3) return;
+    if (!r.surface || !region || region.length < 3) return null;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of region) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
-    this.over.push({ region, surface: r.surface, x0, y0, x1, y1 });
+    return { name, region, surface: r.surface, x0, y0, x1, y1 };
   }
 }
 
@@ -62,6 +64,16 @@ function bandsOf(info) {
     }
   }
   return out;
+}
+
+/** Roads worked out before: a change to one leaves the others as they are. */
+const roadsDone = new Map();
+function remembered(k, make) {
+  if (roadsDone.has(k)) { const v = roadsDone.get(k); roadsDone.delete(k); roadsDone.set(k, v); return v; }
+  const v = make();
+  roadsDone.set(k, v);
+  if (roadsDone.size > 160) roadsDone.delete(roadsDone.keys().next().value);
+  return v;
 }
 
 const API = {
@@ -117,7 +129,7 @@ const API = {
   },
 
   /** Every road and pad worked out on the ground, in the order they are laid: what each covers, its points and its lines. */
-  site({ key, roads = [], pads = [] }) {
+  site({ key, stamp = '', roads = [], pads = [] }) {
     const surf = new Laid(grounds.get(key)), out = [];
     const recs = [], byKey = new Map();
     for (const r of roads) {
@@ -139,7 +151,7 @@ const API = {
       const t = padPatch(surf, { ...p, pts: p.pts.map((q) => ({ ...q })) });
       out.push({ id: p.id, kind: 'pad', problems: t.problems, region: t.region && t.region.map(xyz), points: [], breaklines: t.breaklines.map((b) => b.pts.map(xyz)),
         walls: t.info?.walls?.length ? { runs: t.info.walls.map((w) => ({ closed: !!w.closed, pts: w.pts.map((q) => [q.x, q.y, q.ox, q.oy, q.zPad, q.zGround]) })), q: wallQuantities(t.info.walls) } : null });
-      if (t.region && !t.problems.length) surf.lay(t.region, t.points, t.breaklines);
+      if (t.region && !t.problems.length) surf.lay(t.region, t.points, t.breaklines, JSON.stringify(p));
     }
     for (const r of roads) visit(r.id);
     for (const id of order) {
@@ -158,8 +170,11 @@ const API = {
       }
       // a bend is laid in short stretches, so that it reads as a curve
       const extraStations = (al.curves || []).flatMap((q) => { const n = Math.ceil((q.st - q.ts) / Math.max(1, q.r * 0.1)); return Array.from({ length: Math.max(n - 1, 0) }, (_, i) => q.ts + ((q.st - q.ts) * (i + 1)) / n); });
-      const t = corridorPatch(surf, al, pr, { ...defaultAssembly(U), ...c, extraStations }, { units: U, ties, openings: jn.filter((j) => j.major === id).flatMap((j) => j.openings),
-        widen: mine.map((w) => ({ side: w.side, knots: w.knots, jid: w.jid, approach: w.approach, turn: w.turn })) });
+      const openings = jn.filter((j) => j.major === id).flatMap((j) => j.openings), xs = r.pis.map((p) => p.x), ys = r.pis.map((p) => p.y);
+      const under = surf.over.filter((o) => o.x1 > Math.min(...xs) - 60 && o.x0 < Math.max(...xs) + 60 && o.y1 > Math.min(...ys) - 60 && o.y0 < Math.max(...ys) + 60).map((o) => o.name);
+      const name = remembered('name' + JSON.stringify([stamp, r, openings, ties.map((q) => [q.kind, q.id, q.end]), under]), () => 'r' + (count += 1));
+      const t = remembered(name, () => corridorPatch(surf, al, pr, { ...defaultAssembly(U), ...c, extraStations }, { units: U, ties, openings,
+        widen: mine.map((w) => ({ side: w.side, knots: w.knots, jid: w.jid, approach: w.approach, turn: w.turn })) }));
       const item = { id, kind: 'road', problems: t.problems, region: null };
       out.push(item);
       if (!t.info.sections.length) continue;
@@ -184,7 +199,7 @@ const API = {
         more, junctions, stations: S.map((s) => s.sta), majors: jn.filter((j) => j.minor === id && done.has(j.major)).map((j) => j.major),
         pads: padHits.filter((h) => h.road === id).map((h) => h.pad), ties: (t.info.ties || []).map((q) => ({ kind: q.kind, id: q.id, from: q.from, to: q.to, dz: q.dz, len: q.len })),
         courses: courseQuantities(t.info).map((q) => ({ side: q.side, part: q.part, name: q.name, t: q.t, area: q.area, volume: q.volume })) });
-      if (!t.problems.length) { surf.lay(t.region, t.points, t.breaklines); for (const q of more) surf.lay(q.region.map(P3), q.points.map(P3), q.breaklines.map((b) => ({ pts: b.map(P3) }))); }
+      if (!t.problems.length && order.indexOf(id) < order.length - 1) { const o = remembered('laid' + name, () => surf.made(t.region, t.points, t.breaklines, name)); if (o) surf.over.push(o); }
     }
     return { items: out };
   },

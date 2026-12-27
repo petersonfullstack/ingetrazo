@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 from typing import Optional
 from core.units import fmt_len as _fmt_len
+from core.units import localized
 from core.units import typed_value_text as _typed_value_text
 from PySide6.QtCore import Qt, QPointF, QRectF
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF, QVector3D
@@ -224,6 +225,7 @@ class OverlayMixin:
         self._draw_section_box_chip(painter)
         self._draw_scale_bar(painter)
         self._draw_contour_heights(painter)
+        self._draw_lots(painter)
         self._draw_height_legend(painter)
         self._draw_cut_arrows(painter)
         # Tool-owned overlay (the Flip planes; the future Axes gizmo): a tool
@@ -460,6 +462,64 @@ class OverlayMixin:
             painter.drawText(QRectF(x + 32, y, wide, tall),
                              Qt.AlignLeft | Qt.AlignVCenter, text)
             y += tall
+        painter.restore()
+
+    def _draw_lots(self, painter: QPainter) -> None:
+        """The number and the area of each lot (core.lots) in its middle,
+        while there is room for them, and those lit from their table."""
+        blocks = [(g, c) for g in self.scene.groups
+                  if g.children and self.scene.entity_visible(g)
+                  for c in g.children if c.ext and c.ext.get("lots")
+                  and not c.hidden]
+        if not blocks:
+            return
+        from core import civil, lots, roads
+        lit, names = getattr(self, "_lots_lit", None) or (None, ())
+        kept = self.__dict__.setdefault("_lot_names", {})
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        strong, small = QFont(), QFont()
+        strong.setPointSize(10)
+        strong.setWeight(QFont.DemiBold)
+        small.setPointSize(8)
+        for terrain, block in blocks:
+            key = id(block.ext), block.mesh._mut_serial
+            if (kept.get(block.uid) or (None,))[0] != key:
+                rows = [(lot, lots.measures(lot)) for lot in
+                        lots.data(block)["lots"]]
+                ground = roads.ground_key(terrain, works=True)
+                high = civil.call("heights", key=ground,
+                                  at=[m["middle"] for _l, m in rows])
+                kept[block.uid] = key, [
+                    (lot, m, z or 0.0) for (lot, m), z in zip(rows, high)]
+            place = terrain.xform
+
+            def pixel(x, y, z):
+                p = QVector3D(x, y, z)
+                return self._world_to_pixel(
+                    place.map(p) if place is not None else p)
+            for lot, m, z in kept[block.uid][1]:
+                spot = pixel(*m["middle"], z)
+                corners = [pixel(x, y, z) for x, y in lot["pts"]]
+                if spot is None or None in corners:
+                    continue
+                if block is lit and lot["name"] in names:
+                    painter.setPen(QPen(QColor(24, 95, 165), 2))
+                    painter.setBrush(QColor(55, 138, 221, 70))
+                    painter.drawPolygon(QPolygonF(
+                        [QPointF(*c) for c in corners]))
+                xs, ys = zip(*corners)
+                if min(max(xs) - min(xs), max(ys) - min(ys)) < 22:
+                    continue
+                painter.setPen(QColor(28, 36, 48))
+                painter.setFont(strong)
+                painter.drawText(QRectF(spot[0] - 60, spot[1] - 16, 120, 16),
+                                 Qt.AlignCenter, lot["name"])
+                if max(xs) - min(xs) > 52:
+                    painter.setFont(small)
+                    painter.drawText(
+                        QRectF(spot[0] - 60, spot[1], 120, 14),
+                        Qt.AlignCenter, localized(f"{m['area']:.0f} m²"))
         painter.restore()
 
     def _draw_scale_bar(self, painter: QPainter) -> None:

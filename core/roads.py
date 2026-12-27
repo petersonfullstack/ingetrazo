@@ -293,14 +293,13 @@ class _Paving:
 
     def reach(self, places) -> tuple:
         """``(how far, how high)`` for each of ``places``."""
-        from core.site_lay import _on_plane
+        from core.site_lay import on_planes
         points = shapely.points(places)
         which = self.tree.nearest(points)
         near = shapely.get_coordinates(shapely.shortest_line(
             self.shapes[which], points)).reshape(-1, 2, 2)[:, 0]
         far = np.hypot(*(near - places).T)
-        high = np.array([_on_plane(self.tris[k], at[None])[0]
-                         for k, at in zip(which, near)])
+        high = on_planes(self.tris[which], near)
         return far, high - far * self.fall
 
 
@@ -328,9 +327,14 @@ def _corner(piece, minor: dict, major: dict, paved, lanes):
     spot, radius = shapely.Point(piece["corner"]), piece["radius"]
     near = spot.buffer(4 * radius + 10)
     mine = shapely.intersection(paved, near)
+    # (the slits and the pinholes there may be between the two are not edges)
+    mine = shapely.union_all([shapely.Polygon(
+        p.exterior, [h for h in p.interiors if shapely.Polygon(h).area > 4])
+        for p in shapely.get_parts(mine.buffer(
+            0.3, join_style="mitre").buffer(-0.3, join_style="mitre"))])
     # Every hollow corner filled with an arc that touches both sides.
-    round_it = mine.buffer(radius, quad_segs=24).buffer(-radius,
-                                                        quad_segs=24)
+    round_it = mine.buffer(radius, quad_segs=16).buffer(-radius,
+                                                        quad_segs=16)
     fills = [f for f in shapely.get_parts(shapely.difference(
         round_it, mine.buffer(1e-4)))
         if f.geom_type == "Polygon" and f.area > 1e-3]
@@ -385,7 +389,7 @@ def _corner(piece, minor: dict, major: dict, paved, lanes):
     for part, wide in out:
         far += wide
         rise += wide * minor["walk_fall"]
-        areas.append((part, whole.buffer(far, quad_segs=24)))
+        areas.append((part, whole.buffer(far, quad_segs=16)))
         draw(areas[-1][1], rise)
     return region, lines, _Areas(areas)
 
@@ -416,9 +420,13 @@ def lay_all(terrain, mesh) -> dict:
     for uid, more in on.items():
         if uid not in apart:
             soup = soup.plus(more, np.full(len(more), number((uid, PAD))))
-    key = send(soup.tris, f"{terrain.uid}:levelled")
+    stamp = hash(soup.tris.tobytes())
+    key = f"{terrain.uid}:levelled"
+    if _KNOWN.get(key) != stamp or not civil.call("knows", key=key):
+        send(soup.tris, key)
+        _KNOWN[key] = stamp
     about = {r.uid: data(r) for r in roads}
-    made = civil.call("site", key=key, pads=[
+    made = civil.call("site", key=key, stamp=str(stamp), pads=[
         held.asked(p, got) for p, got in special], roads=[
         asked(r.uid, about[r.uid]) for r in roads])
     named_pads = {p.uid: p for p, _got in special}
@@ -480,26 +488,28 @@ def lay_all(terrain, mesh) -> dict:
         for piece in item["more"]:
             pair = road.uid, piece["major"]
             laid = []
+            spot = np.array(piece["corner"])
+            close = np.flatnonzero(np.abs(
+                soup.tris[:, :, :2] - spot).max(2).min(1)
+                < 4 * piece["radius"] + 12)
             for uid in pair:
-                mine = soup.tris[[owners[k] == (uid, "lane")
-                                  for k in soup.owner]]
+                mine = soup.tris[[k for k in close.tolist() if owners[
+                    soup.owner[k]] == (uid, "lane")]]
+                if not len(mine):
+                    break
                 laid.append(_Paving(mine, about[uid]["fall"]))
                 laid[-1].outline = shapely.union_all(
                     laid[-1].shapes, grid_size=1e-5)
-            made_of = _corner(piece, *(about[uid] for uid in pair),
-                              shapely.union_all([backs[uid] for uid in pair]),
-                              laid)
+            made_of = len(laid) == 2 and _corner(
+                piece, *(about[uid] for uid in pair),
+                shapely.union_all([shapely.clip_by_rect(
+                    backs[uid], *(spot - 90), *(spot + 90))
+                    for uid in pair]), laid) or None
             if made_of is not None:
                 shape, lines, areas = made_of
                 soup = lay(soup, shape, [], lines, owner_of(areas))
     _write(mesh, soup, owners, tris[up], face[up])
-    # What is alike goes on from one road to the other: no line across it.
-    alike = {part: shapely.union_all(shapely.polygons(
-        soup.tris[rows][:, :, :2]), grid_size=1e-4).buffer(0.03).buffer(-0.04)
-        for part in PARTS
-        if len(rows := np.flatnonzero([isinstance(owners[k], tuple)
-                                       and owners[k][1] == part
-                                       for k in soup.owner]))}
+    alike = _Alike(soup, owners)
     from core import road_marks as marks
     paving = marks.on_paving(soup.tris[
         [isinstance(owners[k], tuple) and owners[k][1] == "lane"
@@ -516,6 +526,43 @@ def lay_all(terrain, mesh) -> dict:
     return {**out, **{road: (_road_mesh(road, soup, owners, alike),
                              problems[road], painted[road])
                       for road in roads}}
+
+
+class _Alike:
+    """What is the same on both sides of an edge where two roads meet goes on
+    from one to the other: no line across it."""
+
+    def __init__(self, soup, owners) -> None:
+        kinds = [o[1] if isinstance(o, tuple) and o[1] in PARTS else None
+                 for o in owners]
+        self.trees = {}
+        part = np.array([kinds[k] or "" for k in soup.owner])
+        for kind in PARTS:
+            tris = soup.tris[part == kind]
+            if len(tris):
+                self.trees[kind] = shapely.STRtree(
+                    shapely.polygons(tris[:, :, :2]))
+
+    def hide(self, mesh) -> None:
+        for kind, tree in self.trees.items():
+            rim = [e for e in mesh.edges if len(e.faces) == 1
+                   and e.faces[0].attrs[KEY] == kind]
+            if not rim:
+                continue
+            a = np.array([e.v0.position.toTuple()[:2] for e in rim])
+            b = np.array([e.v1.position.toTuple()[:2] for e in rim])
+            own = np.array([np.mean([v.position.toTuple()[:2]
+                                     for v in e.faces[0].loop], axis=0)
+                            for e in rim])
+            middle, way = (a + b) / 2, b - a
+            out = np.column_stack([way[:, 1], -way[:, 0]])
+            out /= np.maximum(np.hypot(*out.T), 1e-9)[:, None]
+            out[((own - middle) * out).sum(1) > 0] *= -1
+            # (a step past the edge: there it is the other's)
+            there, _which = tree.query(
+                shapely.points(middle + out * 0.03), predicate="intersects")
+            for k in np.unique(there).tolist():
+                rim[k].hidden = True
 
 
 def _backs(bands) -> shapely.Geometry:
@@ -567,9 +614,9 @@ def _write(mesh, soup, owners, tris, face) -> None:
         if isinstance(o, tuple):
             if o[1] != SLOPE:
                 continue
-            attrs.append(copy.deepcopy(common) or None)
+            attrs.append(_own(common) or None)
         else:
-            attrs.append(copy.deepcopy(faces[o].attrs) or None)
+            attrs.append(_own(faces[o].attrs) or None)
         rows.append(soup.tris[n])
     loose = set()
     for k in gone:
@@ -606,6 +653,12 @@ def _write(mesh, soup, owners, tris, face) -> None:
     for e in [e for e in loose if not e.faces]:
         mesh.remove_edge(e)
     mesh.prune_orphan_vertices()
+
+
+def _own(attrs) -> dict:
+    """What a face wears, for another face to have as its own."""
+    return {k: dict(v) if isinstance(v, dict) else v
+            for k, v in (attrs or {}).items()}
 
 
 def _thick(tris) -> np.ndarray:
@@ -678,22 +731,13 @@ def _road_mesh(road, soup, owners, alike):
         o = owners[soup.owner[n]]
         if isinstance(o, tuple) and o[0] == road.uid and o[1] in PARTS:
             rows.append(soup.tris[n])
-            attrs.append({**copy.deepcopy(worn[o[1]]), KEY: o[1]})
+            attrs.append({**_own(worn[o[1]]), KEY: o[1]})
     mesh = Mesh()
     if not rows:
         return mesh
     mesh.add_faces_bulk(np.array(rows).reshape(-1, 3),
                         np.full(len(rows), 3), np.ones(len(rows)), attrs)
-    for part, area in alike.items():
-        rim = [e for e in mesh.edges if len(e.faces) == 1
-               and e.faces[0].attrs[KEY] == part]
-        if rim:
-            shapely.prepare(area)
-            middles = np.array([((e.a + e.b) / 2).toTuple()[:2]
-                                for e in rim])
-            for k in np.flatnonzero(shapely.contains(
-                    area, shapely.points(middles))).tolist():
-                rim[k].hidden = True
+    alike.hide(mesh)
     for e in mesh.edges:
         if len(e.faces) < 2 or len({f.attrs[KEY] for f in e.faces}) > 1:
             continue

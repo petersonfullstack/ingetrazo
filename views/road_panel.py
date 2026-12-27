@@ -39,7 +39,7 @@ class _Plot(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setMinimumHeight(120)
+        self.setMinimumHeight(160)
         self.setMouseTracking(True)
         self._over = (0.0, 1.0, 0.0, 1.0)
 
@@ -447,6 +447,7 @@ class RoadDock(QDockWidget):
         self._line = None                  # the points of a line, not a road
         self._seen = None
         self._rows: list = []
+        self.block = None
 
         self.which = QComboBox()
         self.which.setMinimumWidth(130)
@@ -458,7 +459,7 @@ class RoadDock(QDockWidget):
         bar.addWidget(self.which)
         for k, (key, text) in enumerate((
                 ("profile", tr("Profile")), ("sections", tr("Sections")),
-                ("earth", tr("Cut and Fill")))):
+                ("earth", tr("Cut and Fill")), ("lots", tr("Lots")))):
             button = QToolButton()
             button.setText(text)
             button.setCheckable(True)
@@ -528,8 +529,28 @@ class RoadDock(QDockWidget):
         col.addWidget(self.works, 1)
         col.addLayout(foot)
 
+        self.lots = _Table([tr("Lot"), tr("Area (m²)"), tr("Perimeter (m)"),
+                            tr("Sides (m)")], self._renamed)
+        self.lots.setEditTriggers(QAbstractItemView.DoubleClicked
+                                  | QAbstractItemView.EditKeyPressed)
+        self.lots.itemSelectionChanged.connect(self._light)
+        four = QWidget()
+        col = QVBoxLayout(four)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.addWidget(self.lots, 1)
+        foot = QHBoxLayout()
+        for text, act in ((tr("Join the lots"), self._join),
+                          (tr("Split the lot"), self._split)):
+            button = QPushButton(text)
+            button.clicked.connect(act)
+            foot.addWidget(button)
+        self.sum = QLabel()
+        foot.addSpacing(12)
+        foot.addWidget(self.sum, 1)
+        col.addLayout(foot)
+
         self.pages = QStackedWidget()
-        for page in (one, two, three):
+        for page in (one, two, three, four):
             self.pages.addWidget(page)
         inner = QWidget()
         box = QVBoxLayout(inner)
@@ -597,14 +618,19 @@ class RoadDock(QDockWidget):
         self.refresh(True)
 
     def _all(self) -> list:
+        from core.lots import blocks_of
         from core.terrain_mesh import is_terrain
+        of = blocks_of if self.pages.currentIndex() == 3 else roads.roads_of
         return [(r, g) for g in self._scene().groups if is_terrain(g)
-                for r in roads.roads_of(g)]
+                for r in of(g)]
 
     def _chosen(self, n: int) -> None:
         road = self.which.itemData(n)
         if road is not None:
-            self.road, self._line = road, None
+            if self.pages.currentIndex() == 3:
+                self.block = road
+            else:
+                self.road, self._line = road, None
             self._scene().select([road])
             self._window.viewport.notify_scene_changed()
             self.refresh(True)
@@ -616,6 +642,10 @@ class RoadDock(QDockWidget):
         if not self.isVisible():
             return
         there = self._all()
+        self._window.viewport._lots_lit = None
+        if self.pages.currentIndex() == 3:
+            self._show_lots(there)
+            return
         chosen = [r for r, _g in there if r in self._scene().selection]
         if chosen:
             if chosen[0] is not self.road:
@@ -727,6 +757,80 @@ class RoadDock(QDockWidget):
                       size=localized(f"{-spare:.1f} m³"))
         self.total.setText(text)
 
+    def _show_lots(self, there) -> None:
+        from core import lots
+        blocks = [b for b, _g in there]
+        chosen = [b for b in blocks if b in self._scene().selection]
+        if chosen:
+            self.block = chosen[0]
+        if self.block not in blocks:
+            self.block = blocks[0] if blocks else None
+        self.terrain = next((g for b, g in there if b is self.block), None)
+        self._seen = None
+        self.which.clear()
+        for b in blocks:
+            self.which.addItem(b.name, b)
+        self.which.setCurrentIndex(blocks.index(self.block)
+                                   if self.block is not None else -1)
+        rows, total = [], 0.0
+        for lot in lots.data(self.block)["lots"] if self.block else ():
+            m = lots.measures(lot)
+            total += m["area"]
+            rows.append((lot["name"], localized(f"{m['area']:.2f}"),
+                         localized(f"{m['perimeter']:.2f}"), "  ·  ".join(
+                             localized(f"{s:.2f}") for s in m["sides"])))
+        self.lots.fill(rows, {(r, c) for r in range(len(rows))
+                              for c in (1, 2, 3)})
+        self.sum.setText(tr("{n} lots, {size} in all", n=len(rows),
+                            size=localized(f"{total:.2f} m²"))
+                         if rows else tr(
+                             "Click inside a block with the Lots tool"))
+
+    def _picked_lots(self) -> list:
+        return [self.lots.item(i.row(), 0).text() for i in
+                self.lots.selectionModel().selectedRows()]
+
+    def _light(self) -> None:
+        """The lots selected in the table, lit on the ground."""
+        self._window.viewport._lots_lit = (self.block, set(
+            self._picked_lots())) if self.block is not None else None
+        self._window.viewport.update()
+
+    def _lots_now(self, new) -> None:
+        from core import lots
+        if new is None:
+            self._window.viewport.flash_status(
+                tr("Select in the table two lots or more that touch"), 6000)
+            return
+        self._window.run_bim(lots.EditBlockCommand(
+            self.terrain, self.block, lots=new))
+        self.refresh(True)
+
+    def _join(self) -> None:
+        from core import lots
+        if self.block is not None:
+            self._lots_now(lots.joined(lots.data(self.block),
+                                       set(self._picked_lots())))
+
+    def _split(self) -> None:
+        from core import lots
+        names = self._picked_lots()
+        if self.block is None or len(names) != 1:
+            self._window.viewport.flash_status(
+                tr("Select one lot in the table"), 6000)
+            return
+        self._lots_now(lots.split(lots.data(self.block), names[0]))
+
+    def _renamed(self, item) -> None:
+        from core import lots
+        d = lots.data(self.block)
+        name = item.text().strip()
+        if not name or name in {lot["name"] for lot in d["lots"]}:
+            self.refresh(True)
+            return
+        self._lots_now([{**lot, "name": name} if k == item.row() else lot
+                        for k, lot in enumerate(d["lots"])])
+
     # ---- changing it ---------------------------------------------------------------
     def _edit(self, pvis) -> None:
         if self.road is not None and not self._window.run_bim(
@@ -775,7 +879,7 @@ class RoadDock(QDockWidget):
         vp.update()
 
     def _export(self) -> None:
-        table = (self.levels, self.stations, self.works)[
+        table = (self.levels, self.stations, self.works, self.lots)[
             self.pages.currentIndex()]
         path, _kind = QFileDialog.getSaveFileName(
             self, tr("Export CSV…"), "", "CSV (*.csv)")

@@ -401,6 +401,8 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
     def _asked(self, action: str) -> None:
         if action == "road_profile":
             self._window.show_road(road_sheet.the_work(self._scene()), 0)
+        elif action == "lots_table":
+            self._window.show_road(None, 3)
         elif action == "pad_balance":
             self._balance()
         elif action == "opening":

@@ -54,13 +54,15 @@ def triangles_of(mesh) -> tuple:
     return np.concatenate(tris), np.array(face, dtype=np.int64)
 
 
-def _on_plane(tri, xy):
-    """The heights of ``xy`` on the plane of ``tri``."""
-    a, b, c = tri
-    n = np.cross(b - a, c - a)
-    if abs(n[2]) < 1e-12:
-        return np.full(len(xy), tri[:, 2].mean())
-    return a[2] - (n[0] * (xy[:, 0] - a[0]) + n[1] * (xy[:, 1] - a[1])) / n[2]
+def on_planes(tris, xy) -> np.ndarray:
+    """The height of each of ``xy`` on the plane of its triangle."""
+    a = tris[:, 0]
+    (ux, uy, uz), (vx, vy, vz) = ((tris[:, k] - a).T for k in (1, 2))
+    nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+    flat = np.abs(nz) < 1e-12
+    high = a[:, 2] - (nx * (xy[:, 0] - a[:, 0]) + ny * (
+        xy[:, 1] - a[:, 1])) / np.where(flat, 1.0, nz)
+    return np.where(flat, tris[:, :, 2].mean(1), high)
 
 
 def facing_up(tris) -> np.ndarray:
@@ -94,20 +96,24 @@ def cut(soup: Soup, region) -> tuple:
         keep[near[gone]] = False
         keep[near[crossed]] = False
         left = shapely.difference(plan[crossed], region)
-        for k, rest in zip(near[crossed], left):
-            for piece in shapely.get_parts(rest):
-                if piece.geom_type != "Polygon" or piece.area < 1e-8:
-                    continue
-                for t in shapely.get_parts(
-                        shapely.constrained_delaunay_triangles(piece)):
-                    xy = shapely.get_coordinates(t)[:3]
-                    z = _on_plane(soup.tris[k], xy)
-                    new.append(np.column_stack([xy, z]))
-                    owner.append(soup.owner[k])
+        pieces, of = shapely.get_parts(left, return_index=True)
+        good = (shapely.get_type_id(pieces) == 3) & (
+            shapely.area(pieces) > 1e-8)
+        pieces, of = pieces[good], of[good]
+        cuts, piece = shapely.get_parts(
+            shapely.constrained_delaunay_triangles(pieces),
+            return_index=True)
+        if len(cuts):
+            rows = near[crossed][of[piece]]
+            xy = shapely.get_coordinates(cuts).reshape(-1, 4, 2)[:, :3]
+            z = on_planes(np.repeat(soup.tris[rows], 3, 0),
+                          xy.reshape(-1, 2))
+            new = np.concatenate([xy, z.reshape(-1, 3, 1)], 2)
+            owner = soup.owner[rows]
     out = Soup(soup.tris[keep], soup.owner[keep])
-    if new:
-        new = facing_up(np.array(new))
-        out = out.plus(new, np.array(owner))
+    if len(new):
+        new = facing_up(new)
+        out = out.plus(new, owner)
     points = np.concatenate([soup.tris[near][keep[near]].reshape(-1, 3),
                              np.reshape(new, (-1, 3))])
     if len(points):
@@ -175,9 +181,26 @@ def _clipped(lines, region) -> list:
     return out
 
 
+#: What was filled before, by what it was filled with: a road that did not
+#: change is not worked out again.
+_FILLED: dict = {}
+
+
 def fill(region, rings, points, lines) -> np.ndarray:
     """The triangles over ``region`` through its ``rings``, the ``points``
     and along the ``lines``."""
+    name = hash((shapely.to_wkb(region), np.concatenate(
+        [np.asarray(r, float).round(6) for r in rings]).tobytes(),
+        np.asarray(points, float).tobytes(), *(
+            np.asarray(line, float).tobytes() for line in lines)))
+    if name not in _FILLED:
+        if len(_FILLED) > 400:
+            _FILLED.clear()
+        _FILLED[name] = _filled(region, rings, points, lines)
+    return _FILLED[name].copy()
+
+
+def _filled(region, rings, points, lines) -> np.ndarray:
     inner = _clipped(lines, region)
     pts = np.asarray(points, dtype=np.float64).reshape(-1, 3)
     if len(pts):
