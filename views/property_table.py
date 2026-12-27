@@ -217,8 +217,9 @@ class PropertyTable(QWidget):
         line.setFixedHeight(ROW)
         lay.addWidget(name, NAMES)
         lay.addWidget(rule)
-        lay.addWidget(self._value(row), 0 if row.button
-                      else 100 - NAMES)
+        if row.value != "" or not row.button:
+            lay.addWidget(self._value(row), 0 if row.button
+                          else 100 - NAMES)
         if row.button:
             text, action = row.button
             act = QPushButton(text)

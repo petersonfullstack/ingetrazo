@@ -6,7 +6,8 @@ from __future__ import annotations
 
 from PySide6.QtGui import QAction
 
-from core import bim_link, bim_place, bim_types, project_views
+from core import (bim_blocks, bim_link, bim_place, bim_types,
+                  project_views)
 from core.i18n import tr
 from tools.bim import level_z
 from views import ribbon_icons
@@ -68,6 +69,9 @@ class BimActions:
                   "takes the colours off.", self.room_colors)
         for key, (icon, name) in REPORTS.items():
             self._add(key, icon, name, "", self.report)
+        self._add("blocks", "blocks", "Blocks",
+                  "Lays the selected walls in blocks, counted, or shows them "
+                  "finished again.", self.blocks)
 
     def _add(self, key, icon, name, about, act) -> None:
         action = QAction(ribbon_icons.icon(icon), tr(name), self._window)
@@ -105,6 +109,36 @@ class BimActions:
                 tr("Made: {n}", n=len(command.result)) if command.result
                 else tr("Done") if command._stepped
                 else tr("There was nothing to do"), 6000)
+
+    def blocks(self, _key: str) -> None:
+        """The selected walls in blocks; all of them so already, finished."""
+        link, viewport = self._link(), self._window.viewport
+        if link is None:
+            return
+        walls = bim_types.selected(viewport.scene, "wall")
+        if not walls:
+            viewport.flash_status(tr("Select first: {what}",
+                                     what=link.names_of("wall")), 8000)
+            return
+        fit = [g for g in walls if bim_blocks.frame(
+            link, bim_link.element_id(g)) is not None]
+        if not fit:
+            viewport.flash_status(tr("Curved and curtain walls are not laid "
+                                     "in blocks"), 8000)
+            return
+        show = not all(map(bim_blocks.bare, fit))
+        if not self._window.run_bim(bim_blocks.set_blocks(fit, shown=show)):
+            return
+        ids = [bim_link.element_id(g) for g in fit]
+        n = bim_blocks.takes(link, ids)
+        texts = [tr("{a} whole, {b} half and {c} cut blocks",
+                    a=n["whole"] + n["channel_whole"],
+                    b=n["half"] + n["channel_half"],
+                    c=n["cut"] + n["channel_cut"])] if n and show else []
+        if show:
+            texts += dict.fromkeys(t for i in ids
+                                   for t in bim_blocks.notices(link, i))
+        viewport.flash_status("  ·  ".join(texts) or tr("Done"), 12000)
 
     def _open(self, command) -> None:
         if self._window.run_bim(command):

@@ -365,6 +365,9 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
     def _asked(self, action: str) -> None:
         if action == "opening":
             self._window._activate_tool("bim_hole")
+        elif action.startswith("block_"):
+            from views import block_list
+            block_list.ask(self, action, self._groups())
         elif action == "open":
             view = self._view()
             if view is not None:

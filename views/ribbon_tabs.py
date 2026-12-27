@@ -162,6 +162,8 @@ TABS = (
             ("tool:bim_grid", "grid",
              "Grid Line", BIG),)),
         ("Modify", (
+            ("do:blocks", "blocks",
+             "Blocks", BIG),
             ("tool:wall_split", "split",
              "Split Wall", BIG),
             ("tool:bim_hole", "edit-boundary",

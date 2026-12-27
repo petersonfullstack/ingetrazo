@@ -789,6 +789,9 @@ class BimLink:
             for n, parts in drawn["changed"].items():
                 self._show(scene, step, self.id_of(n), parts)
             self._call_again(scene, step)
+            from core import bim_blocks
+            bim_blocks.follow(self, scene, step, {
+                self.id_of(int(n)) for n in drawn["changed"]})
             if step._then is not None:
                 step._then(self, scene, step)
         except BaseException:

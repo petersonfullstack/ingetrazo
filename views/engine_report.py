@@ -41,7 +41,14 @@ WORDS = {
     "system": "System", "systems": "Systems", "total": "Total",
     "trenches": "Trenches", "type": "Type", "unprotected": "Unprotected",
     "voltage": "Voltage (V)", "voltage_drop_pct": "Voltage drop (%)",
-    "width": "Width (m)", "valves": "Valves", "weight": "Weight (kg)",
+    "wall": "Wall", "walls": "Walls", "block": "Block",
+    "blocks": "Blocks", "whole": "Whole", "half": "Half", "cut": "Sawn",
+    "channel": "Channel", "channel_half": "Half channel",
+    "channel_cut": "Cut channel", "buy": "Whole to buy",
+    "buy_half": "Half to buy", "buy_channel": "Channel to buy",
+    "mortar": "Mortar (m³)", "concrete": "Concrete (m³)",
+    "loss": "Loss in the cuts", "courses": "Courses",
+    "notices": "To check", "notice": "Notice", "width": "Width (m)", "valves": "Valves", "weight": "Weight (kg)",
     "series": "Series", "supports": "Supports",
     "max_link_length": "Longest link (m)"}
 #: Fields for the program and not for the reader.

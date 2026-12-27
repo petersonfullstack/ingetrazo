@@ -87,6 +87,7 @@ impl Host {
             "undo" => Ok(json!(self.session.doc.undo())),
             "redo" => Ok(json!(self.session.doc.redo())),
             "changes" => Ok(self.changes(out)),
+            "shape" => Ok(self.shape(q["id"].as_u64().ok_or("`id` is missing")?, out)),
             "project" => Ok(self.project()),
             "commands" => Ok(json!(
                 self.session
@@ -151,6 +152,23 @@ impl Host {
         let gone: Vec<u64> = self.sent.keys().filter(|id| !seen.contains_key(id)).map(|id| id.0).collect();
         self.sent = seen;
         json!({"changed": changed, "gone": gone})
+    }
+
+    /// The solids of one element as they are drawn, sent or not.
+    fn shape(&mut self, id: u64, out: &mut Buffers) -> Value {
+        let (project, geometry) = self.session.project_and_geometry();
+        let mut now: BTreeMap<ElementId, Vec<&cc_geom::Solid>> = BTreeMap::new();
+        for solid in &geometry.solids {
+            now.entry(solid.element).or_default().push(solid);
+        }
+        let cut = cut_walls(project, geometry, &now);
+        let id = ElementId(id);
+        let other = other_side(project, id);
+        match (cut.iter().find(|(n, _)| **n == id), now.get(&id)) {
+            (Some((_, solid)), _) => parts(other.as_ref(), &[solid], out),
+            (None, Some(solids)) => parts(other.as_ref(), solids, out),
+            (None, None) => json!([]),
+        }
     }
 
     /// What the program keeps of the project beside the solids.

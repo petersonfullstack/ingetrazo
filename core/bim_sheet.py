@@ -203,7 +203,7 @@ class _Sheet:
 
     # ---- each category ----------------------------------------------------------
     def wall(self) -> list:
-        from core import bim_walls
+        from core import bim_blocks, bim_walls
         names = [self.link.id_of(n) for n in self.ids]
         m = bim_walls.measure(self.link, names)
         lines = tuple((key, self.word("loc-" + word)) for key, word in (
@@ -224,7 +224,9 @@ class _Sheet:
             self.structural(),
             self.section("dimensions", [
                 Row(self.word("prop-length"), fmt_len(m["length"])),
-                Row(self.word("prop-height"), self.height()),
+                Row(self.word("prop-height"), self.height() if not any(
+                    map(bim_blocks.bare, self.groups)) else _length(_same(
+                        e["derived"]["height"] for e in self.all))),
                 Row(self.word("prop-thickness"), _centimetres(thick)),
                 Row(tr("Area of one side"), square(m["area"])),
                 Row(self.word("prop-roof-openings"),
@@ -232,10 +234,66 @@ class _Sheet:
                     if m["openings"] else "0"),
                 Row(self.word("prop-volume"), cubic(m["volume"]))]),
             self.materials(m["materials"])]
+        out.insert(3, self._blocks(names))
         if m["painted"]:
             out.append(Section("painted", tr("Painted by hand"), materials=[
                 (name, area, None) for name, area in m["painted"]]))
         return out
+
+    def _blocks(self, names) -> Section | None:
+        """How the walls are laid in blocks and what that takes; None when
+        one of them is not."""
+        from core import bim_blocks
+        from core.masonry import Block
+        known = [bim_blocks.of(g) for g in self.groups]
+        if not known or None in known or any(
+                bim_blocks.laid(self.link, i) is None for i in names):
+            return None
+
+        def field(key: str, name: str, most: float) -> Row:
+            return Row(tr(name), _same(k[key] for k in known), "size",
+                       lambda v: bim_blocks.set_blocks(self.groups, **{
+                           key: min(max(v, 0.0), most)}))
+        block = _same(tuple(k["block"]) for k in known)
+        listed = {(b.name, b.width, b.height, b.length): b.name
+                  for b in bim_blocks.blocks()}
+        listed.update({tuple(k["block"]): k["block"][0] for k in known})
+        rows = [
+            Row(tr("Shown as"), _same(k["shown"] for k in known), "choice",
+                lambda v: bim_blocks.set_blocks(self.groups, shown=v),
+                ((True, tr("Blocks")), (False, tr("Finished")))),
+            Row(tr("Block"), block, "choice", lambda v: bim_blocks.set_blocks(
+                self.groups, block=Block(*v)), tuple(listed.items())),
+            Row(tr("List of blocks"), "", button=(tr("Edit…"),
+                                                  "block_list")),
+            field("head", "Vertical joint", 0.05),
+            field("bed", "Horizontal joint", 0.05),
+            field("bearing", "Lintel bearing", 1.0)]
+        n = bim_blocks.takes(self.link, names)
+        if n is not None:
+            gap = _same(n["gap"])
+            courses = _same(n["courses"])
+            core = _same(bim_blocks.frame(self.link, i).thick for i in names)
+            rows += [
+                Row(tr("Core of the wall"), _centimetres(core), button=(
+                    (tr("Fit to the block"), "block_core")
+                    if core is VARIES or abs(core - block[1])
+                    > bim_blocks.FITS else None)),
+                Row(tr("Courses"), courses if courses is VARIES
+                    else str(courses)),
+                Row(tr("Left over the last course"), gap if gap is VARIES
+                    else _centimetres(gap)),
+                *(Row(tr(name), str(n[key])) for key, name in (
+                    ("whole", "Whole"), ("half", "Half"), ("cut", "Sawn"))),
+                Row(tr("Channel blocks"), str(sum(n[k] for k in (
+                    "channel_whole", "channel_half", "channel_cut")))),
+                Row(tr("Mortar"), cubic(n["mortar"])),
+                Row(tr("Concrete"), cubic(n["concrete"])),
+                Row(tr("Loss in the cuts"),
+                    localized(f"{n['loss'] * 100:.1f} %"))]
+        rows.append(Row(tr("Table of blocks"), "", button=(
+            tr("Open…"), "block_table")))
+        return Section("blocks", tr("Blocks"), rows)
 
     def _slab(self) -> list:
         """The rows of what lies flat: a floor, a ceiling, a roof."""
@@ -469,6 +527,10 @@ def _resize(scene, groups, kind: dict, size: dict):
 
 def _centimetres(value) -> object:
     return value if value is VARIES else f"{bim_types.centimetres(value)} cm"
+
+
+def _length(value) -> object:
+    return value if value is VARIES else fmt_len(value)
 
 
 def _area(ring) -> float:
