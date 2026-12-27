@@ -92,3 +92,45 @@ def test_a_sloped_outline_keeps_its_corners_on_their_sides():
     outline = [[0, 0], [4, 0], [3, 3], [0, 3]]
     pulled = bim_push._edge_out(outline, (0, 1, 0), (1.5, 3, 0), 3.0)
     assert pulled == [[0, 0], [4, 0], [2, 6], [0, 6]]
+
+
+@pytest.mark.parametrize("face, normal, guide, way, far", (
+    ([(-.1, -.1, 3), (.1, -.1, 3), (.1, .1, 3), (-.1, .1, 3)], (0, 0, 1),
+     (2, 0, 3.45), (1, 0, 0), 0.45),
+    ([(.1, -.1, 0), (.1, .1, 0), (.1, .1, 3), (.1, -.1, 3)], (1, 0, 0),
+     (1.5, 0, 1.0), (0, 0, 1), 1.4)))
+def test_an_element_is_pulled_up_to_a_guide(face, normal, guide, way,
+                                            far) -> None:
+    """The dashed line of the Tape Measure stops it, as it does a face
+    modelled freely."""
+    from types import SimpleNamespace
+
+    import numpy as np
+    from PySide6.QtGui import QVector3D
+
+    from core.guide import Guide
+    from tools.push_elements import PushTool
+    scene = Scene()
+    history = History(scene)
+    try:
+        assert history.execute(_placed("column", [(0, 0)]))
+        i, = scene.bim.shown
+        scene.guides.append(Guide(QVector3D(*guide), QVector3D(*way)))
+        # Seen square from the front, 100 pixels to a metre.
+        viewport = SimpleNamespace(
+            scene=scene, pick_group=lambda *_a: None,
+            pick_face_placement=lambda *_a: (None, None),
+            pick_face_any=lambda *_a: (None, None),
+            _world_to_pixel=lambda p: (p.x() * 100, -p.z() * 100),
+            _pixel_to_ray=lambda x, y: (QVector3D(x / 100, -50, -y / 100),
+                                        QVector3D(0, 1, 0)))
+        tool = PushTool()
+        tool._element = (i, np.array(face, dtype=float),
+                         np.array(normal, dtype=float), None)
+        at = SimpleNamespace(x=lambda: guide[0] * 100 + 3,
+                             y=lambda: -guide[2] * 100 - 2)
+        got = tool._reference(SimpleNamespace(viewport=viewport, screen=at))
+        assert got == pytest.approx(far, abs=1e-4)
+        assert tool._inference_kind == "guide_line"
+    finally:
+        bim_link.close(scene)

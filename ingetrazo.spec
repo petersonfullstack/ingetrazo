@@ -45,6 +45,7 @@ datas = [
     ('resources/colors/*.json',    'resources/colors'),
     ('resources/bim/*.json',       'resources/bim'),
     ('resources/textures/*.png',   'resources/textures'),
+    ('resources/textures/masonry/*.png', 'resources/textures/masonry'),
     ('resources/textures/library.json', 'resources/textures'),
     # Factory window layout (Marco's toolbar arrangement, harvested
     # 2026-08-31): fresh profiles restore it; user changes override it.

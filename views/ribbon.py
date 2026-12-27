@@ -453,6 +453,10 @@ QWidget#ribbon QStackedWidget {{ background: transparent; }}""")
         self._stack.setCurrentIndex(index)
         self.tabChanged.emit(key)
 
+    def current(self) -> str:
+        """The key of the tab in front."""
+        return self._keys[self._stack.currentIndex()]
+
     def _open(self, index: int) -> None:
         self.show_tab(self._keys[index])
         if self.folded():

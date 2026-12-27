@@ -5,6 +5,7 @@ them): what each has, what may be typed over and the command that changes
 it."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from math import atan2, degrees, dist
 
@@ -357,10 +358,21 @@ class _Sheet:
         listed = {(b.name, b.width, b.height, b.length): b.name
                   for b in bim_blocks.blocks()}
         listed.update({tuple(k["block"]): k["block"][0] for k in known})
+        looks = {json.dumps(key): tr(name)
+                 for key, (name, _c) in bim_blocks.SKINS.items()}
+        looks[json.dumps(bim_blocks.COUNT)] = tr("By kind of piece")
+        for k in known:
+            if isinstance(k.get("look"), dict):
+                looks[json.dumps(k["look"], sort_keys=True)] = k[
+                    "look"].get("mat") or tr("Colour without a name")
         rows = [
             Row(tr("Shown as"), _same(k["shown"] for k in known), "choice",
                 lambda v: bim_blocks.set_blocks(self.groups, shown=v),
                 ((True, tr("Blocks")), (False, tr("Finished")))),
+            Row(tr("Appearance"), _same(json.dumps(
+                k.get("look", "clay"), sort_keys=True) for k in known),
+                "choice", lambda v: bim_blocks.set_blocks(
+                    self.groups, look=json.loads(v)), tuple(looks.items())),
             Row(tr("Block"), block, "choice", lambda v: bim_blocks.set_blocks(
                 self.groups, block=Block(*v)), tuple(listed.items())),
             Row(tr("List of blocks"), "", button=(tr("Edit…"),

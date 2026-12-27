@@ -19,7 +19,6 @@ import numpy as np
 from PySide6.QtCore import QSettings
 from PySide6.QtGui import QVector3D
 from shapely import union_all
-from shapely.affinity import translate
 from shapely.geometry import Polygon
 from shapely.geometry.polygon import orient
 
@@ -44,8 +43,14 @@ LOOKS = {"whole": ("Block", (0.74, 0.72, 0.68)),
          "channel": ("Channel block", (0.50, 0.62, 0.72)),
          "mortar": ("Mortar", (0.86, 0.85, 0.82)),
          "concrete": ("Concrete", (0.52, 0.52, 0.52))}
-#: How far the mortar is behind the face of the blocks (metres).
-RAKED = 0.004
+#: The blocks as they are built: the name, and the mortar round them. Each has
+#: one of five tones of resources/textures/masonry, a whole brick to a face.
+SKINS = {"clay": ("Clay brick", (0.80, 0.77, 0.72)),
+         "red": ("Red brick", (0.77, 0.74, 0.70)),
+         "gray": ("Concrete block", (0.75, 0.74, 0.72))}
+#: By kind of piece, to tell the cut ones and the channels: :data:`LOOKS`.
+COUNT = "count"
+TONES = 5
 #: A core this much off the block's width is another wall.
 FITS = 0.003
 _LIST = "bim/blocks"
@@ -403,7 +408,9 @@ def _mark(link: BimLink, i: str) -> str:
     mine = frame(link, i)
     laid(link, i)
     asked = _memory(link).laid[i][0]
-    return sha1(repr((asked, mine.a.round(4).tolist(),
+    look = json.dumps(of(link.shown[i].group).get("look", "clay"),
+                      sort_keys=True, default=str)
+    return sha1(repr((asked, look, mine.a.round(4).tolist(),
                       mine.d.round(6).tolist(), round(mine.foot, 4),
                       round(mine.core, 4))).encode()).hexdigest()[:16]
 
@@ -416,16 +423,11 @@ def _mesh(link: BimLink, scene, i: str):
     mine, work = frame(link, i), laid(link, i)
     half = work.block.width / 2
     low, high = mine.core - half, mine.core + half
-    looks = {}
-    for key, (name, color) in LOOKS.items():
-        material = scene.materials.get(tr(name))
-        looks[key] = (material.face_attrs() if material is not None
-                      else {"color": color, "mat": tr(name)})
-    solids = [(p.outline(), low, high, looks[
-        "channel" if p.channel else p.kind]) for p in work.pieces]
-    solids += [(g, low + RAKED, high - RAKED, looks["mortar"])
-               for g in masonry.polygons(_raked(work.body))]
-    solids += [(g, low, high, looks["concrete"])
+    of_piece, mortar, concrete = _dress(scene, of(link.shown[i].group))
+    solids = [(p.outline(), low, high, of_piece(p)) for p in work.pieces]
+    # Flush with the blocks, as it is struck off on site.
+    solids += [(g, low, high, mortar) for g, _bed in work.joints]
+    solids += [(g, low, high, concrete)
                for f in work.fills for g in masonry.polygons(f)]
     points, rings, counts, attrs = [], [], [], []
 
@@ -452,12 +454,56 @@ def _mesh(link: BimLink, scene, i: str):
                          if "mat" in look})
 
 
-def _raked(body):
-    """The mortar behind the blocks at every side but its foot."""
-    if body.is_empty:
-        return body
-    shrunk = body.buffer(-RAKED, join_style="mitre")
-    return union_all([shrunk, translate(shrunk, 0, -RAKED)]).simplify(1e-6)
+def skin_of(attrs: dict) -> object:
+    """The look of the blocks for a paint: the brick of the library that is
+    in it, brick by brick, or that paint on every one of them."""
+    path = str((attrs.get("texture") or {}).get("path", ""))
+    for key in SKINS:
+        if f"brick_{key}." in path or f"masonry/{key}_" in path.replace(
+                "\\", "/"):
+            return key
+    kept = {k: attrs[k] for k in _PAINT if attrs.get(k) is not None}
+    if "color" in kept:
+        kept["color"] = list(kept["color"])
+    return kept or "clay"
+
+
+def brick(key: str, seed: int = 0) -> dict:
+    """The paint of one block of that skin."""
+    from core.paths import app_root
+    return {"color": (1.0, 1.0, 1.0), "mat": tr(SKINS[key][0]), "texture": {
+        "path": str(app_root() / "resources" / "textures" / "masonry"
+                    / f"{key}_{seed % TONES + 1}.png"),
+        "sw": 0.39, "sh": 0.19}}
+
+
+def _dress(scene, known: dict):
+    """``(attrs of a piece, of the mortar, of the concrete)`` as the wall is
+    to look."""
+    look = known.get("look", "clay")
+    mine = {}
+    for key, (name, color) in LOOKS.items():
+        material = scene.materials.get(tr(name))
+        mine[key] = (material.face_attrs() if material is not None
+                     else {"color": color, "mat": tr(name)})
+    if look == COUNT:
+        return (lambda p: mine["channel" if p.channel else p.kind],
+                mine["mortar"], mine["concrete"])
+    if isinstance(look, dict):
+        material = scene.materials.get(look.get("mat"))
+        worn = (material.face_attrs() if material is not None else {
+            k: tuple(v) if k == "color" else v for k, v in look.items()})
+        worn.setdefault("mat", tr(LOOKS["whole"][0]))
+        return lambda _p: worn, mine["mortar"], mine["concrete"]
+    tones = [brick(look, k) for k in range(TONES)]
+    mortar = {**mine["mortar"], "color": SKINS[look][1]}
+
+    def of_piece(p) -> dict:
+        # Always the same for the same place: a wall laid again is as it was.
+        mixed = (round(p.s0 * 100) * 73856093) ^ (round(p.z0 * 100)
+                                                  * 19349663)
+        return tones[(mixed >> 7) % TONES]
+    return of_piece, mortar, mine["concrete"]
 
 
 def _lay(link: BimLink, scene, step: BimCommand, i: str) -> None:
@@ -477,7 +523,8 @@ def _lay(link: BimLink, scene, step: BimCommand, i: str) -> None:
         mesh = transformed_mesh(mesh, inside.inverted()[0])
     group.xform, group.mesh = None, mesh
     group.ext = {**group.ext, KEY: {
-        **known, "mark": _mark(link, i), "axis": mine.axis()}}
+        **known, "mark": _mark(link, i), "axis": mine.axis(),
+        "given": given}}
     link.shown[i] = bim_link._Shown(link.shown[i].mark, group, inside,
                                        given, link.shown[i].called)
     step._changes.append((group, before, bim_link._state(scene, group)))
@@ -570,7 +617,8 @@ def _on_blocks(link: BimLink, scene, step: BimCommand, i: str) -> list:
     mesh, xform = (was[2], was[3]) if was else (group.mesh, group.xform)
     if not known.get("axis") or not known.get("mark"):
         return []
-    faces = _painted(mesh.faces, {tr(n) for n, _c in LOOKS.values()})
+    faces = _painted(mesh.faces, known.get("given") or {
+        tr(n) for n, _c in LOOKS.values()})
     if not faces:
         return []
     inside = bim_link._parent_matrix(scene, group)

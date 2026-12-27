@@ -501,6 +501,8 @@ class PaintTool(Tool):
         # the whole group or component»). Its default faces take the paint;
         # faces painted themselves keep their own.
         obj = self._container_under(vp, group, ctx.screen.x(), ctx.screen.y())
+        if obj is not None and self._paint_blocks(vp, obj):
+            return
         if obj is not None:
             mat = PaintTool.current_material
             vp.history.execute(CompoundCommand([
@@ -534,7 +536,52 @@ class PaintTool(Tool):
         sel_faces = [e for e in vp.scene.selection if isinstance(e, Face)]
         faces = (sel_faces if face in sel_faces
                  else vp.scene.mesh.surface_of(face))
+        if self._paint_one_block(vp, faces, face, back_side):
+            return
         self._paint_faces(vp, faces, face, back_side)
+
+    def _paint_blocks(self, vp, wall) -> bool:
+        """A wall that shows its blocks takes the paint block by block: a
+        brick of the library is one brick to each. True when it was one."""
+        from core import bim_blocks
+        if not bim_blocks.bare(wall):
+            return False
+        mat = PaintTool.current_material
+        look = ("clay" if PaintTool.current_is_default
+                else bim_blocks.skin_of(self._current_as_material()))
+        vp.window().run_bim(CompoundCommand([
+            SetFaceMaterialTagCommand([], mat.name if mat is not None
+                                      else None, mat),
+            bim_blocks.set_blocks([wall], look=look)]))
+        self._remember_current(vp)
+        vp.update()
+        return True
+
+    def _paint_one_block(self, vp, faces, face, back_side: bool) -> bool:
+        """Inside such a wall, a brick of the library on a block is that one
+        brick, not a piece of a whole wall of them."""
+        from core import bim_blocks
+        wall = getattr(vp.scene, "edit_group", None)
+        if (wall is None or not bim_blocks.bare(wall)
+                or PaintTool.current_is_default
+                or PaintTool.current_texture is None):
+            return False
+        skin = bim_blocks.skin_of({"texture": PaintTool.current_texture})
+        if not isinstance(skin, str):
+            return False
+        kept = (PaintTool.current_texture, PaintTool.current_texture_plane,
+                PaintTool.current_material)
+        at = face.vertices[0]
+        try:
+            PaintTool.current_texture = bim_blocks.brick(skin, round(
+                (at.x() + at.y() + at.z()) * 100))["texture"]
+            PaintTool.current_texture_plane = None
+            PaintTool.current_material = None
+            self._paint_faces(vp, faces, face, back_side)
+        finally:
+            (PaintTool.current_texture, PaintTool.current_texture_plane,
+             PaintTool.current_material) = kept
+        return True
 
     def _replace(self, ctx: ToolContext, mode: str, face, group,
                  back_side: bool) -> None:

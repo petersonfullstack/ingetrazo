@@ -91,6 +91,25 @@ def brick(base, mortar, dark):
     return img
 
 
+def masonry() -> None:
+    """The faces of the blocks of a wall laid in blocks (core/bim_blocks.py):
+    one brick of each :func:`brick` alone, without its mortar, in five
+    tones."""
+    global rng
+    kept, rng = rng, random.Random(20261227)
+    out = ROOT / "resources" / "textures" / "masonry"
+    out.mkdir(parents=True, exist_ok=True)
+    for name, base, dark in (("clay", (186, 120, 78), (92, 52, 30)),
+                             ("red", (150, 62, 46), (60, 24, 18)),
+                             ("gray", (138, 136, 132), (70, 68, 66))):
+        for k in range(5):
+            img, p = _canvas(_tone(base, 14))
+            _speckle(p, 40, 4, [dark], alpha=40)
+            p.end()
+            img.save(str(out / f"{name}_{k + 1}.png"))
+    rng = kept
+
+
 def concrete(base, speck_dark, speck_light, panels=False):
     img, p = _canvas(base)
     _speckle(p, 900, 2, [speck_dark], alpha=28)
@@ -310,6 +329,7 @@ LIBRARY = {
 
 def main() -> None:
     app = QGuiApplication.instance() or QGuiApplication(sys.argv)  # noqa: F841
+    masonry()
     manifest: dict = {"categories": []}
     for cat, entries in LIBRARY.items():
         (OUT / cat).mkdir(parents=True, exist_ok=True)

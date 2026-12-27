@@ -120,3 +120,26 @@ def test_the_old_bars_come_back(win):
     win.ribbon_mode.show()
     _settle()
     assert win.menuBar().isHidden() and win.ribbon_mode.on
+
+
+def test_the_legend_of_the_heights_is_for_the_topography_tab(win):
+    from types import SimpleNamespace
+
+    from views.viewport.overlay import OverlayMixin
+    asked = []
+
+    class _View:
+        _export_size = plano_style = None
+        _draw_height_legend = OverlayMixin._draw_height_legend
+
+        def window(self):
+            return SimpleNamespace(ribbon_mode=SimpleNamespace(
+                on=True, ribbon=win.ribbon_mode.ribbon))
+
+        def contour_runs(self):
+            asked.append(win.ribbon_mode.ribbon.current())
+            return []
+    for key in ("architecture", "topography", "structure"):
+        win.ribbon_mode.ribbon.show_tab(key)
+        _View()._draw_height_legend(None)
+    assert asked == ["topography"]

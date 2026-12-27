@@ -6120,8 +6120,8 @@
  "Mortar": "Mortero",
  "List of blocks": "Lista de bloques",
  "Table of blocks": "Tabla de bloques",
- "Vertical joint": "Junta vertical",
- "Horizontal joint": "Junta horizontal",
+ "Vertical joint": "Mortero vertical",
+ "Horizontal joint": "Mortero de asiento",
  "Lintel bearing": "Apoyo del dintel",
  "Core of the wall": "Núcleo del muro",
  "Fit to the block": "Ajustar al bloque",
@@ -6277,5 +6277,8 @@
  "The courses of a corner are not at one height: they do not bond there": "Las hiladas de la esquina no están a la misma altura: allí no traban",
  "Some joints stand one over the other: a length that is a multiple of half a block avoids it": "Hay juntas a plomo: una longitud múltiplo de medio bloque lo evita",
  "Wall in blocks": "Muro en bloques",
- "Take the blocks off": "Quitar los bloques"
+ "Take the blocks off": "Quitar los bloques",
+ "Clay brick": "Ladrillo de barro",
+ "Red brick": "Ladrillo rojo",
+ "By kind of piece": "Por tipo de pieza"
 }

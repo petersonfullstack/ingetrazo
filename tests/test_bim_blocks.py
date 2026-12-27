@@ -74,7 +74,8 @@ def test_a_wall_shows_its_blocks_and_back(model) -> None:
     _do(model, bim_blocks.set_blocks([wall]))
     n = bim_blocks.takes(scene.bim, [_id(wall)])
     assert (n["whole"], n["half"], n["cut"]) == (735, 15, 0)
-    assert len(wall.mesh.faces) == 750 * 6 + 6
+    # The blocks, their beds and the joints between them.
+    assert len(wall.mesh.faces) == (750 + 15 + 735) * 6
     assert _box(wall) == [0, -0.07, 0, 19.8, 0.07, 3]
     # The engine's wall is the same: its plan and its quantities.
     assert scene.bim.params(_id(wall))["derived"]["volume"] == pytest.approx(
@@ -402,3 +403,37 @@ def test_only_what_changed_is_worked_out_again(model, monkeypatch) -> None:
         asked.append(i), real(link, i))[1])
     _wall(model, (20, 0), (24, 0))
     assert len(asked) <= 1
+
+
+def _textures(wall) -> set:
+    return {Path(f.attrs["texture"]["path"]).name for f in wall.mesh.faces
+            if f.attrs.get("texture")}
+
+
+def test_the_blocks_are_bricks_of_five_tones(model) -> None:
+    wall = _wall(model, (0, 0), (4, 0))
+    _do(model, bim_blocks.set_blocks([wall]))
+    assert _textures(wall) == {f"clay_{k}.png" for k in range(1, 6)}
+    assert all(Path(f.attrs["texture"]["path"]).is_file()
+               for f in wall.mesh.faces if f.attrs.get("texture"))
+    _do(model, bim_blocks.set_blocks([wall], look="red"))
+    assert _textures(wall) == {f"red_{k}.png" for k in range(1, 6)}
+    _do(model, bim_blocks.set_blocks([wall], look=bim_blocks.COUNT))
+    assert not _textures(wall)
+    assert {"Block", "Half block", "Mortar"} <= {
+        f.attrs.get("mat") for f in wall.mesh.faces}
+
+
+def test_a_brick_of_the_library_is_one_brick_to_each_block(model) -> None:
+    assert bim_blocks.skin_of({"texture": {
+        "path": "C:/x/library/brick/brick_red.png", "sw": 1.0}}) == "red"
+    wall = _wall(model, (0, 0), (4, 0))
+    oak = bim_blocks.skin_of({"color": (0.5, 0.3, 0.1), "mat": "Oak"})
+    _do(model, bim_blocks.set_blocks([wall], look=oak))
+    sides = [f for f in wall.mesh.faces if f.attrs.get("mat") == "Oak"]
+    assert len(sides) == 157 * 6
+    # It is how the wall looks and no paint of its own: it goes with it.
+    _do(model, bim_blocks.set_blocks([wall], look="clay"))
+    assert not any(f.attrs.get("mat") == "Oak" for f in wall.mesh.faces)
+    _do(model, bim_blocks.set_blocks([wall], shown=False))
+    assert not any(f.attrs.get("mat") == "Oak" for f in wall.mesh.faces)

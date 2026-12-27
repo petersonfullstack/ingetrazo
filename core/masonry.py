@@ -97,6 +97,8 @@ class Laid:
     fills: list = field(default_factory=list)
     #: Where there are blocks and joints: the mortar shows between them.
     body: BaseGeometry = field(default_factory=Polygon)
+    #: The mortar: ``(outline, whether it is a whole bed)`` of each joint.
+    joints: list = field(default_factory=list)
     courses: int = 0
     #: What is left between the last course and the top (metres).
     gap: float = 0.0
@@ -157,6 +159,13 @@ def lay(region, block: Block, head: float = 0.01, bed: float = 0.01,
                 whole = whole.intersection(region)
             out.pieces += laid
             bodies.append(whole)
+            bed_ = box(left, low - bed, right, low)
+            rest = box(left, low, right, top).difference(
+                union_all([p.outline() for p in laid]))
+            if sloped:
+                bed_, rest = (g.intersection(region) for g in (bed_, rest))
+            out.joints += [(g, True) for g in polygons(bed_)]
+            out.joints += [(g, False) for g in polygons(rest)]
             out.mortar += block.width * (whole.area - sum(
                 p.outline().area for p in laid))
         out.stacked += _stacked(joints, below, block.length / 4 - 0.005)

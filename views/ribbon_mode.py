@@ -77,6 +77,8 @@ class RibbonMode:
                           "margin: 0; spacing: 0; }")
         bar.addWidget(holder)
         window.addToolBar(Qt.TopToolBarArea, bar)
+        self.ribbon.tabChanged.connect(
+            lambda _key: [view.update() for view in window.shown_viewports()])
         self.ribbon.ensurePolished()
         self.ribbon.fit()
         bar.hide()

@@ -6127,8 +6127,8 @@
  "Mortar": "Argamassa",
  "List of blocks": "Lista de blocos",
  "Table of blocks": "Tabela de blocos",
- "Vertical joint": "Junta vertical",
- "Horizontal joint": "Junta horizontal",
+ "Vertical joint": "Argamassa vertical",
+ "Horizontal joint": "Argamassa de assentamento",
  "Lintel bearing": "Apoio da verga",
  "Core of the wall": "Miolo da parede",
  "Fit to the block": "Ajustar ao bloco",
@@ -6284,5 +6284,8 @@
  "The courses of a corner are not at one height: they do not bond there": "As fiadas do canto não estão na mesma altura: ali não há amarração",
  "Some joints stand one over the other: a length that is a multiple of half a block avoids it": "Há juntas a prumo: um comprimento múltiplo de meio bloco evita isso",
  "Wall in blocks": "Parede em blocos",
- "Take the blocks off": "Tirar os blocos"
+ "Take the blocks off": "Tirar os blocos",
+ "Clay brick": "Tijolo de barro",
+ "Red brick": "Tijolo vermelho",
+ "By kind of piece": "Por tipo de peça"
 }

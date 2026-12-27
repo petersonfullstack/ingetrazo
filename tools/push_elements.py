@@ -28,6 +28,7 @@ class PushTool(PushPullTool):
         self._pulling = False
         self._pulled = 0.0
         self._pressed = None
+        self._inference_point = self._inference_kind = None
 
     # ---- which it is ------------------------------------------------------------
     def _element_at(self, ctx):
@@ -62,7 +63,10 @@ class PushTool(PushPullTool):
             at = ctx.viewport._project_to_lock_line(
                 grab, way, ctx.screen.x(), ctx.screen.y())
             self._pulled = QVector3D.dotProduct(at - grab, way)
-            if abs(n[2]) > 0.9:           # a top stops at the levels
+            level_with = self._reference(ctx)
+            if level_with is not None:
+                self._pulled = level_with
+            elif abs(n[2]) > 0.9:         # a top stops at the levels
                 z = ring[:, 2].max()
                 for level in ctx.viewport.scene.bim.levels():
                     if abs(z + self._pulled * n[2] - level["z"]) < NEAR:
@@ -78,6 +82,26 @@ class PushTool(PushPullTool):
             ctx.viewport.set_hover(None)
             ctx.viewport.update()
 
+    def _reference(self, ctx) -> float | None:
+        """How far to pull to be level with what is under the cursor: a
+        guide of the Tape Measure, a corner, an edge or a face of anything
+        else — as Push/Pull finds them."""
+        i, ring, n, _grab = self._element
+        link = ctx.viewport.scene.bim
+        # Told from the plane of the face, wherever it was grabbed.
+        self._anchor = QVector3D(*ring.mean(0))
+        self._normal = QVector3D(*n)
+        self._cap_positions = [QVector3D(*p) for p in
+                               link.shown[i].points.tolist()]
+        found = self._infer_reference_distance(ctx)
+        if found is not None and self._inference_kind == "face":
+            group = ctx.viewport.pick_group(ctx.screen.x(), ctx.screen.y())
+            if group is None or bim_link.element_id(group) == i:
+                found = None              # its own side, or the bare ground
+        if found is None:
+            self._inference_point = self._inference_kind = None
+        return found
+
     # ---- the gesture --------------------------------------------------------------
     def on_click(self, ctx) -> None:
         if self._pulling:
@@ -89,6 +113,7 @@ class PushTool(PushPullTool):
             super().on_click(ctx)
             return
         self._pulling, self._pulled = True, 0.0
+        self._infer_cache = None          # the model as it is now
         self._pressed = self._last_screen = ctx.screen.x(), ctx.screen.y()
 
     def _take(self, viewport, distance: float) -> None:

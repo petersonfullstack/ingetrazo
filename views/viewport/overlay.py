@@ -386,6 +386,11 @@ class OverlayMixin:
         for and how far apart the contour lines are, bottom right."""
         if self._export_size is not None or self.plano_style is not None:
             return
+        # It is for working on the ground: with the ribbon, on its tab.
+        ribbon = getattr(self.window(), "ribbon_mode", None)
+        if ribbon is not None and ribbon.on and (
+                ribbon.ribbon.current() != "topography"):
+            return
         shown = [r[3] for r in (getattr(self, "_live_contours", None) or (),
                                 *getattr(self, "contour_runs", list)())
                  if len(r) > 3 and r[3][0]]

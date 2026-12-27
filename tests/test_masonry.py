@@ -176,3 +176,13 @@ def test_no_joint_lets_the_blocks_overlap() -> None:
     laid = lay(box(0, 0, 3.89, 0.4), BLOCK, head=0.0)
     for row in _courses(laid):
         assert all(q.s0 - p.s1 > -1e-9 for p, q in zip(row, row[1:]))
+
+
+def test_the_mortar_fills_what_is_between_the_blocks() -> None:
+    from shapely import union_all
+    laid = lay(box(0, 0, 4, 2.8).difference(box(1, 1, 2.2, 2.2)), BLOCK)
+    joints = union_all([g for g, _bed in laid.joints])
+    blocks = union_all([p.outline() for p in laid.pieces])
+    assert joints.intersection(blocks).area < 1e-6
+    assert joints.area + blocks.area == pytest.approx(laid.body.area)
+    assert 0.14 * joints.area == pytest.approx(laid.mortar, rel=1e-3)

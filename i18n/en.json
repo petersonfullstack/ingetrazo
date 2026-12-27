@@ -1055,5 +1055,9 @@
  "Wall in blocks": "Wall in blocks",
  "Take the blocks off": "Take the blocks off",
  "Level": "Level",
- "Height": "Height"
+ "Height": "Height",
+ "Appearance": "Appearance",
+ "Clay brick": "Clay brick",
+ "Red brick": "Red brick",
+ "By kind of piece": "By kind of piece"
 }
