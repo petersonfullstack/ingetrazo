@@ -126,7 +126,7 @@ impl Host {
         let answer = json!({
             "analyses": answers,
             "unknowns": frame.unknowns(),
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": version(),
             "warnings": frame.warnings().iter().map(|w| json!({"code": w.code, "about": w.about})).collect::<Vec<_>>(),
             "points": out.f64(mesh.at.iter().flatten().copied()),
             "triangles": out.i32(mesh.triangles.iter().flat_map(|t| t.nodes)),
@@ -178,6 +178,26 @@ impl Host {
         }
         Ok(Value::Object(answer))
     }
+}
+
+/// The version, and a number that changes with what works the answer out: a
+/// result of it before it was put right is out of date, whoever forgets to
+/// raise the first.
+fn version() -> String {
+    let source = [
+        include_str!("element.rs"),
+        include_str!("mesh.rs"),
+        include_str!("model.rs"),
+        include_str!("solve.rs"),
+    ];
+    let bytes = source
+        .iter()
+        .flat_map(|s| s.bytes())
+        .filter(|b| *b != b'\r');
+    let mark = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    });
+    format!("{}-{mark:016x}", env!("CARGO_PKG_VERSION"))
 }
 
 /// Forces in the slabs: slab, point, and mx my mxy qx qy nx ny nxy.

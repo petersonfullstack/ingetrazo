@@ -1418,3 +1418,126 @@ fn the_modes_say_which_way_they_go() {
     near(sum(0), 1.0, 1e-6, "x");
     near(sum(1), 1.0, 1e-6, "y");
 }
+
+#[test]
+fn a_floor_does_not_hold_the_bar_that_goes_past_it() {
+    // A column of 6 m by a floor at 3 m that has no point on it, 0.5 of its
+    // Euler load down and a couple at the top: the same with the floor there
+    // and without it, in every order, with a full analysis or not.
+    let ei = 25e6 * 0.4 * 0.008 / 12.0;
+    let euler = std::f64::consts::PI.powi(2) * ei / 144.0;
+    let run = |floor: bool, seconds: &[&str]| {
+        let mut m = table(true);
+        m["nodes"].as_array_mut().unwrap().extend([
+            json!({"id": "a", "at": [10, 0, 0]}),
+            json!({"id": "b", "at": [10, 0, 6]}),
+        ]);
+        m["supports"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"node": "a", "fix": HELD}));
+        m["members"].as_array_mut().unwrap().push(json!({"id": "tall", "kind": "column", "i": "a", "j": "b",
+            "up": [0, 1, 0], "e": 25e6, "g": 1e7, "a": 0.08, "iy": 0.4 * 0.008 / 12.0, "iz": 0.2 * 0.064 / 12.0, "it": 1e-3}));
+        m["cases"] = json!([{"id": "p", "loads": [{"type": "node", "node": "b", "f": [0, 5, -0.5 * euler, 0, 0, 0]}]}]);
+        if !floor {
+            m["floors"] = json!([]);
+        }
+        let sets = json!([{"id": "u", "factors": {"p": 1}}]);
+        m["analyses"] = seconds
+            .iter()
+            .map(|s| json!({"id": s, "second": s, "sets": sets}))
+            .collect();
+        let (f, all) = solve(m).unwrap();
+        all.iter()
+            .map(|s| moved(&f, &s[0], "b")[1])
+            .collect::<Vec<_>>()
+    };
+    let (with, without) = (run(true, &["no", "full"]), run(false, &["no", "full"]));
+    let alone = run(true, &["no"]);
+    near(alone[0], 5.0 * 216.0 / (3.0 * ei), 1e-9, "first order");
+    near(with[0], alone[0], 1e-9, "first order, beside a full one");
+    near(with[1], without[1], 1e-9, "full");
+    let k = (0.5 * euler / ei).sqrt();
+    near(
+        with[1],
+        5.0 / (0.5 * euler) * ((6.0 * k).tan() / k - 6.0),
+        1e-3,
+        "full, exact",
+    );
+}
+
+#[test]
+fn a_held_floor_with_a_resting_edge() {
+    // A rigid floor on four columns with a slab that rests on one side; one
+    // node held across by a support, or by a spring as stiff as one.
+    let run = |hold: Value| {
+        let mut m = table(true);
+        m["supports"].as_array_mut().unwrap().push(hold);
+        for (k, (a, b)) in [("t0", "t1"), ("t1", "t2"), ("t2", "t3"), ("t3", "t0")]
+            .into_iter()
+            .enumerate()
+        {
+            m["members"]
+                .as_array_mut()
+                .unwrap()
+                .push(beam(&format!("b{k}"), a, b));
+        }
+        m["slabs"] = json!([{"id": "s", "outline": [[0, 0, 3], [6, 0, 3], [6, 4, 3], [0, 4, 3]], "t": 0.1, "e": 25e6,
+            "nu": 0.2, "hinged": [1]}]);
+        let (f, all) = solve(m).unwrap();
+        balanced(&f, &all[0][0]);
+        all[0][0].reactions[4][0]
+    };
+    let hard = run(json!({"node": "t1", "fix": [true, false, false, false, false, false]}));
+    let soft = run(json!({"node": "t1", "spring": [1e10, 0, 0, 0, 0, 0]}));
+    assert!(hard < -1.0);
+    near(hard, soft, 1e-4, "held or by a spring");
+}
+
+#[test]
+fn a_slab_that_rests_on_nothing_that_turns() {
+    // Four edges marked as resting, held on three sides against moving down
+    // alone, the fourth free: as if none were marked. Two slabs that meet
+    // resting over a line of supports: each turns by itself there.
+    let slab = |id: &str, x: f64, hinged: Value| {
+        json!({"id": id, "outline": [[x, 0, 0], [x + 4.0, 0, 0], [x + 4.0, 4, 0], [x, 4, 0]], "t": 0.12, "e": 25e6,
+            "nu": 0.0, "hinged": hinged})
+    };
+    let run = |slabs: Vec<Value>, lines: &[f64]| {
+        let mut nodes = Vec::new();
+        let mut supports = Vec::new();
+        for (i, x) in lines.iter().enumerate() {
+            for k in 0..=8 {
+                nodes.push(json!({"id": format!("{i}-{k}"), "at": [x, 0.5 * f64::from(k), 0]}));
+                supports.push(json!({"node": format!("{i}-{k}"), "fix": [true, true, true, false, false, false]}));
+            }
+        }
+        let loads: Vec<_> = slabs
+            .iter()
+            .map(|s| json!({"type": "area", "slab": s["id"], "q": [0, 0, -10]}))
+            .collect();
+        solve(
+            json!({"nodes": nodes, "supports": supports, "slabs": slabs, "mesh": 0.5,
+            "cases": [{"id": "q", "loads": loads}], "analyses": one(json!([{"id": "q", "factors": {"q": 1}}]))}),
+        )
+    };
+    let deep = |r: &(Frame, Vec<Vec<Solved>>)| {
+        r.1[0][0]
+            .u
+            .iter()
+            .skip(2)
+            .step_by(6)
+            .copied()
+            .fold(0.0, f64::min)
+    };
+    let plain = run(vec![slab("a", 0.0, json!([]))], &[0.0, 4.0]).unwrap();
+    let marked = run(vec![slab("a", 0.0, json!([0, 1, 2, 3]))], &[0.0, 4.0]).unwrap();
+    near(deep(&marked), deep(&plain), 1e-9, "marked or not");
+    let two = run(
+        vec![slab("a", 0.0, json!([1])), slab("b", 4.0, json!([3]))],
+        &[0.0, 4.0, 8.0],
+    )
+    .unwrap();
+    balanced(&two.0, &two.1[0][0]);
+    near(deep(&two), deep(&plain), 0.02, "each by itself");
+}

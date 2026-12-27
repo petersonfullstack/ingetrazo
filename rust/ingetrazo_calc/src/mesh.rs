@@ -5,7 +5,7 @@
 use crate::element::Axes;
 use crate::model::{Model, Refusal, V3, add, cross, dot, mul, norm, refuse, sub, unit};
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// Points nearer than this are one, m.
 pub const NEAR: f64 = 1e-3;
@@ -309,36 +309,51 @@ pub fn build(model: &Model) -> Result<Mesh, Refusal> {
 
     // A resting edge has points of its own, that move with those under it
     // and turn by themselves.
-    let mut own: HashMap<(usize, usize), usize> = HashMap::new();
-    for (k, s) in model
-        .slabs
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| !s.hinged.is_empty())
-    {
+    let mut rests: BTreeSet<(usize, usize)> = BTreeSet::new();
+    for (k, s) in model.slabs.iter().enumerate() {
         let sides: Vec<(V3, V3)> = s
             .hinged
             .iter()
-            .filter(|e| **e < s.outline.len())
             .map(|e| (s.outline[*e], s.outline[(e + 1) % s.outline.len()]))
             .collect();
-        for piece in mesh.triangles.iter_mut().filter(|t| t.slab == k) {
-            for n in &mut piece.nodes {
-                let p = points.at[*n];
-                let lies = |(a, b): &(V3, V3)| {
-                    let d = sub(*b, *a);
-                    let t = dot(sub(p, *a), d) / dot(d, d);
-                    (-1e-9..=1.0 + 1e-9).contains(&t) && norm(sub(sub(p, *a), mul(d, t))) < NEAR
-                };
-                if sides.iter().any(lies) {
-                    *n = *own.entry((k, *n)).or_insert_with(|| {
-                        points.at.push(p);
-                        mesh.resting.push((*n, points.at.len() - 1));
-                        points.at.len() - 1
-                    });
-                }
-            }
+        let lies = |n: usize| {
+            sides.iter().any(|(a, b)| {
+                let (to, d) = (sub(points.at[n], *a), sub(*b, *a));
+                let t = dot(to, d) / dot(d, d);
+                (-1e-9..=1.0 + 1e-9).contains(&t) && norm(sub(to, mul(d, t))) < NEAR
+            })
+        };
+        let of = mesh.triangles.iter().filter(|t| t.slab == k);
+        rests.extend(
+            of.flat_map(|t| t.nodes)
+                .filter(|n| lies(*n))
+                .map(|n| (k, n)),
+        );
+    }
+    // Where nothing under it holds a turn there is nothing to rest free of:
+    // the first of the slabs there keeps the point.
+    let mut holds = vec![false; points.at.len()];
+    for n in mesh.along.iter().flatten().map(|p| p.1) {
+        holds[n] = true;
+    }
+    for s in &model.supports {
+        holds[index[s.node.as_str()]] |= (3..6).any(|d| s.fix[d] || s.spring[d] > 0.0);
+    }
+    for t in &mesh.triangles {
+        for n in t.nodes {
+            holds[n] |= !rests.contains(&(t.slab, n));
         }
+    }
+    let mut own: HashMap<(usize, usize), usize> = HashMap::new();
+    for &(k, n) in &rests {
+        if std::mem::replace(&mut holds[n], true) {
+            points.at.push(points.at[n]);
+            mesh.resting.push((n, points.at.len() - 1));
+            own.insert((k, n), points.at.len() - 1);
+        }
+    }
+    for t in &mut mesh.triangles {
+        t.nodes = t.nodes.map(|n| own.get(&(t.slab, n)).copied().unwrap_or(n));
     }
     mesh.at = points.at;
     Ok(mesh)

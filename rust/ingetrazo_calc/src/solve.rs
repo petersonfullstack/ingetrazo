@@ -118,6 +118,9 @@ impl Frame {
     pub fn new(model: Model) -> Result<Frame, Refusal> {
         model.check()?;
         let mut mesh = build(&model)?;
+        // What a floor may hold: a bar is not held where it is cut for its
+        // own bending, nor a resting edge twice.
+        let drawn = mesh.at.len() - mesh.resting.len();
         if model.analyses.iter().any(|a| a.second == Second::Full) {
             finer(&model, &mut mesh);
         }
@@ -211,7 +214,7 @@ impl Frame {
                 true => (mesh.at[*n][2] - f.z).abs() < NEAR,
                 false => named.contains(n),
             };
-            let own: Vec<usize> = (0..points)
+            let own: Vec<usize> = (0..drawn)
                 .filter(|n| follow[*n].is_none() && of(n))
                 .collect();
             if own.is_empty() {
@@ -876,12 +879,17 @@ impl Frame {
                 .find(|t| t.nodes.contains(&(d / 6)))
             {
                 Some(t) => &self.model.slabs[t.slab].id,
-                None => {
-                    let of = self.stretches.iter().find(|s| s.nodes.contains(&(d / 6)));
-                    of.map_or(&self.model.nodes[0].id, |s| {
-                        &self.model.members[s.member].id
-                    })
-                }
+                // Along a bar, or under the resting edge of a slab.
+                None => match self.stretches.iter().find(|s| s.nodes.contains(&(d / 6))) {
+                    Some(s) => &self.model.members[s.member].id,
+                    None => {
+                        let edge = self.mesh.resting.iter().find(|r| r.0 == d / 6);
+                        let of =
+                            |t: &&crate::mesh::Piece| edge.is_some_and(|r| t.nodes.contains(&r.1));
+                        let slab = self.mesh.triangles.iter().find(of).map_or(0, |t| t.slab);
+                        &self.model.slabs[slab].id
+                    }
+                },
             },
         };
         Some(Refusal {
