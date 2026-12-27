@@ -387,6 +387,8 @@ class BimCommand(Command):
         link.put_away = self._away[after]
         if self._phase is not None:
             link.phase = self._phase[after]
+            if self._phase[0][2] != self._phase[1][2]:
+                link.work_in(link.phase[2])
 
 
 def _state(scene, group):
@@ -469,6 +471,8 @@ class BimLink:
         #: The project the journal starts from (None: a new one), and as
         #: last read or written.
         self._opened: bytes | None = None
+        #: The design option it was worked in when it was saved.
+        self._opened_in: int | None = None
         self._package: bytes | None = None
         #: Whether the engine's project is newer than ``_package``.
         self._stale = False
@@ -481,9 +485,9 @@ class BimLink:
         #: The levels a document without any took from it (core/levels.py's
         #: data): none of the user's work.
         self.lent_levels: dict | None = None
-        #: The phase and the phase filter the model shows
+        #: The phase, the phase filter and the design option the model shows
         #: (core/bim_phases.py), and the elements they leave out of it.
-        self.phase: tuple = (None, None)
+        self.phase: tuple = (None, None, None)
         self.put_away: set = set()
         #: The project as it is: ``levels``, ``types``, ``materials`` and
         #: ``elements`` (:meth:`Host.project` in rust/ingetrazo_bim).
@@ -613,6 +617,9 @@ class BimLink:
         else:
             _with_file(self._opened, lambda path: engine.ask(
                 "open", path=path))
+            if self._opened_in is not None:
+                engine.ask("run", command="option_active_set",
+                           args={"option": self._opened_in})
         try:
             for request, given in self._journal:
                 engine.ask(request, **given)
@@ -649,6 +656,12 @@ class BimLink:
             self._known[key] = self._engine.ask(
                 "run", command=command, args=args)
         return self._known[key]
+
+    def write(self, command: str, **args):
+        """One of the engine's commands that read or write a file and leave
+        the project as it is."""
+        self.ready()
+        return self._engine.ask("run", command=command, args=args)
 
     def ask(self, what: str, **given):
         """The drawing, the table or the sheet of a view."""
@@ -702,6 +715,14 @@ class BimLink:
         self.project = self._engine.ask("project")
         self._stale = True
 
+    def work_in(self, option: int | None) -> None:
+        """The engine working in a design option (None: the main model); the
+        history puts the groups back itself."""
+        self.ready()
+        self._tell("run", command="option_active_set",
+                   args={"option": option})
+        self._engine.ask("changes")
+
     # ---- the document ---------------------------------------------------------
     def files(self, scene) -> dict:
         """What the document being written keeps: the engine's project as it
@@ -746,8 +767,9 @@ class BimLink:
         self.level_ids = state["levels"]
         self.next = state["next"]
         self._synced = [tuple(lv) for lv in state["synced"]]
-        self.phase = tuple(state.get("phase", (None, None)))
+        self.phase = tuple(state.get("phase", (None, None, None)))
         self.put_away = set(state.get("away", ()))
+        self._opened_in = self.phase[2]
         self._journal = state.get("calls", [])
         self._stale = bool(self._journal)
         late = state["late"]
@@ -800,7 +822,11 @@ class BimLink:
             raise CommandRejected(tr("BIM engine: {reason}",
                                      reason=exc)) from exc
         if not step._stepped:
-            del self._journal[told:]
+            # The design option worked on is of no step, and the elements
+            # made from now on go into it.
+            self._journal[told:] = [
+                call for call in self._journal[told:]
+                if call[1].get("command") == "option_active_set"]
         drawn = self._drawn
         self.project = self._engine.ask("project")
         self._stale = True

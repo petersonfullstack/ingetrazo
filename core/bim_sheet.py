@@ -185,6 +185,47 @@ class _Sheet:
                 _same(e["comments"] for e in self.all), "text",
                 write("comments"))])
 
+    def own(self) -> list[Section]:
+        """The fields the user added to the project for this category."""
+        out: dict = {}
+        ids = self.ids
+        kinds = {"text": "text", "length": "length", "angle": "angle",
+                 "yes_no": "check"}
+        for p in self.link.query("parameters_list"):
+            if p["by_type"] or self.category not in p["categories"]:
+                continue
+
+            def put(value, p=p):
+                if p["kind"] == "integer":
+                    value = round(value)
+                return BimCommand(lambda link, _scene: link.run(
+                    "elements_set", ids=ids, parameters={p["name"]: value}))
+            out.setdefault(p["group"] or tr("Other"), []).append(Row(
+                p["name"], _same((e["parameters"] or {}).get(p["name"])
+                                 for e in self.all),
+                kinds.get(p["kind"], "number"), put))
+        return [Section("own:" + name, name, rows)
+                for name, rows in out.items()]
+
+    def option(self) -> Section | None:
+        """The design option they are in, when the project has any."""
+        sets = self.link.query("options_list")["sets"]
+        rows = [self.link.project["elements"].get(str(n), {})
+                for n in self.ids]
+        if not sets or any(r.get("built") is None or r.get("host")
+                           for r in rows):
+            return None
+        ids = self.ids
+        return self.section("design-options", [Row(
+            self.word("prop-design-option"), _same(
+                r["option"] for r in rows), "choice", lambda v: BimCommand(
+                    lambda link, _scene: link.run(
+                        "elements_option_set", ids=ids,
+                        option=NOTHING if v is None else v)),
+            ((None, self.word("opt-main-model")), *(
+                (o["id"], f"{s['name']}: {o['name']}")
+                for s in sets for o in s["options"])))])
+
     def phasing(self) -> Section | None:
         """The phases they are built and demolished in."""
         from core import bim_phases
@@ -525,7 +566,7 @@ class _Sheet:
 
     def sections(self) -> list[Section]:
         made = getattr(self, self.category, self.other)()
-        made.append(self.phasing())
+        made += [*self.own(), self.phasing(), self.option()]
         if self.category != "room":
             made.append(self.identity())
         return [s for s in (*made, self.ifc()) if s is not None
@@ -639,6 +680,26 @@ def view_look(link: BimLink, known: dict) -> tuple[str, str]:
             link.word(words.get(category, "browser-title")))
 
 
+def _options_of(link: BimLink, known: dict) -> list[Row]:
+    """The option a view shows of each set."""
+    if known.get("design_options") is None:
+        return []
+    chosen = {o["set"]["id"]: o["choice"] and o["choice"]["id"]
+              for o in known["design_options"]}
+    rows = []
+    for s in link.query("options_list")["sets"]:
+        names = {o["id"]: o["name"] for o in s["options"]}
+
+        def put(v, s=s):
+            return BimCommand(lambda link, _scene: link.run(
+                "view_options_set", view=known["id"], set=s["id"],
+                option=v))
+        rows.append(Row(s["name"], chosen.get(s["id"]), "choice", put, (
+            (None, link.word("opt-automatic").replace(
+                "{ $option }", names[s["primary"]])), *names.items())))
+    return rows
+
+
 def view_sections(link: BimLink, known: dict) -> list[Section]:
     """The properties of a view, as ConstructCraft groups them."""
     view, category = known["id"], known["category"]
@@ -696,6 +757,8 @@ def view_sections(link: BimLink, known: dict) -> list[Section]:
                     for f in bim_phases.filters(link))))]
     out = [
         Section("phasing", link.word("section-phasing"), phasing),
+        Section("design-options", link.word("section-design-options"),
+                _options_of(link, known)),
         Section("graphics", link.word("section-graphics"), graphics),
         Section("extents", link.word("section-extents"), extents),
         Section("identity", link.word("section-identity"), [

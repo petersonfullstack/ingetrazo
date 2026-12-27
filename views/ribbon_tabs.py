@@ -290,7 +290,7 @@ TABS = (
         ("Systems", (
             ("do:connect", "mep-connect",
              "Connect to Network", BIG),
-            ("do:systems_list", "systems",
+            ("do:systems", "systems",
              "Systems and Circuits", BIG),
             (LIST, "mep-sizing", "Sizing", (
                 "do:mep_sizing",
@@ -435,6 +435,10 @@ TABS = (
              SMALL),
             ("menu:Camera>Navigation", "interact", "Navigation", SMALL),
             ("menu:Camera>Scenes", "render", "Scenes", SMALL))),
+        ("Drawings", (
+            ("do:graphics", "visibility", "Visibility and Graphics", BIG),
+            ("do:filters", "filter", "Filters", SMALL),
+            ("do:templates", "view-template", "View Templates", SMALL))),
         ("Tables and sheets", (
             ("do:new_sheet", "sheet", "New Sheet", BIG),
             ("do:area_plan", "area-plan", "Area Plan", SMALL),
@@ -448,8 +452,15 @@ TABS = (
             ("call:classic", "interface", "Menus and toolbars", SMALL))))),
     ("manage", "Manage", (
         ("Phasing", (
-            ("do:phases", "phases", "Phases", BIG),)),
+            ("do:phases", "phases", "Phases", BIG),
+            ("do:options", "design-options", "Design Options", BIG))),
         ("Project tab group", (
+            ("do:parameters", "project-parameters", "Project Parameters",
+             BIG),
+            ("do:zones", "zones", "Zones", BIG))),
+        ("Coordination", (
+            ("do:clash", "clash-detection", "Clash Detection", BIG),)),
+        ("Program", (
             ("menu:Window>Preferences…", "settings", "Preferences…", BIG),
             ("menu:Tools>Inferences", "snap", "Inferences", BIG))),
         ("Extensions", (

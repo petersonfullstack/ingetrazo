@@ -311,6 +311,6 @@ def save_pdf(link, view: int, category: str, path: str) -> None:
     """The sheet or the view as the engine writes it, in vectors."""
     link.ready()
     if category == "sheet":
-        link.query("sheet_export", sheet=view, path=path)
+        link.write("sheet_export", sheet=view, path=path)
     else:
-        link.query("view_export", view=view, path=path)
+        link.write("view_export", view=view, path=path)

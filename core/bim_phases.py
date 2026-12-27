@@ -47,7 +47,7 @@ def status(row: dict, phase: int) -> str | None:
 def left_out(link: BimLink) -> set:
     """The elements shown in the model that its phase and filter leave out."""
     rows = link.project["elements"]
-    phase, chosen = link.phase
+    phase, chosen, _option = link.phase
     if phase is None and chosen is None and all(
             row.get("razed") is None for row in rows.values()):
         return set()
@@ -79,11 +79,13 @@ def follow(link: BimLink, scene, step: BimCommand) -> None:
     link.put_away = out
 
 
-def show(phase=None, chosen=None) -> BimCommand:
+def show(phase=None, chosen=None, option=None) -> BimCommand:
     """The model as it is in ``phase`` (None: the last one) by the filter
-    ``chosen`` (None: what stands at its end)."""
-    command = BimCommand(lambda link, _scene: None)
-    command._phase = (phase, chosen)
+    ``chosen`` (None: what stands at its end), with the design ``option``
+    worked on (None: the main model)."""
+    command = BimCommand(lambda link, _scene: link.run(
+        "option_active_set", option=option))
+    command._phase = (phase, chosen, option)
     return command
 
 

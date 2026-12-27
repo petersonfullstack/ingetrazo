@@ -201,6 +201,7 @@ impl Host {
             .map(|e| {
                 let phased = e.category().is_phased();
                 let row = json!({
+                    "option": e.design_option.map(|o| o.0),
                     "built": phased.then(|| p.created_index(e)),
                     "razed": phased.then(|| p.demolished_index(e)).flatten(),
                     "category": cc_engine::category_name(e.category()), "type": e.type_id.0, "level": e.level.0, "mark": e.mark, "host": host(&e.kind),

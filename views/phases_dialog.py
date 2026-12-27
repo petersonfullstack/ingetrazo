@@ -6,14 +6,7 @@ from __future__ import annotations
 from core import bim_phases
 from core.bim_phases import DISPLAYS, STATUSES
 from core.i18n import tr
-from views.engine_dialog import EngineDialog
-
-
-def _free(names, make) -> str:
-    """The first ``make(n)`` that none of ``names`` has."""
-    taken = {n.casefold() for n in names}
-    return next(name for n in range(1, 10_000)
-                if (name := make(n)).casefold() not in taken)
+from views.engine_dialog import EngineDialog, free_name
 
 
 class PhasesDialog(EngineDialog):
@@ -33,7 +26,7 @@ class PhasesDialog(EngineDialog):
         self.hint(box, self.word("ph-phases-hint"))
 
         def add(before=None) -> None:
-            made = self.do("phase_create", before=before, name=_free(
+            made = self.do("phase_create", before=before, name=free_name(
                 [p["name"] for p in rows],
                 lambda n: self.word("ph-default-name", n=n)))
             if made:
@@ -67,18 +60,19 @@ class PhasesDialog(EngineDialog):
         table.currentCellChanged.connect(
             lambda r, *_a: r >= 0 and self._pick(rows[r]["id"]))
         self._deleting(box, rows, at)
-        phase, chosen = link.phase
+        phase, chosen, option = link.phase
         box.addWidget(self.row(
             tr("The model shows"), self.choice(phase, [
                 (None, tr("The last phase")), *(
                     (p["id"], p["name"]) for p in rows)],
-                lambda v: self.do(bim_phases.show(v, chosen)),
+                lambda v: self.do(bim_phases.show(v, chosen, option)),
                 tr("The model shows")),
             self.word("prop-phase-filter"), self.choice(chosen, [
                 (None, tr("What stands at its end")), *(
                     (f["id"], f["name"])
                     for f in bim_phases.filters(link))],
-                lambda v: self.do(bim_phases.show(phase, v)),
+                lambda v: self.do(bim_phases.show(
+                    phase, v, option)),
                 self.word("prop-phase-filter")), None))
 
     def _pick(self, phase: int) -> None:
@@ -111,7 +105,7 @@ class PhasesDialog(EngineDialog):
         self.hint(box, self.word("ph-filters-hint"))
         box.addWidget(self.row(None, self.button(
             self.word("ph-new-filter"), lambda: self.do(
-                "phase_filter_create", name=_free(
+                "phase_filter_create", name=free_name(
                     [f["name"] for f in rows], lambda n: self.word(
                         "ph-default-filter-name", n=n))))))
         table = self.grid(box, [self.word("prop-name"), *(

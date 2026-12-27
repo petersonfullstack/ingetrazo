@@ -34,13 +34,32 @@ TABLES = {
 REPORTS = {
     "mep_sizing": ("mep-sizing", "Sizing"),
     "circuit_loads": ("systems", "Circuit Loads"),
-    "systems_list": ("systems", "Systems and Circuits"),
     "cabling_list": ("cabling", "Cabling per Rack"),
     "lps_check": ("lps-check", "Lightning Protection Check"),
     "pipe_takeoff": ("schedule", "Pipe Takeoff"),
     "trench_takeoff": ("schedule", "Trench Takeoff"),
     "analytical_model": ("analytical", "Analytical Model"),
     "bar_marks_list": ("rebar", "Bar Marks")}
+
+
+#: Windows over the project: icon, name and what they are for.
+WINDOWS = {
+    "graphics": ("visibility", "Visibility and Graphics", "What the open "
+                 "drawing shows of each category and how it draws it."),
+    "filters": ("filter", "Filters", "Elements picked by what they are, to "
+                "hide them or draw them otherwise in a view."),
+    "templates": ("view-template", "View Templates", "The look of a view, "
+                  "kept for others."),
+    "options": ("design-options", "Design Options", "Alternatives for a part "
+                "of the project, one shown at a time."),
+    "clash": ("clash-detection", "Clash Detection", "Where elements of the "
+              "project go through each other."),
+    "zones": ("zones", "Zones", "Rooms gathered, with their area."),
+    "parameters": ("project-parameters", "Project Parameters", "Fields of "
+                   "your own for the elements, in their properties and "
+                   "tables."),
+    "systems": ("systems", "Systems and Circuits", "Plumbing systems, circuits and "
+                "cabling: what is in each and what feeds it.")}
 
 
 class BimActions:
@@ -72,6 +91,8 @@ class BimActions:
         self._add("phases", "phases", "Phases",
                   "The phases of the work, what each view shows of them and "
                   "how.", self.phases)
+        for key, (icon, name, about) in WINDOWS.items():
+            self._add(key, icon, name, about, self.open_window)
         self._add("demolish", "demolish", "Demolish",
                   "The selected elements are demolished in the phase the "
                   "model shows.", self.demolish)
@@ -120,6 +141,29 @@ class BimActions:
         if self._link() is not None:
             from views.phases_dialog import PhasesDialog
             PhasesDialog(self._window).show()
+
+    def open_window(self, key: str) -> None:
+        if self._link() is None:
+            return
+        from views import graphics_dialog, project_dialogs
+        if key == "graphics":
+            view = self._drawing()
+            if view is not None:
+                graphics_dialog.GraphicsDialog(self._window, view=view).show()
+        elif key == "filters":
+            graphics_dialog.FiltersDialog(self._window).show()
+        elif key == "templates":
+            graphics_dialog.TemplatesDialog(
+                self._window, self._window._active_view().drawing_view
+                or project_views.first_plan(
+                    self._window.viewport.scene.bim)).show()
+        else:
+            {"options": project_dialogs.OptionsDialog,
+             "clash": project_dialogs.ClashDialog,
+             "zones": project_dialogs.ZonesDialog,
+             "parameters": project_dialogs.ParametersDialog,
+             "systems": project_dialogs.SystemsDialog}[key](
+                 self._window).show()
 
     def demolish(self, _key: str) -> None:
         link, viewport = self._link(), self._window.viewport

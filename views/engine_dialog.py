@@ -7,7 +7,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox,
-                               QDialog, QDoubleSpinBox, QHBoxLayout,
+                               QDialog, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QPushButton,
                                QTableWidget, QTabWidget, QToolButton,
                                QVBoxLayout, QWidget)
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox,
 from core.bim_link import BimCommand
 from core.bim_phases import named
 from core.i18n import tr
+from core.units import localized
 from views import ribbon_icons, theme
 from views.type_editor import swatch
 
@@ -38,11 +39,10 @@ QPushButton:hover {{ background: {hover}; }}
 QPushButton:disabled {{ color: {faint}; border-color: {line}; }}
 QPushButton#main {{ background: {accent}; color: #ffffff;
     border-color: {accent}; font-weight: 600; }}
-QLineEdit, QComboBox, QAbstractSpinBox {{ background: {canvas};
+QLineEdit, QComboBox {{ background: {canvas};
     color: {text}; border: 1px solid {line_strong}; border-radius: 5px;
     padding: 2px 7px; min-height: 20px; font-size: 12px; }}
-QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover,
-QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus {{
+QLineEdit:hover, QComboBox:hover, QLineEdit:focus, QComboBox:focus {{
     border-color: {accent}; }}
 QComboBox::drop-down {{ border: none; width: 18px; }}
 QComboBox::down-arrow {{ image: url({arrow}); width: 9px; height: 9px; }}
@@ -78,6 +78,13 @@ def dashed(name: str) -> str:
     """``ShortDash`` as the engine's words have it: ``short-dash``."""
     return "".join("-" + c.lower() if c.isupper() else c
                    for c in name).lstrip("-")
+
+
+def free_name(names, make) -> str:
+    """The first ``make(n)`` that none of ``names`` has."""
+    taken = {n.casefold() for n in names}
+    return next(name for n in range(1, 10_000)
+                if (name := make(n)).casefold() not in taken)
 
 
 class EngineDialog(QDialog):
@@ -303,19 +310,35 @@ class EngineDialog(QDialog):
         return box
 
     def number(self, value: float, send, low: float, high: float,
-               suffix: str = "", places: int = 1, name: str = ""):
-        spin = QDoubleSpinBox()
-        spin.setButtonSymbols(QDoubleSpinBox.NoButtons)
-        spin.setAccessibleName(name)
-        spin.setDecimals(places)
-        spin.setRange(low, high)
-        spin.setSuffix(suffix)
-        spin.setValue(value)
-        spin.setKeyboardTracking(False)
-        spin.setFocusPolicy(Qt.StrongFocus)
-        spin.wheelEvent = lambda event: event.ignore()
-        spin.valueChanged.connect(send)
-        return spin
+               suffix: str = "", places: int = 1, name: str = "",
+               none: str = "") -> QLineEdit:
+        """A number, sent when it is left changed; ``none`` stands for a
+        zero that says nothing."""
+        def shown(v: float) -> str:
+            text = f"{v:.{places}f}"
+            if places:
+                text = text.rstrip("0").rstrip(".")
+            return "" if none and not v else localized(text) + suffix
+        edit = QLineEdit(shown(value))
+        edit.setAccessibleName(name)
+        edit.setToolTip(name)
+        edit.setPlaceholderText(none)
+        edit.setFixedWidth(88)
+
+        def take() -> None:
+            text = edit.text().strip().removesuffix(suffix.strip()).strip()
+            try:
+                new = float(text.replace(",", ".")) if text else (
+                    0.0 if none else value)
+            except ValueError:
+                new = value
+            new = round(min(max(new, low), high), places)
+            edit.setText(shown(new))
+            if abs(new - value) > 1e-9:
+                edit.blockSignals(True)
+                send(new)
+        edit.editingFinished.connect(take)
+        return edit
 
     def color(self, value, send, name: str) -> QToolButton:
         """A colour or none; a right click takes it away."""
@@ -361,8 +384,7 @@ class EngineDialog(QDialog):
                 parts.append(self.number(
                     now.get("weight") or 0.0, lambda v, k=key: send(
                         {k: {"weight": v or None}}), 0.0, 5.0, " mm", 2,
-                    self.word("vg-weight")))
-                parts[-1].setSpecialValueText(self.word("vg-weight"))
+                    self.word("vg-weight"), self.word("vg-weight")))
             cells.append(self.row(*parts))
         half = known.get("halftone")
         cells.append(self.row(self.check(

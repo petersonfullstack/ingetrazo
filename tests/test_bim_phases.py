@@ -91,7 +91,7 @@ def test_a_demolished_wall_leaves_the_model_and_comes_back(model) -> None:
     _do(model, bim_phases.show(first))
     assert not wall.hidden and _wall(scene, 1).hidden
     history.undo()
-    assert wall.hidden and scene.bim.phase == (None, None)
+    assert wall.hidden and scene.bim.phase == (None, None, None)
     history.undo()
     assert not wall.hidden
     history.redo()
@@ -107,7 +107,7 @@ def test_the_phase_shown_is_in_the_file(model, tmp_path) -> None:
     other = Scene()
     igz.load_into(other, tmp_path / "a.igz")
     try:
-        assert other.bim.phase == (first, None)
+        assert other.bim.phase == (first, None, None)
         assert History(other).execute(bim_phases.show())
         assert not any(g.hidden for g in other.groups)
     finally:

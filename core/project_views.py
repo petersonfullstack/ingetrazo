@@ -116,3 +116,9 @@ def duplicate(view: int) -> BimCommand:
 def delete(view: int) -> BimCommand:
     return BimCommand(lambda link, _scene: link.run(
         "view_delete", view=view))
+
+
+def first_plan(link) -> int | None:
+    """The plan of the lowest level, to take a look from."""
+    return next((v["id"] for v in link.query("views_list")
+                 if v["category"] == "floor_plan"), None)
