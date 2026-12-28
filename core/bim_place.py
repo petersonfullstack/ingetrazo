@@ -9,9 +9,10 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from core import bim_types
+from core import bim_types, steel_code
 from core.bim_link import BimCommand, element_id, number
 from core.i18n import tr
+from core.units import localized
 
 PLUMBING = ("cold_water", "hot_water", "sanitary", "vent", "rainwater")
 CIRCUITS = ("power", "lighting", "data")
@@ -54,6 +55,9 @@ class Place:
     drawn: bool = False
     #: Whether it finds its place on walls and grid lines (core/bim_fit.py).
     fits: bool = False
+    #: What makes its command's arguments out of the fields of its line and
+    #: its points, when they are not the command's own.
+    ready: object = None
 
     @property
     def fields(self) -> tuple:
@@ -83,8 +87,79 @@ _MATERIAL = Option("sort", "Material", "choice", "Concrete", (
 _FRAME = Option("material", "Material", "choice", "steel", (
     ("steel", "Steel"), ("timber", "Timber")))
 
+
+
+# ---- steel: what its commands are asked for ---------------------------------------
+# The sizes start at those of NR-12, Annex III (ways of access to machines).
+
+#: A grating's bars, metres, and what it weighs, kg/m², until the maker's is
+#: given.
+GRATING, GRATING_WEIGHT = .030, 30.0
+CHECKERED = .00635
+_DECK = Option("deck", "Floor", "choice", "plate", (
+    ("plate", "Checkered plate"), ("grating", "Grating")))
+_DECK_WEIGHT = Option("deck_weight", "Grating (kg/m²)", "count")
+
+
+def _platform(given: dict, points) -> dict:
+    """Two opposite corners: its length along the longer side."""
+    (ax, ay), (bx, by) = points
+    x, y = min(ax, bx), min(ay, by)
+    long, wide = abs(bx - ax), abs(by - ay)
+    if wide > long:
+        given.update(origin=[round(x + long, 5), y], rotation=90.0,
+                     length=wide, width=long)
+    else:
+        given.update(origin=[x, y], length=long, width=wide)
+    grating = given.pop("deck", "plate") == "grating"
+    given["deck_thickness"] = GRATING if grating else CHECKERED
+    weight = given.pop("deck_weight", None)
+    if grating:
+        given["deck_weight"] = float(weight or GRATING_WEIGHT)
+    if not given.pop("rails", True):
+        given["guardrails"] = []
+    return given
+
+
+def _rack(given: dict, points) -> dict:
+    given["start"], given["end"] = points
+    given["tiers"] = [given.pop(k) for k in ("tier1", "tier2", "tier3")
+                      if given.get(k)]
+    return {k: v for k, v in given.items() if not k.startswith("tier")
+            or k == "tiers"}
+
+
+def _ladder(given: dict, points) -> dict:
+    given["position"] = points[0]
+    params = {"width": given.pop("width", .45)}
+    cage = given.pop("cage", "auto")
+    if cage != "auto":
+        params["cage"] = float(cage == "yes")
+    given["params"] = params
+    return given
+
+
+def _guardrail(given: dict, points) -> dict:
+    given["path"] = points
+    given["sizes"] = {k: given.pop(k) for k in ("height", "mid_rail",
+                                                "toe_board") if k in given}
+    return given
+
+
 #: ``(icon, name, what to do)`` of each of them, in English.
 WORDS = {
+    "platform": ("floor", "Steel Platform", "Click two opposite corners: "
+                 "columns, beams, joists, floor and guardrail are made at "
+                 "once."),
+    "pipe_rack": ("grid-frame", "Pipe Rack", "Click the middle of the first "
+                  "portal and that of the last one."),
+    "ladder": ("stair", "Vertical Ladder", "Click its foot; arrows turn it. "
+               "The wall is behind the rungs."),
+    "guardrail": ("railing", "Steel Guardrail", "Click the points of the "
+                  "guardrail; Enter or a double click ends it."),
+    "steel_stair": ("stair", "Steel Stair", "Click where the stair starts "
+                    "and then where it goes: it climbs to the next "
+                    "level."),
     "niche": ("niche", "Niche", "Click the point of a wall where the niche "
               "goes."),
     "stair": ("stair", "Stair", "Click where the stair starts and then where "
@@ -165,7 +240,42 @@ WORDS = {
                         "each rod is driven."),
 }
 
+_STAIR_SHAPE = Option("shape", "Shape", "choice", "straight_landing", (
+    ("straight", "Straight"), ("straight_landing", "Straight with landing"),
+    ("l_shaped", "L-shaped"), ("u_shaped", "U-shaped"),
+    ("three_flight", "Three flights")))
+
 PLACES = {
+    # ---- Steel
+    "platform": Place("line", "steel_platform_create", "", ("corners",), (
+        Option("height", "Height", "length", 3.0),
+        Option("bays", "Bays", "count"),
+        Option("joist_spacing", "Joists every", "length", 1.0), _DECK,
+        _DECK_WEIGHT, Option("legs", "Columns of its own", "check", True),
+        Option("rails", "Guardrail", "check", True)), ready=_platform),
+    "pipe_rack": Place("line", "pipe_rack_create", "", ("start", "end"), (
+        Option("width", "Width", "length", 3.0),
+        Option("spacing", "Portals every", "length", 6.0),
+        Option("tier1", "1st tier", "length", 4.5),
+        Option("tier2", "2nd tier", "length", 6.0),
+        Option("tier3", "3rd tier")), ready=_rack),
+    "ladder": Place("point", "ladder_create", "", ("position",), (
+        Option("height", "Height", "length", 3.0),
+        Option("width", "Width", "length", .45),
+        Option("cage", "Cage", "choice", "auto", (
+            ("auto", "Over 3.5 m"), ("yes", "With"), ("no", "Without"))),
+        Option("base_offset", "Height above the level")), turns=True,
+        ready=_ladder),
+    "guardrail": Place("path", "guardrail_create", "", ("path",), (
+        Option("height", "Top rail", "length", 1.10),
+        Option("mid_rail", "Middle rail", "length", .70),
+        Option("toe_board", "Toe board", "length", .20),
+        Option("base_offset", "Height above the level")),
+        ready=_guardrail),
+    "steel_stair": Place("way", "stair_create", "stair", ("start",), (
+        _STAIR_SHAPE, _TURN, _DECK, _DECK_WEIGHT,
+        Option("rails", "Guardrail", "check", True)), rises=True,
+        typed=False),
     # ---- Architecture
     "niche": Place("host", "niche_create", "niche", ("point",), host="wall"),
     "stair": Place("way", "stair_create", "stair", ("start",), (
@@ -350,6 +460,9 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
         if given.get("circuits") is not None:
             given["circuits"] = [given["circuits"]]
         given.update(what.fixed)
+        steel = {k: given.pop(k, None) for k in ("deck", "deck_weight",
+                                                 "rails")} if (
+            what is PLACES["steel_stair"]) else {}
         if what.drawn:
             given["parent" if what.command == "callout_create"
                   else "view"] = view
@@ -362,7 +475,9 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
             given["type"] = kind
         if what.category == "pipe" and "system" not in given:
             given["system"] = _system_for(link, kind)
-        if what.at == ("curves",):
+        if what.ready is not None:
+            given = what.ready(given, flat)
+        elif what.at == ("curves",):
             ends = flat[1:] + (flat[:1] if what.gesture == "outline" else [])
             given["curves"] = [{"kind": "line", "start": a, "end": b}
                                for a, b in zip(flat, ends)]
@@ -387,13 +502,61 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
             given["top_offset"] = 0.0
         if what.turns and angle:
             given["rotation"] = angle
+        if steel:
+            given["type"] = steel_stair_type(link, steel)
         made = link.run(what.command, **given)
+        if steel or what is PLACES["ladder"]:
+            step.notes = _access_notes(link, what.command, given, made)
+        if steel and steel["rails"]:
+            sides = link.run("stair_railings_add", id=made["id"])
+            link.run("guardrail_create", railings=_numbers(sides))
         if what.fits and given.get("height"):
             # The engine takes it up to the level above, when there is one.
             link.run("element_set", id=made["id"], params={
                 "top": "Unconnected", "height": given["height"]})
         return made_by(link, made)
-    return BimCommand(work)
+    step = BimCommand(work)
+    return step
+
+
+def _numbers(answer) -> list[int]:
+    """The numbers an answer lists, whatever it calls them."""
+    if isinstance(answer, dict):
+        for v in answer.values():
+            if isinstance(v, list) and v:
+                answer = v
+                break
+    return [n["id"] if isinstance(n, dict) else n for n in answer
+            if isinstance(n, (int, dict))]
+
+
+def steel_stair_type(link, steel: dict) -> int:
+    """The type of a steel stair, by NR-12, Annex III, 11: of steel whatever
+    the project has, with treads of checkered plate or grating."""
+    grating = {"grating": float(steel.get("deck_weight") or GRATING_WEIGHT)
+               } if steel.get("deck") == "grating" else {}
+    return link.run("steel_stair_type_create", **grating)["type"]
+
+
+def _access_notes(link, name: str, given: dict, made) -> list[str]:
+    """What NR-12, Annex III, asks of an access that it does not have."""
+    notes = []
+    if name == "ladder_create":
+        height, width = given.get("height") or 3.0, given["params"]["width"]
+        if height > 10.0 + 1e-6:
+            notes.append(tr("NR-12, Annex III, 13: a ladder is of 10 m at "
+                            "most without a landing; this one has {h} m",
+                            h=localized(f"{height:g}")))
+        if not .40 - 1e-6 <= width <= .60 + 1e-6:
+            notes.append(tr("NR-12, Annex III, 13: a ladder is 0.40 to 0.60 m "
+                            "wide"))
+    else:
+        flight = max(link.query("stair_check", id=made["id"])["flights"])
+        if flight > 3.0 + 1e-6:
+            notes.append(tr("NR-12, Annex III, 11: a landing every 3 m at "
+                            "most; a flight here goes up {h} m",
+                            h=localized(f"{round(flight, 2):g}")))
+    return notes
 
 
 def _measure(points, given: dict) -> dict:
@@ -444,6 +607,10 @@ def made_by(link, answer) -> list:
             answer = answer["members"]
         elif isinstance(answer.get("id"), int):
             answer = [answer["id"]]
+        elif isinstance(answer.get("columns"), list):
+            # A frame made at once: all of it.
+            answer = [n for v in answer.values() for n in (
+                v if isinstance(v, list) else [v])]
         else:
             answer = next((v for v in answer.values() if isinstance(v, list)
                            and v and all(isinstance(n, int) for n in v)), [])
@@ -484,12 +651,9 @@ ACTIONS = {
     "tie_beams": Action("tie_beams_create", "foundation", "caps", 2),
     "slab_supports": Action("slab_join_supports", "floor", "floors"),
     "number_marks": Action("structure_number"),
-    "base_plates": Action("connections_create", "column", "members", 0,
-                          {"kind": "base_plate"}),
-    "end_plates": Action("connections_create", "beam", "members", 0,
-                         {"kind": "end_plate"}),
-    "fin_plates": Action("connections_create", "beam", "members", 0,
-                         {"kind": "fin_plate"}),
+    # Steel joints with the usual sizes for each profile (core/steel_code.py).
+    **{f"joint_{k}": Action("connections_create", kind.of, "members")
+       for k, kind in steel_code.KINDS.items()},
     "timber_bolts": Action("connections_create", "beam", "members", 0,
                            {"kind": "timber_bolts"}),
     "hangers": Action("connections_create", "beam", "members", 0,
@@ -542,12 +706,8 @@ ACTION_WORDS = {
                       "beams and columns joined: the concrete counts once."),
     "number_marks": ("number-marks", "Number the Marks", "Beams, columns and "
                      "footings numbered in reading order."),
-    "base_plates": ("connection", "Base Plates", "A base plate under each "
-                    "steel column."),
-    "end_plates": ("connection", "End Plates", "End plates where the steel "
-                   "beams meet the columns."),
-    "fin_plates": ("connection", "Fin Plates", "Fin plates at the ends of "
-                   "the steel beams."),
+    **{f"joint_{k}": ("connection", kind.name, kind.about)
+       for k, kind in steel_code.KINDS.items()},
     "timber_bolts": ("connection", "Timber Bolts", "Bolts where the timber "
                      "beams meet the columns."),
     "hangers": ("connection", "Hangers", "Hangers where a timber beam meets "
@@ -604,6 +764,10 @@ def act(name: str, scene, z: float) -> BimCommand | str:
             "elements") if what.of == ANY else ", ".join(
                 link.names_of(c) for c in what.of.split()).lower())
     ids = [number(element_id(g)) for g in groups]
+    if name.startswith("joint_"):
+        return steel_code.Connect(
+            name.removeprefix("joint_"), ids,
+            level=None if ids else link.level_at(scene, z)["id"])
     if name in REBAR:
         from core import rebar_code
         level = link.level_at(scene, z)["id"]

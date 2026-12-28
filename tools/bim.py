@@ -50,6 +50,9 @@ class _Maker(Tool):
             viewport.scene.selection.update(
                 link.shown[i].group for i in made if i in link.shown)
             viewport.notify_scene_changed()
+        notes = getattr(command, "notes", ())
+        if done and notes:
+            viewport.flash_status("  ·  ".join(notes), 15000)
         return done
 
     def rubber_band_lines(self):

@@ -324,13 +324,36 @@ TABS = (
              "Light Steel Frame", SMALL),
             ("do:wood_studs", "wall-framing",
              "Wood Frame", SMALL))),
-        ("Connections", (
-            (LIST, "connection", "Connections", (
-                "do:base_plates",
-                "do:end_plates",
-                "do:fin_plates",
+        ("Steel", (
+            ("do:steel_joints", "connection",
+             "Steel Connections", BIG),
+            (LIST, "connection", "Usual Connections", (
+                "do:joint_base_fixed",
+                "do:joint_base_hinged",
+                "do:joint_shear_tab",
+                "do:joint_clip",
+                "do:joint_clip_welded",
+                "do:joint_end_flexible",
+                "do:joint_end_rigid",
+                "do:joint_end_rigid_both",
+                "do:joint_flange_welds",
+                "do:joint_flange_plates",
+                "do:joint_beam_splice",
+                "do:joint_column_splice",
+                "do:joint_gusset",
+                "do:joint_knee",
                 "do:timber_bolts",
-                "do:hangers")),)),
+                "do:hangers")),
+            (LIST, "stair", "Access and Platforms", (
+                "tool:bim_platform",
+                "tool:bim_steel_stair",
+                "tool:bim_ladder",
+                "tool:bim_guardrail",
+                "tool:bim_pipe_rack")),
+            (LIST, "schedule", "Lists and Drawings", (
+                "do:steel_list",
+                "do:steel_drawings",
+                "do:base_plan")))),
         ("Foundation", (
             ("tool:bim_footing", "footing",
              "Pad Footing", BIG),

@@ -7760,5 +7760,9 @@
  "Type a number in “{field}”": "Escriba un número en “{field}”",
  "The file is in degrees and does not say it: put its .prj beside it": "El archivo está en grados y no lo dice: ponga su .prj al lado",
  "The file is in {system}: only degrees and UTM are read": "El archivo está en {system}: solo se leen grados y UTM",
- "The file does not say its coordinates: taken as metres, with no place on the Earth": "El archivo no dice sus coordenadas: entró en metros, sin lugar en el planeta"
+ "The file does not say its coordinates: taken as metres, with no place on the Earth": "El archivo no dice sus coordenadas: entró en metros, sin lugar en el planeta",
+ "Click its foot; arrows turn it. The wall is behind the rungs.": "Haga clic en su pie; las flechas la giran. La pared queda detrás de los peldaños.",
+ "Click the middle of the first portal and that of the last one.": "Haga clic en el centro del primer pórtico y en el del último.",
+ "Click the points of the guardrail; Enter or a double click ends it.": "Haga clic en los puntos de la baranda; Intro o doble clic la termina.",
+ "Click two opposite corners: columns, beams, joists, floor and guardrail are made at once.": "Haga clic en dos esquinas opuestas: columnas, vigas, viguetas, piso y baranda se hacen a la vez."
 }

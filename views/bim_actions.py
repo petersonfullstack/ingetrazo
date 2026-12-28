@@ -98,6 +98,16 @@ CALC = {
                    "selected piece: which, how many, how far apart.")}
 
 
+#: What is made and shown of the steel structure.
+STEEL = {
+    "steel_joints": ("connection", "Steel Connections", "The joint of the "
+                     "selected columns, beams and braces: its standard, its "
+                     "sizes, its bolts and welds."),
+    "steel_list": ("schedule", "Steel Material List", "The profiles, plates, "
+                   "bolts and other pieces of steel, with what they "
+                   "weigh.")}
+
+
 class BimActions:
     def __init__(self, window) -> None:
         self._window = window
@@ -131,6 +141,15 @@ class BimActions:
             self._add(key, icon, name, about, self.open_window)
         for key, (icon, name, about) in CALC.items():
             self._add(key, icon, name, about, self.calculation)
+        for key, (icon, name, about) in STEEL.items():
+            self._add(key, icon, name, about, self.steel)
+        self._add("steel_drawings", "sheet", "Steel Drawings",
+                  "A detail of each kind of connection, the plan of the "
+                  "bases and the lists of materials, on new sheets.",
+                  self.steel_drawings)
+        self._add("base_plan", "structural-plan", "Plan of the Bases",
+                  "The base plates of the level with their anchors, "
+                  "dimensioned.", self.base_plan)
         self._add("curtain", "curtain-grid", "Curtain Wall",
                   "The selected walls, or the next ones drawn, of glass "
                   "panels between bars.", self.curtain)
@@ -192,8 +211,12 @@ class BimActions:
                      else tr("Done") if command._stepped
                      else tr("There was nothing to do")]
             left = getattr(command, "left", list)()
-            texts += [tr("Left without bars: {what}", what="; ".join(
+            texts += [tr("Left without a joint: {what}" if key.startswith(
+                "joint_") else "Left without bars: {what}", what="; ".join(
                 left[:3]) + ("…" if len(left) > 3 else ""))] if left else []
+            there = getattr(command, "there", 0)
+            if there:
+                texts.append(tr("With a connection already: {n}", n=there))
             viewport.flash_status("  ·  ".join(texts), 12000 if left
                                   else 6000)
 
@@ -203,6 +226,44 @@ class BimActions:
             {"criteria": calc_dialogs.CriteriaDialog,
              "check_rebar": calc_dialogs.CheckDialog,
              "rebar_bars": calc_dialogs.BarsDialog}[key](self._window).show()
+
+    def steel(self, key: str) -> None:
+        if self._link() is not None:
+            from views import steel_dialogs
+            {"steel_joints": steel_dialogs.JointsDialog,
+             "steel_list": steel_dialogs.SteelListDialog}[key](
+                 self._window).show()
+
+    def steel_drawings(self, _key: str) -> None:
+        """The drawings of the steel that are missing, on new sheets; the
+        first of them opened."""
+        if self._link() is None:
+            return
+        command = bim_link.BimCommand(lambda link, _s: link.run(
+            "steel_drawings_create"))
+        if not self._window.run_bim(command):
+            return
+        made = command.result or {}
+        if made.get("sheets"):
+            self._window.open_project_view(("view", made["sheets"][0]))
+        self._window.viewport.flash_status(tr(
+            "Made: {n}", n=len(made["views"])) if made.get("views") else tr(
+                "There was nothing to do"), 6000)
+
+    def base_plan(self, _key: str) -> None:
+        link = self._link()
+        if link is None:
+            return
+        level = link.level_at(self._window.viewport.scene, self._z())["id"]
+        for view in link.query("views_list"):
+            if view["category"] == "drafting":
+                params = link.query("view_get", view=view["id"])["params"]
+                if ((params.get("steel") or {}).get("bases") or {}).get(
+                        "level") == level:
+                    self._window.open_project_view(("view", view["id"]))
+                    return
+        self._open(bim_link.BimCommand(lambda link, _s: link.run(
+            "view_create", kind="base_plan", level=level)["id"]))
 
     def phases(self, _key: str) -> None:
         if self._link() is not None:

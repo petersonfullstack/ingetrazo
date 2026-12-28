@@ -9,12 +9,12 @@ publish = false
 # ConstructCraft (GPL-3.0-or-later), https://github.com/francisreboucas/constructcraft, held at one
 # commit: its .ccad files and commands are what core/bim_link.py speaks. From the `ingetrazo` branch
 # of our copy, which adds what the structural design needs (bars placed one by one or lapped over supports, tapered pads,
-# belled piles, sloping slabs) to its 0.18.0.
+# belled piles, sloping slabs, steel joints with their details and lists) to its 0.18.0.
 [dependencies]
-cc_core = { git = "https://github.com/petersonfullstack/constructcraft", rev = "8415ebc8211fce54c9ca502f709bcf4c18d81d31" }
-cc_geom = { git = "https://github.com/petersonfullstack/constructcraft", rev = "8415ebc8211fce54c9ca502f709bcf4c18d81d31" }
-cc_views = { git = "https://github.com/petersonfullstack/constructcraft", rev = "8415ebc8211fce54c9ca502f709bcf4c18d81d31" }
-cc_engine = { git = "https://github.com/petersonfullstack/constructcraft", rev = "8415ebc8211fce54c9ca502f709bcf4c18d81d31" }
+cc_core = { git = "https://github.com/petersonfullstack/constructcraft", rev = "cd63c9f5d93b9b42e37b572eac5eb855f4e248e9" }
+cc_geom = { git = "https://github.com/petersonfullstack/constructcraft", rev = "cd63c9f5d93b9b42e37b572eac5eb855f4e248e9" }
+cc_views = { git = "https://github.com/petersonfullstack/constructcraft", rev = "cd63c9f5d93b9b42e37b572eac5eb855f4e248e9" }
+cc_engine = { git = "https://github.com/petersonfullstack/constructcraft", rev = "cd63c9f5d93b9b42e37b572eac5eb855f4e248e9" }
 glam = "0.34"
 serde_json = "1"
 

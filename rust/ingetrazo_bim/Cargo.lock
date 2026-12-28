@@ -166,7 +166,7 @@ dependencies = [
 [[package]]
 name = "cc_cad"
 version = "0.18.0"
-source = "git+https://github.com/petersonfullstack/constructcraft?rev=8415ebc8211fce54c9ca502f709bcf4c18d81d31#8415ebc8211fce54c9ca502f709bcf4c18d81d31"
+source = "git+https://github.com/petersonfullstack/constructcraft?rev=cd63c9f5d93b9b42e37b572eac5eb855f4e248e9#cd63c9f5d93b9b42e37b572eac5eb855f4e248e9"
 dependencies = [
  "acadrust",
  "cc_core",
@@ -179,7 +179,7 @@ dependencies = [
 [[package]]
 name = "cc_core"
 version = "0.18.0"
-source = "git+https://github.com/petersonfullstack/constructcraft?rev=8415ebc8211fce54c9ca502f709bcf4c18d81d31#8415ebc8211fce54c9ca502f709bcf4c18d81d31"
+source = "git+https://github.com/petersonfullstack/constructcraft?rev=cd63c9f5d93b9b42e37b572eac5eb855f4e248e9#cd63c9f5d93b9b42e37b572eac5eb855f4e248e9"
 dependencies = [
  "glam",
  "ron",
@@ -191,7 +191,7 @@ dependencies = [
 [[package]]
 name = "cc_engine"
 version = "0.18.0"
-source = "git+https://github.com/petersonfullstack/constructcraft?rev=8415ebc8211fce54c9ca502f709bcf4c18d81d31#8415ebc8211fce54c9ca502f709bcf4c18d81d31"
+source = "git+https://github.com/petersonfullstack/constructcraft?rev=cd63c9f5d93b9b42e37b572eac5eb855f4e248e9#cd63c9f5d93b9b42e37b572eac5eb855f4e248e9"
 dependencies = [
  "cc_cad",
  "cc_core",
@@ -218,7 +218,7 @@ dependencies = [
 [[package]]
 name = "cc_geom"
 version = "0.18.0"
-source = "git+https://github.com/petersonfullstack/constructcraft?rev=8415ebc8211fce54c9ca502f709bcf4c18d81d31#8415ebc8211fce54c9ca502f709bcf4c18d81d31"
+source = "git+https://github.com/petersonfullstack/constructcraft?rev=cd63c9f5d93b9b42e37b572eac5eb855f4e248e9#cd63c9f5d93b9b42e37b572eac5eb855f4e248e9"
 dependencies = [
  "cc_core",
  "cc_script",
@@ -230,7 +230,7 @@ dependencies = [
 [[package]]
 name = "cc_ifc"
 version = "0.18.0"
-source = "git+https://github.com/petersonfullstack/constructcraft?rev=8415ebc8211fce54c9ca502f709bcf4c18d81d31#8415ebc8211fce54c9ca502f709bcf4c18d81d31"
+source = "git+https://github.com/petersonfullstack/constructcraft?rev=cd63c9f5d93b9b42e37b572eac5eb855f4e248e9#cd63c9f5d93b9b42e37b572eac5eb855f4e248e9"
 dependencies = [
  "cc_core",
  "cc_geom",
@@ -240,7 +240,7 @@ dependencies = [
 [[package]]
 name = "cc_raytracing"
 version = "0.18.0"
-source = "git+https://github.com/petersonfullstack/constructcraft?rev=8415ebc8211fce54c9ca502f709bcf4c18d81d31#8415ebc8211fce54c9ca502f709bcf4c18d81d31"
+source = "git+https://github.com/petersonfullstack/constructcraft?rev=cd63c9f5d93b9b42e37b572eac5eb855f4e248e9#cd63c9f5d93b9b42e37b572eac5eb855f4e248e9"
 dependencies = [
  "cc_core",
  "cc_geom",
@@ -254,7 +254,7 @@ dependencies = [
 [[package]]
 name = "cc_script"
 version = "0.18.0"
-source = "git+https://github.com/petersonfullstack/constructcraft?rev=8415ebc8211fce54c9ca502f709bcf4c18d81d31#8415ebc8211fce54c9ca502f709bcf4c18d81d31"
+source = "git+https://github.com/petersonfullstack/constructcraft?rev=cd63c9f5d93b9b42e37b572eac5eb855f4e248e9#cd63c9f5d93b9b42e37b572eac5eb855f4e248e9"
 dependencies = [
  "cc_core",
  "glam",
@@ -265,12 +265,12 @@ dependencies = [
 [[package]]
 name = "cc_skp"
 version = "0.18.0"
-source = "git+https://github.com/petersonfullstack/constructcraft?rev=8415ebc8211fce54c9ca502f709bcf4c18d81d31#8415ebc8211fce54c9ca502f709bcf4c18d81d31"
+source = "git+https://github.com/petersonfullstack/constructcraft?rev=cd63c9f5d93b9b42e37b572eac5eb855f4e248e9#cd63c9f5d93b9b42e37b572eac5eb855f4e248e9"
 
 [[package]]
 name = "cc_views"
 version = "0.18.0"
-source = "git+https://github.com/petersonfullstack/constructcraft?rev=8415ebc8211fce54c9ca502f709bcf4c18d81d31#8415ebc8211fce54c9ca502f709bcf4c18d81d31"
+source = "git+https://github.com/petersonfullstack/constructcraft?rev=cd63c9f5d93b9b42e37b572eac5eb855f4e248e9#cd63c9f5d93b9b42e37b572eac5eb855f4e248e9"
 dependencies = [
  "cc_core",
  "cc_geom",

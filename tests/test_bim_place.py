@@ -84,6 +84,7 @@ def test_each_thing_is_placed_and_undone(house, key):
     before = set(scene.bim.project["elements"])
     views = len(scene.bim.query("views_list"))
     made = _put(house, key, {"interior": [(2, 2)],
+                             "platform": [(0, 0), (4, 3)],
                              "callout": [(0, 0), (3, 2)]}.get(key))
     if key in ("callout", "interior"):    # what they make is a view
         assert len(scene.bim.query("views_list")) > views

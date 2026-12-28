@@ -260,7 +260,7 @@ class PlaceTool(_Maker):
         if self.what.gesture in ("point", "host"):
             self._lines = (self._footprint(points[-1], link)
                            if points and not self.what.drawn else [])
-        elif self.key == "callout" and len(points) == 2:
+        elif self.key in ("callout", "platform") and len(points) == 2:
             a, b = points
             self._lines = _ring([a, QVector3D(b.x(), a.y(), a.z()), b,
                                  QVector3D(a.x(), b.y(), b.z())])

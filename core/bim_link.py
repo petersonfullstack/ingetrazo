@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import tempfile
 import weakref
 from collections import deque
@@ -39,7 +40,9 @@ from PySide6.QtGui import QVector3D
 from core.bim_engine import Engine, EngineError, EngineRefused, find_engine
 from core.history import Command, CommandRejected
 from core.group import new_uid
+from core import steel_tables
 from core.i18n import tr
+from core.units import localized
 
 #: Inside the document: the engine's project, and what the link knows of it.
 PROJECT = "bim/project.ccad"
@@ -1451,8 +1454,33 @@ def _with_file(data: bytes | None, use) -> bytes:
 
 
 def why(reason: str) -> str:
-    """The engine's refusal, for the user: some are in English alone."""
-    return tr("BIM engine: {reason}", reason=tr(reason))
+    """The engine's refusal, for the user: some are in English alone. Its
+    limits are in metres, and shown in millimetres."""
+    name, *ends = limit.groups() if (limit := _LIMIT.match(reason)) else [""]
+    key = name.removeprefix("the ").replace("guardrail ", "")
+    word = _LIMITED.get(key) or steel_tables.WORDS.get(key)
+    if word is None:
+        return tr("BIM engine: {reason}", reason=tr(reason))
+    count = key in _COUNTED
+    low, high = (localized(f"{float(v) * (1 if count else 1000):g}")
+                 for v in ends)
+    unit = "" if count else " mm"
+    if key in ("deck_weight", "grating"):
+        unit = " kg/m²"
+    text = tr("{name}: from {low} to {high}", name=tr(word), low=low + unit,
+              high=high + unit)
+    return text if "or 0" not in reason else text + " " + tr("(or 0)")
+
+
+_LIMIT = re.compile(r"([a-z][a-z_ ]*?) must be between ([\d.]+) and ([\d.]+)")
+#: The sizes a steel piece is made with, beside those of its joints.
+_LIMITED = {"height": "Height", "bays": "Bays", "tiers": "Heights of the "
+            "beams", "joist_spacing": "Joist spacing", "deck_thickness":
+            "Deck thickness", "deck_weight": "Deck weight", "grating":
+            "Deck weight", "mid_rail": "Middle rail", "toe_board":
+            "Toe board", "tube": "Tube diameter", "wall": "Tube wall"}
+_COUNTED = {"rows", "columns", "flange_rows", "bays", "deck_weight",
+            "grating"}
 
 
 def _from_source(i: str, group, matrix, but=None):
