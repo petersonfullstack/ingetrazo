@@ -304,7 +304,20 @@ TABS = (
             ("tool:bim_floor", "floor",
              "Slab", BIG),
             ("tool:bim_grid", "grid",
-             "Grid Line", BIG))),
+             "Grid Line", BIG),
+            (LIST, "floor", "Slabs", (
+                "do:slab_kinds",
+                "do:slab_turn",
+                "tool:bim_slab_slope",
+                "tool:bim_slab_three",
+                "tool:bim_ramp",
+                "do:slab_list",
+                "do:slab_plan")),
+            (LIST, "beam", "Beam and Slab", (
+                "do:beam_slab",
+                "do:beams_under",
+                "do:beams_inverted",
+                "do:beams_flush")))),
         ("Framing", (
             ("do:columns_at_grids", "columns-at-grids",
              "Columns at Grids", SMALL),
@@ -365,6 +378,10 @@ TABS = (
              "Pile", BIG),
             ("tool:bim_pile_cap", "rebar-pile-cap",
              "Pile Cap", BIG),
+            (LIST, "footing", "Kinds and Drawings", (
+                "do:foundation_kinds",
+                "do:foundation_list",
+                "do:foundation_plan")),
             (LIST, "footings-under-columns", "Under the structure", (
                 "do:footings_under",
                 "do:strips_under",

@@ -76,7 +76,9 @@ def _pick(house, ids):
     scene.selection.update(scene.bim.shown[i].group for i in ids)
 
 
-@pytest.mark.parametrize("key", sorted(bim_place.PLACES))
+# What works on something selected makes no element: test_form_code.py.
+@pytest.mark.parametrize("key", sorted(
+    k for k, what in bim_place.PLACES.items() if not what.on))
 def test_each_thing_is_placed_and_undone(house, key):
     scene, history = house
     if key == "valve":

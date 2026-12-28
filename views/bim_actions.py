@@ -108,6 +108,31 @@ STEEL = {
                    "weigh.")}
 
 
+#: The windows of slabs, beams and foundations, and their lists.
+FORMS = {
+    "slab_kinds": ("floor", "Kinds of Slab", "Solid, with joists, ribbed, of "
+                   "panels or on a steel deck, with its sizes."),
+    "beam_slab": ("beam", "Beam and Slab", "The selected beams under, over "
+                  "or in their slab, and deeper at their ends."),
+    "foundation_kinds": ("footing", "Kinds of Foundation", "Footings alone, "
+                         "under several columns or at the boundary, caissons "
+                         "and caps from one to seven piles."),
+    "slab_list": ("schedule", "Slab List", "Joists, panels, blocks, forms, "
+                  "concrete and own weight."),
+    "foundation_list": ("schedule", "Foundation List", "Footings, caps, piles "
+                        "and caissons, with their sizes and concrete.")}
+#: The drawings of a level that follow the model: the engine's kind of view.
+FOLLOWING = {
+    "base_plan": ("structural-plan", "Plan of the Bases", "The base plates "
+                  "of the level with their anchors, dimensioned.", "bases"),
+    "slab_plan": ("structural-plan", "Slab Plan", "Which way the joists and "
+                  "panels of the level run, a section of each slab and the "
+                  "lists.", "slabs"),
+    "foundation_plan": ("structural-plan", "Foundation Plan", "Where each "
+                        "footing, cap and pile of the level is, dimensioned, "
+                        "with their table.", "foundations")}
+
+
 class BimActions:
     def __init__(self, window) -> None:
         self._window = window
@@ -147,9 +172,10 @@ class BimActions:
                   "A detail of each kind of connection, the plan of the "
                   "bases and the lists of materials, on new sheets.",
                   self.steel_drawings)
-        self._add("base_plan", "structural-plan", "Plan of the Bases",
-                  "The base plates of the level with their anchors, "
-                  "dimensioned.", self.base_plan)
+        for key, (icon, name, about) in FORMS.items():
+            self._add(key, icon, name, about, self.form)
+        for key, (icon, name, about, _kind) in FOLLOWING.items():
+            self._add(key, icon, name, about, self.level_plan)
         self._add("curtain", "curtain-grid", "Curtain Wall",
                   "The selected walls, or the next ones drawn, of glass "
                   "panels between bars.", self.curtain)
@@ -250,7 +276,19 @@ class BimActions:
             "Made: {n}", n=len(made["views"])) if made.get("views") else tr(
                 "There was nothing to do"), 6000)
 
-    def base_plan(self, _key: str) -> None:
+    def form(self, key: str) -> None:
+        if self._link() is None:
+            return
+        from views import form_dialogs
+        window = {"slab_kinds": form_dialogs.SlabsDialog,
+                  "beam_slab": form_dialogs.BeamsDialog,
+                  "foundation_kinds": form_dialogs.FoundationsDialog}.get(key)
+        (window(self._window) if window else form_dialogs.ListDialog(
+            self._window, key)).show()
+
+    def level_plan(self, key: str) -> None:
+        """The drawing of the level that follows the model: the one there
+        is, or a new one."""
         link = self._link()
         if link is None:
             return
@@ -258,12 +296,12 @@ class BimActions:
         for view in link.query("views_list"):
             if view["category"] == "drafting":
                 params = link.query("view_get", view=view["id"])["params"]
-                if ((params.get("steel") or {}).get("bases") or {}).get(
-                        "level") == level:
+                drawn = (params.get("structure") or {}).get(FOLLOWING[key][3])
+                if (drawn or {}).get("level") == level:
                     self._window.open_project_view(("view", view["id"]))
                     return
         self._open(bim_link.BimCommand(lambda link, _s: link.run(
-            "view_create", kind="base_plan", level=level)["id"]))
+            "view_create", kind=key, level=level)["id"]))
 
     def phases(self, _key: str) -> None:
         if self._link() is not None:

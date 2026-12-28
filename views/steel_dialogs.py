@@ -422,16 +422,7 @@ class SteelListDialog(EngineDialog):
         tabs = QTabWidget()
         box.addWidget(tabs, 1)
         for t in tables:
-            page = QWidget()
-            lay = QVBoxLayout(page)
-            lay.setContentsMargins(8, 8, 8, 8)
-            grid = self.grid(lay, t["headers"])
-            grid.verticalHeader().setDefaultSectionSize(28)
-            for row in t["rows"]:
-                self.line(grid, *row)
-            if t["totals"]:
-                self.line(grid, *t["totals"])
-            tabs.addTab(page, t["title"])
+            tabs.addTab(tables_page(self, t), t["title"])
         self.hint(box, tr("Bolts, nuts and washers are not in the weight. "
                           "Members are listed as they are cut."))
 
@@ -478,19 +469,36 @@ class SteelListDialog(EngineDialog):
             self.write(path)
 
     def write(self, path: str) -> None:
-        """The tables one under the other, for a spreadsheet here: columns
-        by semicolon."""
-        try:
-            with open(path, "w", newline="", encoding="utf-8-sig") as out:
-                pen = csv.writer(out, delimiter=";")
-                for t in self.list["tables"]:
-                    pen.writerow([t["title"]])
-                    pen.writerow(t["headers"])
-                    pen.writerows(t["rows"])
-                    if t["totals"]:
-                        pen.writerow(t["totals"])
-                    pen.writerow([])
-        except OSError as why:
-            self.wrong.setText(str(why))
-            return
-        self.wrong.setText(tr("Saved: {path}", path=path))
+        self.wrong.setText(write_tables(path, self.list["tables"]))
+
+
+def tables_page(dialog, t: dict) -> QWidget:
+    """A page with one of the engine's tables."""
+    page = QWidget()
+    lay = QVBoxLayout(page)
+    lay.setContentsMargins(8, 8, 8, 8)
+    grid = dialog.grid(lay, t["headers"])
+    grid.verticalHeader().setDefaultSectionSize(28)
+    for row in t["rows"]:
+        dialog.line(grid, *row)
+    if t["totals"]:
+        dialog.line(grid, *t["totals"])
+    return page
+
+
+def write_tables(path: str, tables) -> str:
+    """The tables one under the other, for a spreadsheet here: columns by
+    semicolon. What to say of it."""
+    try:
+        with open(path, "w", newline="", encoding="utf-8-sig") as out:
+            pen = csv.writer(out, delimiter=";")
+            for t in tables:
+                pen.writerow([t["title"]])
+                pen.writerow(t["headers"])
+                pen.writerows(t["rows"])
+                if t["totals"]:
+                    pen.writerow(t["totals"])
+                pen.writerow([])
+    except OSError as why:
+        return str(why)
+    return tr("Saved: {path}", path=path)

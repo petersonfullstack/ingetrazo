@@ -321,7 +321,9 @@ class _Reader:
                         holes=tuple(np.array(h) for h in (
                             *known.get("openings", ()),
                             *known.get("cuts", ()))),
-                        why=tr("a sloping slab") if known.get("slope")
+                        why=tr("a slab with joists, ribs or panels")
+                        if params.get("system") else
+                        tr("a sloping slab") if known.get("slope")
                         else "", **named)
         if kind == "foundation" and "Slab" in known["shape"]:
             top = z + known["top_offset"]
@@ -365,6 +367,8 @@ class _Reader:
                 why = ""                     # the name of a plain one
         if known.get("bulge"):
             why = tr("a curved beam")
+        elif known.get("depths"):
+            why = tr("a beam that changes of depth")
         elif known.get("end_offset") is not None and abs(
                 known["end_offset"] - known["top_offset"]) > 1e-6:
             why = tr("a sloping beam")

@@ -11,6 +11,7 @@ import numpy as np
 
 from core import bim_types, steel_code
 from core.bim_link import BimCommand, element_id, number
+from core.history import CommandRejected
 from core.i18n import tr
 from core.units import localized
 
@@ -55,6 +56,8 @@ class Place:
     drawn: bool = False
     #: Whether it finds its place on walls and grid lines (core/bim_fit.py).
     fits: bool = False
+    #: The category of the one selected element that it changes.
+    on: str = ""
     #: What makes its command's arguments out of the fields of its line and
     #: its points, when they are not the command's own.
     ready: object = None
@@ -62,7 +65,7 @@ class Place:
     @property
     def fields(self) -> tuple:
         """All the fields of its line."""
-        if self.drawn or self.host:
+        if self.drawn or self.host or self.on:
             return self.options
         mine = {o.key for o in self.options}
         return (LEVEL, *((TOP,) if self.rises else ()),
@@ -146,8 +149,25 @@ def _guardrail(given: dict, points) -> dict:
     return given
 
 
+def _slope(given: dict, points) -> dict:
+    given["low"], given["high"] = points
+    return given
+
+
+def _three(given: dict, points) -> dict:
+    """Three points of the slab's top, each at its height."""
+    given["points"] = [[*p, given.pop(k) or 0.0]
+                       for p, k in zip(points, ("z1", "z2", "z3"))]
+    return given
+
+
 #: ``(icon, name, what to do)`` of each of them, in English.
 WORDS = {
+    "slab_slope": ("ramp", "Sloping Slab", "With the slab selected, click "
+                   "where it is low and then where it is high."),
+    "slab_three": ("ramp", "Slab by Three Points", "With the slab selected, "
+                   "click three points of its top, each at the height said "
+                   "above."),
     "platform": ("floor", "Steel Platform", "Click two opposite corners: "
                  "columns, beams, joists, floor and guardrail are made at "
                  "once."),
@@ -306,6 +326,14 @@ PLACES = {
                            Option("base_offset", "Height above the level"),),
                        turns=True),
     # ---- Structure
+    "slab_slope": Place("line", "floor_slope_set", "floor", (), (
+        Option("rise", "Rises", "length", 1.0),), typed=False, on="floor",
+        ready=_slope),
+    "slab_three": Place("three", "floor_slope_set", "floor", (), (
+        Option("z1", "Height of the 1st", "length", 0.0),
+        Option("z2", "Height of the 2nd", "length", 0.0),
+        Option("z3", "Height of the 3rd", "length", 1.0)), typed=False,
+        on="floor", ready=_three),
     "column": Place("point", "column_create", "column", ("position",),
                     (_MATERIAL,), rises=True, turns=True, fits=True),
     "beam": Place("chain", "beam_create", "beam", ("start", "end"), (
@@ -468,6 +496,11 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
                   else "view"] = view
         elif what.host:
             given[what.host] = number(host)
+        elif what.on:
+            ids = bim_types.selected_ids(scene, what.on)
+            if len(ids) != 1:
+                raise CommandRejected(tr("Select one slab first"))
+            given["id"] = ids[0]
         else:
             given["level"] = level["id"]
         kind = _type(link, what, values)
@@ -649,6 +682,11 @@ ACTIONS = {
     "strips_under": Action("strip_footings_under_walls", "wall", "walls"),
     "caps_under": Action("pile_caps_under_columns", "column", "columns"),
     "tie_beams": Action("tie_beams_create", "foundation", "caps", 2),
+    "slab_turn": Action("slab_span_set", "floor", "floors", 1,
+                        {"turn": True}),
+    **{f"beams_{k}": Action("beams_fit_slab", "beam", "beams", 1,
+                            {"place": k})
+       for k in ("under", "inverted", "flush")},
     "slab_supports": Action("slab_join_supports", "floor", "floors"),
     "number_marks": Action("structure_number"),
     # Steel joints with the usual sizes for each profile (core/steel_code.py).
@@ -702,6 +740,14 @@ ACTION_WORDS = {
                    "with its piles under each column."),
     "tie_beams": ("beam", "Tie Beams", "Beams that tie the selected pile "
                   "caps, one to the next."),
+    "slab_turn": ("rotate", "Turn the Slab", "The joists, panels or ribs of "
+                  "the selected slabs run the other way."),
+    "beams_under": ("beam", "Beams under the Slab", "The top of the selected "
+                    "beams at the top of their slab."),
+    "beams_inverted": ("beam", "Inverted Beams", "The selected beams rise "
+                       "over their slab, flush with it below."),
+    "beams_flush": ("beam", "Flush Beams", "The selected beams are as deep "
+                    "as their slab."),
     "slab_supports": ("slab-supports", "Join Slabs to Supports", "Slabs, "
                       "beams and columns joined: the concrete counts once."),
     "number_marks": ("number-marks", "Number the Marks", "Beams, columns and "

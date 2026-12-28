@@ -179,6 +179,8 @@ class PlaceTool(_Maker):
         if gesture == "measure" and len(self.points) == (
                 2 if self.values["kind"] in ("radial", "diameter") else 3):
             self._place(viewport, self.points)
+        elif gesture == "three" and len(self.points) == 3:
+            self._place(viewport, self.points)
         elif gesture in ("line", "chain", "way") and len(self.points) == 2:
             if self._place(viewport, self.points) and gesture == "chain":
                 self.points = [at]        # the next one goes on from there
