@@ -510,6 +510,19 @@ impl Frame {
                     let of = self.model.slabs.iter().position(|s| &s.id == slab);
                     self.area(&mut out, |s| Some(s) == of, |_| *q);
                 }
+                Load::Strip { slabs, from, to, f } => {
+                    self.strip(&mut out, &self.over(slabs), *from, *to, f)?;
+                }
+                Load::Patch { slabs, outline, q } => {
+                    self.patch(&mut out, &self.over(slabs), outline, *q)?;
+                }
+                Load::Spot { slabs, at, f } => {
+                    let of = self.over(slabs);
+                    let Some((n, p)) = of.iter().find(|(_, p)| weights(p, *at).is_some()) else {
+                        return refuse("load-off-slab", slabs.join(" "));
+                    };
+                    self.share(&mut out, n, p, *at, f);
+                }
                 Load::Weight { factor } => {
                     for (k, m) in self
                         .model
@@ -654,6 +667,111 @@ impl Frame {
                 self.put(out, n, self.mesh.at[n], share, [0.0; 3]);
             }
         }
+    }
+
+    /// The triangles of the slabs named: their points, and where they are in
+    /// plan.
+    fn over(&self, slabs: &[String]) -> Vec<([usize; 3], Plan)> {
+        let of = |k: usize| slabs.contains(&self.model.slabs[k].id);
+        self.mesh
+            .triangles
+            .iter()
+            .filter(|t| of(t.slab))
+            .map(|t| {
+                let p = t.nodes.map(|n| [self.mesh.at[n][0], self.mesh.at[n][1]]);
+                (t.nodes, p)
+            })
+            .filter(|(_, p)| turned(p).abs() > 1e-9)
+            .collect()
+    }
+
+    /// A force and a couple at a point of a triangle, on its three points as
+    /// near as each is.
+    fn share(&self, out: &mut Loads, nodes: &[usize; 3], p: &Plan, at: [f64; 2], f: &[f64; 6]) {
+        for (n, w) in nodes.iter().zip(places(p, at)) {
+            let (force, couple) = ([f[0], f[1], f[2]], [f[3], f[4], f[5]]);
+            self.put(out, *n, self.mesh.at[*n], mul(force, w), mul(couple, w));
+        }
+    }
+
+    fn strip(
+        &self,
+        out: &mut Loads,
+        of: &[([usize; 3], Plan)],
+        a: [f64; 2],
+        b: [f64; 2],
+        f: &[[f64; 6]; 2],
+    ) -> Result<(), Refusal> {
+        let along = |t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        let whole = (b[0] - a[0]).hypot(b[1] - a[1]);
+        // Where it goes from one triangle to the next.
+        let mut cuts = vec![0.0, 1.0];
+        for (_, p) in of {
+            for k in 0..3 {
+                let (c, d) = (p[k], p[(k + 1) % 3]);
+                let (s, r) = ([d[0] - c[0], d[1] - c[1]], [b[0] - a[0], b[1] - a[1]]);
+                let den = r[0] * s[1] - r[1] * s[0];
+                if den.abs() < 1e-9 * whole * s[0].hypot(s[1]) {
+                    continue;
+                }
+                let g = [c[0] - a[0], c[1] - a[1]];
+                let t = (g[0] * s[1] - g[1] * s[0]) / den;
+                let u = (g[0] * r[1] - g[1] * r[0]) / den;
+                if t > 0.0 && t < 1.0 && (-1e-9..=1.0 + 1e-9).contains(&u) {
+                    cuts.push(t);
+                }
+            }
+        }
+        cuts.sort_by(f64::total_cmp);
+        let mut found = 0.0;
+        for c in cuts.windows(2) {
+            let (mid, half) = (0.5 * (c[0] + c[1]), 0.5 * (c[1] - c[0]));
+            if half < 1e-12 {
+                continue;
+            }
+            let Some((n, p)) = of.iter().find(|(_, p)| weights(p, along(mid)).is_some()) else {
+                continue;
+            };
+            found += 2.0 * half * whole;
+            for g in [-1.0, 1.0] {
+                let t = mid + g * half / 3.0_f64.sqrt();
+                let here: [f64; 6] =
+                    std::array::from_fn(|d| (f[0][d] + (f[1][d] - f[0][d]) * t) * half * whole);
+                self.share(out, n, p, along(t), &here);
+            }
+        }
+        if whole - found > 0.01 {
+            return refuse("load-off-slab", format!("{:.3} {:.3}", a[0], a[1]));
+        }
+        Ok(())
+    }
+
+    fn patch(
+        &self,
+        out: &mut Loads,
+        of: &[([usize; 3], Plan)],
+        outline: &[[f64; 2]],
+        q: V3,
+    ) -> Result<(), Refusal> {
+        let whole = ring_area(outline);
+        let mut found = 0.0;
+        for (n, p) in of {
+            let cut = clipped(outline, p);
+            for k in 1..cut.len().saturating_sub(1) {
+                let part = [cut[0], cut[k], cut[k + 1]];
+                // Drawn either way round, it weighs the same.
+                let area = 0.5 * turned(&part) * whole.signum();
+                let mid = [0, 1].map(|d| (part[0][d] + part[1][d] + part[2][d]) / 3.0);
+                found += area;
+                let f = mul(q, area);
+                self.share(out, n, p, mid, &[f[0], f[1], f[2], 0.0, 0.0, 0.0]);
+            }
+        }
+        if (whole.abs() - found).abs() > 1e-3 * whole.abs() + 1e-6 {
+            let at = outline.first().copied().unwrap_or_default();
+            return refuse("load-off-slab", format!("{:.3} {:.3}", at[0], at[1]));
+        }
+        Ok(())
     }
 
     /// A stretch with the stiffness of an analysis; its own when there is none.
@@ -1696,6 +1814,68 @@ impl Frame {
 }
 
 /// Entries of the same free movement added up, those that cancel left out.
+/// A triangle in plan.
+type Plan = [[f64; 2]; 3];
+
+/// Twice its area, positive counter-clockwise.
+fn turned(p: &Plan) -> f64 {
+    (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0])
+}
+
+/// How near a point is to each corner of a triangle; they add up to one.
+fn places(p: &Plan, at: [f64; 2]) -> [f64; 3] {
+    let all = turned(p);
+    [
+        turned(&[at, p[1], p[2]]) / all,
+        turned(&[p[0], at, p[2]]) / all,
+        turned(&[p[0], p[1], at]) / all,
+    ]
+}
+
+/// The same for a point inside it, or on its edge.
+fn weights(p: &Plan, at: [f64; 2]) -> Option<[f64; 3]> {
+    let w = places(p, at);
+    let longest = (0..3)
+        .map(|k| (p[k][0] - p[(k + 1) % 3][0]).hypot(p[k][1] - p[(k + 1) % 3][1]))
+        .fold(0.0, f64::max);
+    // A millimetre out of it is on it.
+    let slack = 1e-3 * longest / turned(p).abs();
+    w.iter().all(|v| *v >= -slack).then_some(w)
+}
+
+fn ring_area(ring: &[[f64; 2]]) -> f64 {
+    (0..ring.len())
+        .map(|k| {
+            let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+            0.5 * (a[0] * b[1] - a[1] * b[0])
+        })
+        .sum()
+}
+
+/// What of an outline lies in a triangle (Sutherland and Hodgman).
+fn clipped(outline: &[[f64; 2]], p: &Plan) -> Vec<[f64; 2]> {
+    let way = turned(p).signum();
+    let mut left = outline.to_vec();
+    for k in 0..3 {
+        let (a, b) = (p[k], p[(k + 1) % 3]);
+        let side = |q: [f64; 2]| way * turned(&[a, b, q]);
+        let mut next = Vec::with_capacity(left.len() + 1);
+        for (i, q) in left.iter().enumerate() {
+            let r = left[(i + 1) % left.len()];
+            let (s, t) = (side(*q), side(r));
+            if s >= 0.0 {
+                next.push(*q);
+            }
+            if (s > 0.0 && t < 0.0) || (s < 0.0 && t > 0.0) {
+                let u = s / (s - t);
+                next.push([q[0] + (r[0] - q[0]) * u, q[1] + (r[1] - q[1]) * u]);
+            }
+        }
+        left = next;
+    }
+    left
+}
+
 fn joined(row: impl Iterator<Item = (usize, f64)>) -> Row {
     let mut out: std::collections::BTreeMap<usize, f64> = Default::default();
     row.for_each(|(c, v)| *out.entry(c).or_insert(0.0) += v);

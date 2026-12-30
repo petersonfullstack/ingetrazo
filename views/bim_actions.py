@@ -95,7 +95,17 @@ CALC = {
                     "against the rules of NBR 6118: what does not pass, by "
                     "how much and by which clause."),
     "rebar_bars": ("rebar-view", "Bars of the Piece", "The bars of the "
-                   "selected piece: which, how many, how far apart.")}
+                   "selected piece: which, how many, how far apart."),
+    "loads": ("loads", "Loads", "What each storey, slab and room is used for, "
+              "the walls, the roofs, loads by hand, and how they combine."),
+    "check_structure": ("check-structure", "Check the Structure", "What keeps "
+                        "the structure from being calculated, and how it was "
+                        "read: beams, slabs, columns and what holds them."),
+    "first_sizes": ("presize", "First Sizes", "Slabs, beams, columns and "
+                    "footings by their spans and the area they carry, before "
+                    "the calculation."),
+    "copy_storeys": ("copy-storey", "Copy or Tie Storeys", "A storey copied "
+                     "to others, or typical storeys that change together.")}
 
 
 #: What is made and shown of the steel structure.
@@ -248,10 +258,15 @@ class BimActions:
 
     def calculation(self, key: str) -> None:
         if self._link() is not None:
-            from views import calc_dialogs
+            from views import calc_dialogs, load_dialogs
             {"criteria": calc_dialogs.CriteriaDialog,
              "check_rebar": calc_dialogs.CheckDialog,
-             "rebar_bars": calc_dialogs.BarsDialog}[key](self._window).show()
+             "rebar_bars": calc_dialogs.BarsDialog,
+             "loads": load_dialogs.LoadsDialog,
+             "check_structure": load_dialogs.StructureDialog,
+             "first_sizes": load_dialogs.PresizeDialog,
+             "copy_storeys": load_dialogs.StoreysDialog}[key](
+                 self._window).show()
 
     def steel(self, key: str) -> None:
         if self._link() is not None:

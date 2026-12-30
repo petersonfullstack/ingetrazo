@@ -446,6 +446,9 @@ class History:
             made, notice = bim_link.follow(self.scene, cmd)
             cmd._followers = list(getattr(cmd, "_followers", None)
                                   or ()) + made
+            # Storeys tied to one another change together.
+            from core import storeys
+            cmd._followers += storeys.follow(self.scene)
         except CommandRejected as exc:
             notice = str(exc)
         except Exception as exc:  # noqa: BLE001 - the command itself stands

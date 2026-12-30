@@ -1541,3 +1541,90 @@ fn a_slab_that_rests_on_nothing_that_turns() {
     balanced(&two.0, &two.1[0][0]);
     near(deep(&two), deep(&plain), 0.02, "each by itself");
 }
+
+/// Loads on a part of a slab, whatever its cut: the same slab with the same
+/// load given whole, in quarters, in strips and at points.
+#[test]
+fn loads_on_a_part_of_a_slab() {
+    let slab = |loads: Value| {
+        solve(json!({
+            "nodes": [{"id": "1", "at": [0, 0, 0]}, {"id": "2", "at": [4, 0, 0]},
+                {"id": "3", "at": [4, 6, 0]}, {"id": "4", "at": [0, 6, 0]}],
+            "supports": [{"node": "1", "fix": [true, true, true, true, true, true]},
+                {"node": "2", "fix": [true, true, true, true, true, true]},
+                {"node": "3", "fix": [true, true, true, true, true, true]},
+                {"node": "4", "fix": [true, true, true, true, true, true]}],
+            "members": [beam("a", "1", "2"), beam("b", "2", "3"), beam("c", "3", "4"),
+                beam("d", "4", "1")],
+            "slabs": [
+                {"id": "s", "outline": [[0, 0, 0], [4, 0, 0], [4, 3, 0], [0, 3, 0]],
+                    "t": 0.12, "e": 25e6, "nu": 0.2},
+                {"id": "t", "outline": [[0, 3, 0], [4, 3, 0], [4, 6, 0], [0, 6, 0]],
+                    "t": 0.12, "e": 25e6, "nu": 0.2}],
+            "mesh": 0.37,
+            "cases": [{"id": "q", "loads": loads}],
+            "analyses": one(json!([{"id": "q", "factors": {"q": 1.0}}]))}))
+    };
+    let of = |loads: Value| {
+        let (f, s) = slab(loads).expect("solved");
+        balanced(&f, &s[0][0]);
+        (
+            s[0][0].applied,
+            s[0][0].u.iter().fold(0.0_f64, |a, v| a.min(*v)),
+        )
+    };
+    let both = json!(["s", "t"]);
+    let (whole, deep) = of(json!([{"type": "area", "slab": "s", "q": [0, 0, -5]},
+        {"type": "area", "slab": "t", "q": [0, 0, -5]}]));
+    near(whole[2], -120.0, 1e-9, "the whole load");
+    // An outline with a notch and what fills it: the same.
+    let (parts, same) = of(json!([
+        {"type": "patch", "slabs": both, "q": [0, 0, -5],
+            "outline": [[0, 0], [4, 0], [4, 6], [2.5, 6], [2.5, 1.3], [1.1, 1.3], [1.1, 6], [0, 6]]},
+        {"type": "patch", "slabs": both, "q": [0, 0, -5],
+            "outline": [[1.1, 1.3], [1.1, 6], [2.5, 6], [2.5, 1.3]]}]));
+    for d in 0..6 {
+        assert!(
+            (parts[d] - whole[d]).abs() < 1e-6,
+            "{d}: {parts:?} {whole:?}"
+        );
+    }
+    near(same, deep, 2e-2, "the deepest point");
+    // A strip that grows, with a couple, over both and along their edge.
+    let (strip, _) = of(json!([{"type": "strip", "slabs": both, "from": [1.0, 0.5],
+        "to": [1.0, 5.5], "f": [[0, 0, -2, 0, 1, 0], [0, 0, -6, 0, 1, 0]]}]));
+    near(strip[2], -20.0, 1e-9, "a strip");
+    // About x: the sum of y·fz; about y: that of -x·fz, and the couple.
+    near(
+        strip[3],
+        -20.0 * 0.5 - (2.0 * 12.5 + 4.0 * 25.0 / 3.0),
+        1e-9,
+        "its place",
+    );
+    near(strip[4], 20.0 + 5.0, 1e-9, "its couple");
+    let (edge, _) = of(
+        json!([{"type": "strip", "slabs": both, "from": [0, 3], "to": [4, 3],
+        "f": [[0, 0, -3, 0, 0, 0], [0, 0, -3, 0, 0, 0]]}]),
+    );
+    near(edge[2], -12.0, 1e-9, "a strip on the edge of two");
+    let (spot, _) = of(json!([{"type": "spot", "slabs": both, "at": [1.7, 4.2],
+        "f": [0, 0, -12, 0, 0, 0]}]));
+    near(spot[2], -12.0, 1e-9, "a point");
+    near(spot[3], -12.0 * 4.2, 1e-9, "its place");
+    for off in [
+        json!([{"type": "strip", "slabs": ["s"], "from": [1, 1], "to": [1, 4],
+            "f": [[0, 0, -3, 0, 0, 0], [0, 0, -3, 0, 0, 0]]}]),
+        json!([{"type": "patch", "slabs": ["s"], "q": [0, 0, -5],
+            "outline": [[1, 1], [2, 1], [2, 4], [1, 4]]}]),
+        json!([{"type": "spot", "slabs": ["s"], "at": [1, 4], "f": [0, 0, -3, 0, 0, 0]}]),
+    ] {
+        assert_eq!(slab(off).err().expect("refused").code, "load-off-slab");
+    }
+    assert_eq!(
+        slab(json!([{"type": "spot", "slabs": ["z"], "at": [1, 4], "f": [0, 0, -3, 0, 0, 0]}]))
+            .err()
+            .expect("refused")
+            .code,
+        "load-slab"
+    );
+}

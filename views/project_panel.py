@@ -112,7 +112,27 @@ class LevelsSection(QWidget):
         delete.setContext(Qt.WidgetShortcut)
         delete.activated.connect(self.remove_selected)
         box.addWidget(self.table)
+        self.copy_button = QPushButton(tr("Copy or tie storeys…"))
+        self.copy_button.setToolTip(tr(
+            "A storey copied to others, or typical storeys that change "
+            "together."))
+        self.copy_button.setCursor(Qt.PointingHandCursor)
+        self.copy_button.clicked.connect(self._copy)
+        box.addWidget(self.copy_button)
         self.refresh()
+
+    def _copy(self) -> None:
+        """The window that copies the level picked, or ties others to it."""
+        from core import bim_link
+        from views.load_dialogs import StoreysDialog
+        reason = bim_link.of(self._scene()).asleep()
+        if reason:
+            self._say(reason)
+            return
+        rows = {i.row() for i in self.table.selectedItems()}
+        items = L.levels_of(self._scene())
+        StoreysDialog(self._window, items[min(rows)]["id"] if rows
+                      else None).show()
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt override
         """The two fields are one: its edge lights up with either."""

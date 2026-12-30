@@ -130,10 +130,28 @@ class CriteriaDialog(CalcDialog):
     def confirm(self) -> None:
         self.apply(rebar_code.change(self._scene, self.criteria))
 
+    def standard(self) -> None:
+        """What the user keeps for other projects, taken here."""
+        kept = calc_criteria.own_standard()
+        if kept is not None:
+            self.change(**{k: v for k, v in kept.data.items()
+                           if k != "pieces"})
+
+    def keep_standard(self) -> None:
+        calc_criteria.keep_standard(self.criteria)
+        self._notes = [tr("Kept: other projects may use them")]
+        self.later()
+
     # ---- pages --------------------------------------------------------------------
     def concrete(self, box) -> None:
         c = self.criteria
         self.head(box)
+        box.addWidget(self.row(None, self.button(
+            tr("Keep as my standard"), self.keep_standard, tr(
+                "These criteria, for other projects on this computer")),
+            self.button(tr("Use my standard"), self.standard, tr(
+                "The criteria kept from another project"),
+                calc_criteria.own_standard() is not None)))
         table = self.grid(box, [
             tr("Piece"), tr("Concrete"), tr("Least"), "fcd (MPa)",
             "fctd (MPa)", "Eci (GPa)", "Ecs (GPa)"])

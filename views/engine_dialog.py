@@ -41,6 +41,8 @@ QPushButton:hover {{ background: {hover}; }}
 QPushButton:disabled {{ color: {faint}; border-color: {line}; }}
 QPushButton#main {{ background: {accent}; color: #ffffff;
     border-color: {accent}; font-weight: 600; }}
+QPushButton#main:disabled {{ background: {canvas}; color: {faint};
+    border-color: {line}; }}
 QLineEdit, QComboBox {{ background: {canvas};
     color: {text}; border: 1px solid {line_strong}; border-radius: 5px;
     padding: 2px 7px; min-height: 20px; font-size: 12px; }}

@@ -137,6 +137,27 @@ pub enum Load {
         slab: String,
         q: V3,
     },
+    /// A line over the slabs named, whatever the cut (a wall, a railing):
+    /// from a point in plan to another, the force and the couple on a metre of
+    /// it at each of the two, global.
+    Strip {
+        slabs: Vec<String>,
+        from: [f64; 2],
+        to: [f64; 2],
+        f: [[f64; 6]; 2],
+    },
+    /// A part of the slabs named, by its outline in plan: kN/m² of plan.
+    Patch {
+        slabs: Vec<String>,
+        outline: Vec<[f64; 2]>,
+        q: V3,
+    },
+    /// A force and a couple on a point in plan of the slabs named.
+    Spot {
+        slabs: Vec<String>,
+        at: [f64; 2],
+        f: [f64; 6],
+    },
     /// The own weight, times `factor`, downwards.
     Weight {
         factor: f64,
@@ -396,6 +417,13 @@ impl Model {
                             return refuse("load-slab", slab);
                         }
                     }
+                    Load::Strip { slabs: of, .. }
+                    | Load::Patch { slabs: of, .. }
+                    | Load::Spot { slabs: of, .. } => {
+                        if let Some(s) = of.iter().find(|s| !slabs.contains_key(s.as_str())) {
+                            return refuse("load-slab", s);
+                        }
+                    }
                     Load::Floor { floor, .. } => {
                         if !floors.contains_key(floor.as_str()) {
                             return refuse("load-floor", floor);
@@ -477,6 +505,13 @@ impl Model {
                         }
                         Load::Point { at, f, .. } => fine(&[*at]) && fine(f),
                         Load::Area { q, .. } => fine(q),
+                        Load::Strip { from, to, f, .. } => {
+                            fine(from) && fine(to) && f.iter().all(|f| fine(f))
+                        }
+                        Load::Patch { outline, q, .. } => {
+                            fine(q) && outline.iter().all(|p| fine(p))
+                        }
+                        Load::Spot { at, f, .. } => fine(at) && fine(f),
                         Load::Weight { factor } => fine(&[*factor]),
                         Load::Floor { f, at, .. } => fine(f) && fine(at),
                         Load::Strain { axial, ky, kz, .. } => fine(&[*axial, *ky, *kz]),

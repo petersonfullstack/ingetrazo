@@ -11,7 +11,10 @@ have a concrete, an exposure or a cover of its own (``pieces``)."""
 from __future__ import annotations
 
 import copy
+import json
 from dataclasses import dataclass, field
+
+from PySide6.QtCore import QSettings
 
 from core import calc_store
 from core import nbr6118 as code
@@ -249,6 +252,29 @@ def with_piece(criteria: Criteria, group: str, piece, **own) -> Criteria:
 def keep(scene, criteria: Criteria):
     """The step that keeps ``criteria`` in the document."""
     return calc_store.set_sections(scene, criteria=criteria.data)
+
+
+# ---- the user's own standard ------------------------------------------------------
+
+#: Where they are kept on this computer, for other projects.
+_OWN = "calc/criteria"
+
+
+def own_standard() -> Criteria | None:
+    """The criteria the user keeps for other projects, when the code still
+    takes them."""
+    try:
+        kept = json.loads(QSettings().value(_OWN, "") or "null")
+        made = Criteria({k: v for k, v in kept.items() if k in SUGGESTED})
+        return None if refusal(made) else made
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return None
+
+
+def keep_standard(criteria: Criteria) -> None:
+    """``criteria`` for other projects from now on; what single pieces have of
+    their own stays in this one."""
+    QSettings().setValue(_OWN, json.dumps({**criteria.data, "pieces": {}}))
 
 
 # ---- soil and prices -----------------------------------------------------------

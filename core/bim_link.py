@@ -515,6 +515,11 @@ class BimLink:
         #: when it is done again.
         self.level_ids: dict = {}
         self.next: dict = {}
+        #: What the tied storeys were last made for (core/storeys.py).
+        self.tied: tuple | None = None
+        #: The structure last read for the analysis, and for what
+        #: (core/calc_model.py).
+        self.structure: tuple = (None, None)
         #: The document's levels when the engine last had them.
         self._synced: list = []
         #: What :meth:`catch_up` has to do to the groups, once the engine

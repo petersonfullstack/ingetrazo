@@ -418,9 +418,18 @@ TABS = (
         ("Criteria", (
             ("do:criteria", "settings",
              "Project Criteria", BIG),)),
+        ("Loads", (
+            ("do:loads", "loads",
+             "Loads", BIG),)),
+        ("Calculate", (
+            ("do:check_structure", "check-structure",
+             "Check the Structure", BIG),)),
         ("Results", (
             ("do:check_rebar", "macro-check",
              "Check Reinforcement", BIG),)),
+        ("Adjust", (
+            ("do:first_sizes", "presize",
+             "First Sizes", BIG),)),
         ("Documents", (
             ("do:analytical_model", "analytical",
              "Analytical Model", BIG),)))),

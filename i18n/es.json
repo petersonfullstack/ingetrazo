@@ -7766,5 +7766,15 @@
  "Click the points of the guardrail; Enter or a double click ends it.": "Haga clic en los puntos de la baranda; Intro o doble clic la termina.",
  "Click two opposite corners: columns, beams, joists, floor and guardrail are made at once.": "Haga clic en dos esquinas opuestas: columnas, vigas, viguetas, piso y baranda se hacen a la vez.",
  "With the slab selected, click three points of its top, each at the height said above.": "Con la losa seleccionada, haga clic en tres puntos de su cara superior, cada uno a la altura indicada arriba.",
- "With the slab selected, click where it is low and then where it is high.": "Con la losa seleccionada, haga clic donde queda baja y luego donde queda alta."
+ "With the slab selected, click where it is low and then where it is high.": "Con la losa seleccionada, haga clic donde queda baja y luego donde queda alta.",
+ "What each storey, slab and room is used for, the walls, the roofs, loads by hand, and how they combine.": "El uso de cada planta, losa y ambiente, los muros, las cubiertas, las cargas manuales y cómo se combinan.",
+ "What keeps the structure from being calculated, and how it was read: beams, slabs, columns and what holds them.": "Lo que impide calcular la estructura y cómo se leyó: vigas, losas, columnas y lo que las sostiene.",
+ "Slabs, beams, columns and footings by their spans and the area they carry, before the calculation.": "Losas, vigas, columnas y zapatas por sus luces y el área que cargan, antes del cálculo.",
+ "A storey copied to others, or typical storeys that change together.": "Una planta copiada a otras, o plantas tipo que cambian juntas.",
+ "Loads": "Cargas",
+ "Check the Structure": "Revisar la estructura",
+ "First Sizes": "Predimensionar",
+ "Copy or Tie Storeys": "Copiar o ligar plantas",
+ "Calculate": "Calcular",
+ "Adjust": "Ajustar"
 }

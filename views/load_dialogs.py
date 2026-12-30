@@ -1,0 +1,1081 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The windows that make the structure ready to be analysed: its loads and
+how they combine, how it was read from the drawing and what is wrong with it,
+its first sizes, and storeys copied or tied to one another."""
+from __future__ import annotations
+
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (QHeaderView, QLabel, QSplitter,
+                               QTableWidget, QTableWidgetItem, QVBoxLayout,
+                               QWidget)
+
+from core import (calc_criteria, calc_loads, calc_model, calc_read,
+                  calc_store, combinations, levels, nbr6120, presize, storeys)
+from core.bim_link import BimCommand
+from core.calc_model import STOPS, TABLE
+from core.i18n import tr
+from views.calc_dialogs import CalcDialog, CriteriaDialog, number_text
+from views.calc_plan import PlanView
+
+RED, AMBER, GREEN = "#d64545", "#c98a1b", "#2e9d62"
+SORTS = {"home": "Homes and places few go in",
+         "public": "Many people, or equipment that stays",
+         "store": "Storage, garages, libraries and roofs"}
+NATURES = {"dead": "Permanent", "use": "Of use", "wind": "Wind",
+           "heat": "Temperature", "special": "Special, of short stay",
+           "exceptional": "Exceptional (impact, explosion)"}
+HEADS = {"own": "Own weight", "finish": "Finishes and roofs",
+         "walls": "Walls", "hand": "By hand", "use": "Of use"}
+
+
+def table_choices(table: dict, none: str, own=None) -> list:
+    rows = [(None, none), *((k, f"{tr(n)} ({number_text(v, 2)})")
+                            for k, (n, v) in table.items())]
+    if isinstance(own, (int, float)):
+        rows.append((own, tr("Yours: {q} kN/m²", q=number_text(own, 2))))
+    return rows
+
+
+class ModelDialog(CalcDialog):
+    """A window over the structure as the analysis has it, with the storey
+    being looked at."""
+
+    def __init__(self, *args, **more) -> None:
+        self.structure = None
+        self._storey = ""
+        self.picked: int | None = None
+        super().__init__(*args, **more)
+
+    def read(self) -> None:
+        self.criteria = calc_criteria.of(self._scene)
+        self.structure = calc_model.now(self._scene)
+        s = self.structure
+        if s and self._storey not in {st.key for st in s.storeys}:
+            self._storey = s.storeys[0].key if s.storeys else ""
+
+    @property
+    def storey(self):
+        return next((st for st in self.structure.storeys
+                     if st.key == self._storey), None)
+
+    def ready(self, box) -> bool:
+        """Whether there is something to show; what to do first, said."""
+        if self.criteria is None:
+            self.hint(box, tr("Confirm the project's criteria first: the "
+                              "structure needs its concrete."))
+            box.addWidget(self.row(self.button(
+                tr("Project Criteria"), lambda: CriteriaDialog(
+                    self._window).show()), None))
+            box.addStretch(1)
+            return False
+        if not self.structure.storeys:
+            self.hint(box, tr("There is no structure in the project yet: draw "
+                              "its columns, beams and slabs."))
+            box.addStretch(1)
+            return False
+        return True
+
+    def storey_choice(self) -> QWidget:
+        return self.choice(self._storey, [
+            (st.key, f"{st.name} · {number_text(st.z, 2)} m")
+            for st in reversed(self.structure.storeys)], self._to_storey,
+            tr("Storey"))
+
+    def _to_storey(self, key: str) -> None:
+        self._storey = key
+        self.later()
+
+    def plan(self) -> PlanView:
+        """The plan of the storey, kept from one filling to the next."""
+        old = getattr(self, "_plan", None)
+        new = PlanView()
+        if old is not None:
+            new._zoom, new._pan = old._zoom, old._pan
+            new.structure, new.storey = self.structure, old.storey
+        new.show_storey(self.structure, self._storey)
+        if self.picked is not None:
+            new.chosen = {self.picked}
+        new.picked.connect(self.pick)
+        self._plan = new
+        return new
+
+    def pick(self, piece: int) -> None:
+        self.picked = piece
+        self.show_piece(piece)
+        self.later()
+
+    def show_piece(self, piece: int) -> None:
+        """The piece selected in the model too."""
+        link, viewport = self.link, self._window.viewport
+        i = link.id_of(piece)
+        if viewport.scene is self._scene and i in link.shown:
+            self._scene.selection.clear()
+            self._scene.selection.add(link.shown[i].group)
+            viewport.notify_scene_changed()
+
+    def try_to(self, make) -> bool:
+        """What ``make`` gives, done; what the code does not take is told."""
+        try:
+            command = make()
+        except (calc_loads.Refused, calc_criteria.Refused) as why:
+            self.wrong.setText(str(why))
+            self.later()
+            return False
+        return self.apply(command)
+
+    def halves(self, box, left, right, sizes=(420, 640)) -> None:
+        halves = QSplitter()
+        halves.setChildrenCollapsible(False)
+        for part in (left, right):
+            halves.addWidget(part)
+        halves.setStretchFactor(1, 1)
+        halves.setSizes(list(sizes))
+        box.addWidget(halves, 1)
+
+
+# ---- the loads -----------------------------------------------------------------------
+
+class LoadsDialog(ModelDialog):
+    def __init__(self, window) -> None:
+        self._new: dict = {"kind": "point", "value": 0.0, "nature": "dead",
+                           "sort": "home"}
+        self._placing: list | None = None
+        self._code, self._show = "concrete", "normal"
+        #: What is in the form of each page: ``(where, key)``; and the place
+        #: its use is being chosen from.
+        self._row: dict = {}
+        self._place_of: str | None = None
+        super().__init__(window, tr("Loads"), (1240, 780), [
+            (tr("Storeys"), "storeys"), (tr("Slabs and rooms"), "slabs"),
+            (tr("Walls and roofs"), "walls"), (tr("By hand"), "hand"),
+            (tr("Combinations"), "combos"), (tr("Sum"), "sums")])
+
+    def read(self) -> None:
+        super().read()
+        self.kept = calc_loads.uses(self._scene)
+        self.by_hand = calc_loads.by_hand(self._scene)
+
+    # What a storey, a slab or a room says: a list, and the one picked below.
+    def _list(self, box, page: str, rows, none: str) -> None:
+        """``rows``: ``(name, where, key)``."""
+        table = QTableWidget(len(rows), 7)
+        table.setHorizontalHeaderLabels([
+            tr("Where"), tr("Use"), "kN/m²", tr("On the slab"), tr("Under it"),
+            tr("Partitions"), tr("Railing")])
+        table.verticalHeader().hide()
+        table.setShowGrid(False)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.setSelectionMode(QTableWidget.SingleSelection)
+        head = table.horizontalHeader()
+        for c in range(7):
+            head.setSectionResizeMode(c, QHeaderView.Stretch if c == 1
+                                      else QHeaderView.ResizeToContents)
+        keys = [(where, str(key)) for _n, where, key in rows]
+        if self._row.get(page) not in keys:
+            self._row[page] = keys[0] if keys else None
+        for k, (name, where, key) in enumerate(rows):
+            said = self.kept[where].get(str(key)) or {}
+            use = nbr6120.USES.get(said.get("use") or "")
+            cells = [name, f"{tr(nbr6120.PLACES[use.place])} · "
+                     f"{tr(use.name)}" if use else none, number_text(max(
+                         use.load(said.get("stock") or 0.0),
+                         said.get("q") or 0.0), 2) if use else "—", *(
+                             number_text(calc_loads.worth(table_, said[key_]),
+                                         2) if key_ in said else "—"
+                             for key_, table_ in (("finish", nbr6120.FLOORS),
+                                                  ("under", nbr6120.UNDER))),
+                     *(number_text(said[f], 2) if said.get(f) else "—"
+                       for f in ("parts", "rail"))]
+            for c, text in enumerate(cells):
+                item = QTableWidgetItem(text)
+                item.setToolTip(text)
+                if c == 1 and not use and where == "storeys":
+                    item.setForeground(QColor(AMBER))
+                table.setItem(k, c, item)
+            if self._row[page] == (where, str(key)):
+                table.selectRow(k)
+        table.itemSelectionChanged.connect(
+            lambda: self._to_row(page, keys[table.currentRow()]))
+        box.addWidget(table, 1)
+        if keys:
+            self._form(box, rows[keys.index(self._row[page])], none)
+
+    def _to_row(self, page: str, row: tuple) -> None:
+        if row != self._row.get(page):
+            self._row[page], self._place_of = row, None
+            if row[0] == "slabs":
+                self.picked = int(row[1])
+            self.later()
+
+    def pick(self, piece: int) -> None:
+        """A slab clicked in the plan is the one in the form."""
+        if any(p.piece == piece for p in self.structure.panels):
+            self._row["slabs"], self._place_of = ("slabs", str(piece)), None
+        super().pick(piece)
+
+    def _form(self, box, row, none: str) -> None:
+        name, where, key = row
+        said = self.kept[where].get(str(key)) or {}
+
+        def put(**change) -> None:
+            self._place_of = None
+            self.try_to(lambda: calc_loads.keep(self._scene, where, key,
+                                                **change))
+        use = nbr6120.USES.get(said.get("use") or "")
+        place = self._place_of or (use.place if use else None)
+
+        def to_place(k) -> None:
+            if k is None:
+                put(use=None)
+            else:
+                self._place_of = k
+                self.later()
+        title = QLabel(f"<b>{name}</b>")
+        places = [(None, none), *((k, tr(v)) for k, v in
+                                  nbr6120.PLACES.items())]
+        first = [title, self.choice(place, places, to_place, tr("Place"))]
+        if place:
+            now = use.key if use and use.place == place else None
+            first.append(self.choice(now, [(None, tr("Choose…")), *(
+                (k, f"{tr(u.name)} ({number_text(u.q, 2)} kN/m²)")
+                for k, u in nbr6120.USES.items() if u.place == place)],
+                lambda k: put(use=k), tr("Use")))
+        first += [tr("or, when more,"), self.number(
+            said.get("q") or 0.0, lambda v: put(q=v), 0.0, 200.0, " kN/m²", 2,
+            tr("Load of use, when yours is more"), tr("the code's"))]
+        if use and use.stock:
+            first += [tr("goods"), self.number(
+                said.get("stock") or 0.0, lambda v: put(stock=v), 0.0, 20.0,
+                " m", 2, tr("Height of the goods"), tr("not given"))]
+        box.addWidget(self.row(*first, None))
+        inherit = none if where != "storeys" else tr("not given")
+        box.addWidget(self.row(
+            tr("On the slab"), *self._finish(said, "finish", nbr6120.FLOORS,
+                                             inherit, put),
+            tr("Under it"), *self._finish(said, "under", nbr6120.UNDER,
+                                          inherit, put), None))
+        last = [tr("Partitions with no place yet"), self.number(
+            said.get("parts") or 0.0, lambda v: put(parts=v), 0.0, 50.0,
+            " kN/m", 2, tr("Partitions with no place yet"), tr("none"))]
+        if use and use.edge:
+            last += [tr("Weight of the railing"), self.number(
+                said.get("rail") or 0.0, lambda v: put(rail=v), 0.0, 20.0,
+                " kN/m", 2, tr("Weight of the railing"), tr("not given")),
+                tr("its edge takes {down} kN/m down and {push} kN/m outwards",
+                   down=number_text(use.edge and nbr6120.EDGE, 1),
+                   push=number_text(use.edge, 1))]
+        if use and use.spot:
+            last.append(tr("also {q} kN on one spot, with the slabs",
+                           q=number_text(use.spot[0], 0)))
+        box.addWidget(self.row(*last, None))
+
+    def _finish(self, said, key, table, none, put) -> list:
+        now = said.get(key)
+        return [
+            self.choice(now, table_choices(table, none, now),
+                        lambda k: put(**{key: k}), tr("Finish")),
+            self.number(calc_loads.worth(table, now),
+                        lambda v: put(**{key: v or None}), 0.0, 30.0,
+                        " kN/m²", 2, tr("Finish, yours"), "—")]
+
+    def storeys(self, box) -> None:
+        if not self.ready(box):
+            return
+        self.hint(box, tr("What is said of a storey holds for all its slabs. "
+                          "A slab or a room may say otherwise in the next "
+                          "page. The values are the least of NBR 6120:2019."))
+        named = {lv["id"]: lv["name"] for lv in levels.levels_of(
+            self._scene)}
+        there = list(dict.fromkeys(
+            st.level for st in reversed(self.structure.storeys)
+            if any(p.storey == st.key for p in self.structure.panels)))
+        self._list(box, "storeys", [(named.get(i, "—"), "storeys", i) for i in there],
+                   tr("Choose…"))
+        box.addWidget(self.row(self.check(
+            self.kept["less"], lambda on: self.apply(calc_loads.keep_less(
+                self._scene, on)), tr(
+                    "Less load of use on the columns and foundations that "
+                    "carry many floors (NBR 6120, 6.12)")), None))
+
+    def slabs(self, box) -> None:
+        if not self.ready(box):
+            return
+        box.addWidget(self.row(tr("Storey"), self.storey_choice(), None))
+        st = self.storey
+        seen: dict = {}
+        for p in self.structure.panels:
+            if p.storey == self._storey:
+                seen.setdefault(p.piece, []).append(p.name)
+        found = [(", ".join(dict.fromkeys(names)), "slabs", piece)
+                 for piece, names in seen.items()]
+        for n, row in self.link.project["elements"].items():
+            if row["category"] == "room" and abs(next(
+                    lv["z"] for lv in self.link.project["levels"]
+                    if lv["id"] == row["level"]) - st.z) < .35:
+                name = self.link.query("element_get", id=int(n))["params"][
+                    "name"]
+                found.append((f"{tr('Room')}: {name}", "rooms", n))
+        self._list(box, "slabs", found, tr("As it is in"))
+        plan = self.plan()
+        plan.says = self._says()
+        box.addWidget(plan, 2)
+
+    def _says(self) -> dict:
+        """What is written on each panel: its use and what is on it."""
+        out = {}
+        storeys = {st.key: st for st in self.structure.storeys}
+        for p in self.structure.panels:
+            on = calc_loads.loaded(calc_loads.entry(
+                self.kept, storeys[p.storey].level, p.piece), p.slab.laid)
+            text = f"{tr('own')} {number_text(p.slab.weight, 2)}"
+            if on is None:
+                out[p.id] = (None, f"{text}\n{tr('no use yet')}")
+            else:
+                out[p.id] = (on.sort, f"{text} + {number_text(on.finish, 2)}"
+                             f"\n{tr('use')} {number_text(on.q, 2)} kN/m²")
+        return out
+
+    def walls(self, box) -> None:
+        if not self.ready(box):
+            return
+        w = self.kept["walls"]
+
+        def put(**change) -> None:
+            self.apply(calc_loads.keep_walls(self._scene, **change))
+        blocks = [(None, tr("Choose…")), *(
+            (k, tr(n)) for k, (n, _t) in nbr6120.MASONRY.items())]
+        box.addWidget(self.row(
+            tr("Blocks of the masonry"), self.choice(
+                w["block"], blocks, lambda k: put(block=k),
+                tr("Blocks of the masonry")),
+            self.check(w["open"], lambda on: put(open=bool(on)), tr(
+                "Take out the doors and windows")), tr("and count them as"),
+            self.choice(w["frames"], [
+                (k, f"{tr(n)} ({number_text(v, 1)} kN/m²)") for k, (n, v)
+                in nbr6120.FRAMES.items()], lambda k: put(frames=k),
+                tr("Frames")), None))
+        self.hint(box, tr("Each wall weighs what NBR 6120, Table 2, gives for "
+                          "its block, plus its coats of mortar at 19 kN/m³, "
+                          "and stands on the beam or the slab under it."))
+        table = self.grid(box, [tr("Wall"), tr("How many"), tr("Block"), tr(
+            "Yours"), tr("Height"), tr("On a metre")], (0,))
+        read = calc_read.read(self.link, self.criteria, w)
+        kinds = {t["id"]: t["name"] for t in self.link.project["types"]}
+        found: dict = {}
+        for wall in read.walls:
+            found.setdefault(wall.type, []).append(wall)
+        for kind, those in sorted(found.items(),
+                                  key=lambda f: kinds[f[0]]):
+            said = w["types"].get(str(kind))
+
+            def own(value, kind=kind) -> None:
+                types = {k: v for k, v in w["types"].items()
+                         if k != str(kind)}
+                put(types={**types, str(kind): value} if value else types)
+            some = [x.load for x in those if x.load is not None]
+            self.line(
+                table, kinds[kind], str(len(those)), self.choice(
+                    said if isinstance(said, str) else None, [
+                        (None, tr("as the others")), *blocks[1:]], own,
+                    tr("Block")), self.number(
+                        said if isinstance(said, (int, float)) else 0.0, own,
+                        0.0, 50.0, " kN/m²", 2, tr("Yours"), "—"),
+                _range([x.height for x in those]) + " m",
+                _range(some) + " kN/m" if some else those[0].why)
+        if not found:
+            self.line(table, tr("No walls drawn."), *[""] * 5)
+        if read.roofs:
+            roofs = self.grid(box, [tr("Roof"), tr("Weight, on plan"), tr(
+                "Yours"), tr("Slope"), tr("Load of use"), tr(
+                    "Carried along")], (0,))
+            for r in read.roofs:
+                said = self.kept["roofs"].get(str(r.id)) or {}
+
+                def tell(r=r, **change) -> None:
+                    self.try_to(lambda: calc_loads.keep(
+                        self._scene, "roofs", r.id, **change))
+                now = said.get("finish")
+                self.line(
+                    roofs, r.name, self.choice(now, table_choices(
+                        nbr6120.ROOFS, tr("Choose…"), now), lambda k,
+                        tell=tell: tell(finish=k), tr("Weight, on plan")),
+                    self.number(now if isinstance(now, (int, float))
+                                else 0.0, lambda v, tell=tell: tell(
+                                    finish=v or None), 0.0, 20.0, " kN/m²",
+                                2, tr("Yours"), "—"),
+                    number_text(r.slope * 100, 0) + " %",
+                    number_text(nbr6120.roof_use(r.slope), 2) + " kN/m²",
+                    self.choice(said.get("way"), [
+                        (None, tr("the shorter side")), (0.0, "X"),
+                        (90.0, "Y")], lambda k, tell=tell: tell(way=k), tr(
+                            "Carried along")))
+
+    # ---- by hand --------------------------------------------------------------------
+    def hand(self, box) -> None:
+        if not self.ready(box):
+            return
+        n = self._new
+        kinds = [(k, tr(v[0])) for k, v in calc_loads.KINDS.items()]
+        cases = [("dead", tr("Permanent")), *(
+            (f"use:{k}", f"{tr('Of use')} · {tr(v)}") for k, v
+            in SORTS.items()), *((f"case:{c['id']}", c["name"]) for c in
+                                 self.by_hand["cases"])]
+        now = f"case:{n['case']}" if n.get("case") else (
+            f"use:{n['sort']}" if n["nature"] == "use" else "dead")
+
+        def case(key: str) -> None:
+            n.pop("case", None)
+            kind, _s, what = key.partition(":")
+            n["nature"] = "use" if kind == "use" else "dead"
+            if kind == "use":
+                n["sort"] = what
+            elif kind == "case":
+                n["case"] = what
+            self.later()
+
+        def put(key):
+            def take(v) -> None:
+                n[key] = v
+                self.later()
+            return take
+        unit = calc_loads.KINDS[n["kind"]][1]
+        row = [tr("Load"), self.choice(n["kind"], kinds, self._kind, tr(
+            "Kind of load")), self.number(
+                n["value"], put("value"), 0.0, 5000.0, f" {unit}", 2,
+                tr("Height of the water") if n["kind"] == "tank" else tr(
+                    "How much"), "—")]
+        if n["kind"] == "line":
+            row += [tr("to"), self.number(
+                n.get("end") or 0.0, put("end"), 0.0, 5000.0, " kN/m", 2,
+                tr("At the other end"), tr("the same"))]
+        if n["kind"] == "tank":
+            row += [tr("empty"), self.number(
+                n.get("weight") or 0.0, put("weight"), 0.0, 100.0, " kN/m²",
+                2, tr("Weight of the empty tank"), tr("not given"))]
+        row += [tr("in"), self.choice(now, cases, case, tr("Case")),
+                self.edit(n.get("name") or "", put("name"), tr("Name")),
+                None]
+        box.addWidget(self.row(*row))
+        need = calc_loads.KINDS[n["kind"]][2]
+        if self._placing is None:
+            place = self.button(tr("Place it in the plan"), self._place,
+                                tr("Then click where it is"), bool(
+                                    n["value"]))
+            place.setObjectName("main")
+            tools = [place]
+        else:
+            told = {1: tr("Click the point"), 2: tr("Click its two ends"),
+                    3: tr("Click its corners, then Finish")}[need]
+            tools = [QLabel(f"<b>{told}</b>"), self.button(
+                tr("Cancel"), self._drop)]
+            if need == 3:
+                tools.insert(1, self.button(tr("Finish"), self._finish_item,
+                                            "", len(self._placing) > 2))
+        box.addWidget(self.row(tr("Storey"), self.storey_choice(), *tools,
+                               None))
+        left = QWidget()
+        side = QVBoxLayout(left)
+        side.setContentsMargins(0, 0, 6, 0)
+        self._items(side)
+        plan = self.plan()
+        plan.says = self._says()
+        plan.items = [(i["kind"], i["points"], self._worth(i)) for i in
+                      self.by_hand["items"]
+                      if i["level"] == self.storey.level]
+        plan.placing = self._placing
+        plan.placed.connect(self._placed)
+        self.halves(box, left, plan, (620, 560))
+
+    def _kind(self, kind: str) -> None:
+        self._new["kind"] = kind
+        self._new["value"] = 0.0
+        for k in ("end", "weight"):
+            self._new.pop(k, None)
+        if kind == "tank":                # water comes and goes
+            self._new.update(nature="use", sort="store")
+        self._placing = None
+        self.later()
+
+    @staticmethod
+    def _worth(i: dict) -> str:
+        unit = calc_loads.KINDS[i["kind"]][1]
+        end = i.get("end")
+        return number_text(i["value"], 2) + (
+            f" – {number_text(end, 2)}" if end is not None else "") + \
+            f" {unit}"
+
+    def _items(self, box) -> None:
+        table = self.grid(box, [tr("Load by hand"), tr("Storey"), tr(
+            "How much"), tr("Case"), ""], (0,))
+        named = {lv["id"]: lv["name"] for lv in levels.levels_of(
+            self._scene)}
+        cases = {c["id"]: c["name"] for c in self.by_hand["cases"]}
+        for i in self.by_hand["items"]:
+            where = cases.get(i.get("case")) or (
+                tr("Of use") if i.get("nature") == "use" else tr("Permanent"))
+
+            def put(v, i=i) -> None:
+                self.try_to(lambda: calc_loads.put_item(
+                    self._scene, {**i, "value": v}))
+            self.line(table, i["name"], named.get(i["level"], "—"),
+                      self.number(i["value"], put, 0.0, 5000.0, " "
+                                  + calc_loads.KINDS[i["kind"]][1], 2,
+                                  i["name"]), where, self.small(
+                          "delete", tr("Remove"), lambda i=i: self.apply(
+                              calc_loads.drop_item(self._scene, i["id"]))))
+        if not self.by_hand["items"]:
+            self.line(table, tr("None yet."), "", "", "", "")
+
+    def _cases(self, box) -> None:
+        """The cases of the user's own, with their factors."""
+        table = self.grid(box, [tr("Case of your own"), tr("What it is"),
+                                "γ", "ψ0", "ψ1", "ψ2", ""], (0,))
+        for c in self.by_hand["cases"]:
+            def put(c=c, **change) -> None:
+                self.try_to(lambda: calc_loads.put_case(
+                    self._scene, {**c, **change}))
+            psi = list(c.get("psi") or combinations.PSI.get(
+                c.get("sort") or c["nature"], (1.0, 1.0, 1.0)))
+            gamma = c.get("gamma")
+            free = c["nature"] in ("use", "wind", "heat")
+
+            def share(v, k, put=put, psi=psi) -> None:
+                put(psi=[*psi[:k], v, *psi[k + 1:]])
+            self.line(
+                table, self.edit(c["name"], lambda v, put=put: put(name=v),
+                                 tr("Name")),
+                self.choice(c["nature"], [(k, tr(v)) for k, v in
+                                          NATURES.items()],
+                            lambda k, put=put: put(
+                                nature=k, psi=None, gamma=None, sort="store"
+                                if k == "use" else ""), tr("What it is")),
+                self.number(gamma or 0.0, lambda v, put=put: put(
+                    gamma=v or None), 0.0, 3.0, "", 2, "γ", tr("the code's")),
+                *(self.number(psi[k], lambda v, k=k, share=share: share(v, k),
+                              0.0, 1.0, "", 2, f"ψ{k}") if free else "—"
+                  for k in range(3)),
+                self.small("delete", tr("Remove, with its loads"),
+                           lambda c=c: self.apply(calc_loads.drop_case(
+                               self._scene, c["id"]))))
+        box.addWidget(self.row(self.button(tr("Add a case"), lambda: self
+                               .try_to(lambda: calc_loads.put_case(
+                                   self._scene, {
+                                       "name": tr("Equipment"),
+                                       "nature": "use", "sort": "store"})),
+                               tr("A load of your own, with its own factors")
+                               ), None))
+
+    def _place(self) -> None:
+        self._placing = []
+        self.later()
+
+    def _drop(self) -> None:
+        self._placing = None
+        self.later()
+
+    def _placed(self, x: float, y: float) -> None:
+        self._placing.append((x, y))
+        need = calc_loads.KINDS[self._new["kind"]][2]
+        if need < 3 and len(self._placing) == need:
+            self._finish_item()
+        else:
+            self.later()
+
+    def _finish_item(self) -> None:
+        n = {k: v for k, v in self._new.items() if v not in (None, "")}
+        n.setdefault("name", f"{tr(calc_loads.KINDS[n['kind']][0])} "
+                     f"{len(self.by_hand['items']) + 1}")
+        if not n.get("end"):
+            n.pop("end", None)
+        n.update(points=[list(p) for p in self._placing],
+                 level=self.storey.level)
+        self._placing = None
+        self.try_to(lambda: calc_loads.put_item(self._scene, n))
+
+    # ---- what they come to --------------------------------------------------------------
+    def combos(self, box) -> None:
+        if not self.ready(box):
+            return
+        cases = self.structure.cases
+        kinds = [("normal", tr("Ultimate")), ("quasi", tr(
+            "Service, almost permanent")), ("frequent", tr(
+                "Service, frequent")), ("rare", tr("Service, rare"))]
+
+        def to(name):
+            def take(key) -> None:
+                setattr(self, name, key)
+                self.later()
+            return take
+        box.addWidget(self.row(
+            tr("For"), self.choice(self._code, [
+                ("concrete", tr("concrete (NBR 6118)")),
+                ("steel", tr("steel (NBR 8800:2024)"))], to("_code"),
+                tr("For")), self.choice(self._show, kinds, to("_show"), tr(
+                    "Combinations")), None))
+        found = combinations.ultimate(cases, self._code) \
+            if self._show == "normal" else combinations.service(
+                cases, self._show)
+        self.hint(box, tr("{n} combinations of {m} cases. The wind comes in "
+                          "with its own step; shrinkage, temperature and "
+                          "settlement are not verified unless you add their "
+                          "case.", n=len(found), m=len(cases)))
+        table = self.grid(box, [tr("Combination"), tr("What adds up"), tr(
+            "Whose")], (1,))
+        for c in found[:200]:
+            self.line(table, c.id, c.text(cases), c.clause.replace(
+                "Table", tr("Table")))
+        self._cases(box)
+
+    def sums(self, box) -> None:
+        if not self.ready(box):
+            return
+        table = self.grid(box, [tr("Storey"), tr("Slab area"), *(
+            f"{tr(HEADS[k])} (kN)" for k in TABLE), tr("Total (kN)"),
+            "kN/m²"], (0,))
+        whole = dict.fromkeys(TABLE, 0.0)
+        area = 0.0
+        for r in self.structure.table:
+            total = sum(r[k] for k in TABLE)
+            area += r["area"]
+            for k in TABLE:
+                whole[k] += r[k]
+            self.line(table, r["name"], number_text(r["area"], 1) + " m²",
+                      *(number_text(r[k], 1) for k in TABLE),
+                      number_text(total, 1), number_text(
+                          total / r["area"], 2) if r["area"] > .1 else "—")
+        total = sum(whole.values())
+        self.line(table, f"{tr('The whole')}", number_text(area, 1) + " m²",
+                  *(number_text(whole[k], 1) for k in TABLE), number_text(
+                      total, 1), number_text(total / area, 2) if area > .1
+                  else "—")
+        self.hint(box, tr("The own weight of a storey has its columns below "
+                          "in it, and its beams without the slab that stands "
+                          "over them."))
+        left = [p for p in self.structure.problems if p.weight == STOPS]
+        if left:
+            label = QLabel(tr("{n} things are still wrong or missing: "
+                              "Calculation › Check the Structure.",
+                              n=len(left)))
+            label.setStyleSheet(f"color: {RED}")
+            box.addWidget(label)
+
+
+def _range(values) -> str:
+    low, high = min(values), max(values)
+    return number_text(low, 2) if high - low < .005 else (
+        f"{number_text(low, 2)} – {number_text(high, 2)}")
+
+
+# ---- the structure as it was read ---------------------------------------------------------
+
+class StructureDialog(ModelDialog):
+    """What keeps the structure from being analysed, and how it was read."""
+
+    def __init__(self, window) -> None:
+        self._tried: tuple = (None, None)
+        super().__init__(window, tr("Check the Structure"), (1240, 780), [
+            (tr("What is wrong"), "problems"), (tr("Beams"), "beams"),
+            (tr("Slabs"), "slabs"), (tr("Structural columns"), "columns")])
+        self.finished.connect(self._unmark)
+
+    def read(self) -> None:
+        super().read()
+        s = self.structure
+        self._scene.calc_failed = frozenset(
+            n for p in s.problems if p.weight == STOPS for n in p.pieces) \
+            if s else frozenset()
+
+    def _unmark(self) -> None:
+        self._scene.calc_failed = frozenset()
+
+    def problems(self, box) -> None:
+        if not self.ready(box):
+            return
+        s = self.structure
+        stops = [p for p in s.problems if p.weight == STOPS]
+        only = self.check(getattr(self, "_only", False), self._one, tr(
+            "Only this storey"))
+        head = QLabel(f"<b>{tr('Nothing keeps it from being calculated.')}"
+                      "</b>" if not stops else "<b>" + tr(
+                          "{n} things keep it from being calculated.",
+                          n=len(stops)) + "</b>")
+        head.setStyleSheet(f"color: {GREEN if not stops else RED}")
+        box.addWidget(self.row(head, None, only, tr("Storey"),
+                               self.storey_choice(), self.button(
+                                   tr("Try the loads on it"), self._try, tr(
+                                       "Each load by itself: what goes in "
+                                       "must come out at the supports"),
+                                   not stops)))
+        shown = [p for p in s.problems if not getattr(
+            self, "_only", False) or p.storey in ("", self._storey)]
+        table = QTableWidget(len(shown), 2)
+        table.setHorizontalHeaderLabels([tr("Storey"), tr("What")])
+        table.verticalHeader().hide()
+        table.setShowGrid(False)
+        table.setWordWrap(True)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.setSelectionMode(QTableWidget.SingleSelection)
+        table.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        names = {st.key: st.name for st in s.storeys}
+        for k, p in enumerate(shown):
+            for c, text in enumerate((names.get(p.storey, "—"), p.text)):
+                item = QTableWidgetItem(text)
+                item.setToolTip(text)
+                item.setForeground(QColor(RED if p.weight == STOPS
+                                          else AMBER))
+                table.setItem(k, c, item)
+        table.resizeRowsToContents()
+        table.itemSelectionChanged.connect(lambda: self._go(
+            shown[table.currentRow()]))
+        left = QWidget()
+        side = QVBoxLayout(left)
+        side.setContentsMargins(0, 0, 6, 0)
+        side.addWidget(table, 1)
+        self._answer(side)
+        self.halves(box, left, self.plan(), (560, 620))
+
+    def _one(self, on) -> None:
+        self._only = bool(on)
+        self.later()
+
+    def _go(self, p) -> None:
+        """The place of a problem, in the plan and in the model."""
+        if p.storey:
+            self._storey = p.storey
+        if p.pieces:
+            self.picked = p.pieces[0]
+            self.show_piece(p.pieces[0])
+            self._window._on_zoom_selection()
+        self.later()
+
+    def _try(self) -> None:
+        from core.bim_engine import EngineError
+        from core.calc_engine import Calc
+        try:
+            calc = Calc()
+        except EngineError as exc:
+            self.wrong.setText(str(exc))
+            return
+        try:
+            self._tried = (self.structure, calc_model.tried(self.structure,
+                                                            calc))
+        except EngineError as exc:
+            self.wrong.setText(str(exc))
+        finally:
+            calc.close()
+        self.later()
+
+    def _answer(self, box) -> None:
+        s, got = self._tried
+        if s is not self.structure or got is None:
+            return
+        if got["wrong"]:
+            label = QLabel(got["wrong"])
+            label.setWordWrap(True)
+            label.setStyleSheet(f"color: {RED}")
+            box.addWidget(label)
+            if got["pieces"]:
+                self.picked = got["pieces"][0]
+            return
+        table = self.grid(box, [tr("Case"), tr("Put on it (kN)"), tr(
+            "At the supports (kN)")], (0,))
+        names = {c.id: c.name for c in s.cases}
+        for i, (put, back) in got["cases"].items():
+            self.line(table, names[i], number_text(put, 1),
+                      number_text(back, 1))
+        put, back = (sum(v[k] for v in got["cases"].values())
+                     for k in (0, 1))
+        self.line(table, tr("The whole"), number_text(put, 1), number_text(
+            back, 1))
+
+    # ---- how it was read ----------------------------------------------------------------
+    def beams(self, box) -> None:
+        if not self.ready(box):
+            return
+        box.addWidget(self.row(tr("Storey"), self.storey_choice(), None,
+                               self.button(tr("Number the Marks"),
+                                           self._number, tr(
+                                   "Writes the names in the drawing; a mark "
+                                   "changed by hand is the name used here"))))
+        s = self.structure
+        table = QWidget()
+        side = QVBoxLayout(table)
+        side.setContentsMargins(0, 0, 6, 0)
+        rows = self.grid(side, [tr("Beam"), tr("Section"), tr("Spans"), tr(
+            "At the start"), tr("At the end")], (0,))
+        held = [(None, tr("held")), ("hinged", tr("free to turn"))]
+        kept = calc_store.section(self._scene, "restraints") or {}
+        for line in s.lines:
+            if line.storey != self._storey:
+                continue
+            bars = [s.bars[b] for b in line.bars]
+            section = bars[0].section
+            spans = presize.held_at(s, line)
+            spans = [b - a for a, b in zip(spans, spans[1:])] or [
+                sum(b.length for b in bars)]
+            ends = [self.choice(
+                ((kept.get("beams") or {}).get(str(piece)) or {}).get(
+                    str(end)), held, lambda v, piece=piece, end=end:
+                self.apply(calc_model.keep_held(
+                    self._scene, "beams", piece, **{str(end): v})), tr(
+                        "How it is held")) for piece, end in line.ends]
+            self.line(rows, line.name, f"{number_text(section.size[0] * 100, 0)}"
+                      f" x {number_text(section.size[1] * 100, 0)}",
+                      " · ".join(number_text(v, 2) for v in spans) + " m",
+                      *ends)
+        self.hint(side, tr("An end free to turn puts no twist in the beam that "
+                           "carries it."))
+        self.halves(box, table, self.plan(), (640, 520))
+
+    def _number(self) -> None:
+        self.do(BimCommand(lambda link, _s: link.run("structure_number")
+                           or {}))
+
+    def slabs(self, box) -> None:
+        if not self.ready(box):
+            return
+        s = self.structure
+        many = {p.piece for p in s.panels if sum(
+            q.piece == p.piece for q in s.panels) > 1}
+        box.addWidget(self.row(
+            tr("Storey"), self.storey_choice(), None, self.button(
+                tr("One slab for each panel"), self._split, tr(
+                    "Cuts the slabs drawn over many panels by their beams: "
+                    "each then has its own kind and way"), bool(many))))
+        table = QWidget()
+        side = QVBoxLayout(table)
+        side.setContentsMargins(0, 0, 6, 0)
+        rows = self.grid(side, [tr("Panel"), tr("Area"), tr("Thickness"), tr(
+            "It goes in as"), tr("Which way"), tr("On the ground")], (0,))
+        for p in s.panels:
+            if p.storey != self._storey:
+                continue
+            self.line(
+                rows, p.name, number_text(p.area.area, 2) + " m²",
+                number_text(p.slab.thickness * 100, 1) + " cm",
+                tr("plate") if p.angle is None else tr(
+                    "{n} joists", n=len(p.ribs)),
+                self.number(p.angle, lambda v, p=p: self.do(
+                    "element_set", id=p.piece, params={"span_deg": v}),
+                    -180.0, 180.0, "°", 1, tr("Which way"))
+                if p.angle is not None else "—",
+                self.check(False, lambda on, p=p: self._ground(p.piece, on),
+                           "", tr("On the ground")))
+        for n in s.on_ground:
+            row = self.link.project["elements"].get(str(n))
+            if row is not None:
+                self.line(rows, row["mark"] or f"[{n}]", "—", "—",
+                          tr("the ground carries it"), "—", self.check(
+                              True, lambda on, n=n: self._ground(n, on), "",
+                              tr("On the ground")))
+        self.halves(box, table, self.plan(), (640, 520))
+
+    def _ground(self, piece: int, on) -> None:
+        self.apply(calc_model.keep_held(self._scene, "slabs", piece,
+                                        ground=bool(on)))
+
+    def _split(self) -> None:
+        command = calc_model.split_slabs(self.structure, self._scene)
+        if command is not None:
+            self.apply(command)
+
+    def columns(self, box) -> None:
+        if not self.ready(box):
+            return
+        s = self.structure
+        held = {r["node"]: r["fix"] for r in s.model["supports"]}
+        kept = (calc_store.section(self._scene, "restraints")
+                or {}).get("columns") or {}
+        rows = self.grid(box, [tr("Column"), tr("Sections, from the base up"),
+                               tr("Height"), tr("At its foot")], (0,))
+        for stack in s.stacks:
+            bars = [b for n in stack.pieces for b in s.bars.values()
+                    if b.piece == n]
+            if not bars:
+                continue
+            sizes = list(dict.fromkeys(
+                " x ".join(number_text(v * 100, 0) for v in b.section.size)
+                for b in bars))
+            zs = [s.nodes[n][2] for b in bars for n in (b.i, b.j)]
+            first = stack.pieces[0]
+            foot = tr("on a beam or a slab")
+            if any(b.i in held for b in bars):
+                pinned = not next(held[b.i] for b in bars
+                                  if b.i in held)[3]
+                foot = self.choice(
+                    (kept.get(str(first)) or {}).get("base") or (
+                        "pinned" if pinned else "fixed"),
+                    [("fixed", tr("held")), ("pinned", tr("free to turn"))],
+                    lambda v, first=first: self.apply(calc_model.keep_held(
+                        self._scene, "columns", first, base=v)),
+                    tr("At its foot"))
+            self.line(rows, stack.name, " · ".join(sizes) + " cm",
+                      number_text(max(zs) - min(zs), 2) + " m", foot)
+
+
+# ---- first sizes --------------------------------------------------------------------------
+
+class PresizeDialog(ModelDialog):
+    def __init__(self, window) -> None:
+        self._off: set = set()
+        self._told = ""
+        super().__init__(window, tr("First Sizes"), (980, 720))
+
+    def fill(self, box) -> None:
+        if not self.ready(box):
+            return
+        s = self.structure
+        if self._told:
+            box.addWidget(QLabel(f"<b>{self._told}</b>"))
+        self.hint(box, tr("Where the calculation starts from, by the rules of "
+                          "Bastos (Unesp): slabs by their spans, beams a "
+                          "tenth or a twelfth of theirs, columns and footings "
+                          "by the floor area they carry. The calculation "
+                          "confirms or corrects them."))
+        weights = {r["storey"]: sum(r[k] for k in TABLE) / r["area"]
+                   for r in s.table if r["area"] > .1} \
+            if s.ready else None
+        self.hint(box, tr("The columns take the loads given to each storey.")
+                  if weights else tr("The columns take 10 kN/m² a storey "
+                                     "until the loads are given."))
+        sizes = [*presize.slabs(s, self._scene, self.criteria),
+                 *presize.beams(s), *presize.columns(
+                     s, self.criteria, weights),
+                 *presize.footings(s, self._scene, weights)]
+        words = {"slab": tr("Slab"), "beam": tr("Beam"), "column": tr(
+            "Column"), "footing": tr("Footing")}
+        table = self.grid(box, ["", tr("Piece"), tr("Now"), tr("Might be"),
+                                tr("By what")], (4,))
+        chosen = []
+        for z in sizes:
+            key = (z.kind, z.pieces)
+            on = z.changes and key not in self._off
+            if on:
+                chosen.append(z)
+            now, then = z.text
+            self.line(table, self.check(on, lambda v, key=key: self._tick(
+                key, v), "", f"{words[z.kind]} {z.name}") if z.changes
+                else "✓", f"{words[z.kind]} {z.name}", now, then, z.why)
+        if not calc_criteria.soil(self._scene).get("pressure"):
+            self.hint(box, tr("The footings wait for the pressure the soil "
+                              "takes: Project Criteria › Foundation soil."))
+        use = self.button(tr("Use the {n} ticked", n=len(chosen)),
+                          lambda: self._use(chosen), "", bool(chosen))
+        use.setObjectName("main")
+        feet = [st.pieces[0] for st in s.stacks]
+        box.addWidget(self.row(use, self.button(
+            tr("Tie the columns along the ground"), lambda: self._tie(feet),
+            tr("A beam from each column to the next, at their foot, where "
+               "there is none")), None))
+
+    def _tick(self, key, on) -> None:
+        (self._off.discard if on else self._off.add)(key)
+        self.later()
+
+    def _use(self, chosen) -> None:
+        done = self.do(presize.apply(chosen))
+        if done is not None:
+            self._told = tr("Changed or made: {n}", n=len(done))
+
+    def _tie(self, feet) -> None:
+        done = self.do(presize.tie_columns(self.structure, feet))
+        if done is not None:
+            self._told = tr("Beams made: {n}", n=len(done))
+
+
+# ---- storeys --------------------------------------------------------------------------------
+
+class StoreysDialog(CalcDialog):
+    """A storey copied to others, or others tied to it."""
+
+    def __init__(self, window, source: str | None = None) -> None:
+        self._source = source
+        self._to: set = set()
+        self._what = set(storeys.STRUCTURE)
+        self._clear = False
+        self._told = ""
+        super().__init__(window, tr("Copy or Tie Storeys"), (760, 560))
+
+    def fill(self, box) -> None:
+        rows = [lv for lv in levels.levels_of(self._scene)
+                if lv.get("plan", True)]
+        if len(rows) < 2:
+            self.hint(box, tr("Put at least two levels in the Levels tab "
+                              "first."))
+            box.addStretch(1)
+            return
+        named = {lv["id"]: lv["name"] for lv in rows}
+        if self._source not in named:
+            self._source = rows[-1]["id"]
+        if self._told:
+            box.addWidget(QLabel(f"<b>{self._told}</b>"))
+        tied = {t: g["of"] for g in storeys.ties(self._scene)
+                for t in g["to"]}
+        box.addWidget(self.row(tr("From"), self.choice(
+            self._source, list(named.items()), self._from, tr("From")),
+            None))
+        kinds = [self.check(k in self._what, lambda on, k=k: self._set(
+            self._what, k, on), tr(name)) for k, (name, _c) in
+            storeys.KINDS.items()]
+        box.addWidget(self.row(tr("What goes"), *kinds, None))
+        table = self.grid(box, [tr("To"), tr("What it has of that"), tr(
+            "Tied to")], (0,))
+        for lv in rows:
+            if lv["id"] == self._source:
+                continue
+            count = len(storeys.on_level(self.link, lv["id"], self._what))
+            self.line(table, self.check(
+                lv["id"] in self._to, lambda on, i=lv["id"]: self._set(
+                    self._to, i, on), lv["name"]), tr(
+                        "{n} pieces", n=count) if count else "—",
+                named.get(tied.get(lv["id"]), "—"))
+        to = [lv["id"] for lv in rows if lv["id"] in self._to
+              and lv["id"] != self._source]
+        box.addWidget(self.row(self.check(
+            self._clear, lambda on: self._put("_clear", bool(on)), tr(
+                "Copying, take away first what they have of that")), None))
+        copy = self.button(tr("Copy"), lambda: self._go(storeys.copy_storey(
+            self._source, to, tuple(self._what), self._clear), tr("Copied")),
+            tr("Once: each storey then goes its own way"), bool(
+                to and self._what))
+        copy.setObjectName("main")
+        own = next((g for g in storeys.ties(self._scene)
+                    if g["of"] == self._source), None)
+        box.addWidget(self.row(
+            copy, self.button(tr("Tie"), lambda: self._go(storeys.tie(
+                self._source, to, tuple(self._what)), tr("Tied")), tr(
+                    "What they have of that gives way to a copy, and from "
+                    "then on they change with it"), bool(
+                        to and self._what)), self.button(
+                tr("Untie"), lambda: self._untie(), tr(
+                    "The storeys tied to this one go their own way, as they "
+                    "are"), own is not None), None))
+        self.hint(box, tr("In a storey of another height the columns, the "
+                          "walls and the beams under the next storey follow "
+                          "it."))
+
+    def _put(self, name, value) -> None:
+        setattr(self, name, value)
+        self.later()
+
+    def _set(self, of: set, key, on) -> None:
+        (of.add if on else of.discard)(key)
+        self.later()
+
+    def _from(self, key) -> None:
+        self._source = key
+        self._to.discard(key)
+        self.later()
+
+    def _go(self, command, told: str) -> None:
+        if self.apply(command):
+            self._told = told
+            self._to.clear()
+
+    def _untie(self) -> None:
+        if self.apply(storeys.untie(self._scene, self._source)):
+            self._told = tr("Untied")

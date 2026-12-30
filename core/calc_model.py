@@ -1,0 +1,1326 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""From the drawing to the analysis: storeys, lines of beams, panels of slab
+and stacks of columns, numbered; what each carries; and what keeps them from
+being analysed. :func:`build` gives a :class:`Structure`, whose ``model`` is
+what :meth:`core.calc_engine.Calc.analyse` takes (rust/ingetrazo_calc).
+
+Everything of a storey is at one height, that of the top of its slabs, on the
+axes of its beams. A beam whose axis passes beside that of its column is tied
+to it by a stub that does not bend. A slab that runs one way goes in as its
+ribs, their ends free to turn; the others as plates. The own weight of a beam
+is without the slab that stands over it, which has its own. kN, m."""
+from __future__ import annotations
+
+import json
+import math
+from collections import defaultdict
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+import shapely
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import polygonize, unary_union
+
+from core import calc_loads, calc_read, calc_store
+from core.calc_read import BeamPiece, ColumnPiece, SlabPiece
+from core.combinations import Case
+from core.i18n import tr
+from core.units import localized
+
+#: Points this near are one, and how far short of another a piece may end.
+SAME, REACH = .01, .05
+#: A piece this near what it does not touch was meant to (a slip in drawing).
+SLIP = .50
+#: How a problem weighs: it keeps the structure from being analysed, or is
+#: only to be known.
+STOPS, TELLS = "stops", "tells"
+
+
+@dataclass(frozen=True)
+class Problem:
+    code: str
+    weight: str
+    text: str
+    #: The pieces it is about, and where it is.
+    pieces: tuple = ()
+    at: tuple | None = None
+    storey: str = ""
+
+
+@dataclass
+class Storey:
+    key: str
+    name: str
+    z: float
+    #: The lowest and the highest its beams go.
+    low: float = 0.0
+    high: float = 0.0
+    #: The document's level nearest to it.
+    level: str = ""
+    slope: tuple = (0.0, 0.0)
+    #: Where ``z`` is, of one that slopes.
+    origin: tuple = (0.0, 0.0)
+    beams: list = field(default_factory=list)
+    slabs: list = field(default_factory=list)
+
+    @property
+    def flat(self) -> bool:
+        return self.slope == (0.0, 0.0)
+
+    def height(self, x: float, y: float) -> float:
+        return self.z + self.slope[0] * (x - self.origin[0]) \
+            + self.slope[1] * (y - self.origin[1])
+
+
+@dataclass
+class Bar:
+    """A stretch of a piece between two nodes."""
+
+    id: str
+    piece: int
+    kind: str
+    i: str
+    j: str
+    #: Where it begins and ends along its piece.
+    span: tuple
+    storey: str
+    a: tuple
+    b: tuple
+    width: float
+    section: object
+    weight: float = 0.0
+
+    @property
+    def length(self) -> float:
+        return math.dist(self.a, self.b)
+
+
+@dataclass
+class Line:
+    """Beams that go on one from the other, as one with its spans."""
+
+    name: str
+    storey: str
+    pieces: list
+    bars: list
+    #: Its nodes, from one end to the other.
+    nodes: list
+    #: The piece at each of its ends, and which end of it that is.
+    ends: tuple
+
+
+@dataclass
+class Panel:
+    id: str
+    name: str
+    piece: int
+    storey: str
+    area: Polygon
+    slab: SlabPiece
+    #: Which way its ribs run, degrees; None for a plate.
+    angle: float | None = None
+    #: ``(bar, from, to, band)`` of each rib.
+    ribs: list = field(default_factory=list)
+    #: Of the storey's two halves when the load of use goes from one to the
+    #: other.
+    side: str = "a"
+
+
+@dataclass
+class Stack:
+    """The columns over one another."""
+
+    name: str
+    pieces: list
+
+
+@dataclass
+class Structure:
+    model: dict
+    cases: list
+    storeys: list
+    lines: list
+    panels: list
+    stacks: list
+    bars: dict
+    nodes: dict
+    problems: list
+    #: What each storey carries, kN: rows of :data:`TABLE`.
+    table: list
+    #: The slabs that lie on the ground, out of it.
+    on_ground: tuple = ()
+
+    @property
+    def ready(self) -> bool:
+        return not any(p.weight == STOPS for p in self.problems)
+
+    def names(self) -> dict:
+        """What each piece is called; a slab, by its panels."""
+        out: dict = {}
+        for group in (*self.lines, *self.stacks):
+            for n in group.pieces:
+                out[n] = group.name
+        for p in self.panels:
+            out.setdefault(p.piece, p.name)
+        return out
+
+
+#: The columns of :attr:`Structure.table`.
+TABLE = ("own", "finish", "walls", "hand", "use")
+
+
+def _parts(shape) -> list[Polygon]:
+    if shape.is_empty:
+        return []
+    if shape.geom_type == "Polygon":
+        return [shape]
+    return [g for g in getattr(shape, "geoms", ()) if g.geom_type
+            == "Polygon" or g.geom_type == "MultiPolygon" for g in _parts(g)]
+
+
+def _lines(shape) -> list[LineString]:
+    if shape.is_empty:
+        return []
+    if shape.geom_type == "LineString":
+        return [shape] if shape.length > 1e-6 else []
+    return [g for part in getattr(shape, "geoms", ()) for g in _lines(part)]
+
+
+def _strip(a, b, half: float, more: float = 0.0) -> Polygon:
+    """The rectangle of a stretch, ``more`` longer at each end."""
+    p, q = complex(*a), complex(*b)
+    way = (q - p) / abs(q - p)
+    side = way * 1j * half
+    p, q = p - way * more, q + way * more
+    return Polygon([(c.real, c.imag) for c in (p - side, q - side, q + side,
+                                               p + side)])
+
+
+def _along(a, b, p) -> tuple[float, float]:
+    """Where ``p`` is along the line from ``a`` to ``b`` and to its left."""
+    u, w = complex(*b) - complex(*a), complex(*p) - complex(*a)
+    k = u.conjugate() * w / abs(u)
+    return k.real, k.imag
+
+
+def _off(a, b, p) -> float:
+    """How far a point is from a stretch."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)
+    t = min(max(t, 0.0), 1.0)
+    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+
+
+class _Stretch:
+    """A straight stretch of a beam while its joints are looked for."""
+
+    def __init__(self, beam: BeamPiece, k: int, start: float) -> None:
+        self.beam, self.k, self.start = beam, k, start
+        self.a, self.b = beam.path[k], beam.path[k + 1]
+        self.length = math.dist(self.a, self.b)
+        self.half = beam.section.size[0] / 2
+        self.way = (complex(*self.b) - complex(*self.a)) / self.length
+        self.body = _strip(self.a, self.b, self.half, REACH)
+        #: ``(where, node, how far it holds the beam to each side)``.
+        self.joints: list = []
+        #: The columns it is joined to.
+        self.columns: set = set()
+
+    def at(self, u: float) -> tuple:
+        p = complex(*self.a) + self.way * u
+        return p.real, p.imag
+
+
+class _Make:
+    def __init__(self, read, scene, kept: dict, hand: dict,
+                 held: dict) -> None:
+        self.read, self.kept, self.hand, self.held = read, kept, hand, held
+        from core import levels
+        self.levels = levels.levels_of(scene)
+        self.nodes: dict = {}
+        self.cells: dict = defaultdict(list)
+        self.members: list = []
+        self.bars: dict[str, Bar] = {}
+        self.supports: dict = {}
+        self.floors: list = []
+        self.storeys: list[Storey] = []
+        self.panels: list[Panel] = []
+        self.lines: list[Line] = []
+        self.stacks: list[Stack] = []
+        self.problems: list[Problem] = []
+        self.loads: dict = defaultdict(list)
+        self.cases: dict[str, Case] = {}
+        self.sums: dict = defaultdict(lambda: defaultdict(float))
+        self.on_ground: list = []
+        self.names: dict = {}
+        #: The columns that end on the ground with no foundation drawn.
+        self.no_ground: list = []
+
+    def tell(self, code_, text, pieces=(), at=None, storey="",
+             weight=STOPS) -> None:
+        self.problems.append(Problem(code_, weight, text, tuple(pieces),
+                                     at, storey))
+
+    # ---- nodes and bars --------------------------------------------------------------
+    def node(self, x: float, y: float, z: float) -> str:
+        cell = tuple(math.floor(v / .05) for v in (x, y, z))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for i in self.cells[(cell[0] + dx, cell[1] + dy,
+                                         cell[2] + dz)]:
+                        if math.dist(self.nodes[i], (x, y, z)) < SAME:
+                            return i
+        i = f"n{len(self.nodes) + 1}"
+        self.nodes[i] = (round(x, 6), round(y, 6), round(z, 6))
+        self.cells[cell].append(i)
+        return i
+
+    def stub(self, i: str, j: str) -> None:
+        """Two nodes that move as one body."""
+        if i == j or any(m["kind"] == "stub" and {m["i"], m["j"]} == {i, j}
+                         for m in self.members):
+            return
+        self.members.append({
+            "id": f"s{len(self.members) + 1}", "kind": "stub", "i": i,
+            "j": j, "e": 25e6, "g": 1e7, "a": 1.0, "iy": .05, "iz": .05,
+            "it": .05})
+
+    def bar(self, name, piece, kind, i, j, span, storey, section, width, *,
+            up=None, rigid=(0.0, 0.0), release=None) -> Bar:
+        a, b = self.nodes[i], self.nodes[j]
+        member = {"id": name, "kind": kind, "i": i, "j": j, "e": section.e,
+                  "g": section.g, "a": section.a, "ay": section.shear[1],
+                  "az": section.shear[0], "iy": section.i, "iz": section.w,
+                  "it": section.j}
+        length = math.dist(a, b)
+        rigid = [min(r, .4 * length) for r in rigid]
+        if any(r > .01 for r in rigid):
+            member["rigid"] = [round(r, 4) for r in rigid]
+        if up is not None:
+            member["up"] = up
+        if release:
+            member["release"] = release
+        self.members.append(member)
+        made = Bar(name, piece, kind, i, j, span, storey, a[:2], b[:2],
+                   width, section)
+        self.bars[name] = made
+        return made
+
+    # ---- storeys --------------------------------------------------------------------
+    def find_storeys(self) -> None:
+        """What overlaps in height is of one storey; what slopes, of one for
+        each plane."""
+        flat: list = []
+        for b in self.read.beams:
+            if b.flat:
+                flat.append((b.low, b.z[0], b))
+        lowest = min((c.z[0] for c in self.read.columns), default=None)
+        for s in self.read.slabs:
+            own = (self.held["slabs"].get(str(s.id)) or {}).get("ground")
+            ground = own if own is not None else (
+                lowest is not None and s.top <= lowest + .10)
+            if ground:
+                self.on_ground.append(s.id)
+            elif max(map(abs, s.slope)) < 1e-6:
+                flat.append((s.top - s.thickness, s.top, s))
+        flat.sort(key=lambda f: (f[0], f[1]))
+        for low, high, piece in flat:
+            last = self.storeys[-1] if self.storeys else None
+            if last is None or low > last.high - .01:
+                last = Storey("", "", high, low, high)
+                self.storeys.append(last)
+            last.low, last.high = min(last.low, low), max(last.high, high)
+            (last.slabs if isinstance(piece, SlabPiece)
+             else last.beams).append(piece)
+        for st in self.storeys:
+            weigh: dict = defaultdict(float)
+            for s in st.slabs:
+                weigh[round(s.top, 3)] += s.outline.area
+            if not weigh:
+                for b in st.beams:
+                    weigh[round(b.z[0], 3)] += LineString(b.path).length
+            st.z = max(weigh, key=lambda z: (weigh[z], z))
+        self._sloping()
+        for k, st in enumerate(self.storeys):
+            near = min(self.levels, key=lambda lv: abs(lv["z"] - st.z),
+                       default=None)
+            st.key = f"p{k + 1}"
+            st.level = near["id"] if near else ""
+            st.name = near["name"] if near and abs(
+                near["z"] - st.z) < .60 else _m(st.z)
+            if not st.flat:
+                st.name += " · " + tr("sloping")
+
+    def _sloping(self) -> None:
+        planes: list[Storey] = []
+        for s in self.read.slabs:
+            if s.id in self.on_ground or max(map(abs, s.slope)) < 1e-6:
+                continue
+            x, y = s.outline.exterior.coords[0][:2]
+            same = next((p for p in planes if math.dist(p.slope, s.slope)
+                         < 1e-3 and abs(p.height(x, y) - s.top) < .05), None)
+            if same is None:
+                same = Storey("", "", s.top, s.top - s.thickness, s.top,
+                              slope=s.slope, origin=(x, y))
+                planes.append(same)
+            same.slabs.append(s)
+        for b in self.read.beams:
+            if b.flat:
+                continue
+            ends = list(zip((b.path[0], b.path[-1]), b.z))
+            same = next((p for p in planes if all(
+                -.05 <= p.height(*at) - z < .60 for at, z in ends)), None)
+            if same is None:             # a beam that slopes by itself
+                (x, y), z = ends[0]
+                way = complex(*b.path[-1]) - complex(x, y)
+                climb = (b.z[1] - z) / abs(way) ** 2 * way
+                same = next((p for p in planes if not p.slabs and all(
+                    abs(p.height(*at) - h) < .02 for at, h in ends)), None)
+                if same is None:
+                    same = Storey("", "", z, z - b.section.size[1], z,
+                                  slope=(climb.real, climb.imag),
+                                  origin=(x, y))
+                    planes.append(same)
+            same.beams.append(b)
+        self.storeys += planes
+
+    # ---- columns --------------------------------------------------------------------
+    def find_columns(self) -> None:
+        """Every column cut at the storeys it goes through, with a node at
+        each; the stacks; and what the lowest stand on."""
+        self.of_storey: dict = defaultdict(list)
+        lowest = min((c.z[0] for c in self.read.columns), default=0.0)
+        below: dict = defaultdict(list)
+        for low in self.read.columns:
+            for high in self.read.columns:
+                if low is not high and abs(low.z[1] - high.z[0]) <= .60 \
+                        and low.z[0] < high.z[0] - REACH and math.dist(
+                            low.at, high.at) < 4.0 and low.outline(
+                            .02).intersects(high.outline()):
+                    below[high.id].append(low)
+        ends: dict = {}
+        for c in self.read.columns:
+            cuts = []
+            for st in self.storeys:
+                z = st.height(*c.at)
+                low, high = (st.low, st.high) if st.flat else (z - .60, z)
+                if c.z[0] <= high + REACH and c.z[1] >= low - REACH \
+                        and self._reached(c, st):
+                    cuts.append((z, low, high, st))
+            cuts.sort(key=lambda p: p[0])
+            nodes = [(z, st) for z, _l, _h, st in cuts]
+            if not cuts or c.z[0] < cuts[0][1] - REACH:
+                nodes.insert(0, (c.z[0], None))
+            if not cuts or c.z[1] > cuts[-1][2] + REACH:
+                nodes.append((c.z[1], None))
+            made = [(self.node(*c.at, z), z, st) for z, st in nodes]
+            for node, _z, st in made:
+                if st is not None:
+                    self.of_storey[st.key].append((c, node))
+            up = (-math.sin(c.turn), math.cos(c.turn), 0.0)
+            for k, ((i, z0, _s), (j, z1, st)) in enumerate(zip(made,
+                                                               made[1:])):
+                if z1 - z0 < SAME:
+                    continue
+                bar = self.bar(f"c{c.id}.{k + 1}", c.id, "column", i, j,
+                               (z0 - c.z[0], z1 - c.z[0]),
+                               st.key if st else "", c.section,
+                               c.section.size[0], up=up)
+                bar.weight = c.section.weight
+            ends[c.id] = made
+            if len(made) < 2:
+                self.tell("short", tr("{name} is shorter than its storey",
+                                      name=self._word(c)), [c.id], c.at)
+        self._stack(below)
+        for c in self.read.columns:
+            node, _z, st = ends[c.id][0]
+            if below[c.id]:
+                for low in below[c.id]:   # not over its middle
+                    self.stub(ends[low.id][-1][0], node)
+            else:
+                self._foot(c, node, st, lowest)
+
+    def _reached(self, c: ColumnPiece, st: Storey) -> bool:
+        """Whether anything of the storey is where the column is."""
+        body = c.outline(REACH)
+        return any(LineString(b.path).buffer(b.section.size[0] / 2,
+                                             cap_style="flat").intersects(
+                                                 body) for b in st.beams
+                   ) or any(s.outline.intersects(body) for s in st.slabs)
+
+    def _foot(self, c, node, storey, lowest) -> None:
+        """What holds the column where it begins."""
+        own = (self.held["columns"].get(str(c.id)) or {}).get("base")
+        held = next((g for g in self.read.ground if g[1].buffer(
+            REACH).contains(Point(c.at)) and abs(g[2] - c.z[0]) <= .60), None)
+        if held is None and storey is not None and c.z[0] > lowest + .10:
+            self.tell("born", tr("{name} begins on a beam or a slab, which "
+                                 "carries it", name=self._word(c)), [c.id],
+                      c.at, storey.key, TELLS)
+            return
+        if held is None and c.z[0] > lowest + .60:
+            self.tell("floating", tr("{name} has nothing under it: no column, "
+                                     "beam or foundation",
+                                     name=self._word(c)), [c.id], c.at,
+                      storey.key if storey else "")
+            return
+        pinned = c.pinned if own is None else own == "pinned"
+        self.supports[node] = [True, True, True, not pinned, not pinned,
+                               True]
+        if held is None:
+            self.no_ground.append(c.id)
+
+    def _stack(self, below) -> None:
+        over: dict = defaultdict(list)
+        for high, lows in below.items():
+            for low in lows:
+                over[low.id].append(high)
+        rows = {c.id: c for c in self.read.columns}
+        seen: set = set()
+        found = []
+        for c in self.read.columns:
+            if c.id in seen or below[c.id]:
+                continue
+            pieces, left = [], [c.id]
+            while left:
+                n = left.pop(0)
+                if n not in seen:
+                    seen.add(n)
+                    pieces.append(n)
+                    left += over[n]
+            found.append((rows[pieces[0]], pieces))
+        # From the top down and from left to right, as plans are read.
+        found.sort(key=lambda f: (-round(f[0].at[1] / .5), f[0].at[0]))
+        taken = {c.mark for c in self.read.columns if c.mark}
+        k = 0
+        for first, pieces in found:
+            name = first.mark
+            while not name:
+                k += 1
+                name = f"P{k}" if f"P{k}" not in taken else ""
+            self.stacks.append(Stack(name, pieces))
+            self.names.update(dict.fromkeys(pieces, name))
+
+
+    # ---- beams ----------------------------------------------------------------------
+    def find_beams(self, st: Storey) -> None:
+        stretches: list[_Stretch] = []
+        for b in st.beams:
+            start = 0.0
+            for k in range(len(b.path) - 1):
+                if math.dist(b.path[k], b.path[k + 1]) < SAME:
+                    continue
+                made = _Stretch(b, k, start)
+                start += made.length
+                stretches.append(made)
+        for s in stretches:
+            self._on_columns(st, s)
+        tree = shapely.STRtree([s.body for s in stretches])
+        for k, s in enumerate(stretches):
+            for o in tree.query(s.body, predicate="intersects"):
+                if o > k:
+                    self._cross(st, s, stretches[o])
+        for s in stretches:
+            if len(s.beam.path) > 2:      # the pieces of an arc
+                for end in (0, 1):
+                    if 0 < s.k + end < len(s.beam.path) - 1:
+                        p = s.beam.path[s.k + end]
+                        s.joints.append((end * s.length, self._up(st, p),
+                                         REACH))
+        made: dict = defaultdict(list)
+        for s in stretches:
+            made[s.beam.id] += self._cut(st, s)
+        for b in st.beams:
+            self._hold(b, made[b.id])
+        self._line(st, made)
+
+    def _up(self, st: Storey, p) -> str:
+        return self.node(*p, st.height(*p))
+
+    def _on_columns(self, st: Storey, s: _Stretch) -> None:
+        for c, node in self.of_storey[st.key]:
+            if not s.body.intersects(c.outline()):
+                continue
+            u, v = _along(s.a, s.b, c.at)
+            spots = [_along(s.a, s.b, p)[0]
+                     for p in c.outline().exterior.coords]
+            near, far = min(spots), max(spots)
+            if far < -REACH or near > s.length + REACH:
+                continue
+            if abs(v) >= SAME:
+                own = self._up(st, s.at(u))
+                self.stub(own, node)
+                node = own
+            s.columns.add(c.id)
+            s.joints.append((u, node, max(far - u, u - near)))
+
+    def _cross(self, st: Storey, s: _Stretch, o: _Stretch) -> None:
+        if s.beam is o.beam:
+            return
+        turn = (s.way.conjugate() * o.way).imag
+        if abs(turn) < math.sin(math.radians(8)):
+            self._in_line(st, s, o)
+            return
+        gap = complex(*o.a) - complex(*s.a)
+        u = (gap.conjugate() * o.way).imag / turn
+        v = (gap.conjugate() * s.way).imag / turn
+        reach = (o.half / abs(turn) + REACH, s.half / abs(turn) + REACH)
+        if not (-reach[0] <= u <= s.length + reach[0]
+                and -reach[1] <= v <= o.length + reach[1]):
+            return
+        # On a column both are joined to, it joins them.
+        for w, node, half in s.joints:
+            if abs(w - u) <= half + REACH and any(
+                    abs(x - v) <= h + REACH for x, _n, h in o.joints) \
+                    and s.columns & o.columns:
+                return
+        node = self._up(st, s.at(u))
+        s.joints.append((u, node, reach[0]))
+        o.joints.append((v, node, reach[1]))
+
+    def _in_line(self, st: Storey, s: _Stretch, o: _Stretch) -> None:
+        """Two that carry on one from the other, or lie on one another."""
+        spots = sorted(_along(s.a, s.b, p)[0] for p in (o.a, o.b))
+        over = min(spots[1], s.length) - max(spots[0], 0.0)
+        away = abs(_along(s.a, s.b, o.at(o.length / 2))[1])
+        if over > 2 * REACH and over > .6 * min(s.length, o.length) \
+                and away < s.half + o.half - .01:
+            self.tell("twice", tr("{one} and {other} lie on one another",
+                                  one=self._word(s.beam),
+                                  other=self._word(o.beam)),
+                      [s.beam.id, o.beam.id], s.at(s.length / 2), st.key)
+            return
+        if away > s.half + o.half:
+            return
+        ends = [(math.dist(p, q), u, v, p) for u, p in ((0.0, s.a), (
+            s.length, s.b)) for v, q in ((0.0, o.a), (o.length, o.b))]
+        gap, u, v, p = min(ends)
+        if gap <= s.half + o.half + REACH and not s.columns & o.columns:
+            node = self._up(st, p)
+            s.joints.append((u, node, REACH))
+            o.joints.append((v, node, REACH))
+
+    @staticmethod
+    def _word(piece) -> str:
+        """Where the name of a piece goes, which may not be known yet."""
+        return f"\0{piece.id}\0"
+
+    def said(self, text: str) -> str:
+        parts = text.split("\0")
+        parts[1::2] = [self.names.get(int(n), f"[{n}]") for n in parts[1::2]]
+        return "".join(parts)
+
+    def _cut(self, st: Storey, s: _Stretch) -> list[Bar]:
+        """The bars of a stretch, from joint to joint, and past the last to
+        an end that nothing holds."""
+        joints: list = []
+        for u, node, half in sorted(s.joints, key=lambda j: (j[0], j[1])):
+            if joints and joints[-1][1] == node:
+                joints[-1] = (joints[-1][0], node, max(joints[-1][2], half))
+            else:
+                joints.append((u, node, half))
+        if not joints or joints[0][0] - joints[0][2] > REACH:
+            joints.insert(0, (0.0, self._up(st, s.a), 0.0))
+            self._short(st, s, 0.0)
+        if joints[-1][0] + joints[-1][2] < s.length - REACH:
+            joints.append((s.length, self._up(st, s.b), 0.0))
+            self._short(st, s, s.length)
+        out = []
+        h = s.beam.section.size[1]
+        on = {node: half for u, node, half in joints
+              if any(abs(u - _along(s.a, s.b, c.at)[0]) < 1e-6
+                     for c, _n in self.of_storey[st.key]
+                     if c.id in s.columns)}
+        for (u, i, _h), (v, j, _g) in zip(joints, joints[1:]):
+            if i == j or math.dist(self.nodes[i], self.nodes[j]) < SAME:
+                continue
+            # Inside the column it does not bend, but for 0.3 of its height
+            # (NBR 6118, 14.6.2.1).
+            rigid = [max(on.get(n, 0.0) - .3 * h, 0.0) for n in (i, j)]
+            out.append(self.bar(
+                f"b{s.beam.id}.{len(self.bars) + 1}", s.beam.id, "beam", i,
+                j, (s.start + u, s.start + v), st.key, s.beam.section,
+                2 * s.half, rigid=rigid))
+        return out
+
+    def _short(self, st: Storey, s: _Stretch, u: float) -> None:
+        """An end that nothing holds and that stops just short of what might:
+        a slip."""
+        p = Point(s.at(u))
+        out = complex(s.way) * (1 if u else -1)
+        ray = LineString([p, (p.x + out.real * SLIP, p.y + out.imag * SLIP)])
+        for other, body in [
+                *((c, c.outline()) for c in self.read.columns
+                  if c.z[0] - REACH <= st.height(p.x, p.y) <= c.z[1] + .60),
+                *((b, LineString(b.path).buffer(
+                    b.section.size[0] / 2, cap_style="flat"))
+                  for b in st.beams if b is not s.beam)]:
+            gap = p.distance(body)
+            if gap > REACH and ray.intersects(body):
+                self.tell("short-of", tr(
+                    "{one} ends {gap} cm short of {other}",
+                    one=self._word(s.beam), gap=localized(
+                        f"{gap * 100:.0f}"), other=self._word(other)),
+                    [s.beam.id, other.id], (p.x, p.y), st.key)
+                return
+
+    def _hold(self, b: BeamPiece, bars: list) -> None:
+        """The ends the user lets turn."""
+        said = self.held["beams"].get(str(b.id)) or {}
+        if not bars:
+            return
+        for end, bar in ((0, bars[0]), (1, bars[-1])):
+            how = said.get(str(end))
+            if how == "hinged":
+                member = next(m for m in self.members if m["id"] == bar.id)
+                release = member.setdefault("release", [[None] * 6 for _ in (
+                    0, 1)])
+                release[end][4] = 0.0
+
+    def _line(self, st: Storey, made: dict) -> None:
+        """Beams in line, one after another, are one with its spans."""
+        ends: dict = defaultdict(list)
+        for b in st.beams:
+            bars = made[b.id]
+            if bars:
+                ends[bars[0].i].append((b, 0))
+                ends[bars[-1].j].append((b, 1))
+        # Ends on stubs of one column are at the column.
+        root = {}
+        for m in self.members:
+            if m["kind"] == "stub":
+                root[m["i"]] = root.get(m["j"], m["j"])
+        meet: dict = defaultdict(list)
+        for node, those in ends.items():
+            meet[root.get(node, node)] += those
+        after: dict = {}
+        for those in meet.values():
+            for b, end in those:
+                way = _way(b, end)
+                best = [(abs((way.conjugate() * _way(o, e)).imag), o.id, e)
+                        for o, e in those if o is not b and (
+                            way.conjugate() * _way(o, e)).real < -.985
+                        and self._beside(b, end, o, e)]
+                if best:
+                    _off, other, e = min(best)
+                    after[b.id, end] = (other, e)
+        rows = {b.id: b for b in st.beams}
+        seen: set = set()
+        found = []
+        for b in st.beams:
+            if b.id in seen or not made[b.id]:
+                continue
+            first, end = b.id, 0
+            going = {first}
+            while (step := after.get((first, end))) and after.get(
+                    step) == (first, end) and step[0] not in going:
+                first, end = step[0], 1 - step[1]
+                going.add(first)
+            chain, at, end = [], first, 1 - end
+            while at not in seen:
+                seen.add(at)
+                chain.append((at, end))   # and the end it goes on from
+                step = after.get((at, end))
+                if not step or after.get(step) != (at, end):
+                    break
+                at, end = step[0], 1 - step[1]
+            found.append(chain)
+
+        def place(chain):
+            pts = [p for n, _end in chain for p in (rows[n].path[0],
+                                                    rows[n].path[-1])]
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            lying = max(xs) - min(xs) >= max(ys) - min(ys)
+            return (not lying, -round(max(ys) / .5) if lying else round(
+                min(xs) / .5), min(xs) if lying else -max(ys))
+        taken = {b.mark for b in self.read.beams if b.mark}
+        stem, k = self.stem("V", st), 0
+        for chain in sorted(found, key=place):
+            # From left to right and from the top down.
+            (first, out), (last, end) = chain[0], chain[-1]
+            a, b = rows[first].path[-1 if out == 0 else 0], rows[last].path[
+                -1 if end else 0]
+            if (round(a[0] - b[0], 2), round(b[1] - a[1], 2)) > (0, 0):
+                chain = [(n, 1 - e) for n, e in reversed(chain)]
+            pieces = [n for n, _end in chain]
+            name = next((rows[n].mark for n in pieces if rows[n].mark), "")
+            while not name:
+                k += 1
+                name = _numbered(stem, k)
+                name = "" if name in taken else name
+            bars, nodes = [], []
+            for n, end in chain:
+                for b in made[n] if end else reversed(made[n]):
+                    bars.append(b.id)
+                    nodes += [b.i, b.j] if end else [b.j, b.i]
+            nodes = [n for k, n in enumerate(nodes) if not k
+                     or n != nodes[k - 1]]
+            self.lines.append(Line(name, st.key, pieces, bars, nodes, (
+                (pieces[0], 1 - chain[0][1]), (pieces[-1], chain[-1][1]))))
+            self.names.update(dict.fromkeys(pieces, name))
+
+    def stem(self, letter: str, st: Storey) -> str:
+        """What the names of a storey begin with: ``V1`` for V101, ``VB`` for
+        those along the ground."""
+        ground = min((c.z[0] for c in self.read.columns), default=-1e9) + .10
+        over = [s for s in self.storeys if s.z > ground]
+        return letter + (str(over.index(st) + 1) if st in over else "B")
+
+    def _beside(self, b, end, o, e) -> bool:
+        """Whether two in line are of one width and one line, near enough."""
+        p, q = b.path[-end], o.path[-e]
+        way = _way(b, end)
+        off = (way.conjugate() * (complex(*q) - complex(*p))).imag
+        return abs(off) < .05 and abs(b.z[end] - o.z[e]) < .02
+
+    # ---- panels ---------------------------------------------------------------------
+    def find_panels(self, st: Storey) -> None:
+        if not st.slabs:
+            return
+        bars = [b for b in self.bars.values()
+                if b.storey == st.key and b.kind == "beam"]
+        edges = [LineString([b.a, b.b]) for b in bars]
+        edges += [LineString([self.nodes[m["i"]][:2], self.nodes[m["j"]][:2]])
+                  for m in self.members if m["kind"] == "stub"
+                  and math.dist(self.nodes[m["i"]][:2],
+                                self.nodes[m["j"]][:2]) > SAME
+                  and abs(self.nodes[m["i"]][2] - st.height(
+                      *self.nodes[m["i"]][:2])) < SAME]
+        cells = list(polygonize(unary_union(edges))) if edges else []
+        body = unary_union([_strip(b.a, b.b, b.width / 2) for b in bars]) \
+            if bars else Polygon()
+        x0, y0, x1, y1 = unary_union([s.outline for s in st.slabs]).bounds
+        out = box(x0 - 1, y0 - 1, x1 + 1, y1 + 1)
+        outside = _parts(out.difference(unary_union(cells))) if cells \
+            else [out]
+        found: list[tuple[SlabPiece, Polygon]] = []
+        for s in st.slabs:
+            solid = Polygon(s.outline.exterior)
+            for cell in cells:
+                if not cell.intersects(solid):
+                    continue
+                clear = cell.difference(body)
+                core = clear.intersection(solid)
+                if core.area < max(.02 * clear.area, 1e-4):
+                    continue
+                if core.area >= .98 * clear.area:
+                    found.append((s, cell))
+                else:
+                    found += [(s, p) for p in self._to_axes(
+                        core, cell, bars)]
+            for cell in outside:
+                core = cell.intersection(solid).difference(
+                    body.buffer(1e-6))
+                found += [(s, p) for p in self._to_axes(core, cell, bars)]
+        self._panels(st, found)
+
+    def _to_axes(self, core, cell, bars) -> list[Polygon]:
+        """What of a slab lies between beams, or past them, carried to the
+        axes of those it reaches."""
+        out = []
+        for part in _parts(core):
+            if part.buffer(-.05).is_empty:
+                continue
+            strips = []
+            near = part.buffer(.02)
+            for b in bars:
+                half, length = b.width / 2, b.length
+                for side in (1, -1):
+                    way = (complex(*b.b) - complex(*b.a)) / length
+                    off = way * 1j * half * side
+                    p, q = complex(*b.a) + off, complex(*b.b) + off
+                    face = LineString([(p.real, p.imag), (q.real, q.imag)])
+                    met = _lines(face.intersection(near))
+                    for line in met:
+                        if line.length < .10:
+                            continue
+                        us = [_along(b.a, b.b, c)[0] for c in line.coords]
+                        u, v = min(us), max(us)
+                        if u < half + .05:
+                            u = 0.0
+                        if v > length - half - .05:
+                            v = length
+                        c, d = (complex(*b.a) + way * t for t in (u, v))
+                        strips.append(Polygon([
+                            (z.real, z.imag) for z in (
+                                c, d, d + off * 1.001, c + off * 1.001)]))
+            made = unary_union([part, *strips]).intersection(cell)
+            made = made.buffer(.004, join_style="mitre").buffer(
+                -.004, join_style="mitre")
+            for p in _parts(made):
+                p = p.simplify(.003)
+                if p.area > .05:
+                    out.append(p)
+        return out
+
+    def _panels(self, st: Storey, found: list) -> None:
+        for k, s in enumerate(st.slabs):
+            for other in st.slabs[k + 1:]:
+                both = s.outline.intersection(other.outline)
+                if both.buffer(-.10).area > .05:
+                    c = both.representative_point()
+                    self.tell("slabs-twice", tr(
+                        "Two slabs lie on one another over {area} m²",
+                        area=localized(f"{both.area:.1f}")), [s.id, other.id],
+                        (c.x, c.y), st.key)
+        taken = {s.mark for s in self.read.slabs if s.mark}
+        count: dict = defaultdict(int)
+        for s, _p in found:
+            count[s.id] += 1
+        found.sort(key=lambda f: (-round(f[1].centroid.y / 1.0),
+                                  f[1].centroid.x))
+        stem, k = self.stem("L", st), 0
+        part: dict = defaultdict(int)
+        for s, p in found:
+            name = ""
+            if s.mark:
+                part[s.id] += 1
+                name = s.mark + (f".{part[s.id]}" if count[s.id] > 1 else "")
+            while not name:
+                k += 1
+                name = _numbered(stem, k)
+                name = "" if name in taken else name
+            holes = [h for h in s.outline.interiors
+                     if p.intersection(Polygon(h)).area > calc_read.HOLE]
+            area = p
+            for h in holes:
+                area = area.difference(Polygon(h))
+            for piece in _parts(area):
+                self.panels.append(Panel(
+                    f"l{len(self.panels) + 1}", name, s.id, st.key, piece, s,
+                    s.span if s.one_way else None))
+        mine = [p for p in self.panels if p.storey == st.key]
+        for p in mine:
+            if p.angle is not None:
+                self._ribs(st, p)
+        self._sides(mine)
+        self._carried(st, mine)
+
+    def _sides(self, panels: list) -> None:
+        """The panels in two halves, no two neighbours in one when it can
+        be."""
+        seen: dict = {}
+        for first in panels:
+            if first.id in seen:
+                continue
+            seen[first.id] = 0
+            left = [first]
+            while left:
+                p = left.pop()
+                for q in panels:
+                    if q.id not in seen and p.area.buffer(.01).intersection(
+                            q.area.buffer(.01)).area > .003:
+                        seen[q.id] = 1 - seen[p.id]
+                        left.append(q)
+        for p in panels:
+            p.side = "ab"[seen[p.id]]
+
+    def _carried(self, st: Storey, panels: list) -> None:
+        """Whether each panel reaches something that holds it."""
+        bars = unary_union([LineString([b.a, b.b]) for b in self.bars.values()
+                            if b.storey == st.key and b.kind == "beam"]
+                           or [Point(1e9, 1e9)])
+        columns = [Point(self.nodes[n]) for _c, n in self.of_storey[st.key]]
+        group = {p.id: p for p in panels}
+        held = {p.id for p in panels if p.area.buffer(.01).intersection(
+            bars).length > .10 or any(p.area.buffer(.01).contains(c)
+                                      for c in columns)}
+        grew = True
+        while grew:
+            grew = False
+            for i, p in group.items():
+                if i not in held and any(p.area.buffer(.01).intersection(
+                        group[o].area.buffer(.01)).area > .003
+                        for o in held):
+                    held.add(i)
+                    grew = True
+        for i, p in group.items():
+            if i not in held:
+                c = p.area.representative_point()
+                self.tell("slab-loose", tr("{name} rests on nothing",
+                                           name=p.name), [p.piece],
+                          (c.x, c.y), st.key)
+
+    def _ribs(self, st: Storey, p: Panel) -> None:
+        """The joists of a panel, each of the width it carries."""
+        s = p.slab
+        system = s.system
+        pitch = max(system.get("spacing") or .5, .40)
+        way = complex(math.cos(math.radians(p.angle)),
+                      math.sin(math.radians(p.angle)))
+        turned = [complex(*c) * way.conjugate() for c in
+                  p.area.exterior.coords]
+        v0, v1 = min(c.imag for c in turned), max(c.imag for c in turned)
+        u0, u1 = min(c.real for c in turned) - 1, max(
+            c.real for c in turned) + 1
+        n = max(int(math.ceil((v1 - v0) / pitch - .05)), 1)
+        wide = (v1 - v0) / n
+        section = _tee(s, wide)
+
+        def back(u, v):
+            c = complex(u, v) * way
+            return c.real, c.imag
+        near = p.area.buffer(.05)
+        beams = [(b.a, b.b) for b in self.bars.values()
+                 if b.storey == st.key and b.kind == "beam"
+                 and near.intersects(LineString([b.a, b.b]))]
+        loose = 0
+        for k in range(n):
+            v = v0 + (k + .5) * wide
+            band = Polygon([back(u0, v - wide / 2), back(u1, v - wide / 2),
+                            back(u1, v + wide / 2), back(u0, v + wide / 2)])
+            line = LineString([back(u0, v), back(u1, v)])
+            for part in _lines(line.intersection(p.area)):
+                a, b = part.coords[0], part.coords[-1]
+                if part.length < .15:
+                    continue
+                own = band.intersection(p.area)
+                own = min(_parts(own), key=lambda g: g.distance(part))
+                on = [any(_off(*g, e) < .003 for g in beams)
+                      for e in (a, b)]
+                if not any(on):
+                    loose += 1
+                    continue
+                i, j = self._up(st, a), self._up(st, b)
+                free = [None, None, None, None, 0.0, None]
+                held = [None] * 6
+                name = f"r{p.piece}.{len(self.bars) + 1}"
+                bar = self.bar(name, p.piece, "rib", i, j, (0.0, part.length),
+                               st.key, section, wide, release=[
+                                   free if on[0] and all(on) else held,
+                                   free if on[1] and all(on) else held])
+                p.ribs.append((bar, own))
+        if loose:
+            c = p.area.representative_point()
+            self.tell("joists-loose", tr(
+                "{name}: {n} of its joists reach no beam: turn the way they "
+                "run or put the beam", name=p.name, n=loose), [p.piece],
+                (c.x, c.y), st.key)
+
+    # ---- between storeys ----------------------------------------------------------------
+    def tie(self) -> None:
+        """Nodes of a storey that slopes on those of the others it meets."""
+        slanted = [st for st in self.storeys if not st.flat]
+        if not slanted:
+            return
+        of: dict = defaultdict(set)
+        for b in self.bars.values():
+            if b.kind == "beam":
+                of[b.storey] |= {b.i, b.j}
+        for st in slanted:
+            for i in sorted(of[st.key]):
+                x, y, z = self.nodes[i]
+                best = None
+                for b in list(self.bars.values()):
+                    if b.storey == st.key or b.kind != "beam":
+                        continue
+                    u, v = _along(b.a, b.b, (x, y))
+                    if not -.15 <= u <= b.length + .15 or abs(
+                            v) > b.width / 2 + REACH:
+                        continue
+                    u = min(max(u, 0.0), b.length)
+                    zi, zj = self.nodes[b.i][2], self.nodes[b.j][2]
+                    at = (b.a[0] + (b.b[0] - b.a[0]) * u / b.length,
+                          b.a[1] + (b.b[1] - b.a[1]) * u / b.length,
+                          zi + (zj - zi) * u / b.length)
+                    gap = math.dist(at, (x, y, z))
+                    if abs(at[2] - z) < .60 and (best is None
+                                                 or gap < best[0]):
+                        best = (gap, at)
+                if best is not None:
+                    self.stub(i, self.node(*best[1]))
+
+    def rigid_floors(self) -> None:
+        for st in self.storeys:
+            panels = [p.area for p in self.panels if p.storey == st.key]
+            if not panels or not st.flat:
+                continue
+            whole = unary_union(panels).buffer(REACH)
+            ids = [i for i, at in self.nodes.items()
+                   if abs(at[2] - st.z) < SAME]
+            on = shapely.contains_xy(whole, [self.nodes[i][:2] for i in ids])
+            nodes = [i for i, there in zip(ids, on) if there]
+            if len(nodes) > 1:
+                self.floors.append({"id": st.key, "z": st.z,
+                                    "nodes": nodes})
+                x0, y0, x1, y1 = whole.bounds
+                sides = sorted((x1 - x0, y1 - y0))
+                if sides[1] > 3 * sides[0]:
+                    self.tell("floor-long", tr(
+                        "{storey}: over three times as long as wide, its "
+                        "slab may not hold as one plate in its plane (NBR "
+                        "6118, 14.6.6.4)", storey=st.name), (), None, st.key,
+                        TELLS)
+
+    def connected(self) -> None:
+        """Every piece reaches a support through the others."""
+        root = {i: i for i in self.nodes}
+
+        def find(i):
+            while root[i] != i:
+                root[i] = root[root[i]]
+                i = root[i]
+            return i
+        for m in self.members:
+            root[find(m["i"])] = find(m["j"])
+        ids = list(self.nodes)
+        at = np.array([self.nodes[i] for i in ids]).reshape(-1, 3)
+        for p in self.panels:
+            if p.angle is not None:
+                continue
+            st = self.storey(p.storey)
+            here = np.abs(at[:, 2] - st.height(at[:, 0], at[:, 1])) < SAME
+            here &= shapely.contains_xy(p.area.buffer(SAME), at[:, :2])
+            touch = [ids[k] for k in np.flatnonzero(here)]
+            for i in touch[1:]:
+                root[find(i)] = find(touch[0])
+        # A node on a bar holds it, and is held by it.
+        by: dict = defaultdict(list)
+        for b in self.bars.values():
+            if b.kind == "beam":
+                by[b.storey].append(b)
+        for b in self.bars.values():
+            if b.kind == "rib":
+                for i, end in ((b.i, b.a), (b.j, b.b)):
+                    for o in by[b.storey]:
+                        if _off(o.a, o.b, end) < .003:
+                            root[find(i)] = find(o.i)
+        good = {find(i) for i in self.supports}
+        loose: dict = defaultdict(set)
+        for b in self.bars.values():
+            if find(b.i) not in good and b.kind != "rib":
+                loose[find(b.i)].add(b.piece)
+        for pieces in loose.values():
+            first = min(pieces)
+            at = next(b.a for b in self.bars.values() if b.piece == first)
+            st = next(b.storey for b in self.bars.values()
+                      if b.piece == first)
+            named = [self.names.get(n, f"[{n}]") for n in sorted(pieces)]
+            self.tell("loose", tr("Nothing holds {names}", names=", ".join(
+                dict.fromkeys(named))), sorted(pieces), at, st)
+
+    def storey(self, key: str) -> Storey:
+        return next(s for s in self.storeys if s.key == key)
+
+
+def _way(b: BeamPiece, end: int) -> complex:
+    """Which way a beam goes out of its end."""
+    p, q = (b.path[-1], b.path[-2]) if end else (b.path[0], b.path[1])
+    way = complex(*p) - complex(*q)
+    return way / abs(way)
+
+
+def _numbered(stem: str, k: int) -> str:
+    return f"{stem}{k}" if stem.endswith("B") else f"{stem}{k:02d}"
+
+
+def _m(z: float) -> str:
+    return localized(f"{z:+.2f} m")
+
+
+def _tee(s: SlabPiece, wide: float) -> calc_read.Section:
+    """A joist of a slab with the topping it carries, as it is before it
+    cracks."""
+    system, h = s.system, s.thickness
+    e = s.concrete.ecs
+    ribs = wide / (system.get("spacing") or wide)
+    top = max(system.get("topping") or 0.0, .02)
+    web = min((system.get("rib") or .10) * ribs, wide)
+    parts = [(wide, top, h - top / 2), (web, h - top, (h - top) / 2)]
+    a = sum(b * t for b, t, _y in parts)
+    y = sum(b * t * c for b, t, c in parts) / a
+    i = sum(b * t ** 3 / 12 + b * t * (c - y) ** 2 for b, t, c in parts)
+    # No torsion goes from a joist to the beam (NBR 6118, 14.7.7).
+    return calc_read.Section(e, e / 2.4, a, i, i, 1e-7, (a / 1.2, web * h
+                                                         / 1.2), 0.0,
+                             (wide, h))
+
+
+def build(link, scene, criteria) -> Structure:
+    """The structure of the document as it is now."""
+    from core.calc_carry import Carry
+    kept, hand = calc_loads.uses(scene), calc_loads.by_hand(scene)
+    held = {**{k: {} for k in ("beams", "columns", "slabs")},
+            **(calc_store.section(scene, "restraints") or {})}
+    read = calc_read.read(link, criteria, kept["walls"])
+    make = _Make(read, scene, kept, hand, held)
+    make.find_storeys()
+    make.find_columns()
+    for st in make.storeys:
+        make.find_beams(st)
+        make.find_panels(st)
+    make.tie()
+    make.rigid_floors()
+    for n, why in read.left:
+        make.tell("left", tr("[{n}] is not in the calculation: {why}", n=n,
+                             why=why), [n], weight=TELLS if (
+                                 link.project["elements"][str(n)]["category"]
+                                 in ("stair", "ramp")) else STOPS)
+    if make.no_ground:
+        make.tell("no-foundation", tr(
+            "{n} columns with no foundation drawn: taken as held at their "
+            "foot", n=len(make.no_ground)), make.no_ground, weight=TELLS)
+    if not make.supports:
+        make.tell("no-support", tr("Nothing holds the structure: draw its "
+                                   "columns down to the ground"))
+    make.connected()
+    carry = Carry(make)
+    carry.all()
+    make.problems = sorted((replace(p, text=make.said(p.text))
+                            for p in make.problems),
+                           key=lambda p: p.weight != STOPS)
+    return Structure(
+        carry.model(criteria), list(make.cases.values()), make.storeys,
+        make.lines, make.panels, make.stacks, make.bars, make.nodes,
+        make.problems, carry.table(), tuple(make.on_ground))
+
+
+def now(scene) -> Structure | None:
+    """The structure of the document, read again only when something it hangs
+    on has changed; None while the criteria are not confirmed."""
+    from core import calc_criteria, levels
+    link, criteria = scene.bim, calc_criteria.of(scene)
+    if criteria is None:
+        return None
+    data = {k: v for k, v in scene.plugin_data[calc_store.KEY].items()
+            if k in ("criteria", "uses", "loads", "restraints")}
+    key = (link.project["revision"], link.phase, len(link.shown), json.dumps(
+        [data, levels.items_of(scene)], sort_keys=True))
+    if link.structure[0] != key:
+        link.structure = (key, build(link, scene, criteria))
+    return link.structure[1]
+
+
+#: What the analysis says of a structure it will not take, by its word.
+REFUSALS = {
+    "loose": "Something moves freely: {about}",
+    "unstable": "It does not stand: {about}",
+    "unbalanced": "The reactions do not add up to the loads: {about}",
+    "slab-over": "Two slabs lie on one another: {about}",
+    "slab-crossed": "The outline of a slab crosses itself: {about}",
+    "slab-hole": "A hole goes out of its slab: {about}",
+    "slab-bent": "A slab is not flat: {about}",
+    "load-off-slab": "A load falls out of the slab it is on: {about}",
+    "member-short": "A bar is too short: {about}"}
+
+
+def tried(s: Structure, calc) -> dict:
+    """The structure analysed under each of its loads by itself: what was put
+    on it and what its supports gave back, kN, by case. ``wrong`` says why it
+    would not be, with the ``pieces`` it is about."""
+    from core.calc_engine import CalcRefused
+    try:
+        got = calc.analyse(s.model)
+    except CalcRefused as why:
+        names, pieces, said = s.names(), [], []
+        panels = {p.id: p for p in s.panels}
+        for word in why.about.replace(",", " ").split():
+            if word in s.bars:
+                pieces.append(s.bars[word].piece)
+                said.append(names.get(pieces[-1], word))
+            elif word in panels:
+                pieces.append(panels[word].piece)
+                said.append(panels[word].name)
+            elif word in s.nodes:
+                on = [b.piece for b in s.bars.values()
+                      if word in (b.i, b.j)]
+                pieces += on
+                said += [names.get(n, f"[{n}]") for n in on]
+        about = ", ".join(dict.fromkeys(said)) or why.about
+        return {"wrong": tr(REFUSALS.get(
+            why.code, "The analysis will not take it: {about}"),
+            about=about), "pieces": list(dict.fromkeys(pieces))}
+    sets = got["analyses"][0]["sets"]
+    return {"wrong": "", "pieces": [], "cases": {
+        r["id"]: (round(-r["applied"][2], 6) + 0.0, round(
+            r["reacted"][2], 6) + 0.0) for r in sets}}
+
+
+def split_slabs(s: Structure, scene):
+    """The step that makes a slab over many panels one slab for each, so that
+    each has its own kind, way and name; None when there is none."""
+    from core.storeys import _Step
+    from core.bim_link import BimCommand
+    storeys = {st.key: st for st in s.storeys}
+    plan = {}
+    for piece in dict.fromkeys(p.piece for p in s.panels):
+        mine = [p for p in s.panels if p.piece == piece]
+        if len(mine) < 2 or not storeys[mine[0].storey].flat:
+            continue
+        axes = []
+        for b in s.bars.values():
+            if b.storey == mine[0].storey and b.kind == "beam":
+                way = (complex(*b.b) - complex(*b.a)) / b.length
+                p, q = (complex(*b.a) - way * .6, complex(*b.b) + way * .6)
+                axes.append(LineString([(p.real, p.imag), (q.real, q.imag)]))
+        solid = Polygon(mine[0].slab.outline.exterior)
+        parts = [g for g in polygonize(unary_union([solid.exterior, *axes]))
+                 if solid.contains(g.representative_point())]
+        cores = [[p.area] for p in mine]
+        for g in parts:                   # the strip past the axes, too
+            near = max(range(len(mine)), key=lambda k: (
+                g.intersection(mine[k].area).area, g.buffer(.01).intersection(
+                    mine[k].area).area))
+            cores[near].append(g)
+        whole = [unary_union(c).intersection(solid).buffer(
+            .002, join_style="mitre").buffer(-.002, join_style="mitre")
+            for c in cores]
+        rings = [max(_parts(w), key=lambda g: g.area) for w in whole]
+        holes = [list(h.coords)[:-1] for h in mine[0].slab.outline.interiors]
+        plan[piece] = [(
+            [list(c[:2]) for c in r.exterior.simplify(.002).coords[:-1]],
+            [[list(c[:2]) for c in h] for h in holes
+             if r.contains(Polygon(h).representative_point())]) for r in
+            rings]
+    if not plan:
+        return None
+
+    def work(link, _scene):
+        out = {}
+        for piece, rings in plan.items():
+            own = link.query("element_get", id=piece)
+            params = own["params"]
+            made = []
+            for ring, holes in rings:
+                n = link.run("floor_create", boundary=ring, openings=holes,
+                             level=own["level"]["id"],
+                             offset=params["height_offset"],
+                             structural=params.get("structural", True),
+                             type=own["type"]["id"])["id"]
+                made.append(n)
+            link.run("elements_delete", ids=[piece])
+            out[piece] = made
+        return out
+
+    def after(scene, made):
+        kept = {k: json.loads(json.dumps(calc_store.section(scene, k) or {}))
+                for k in ("uses", "restraints", "criteria")}
+        for table in (kept["uses"].get("slabs"),
+                      kept["restraints"].get("slabs"),
+                      kept["criteria"].get("pieces")):
+            for piece, new in made.items():
+                said = (table or {}).pop(str(piece), None)
+                if said is not None:
+                    table.update({str(n): said for n in new})
+        return calc_store.set_sections(scene, **{
+            k: v or None for k, v in kept.items()})
+    return _Step(BimCommand(work), after)
+
+
+def keep_held(scene, where: str, key, **change):
+    """The step that keeps how a piece is held: of ``beams`` the ends ``0``
+    and ``1`` (``hinged``), of ``columns`` the ``base`` (``fixed`` or
+    ``pinned``), of ``slabs`` whether they lie on the ``ground`` (None: as
+    the program has it)."""
+    if where not in ("beams", "columns", "slabs"):
+        raise KeyError(where)
+    kept = dict(calc_store.section(scene, "restraints") or {})
+    own = {**((kept.get(where) or {}).get(str(key)) or {}), **change}
+    own = {k: v for k, v in own.items() if v is not None}
+    of = {k: v for k, v in (kept.get(where) or {}).items() if k != str(key)}
+    if own:
+        of[str(key)] = own
+    kept[where] = of
+    kept = {k: v for k, v in kept.items() if v}
+    return calc_store.set_sections(scene, restraints=kept or None)
