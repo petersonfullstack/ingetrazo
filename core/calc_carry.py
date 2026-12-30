@@ -313,8 +313,23 @@ class Carry:
                         "A floor that only weighs has no slab under it"),
                         [c.id], (at.x, at.y))
                 continue
-            self.count(st.key, "finish", self.area(self.case("dead", tr(
-                "Finishes and walls")), st, c.outline, c.weight))
+            dead = self.case("dead", tr("Finishes and walls"))
+            self.count(st.key, "finish", self.area(
+                dead, st, c.outline, c.weight))
+            # What of it is past the slabs is on the beams alone.
+            for rest in _parts(c.outline.difference(unary_union([
+                    p.area for p in self.panels[st.key]] or [Polygon()]))):
+                if rest.buffer(-.15).is_empty:
+                    continue
+                past = self._handed(self.beams[st.key], rest, _across(rest),
+                                    ((dead, c.weight),))
+                if past is None or past > EAVE:
+                    at = rest.representative_point()
+                    self.make.tell("cover-loose", tr(
+                        "A floor that only weighs has no slab under it"),
+                        [c.id], (at.x, at.y), st.key)
+                if past is not None:
+                    self.count(st.key, "finish", c.weight * rest.area)
 
     def vehicles(self, zones: dict) -> None:
         """The columns that stand where vehicles go: what may run into them
@@ -493,11 +508,15 @@ class Carry:
         unknown: dict = defaultdict(list)
         lost = []
         lowest = self.make.lowest
+        ground = [s for s in self.make.read.slabs
+                  if s.id in self.make.on_ground]
         for w in self.make.read.walls:
             st = min((s for s in self.make.storeys if s.flat and s.low - REACH
                       <= w.z <= s.high + NEAR),
                      key=lambda s: abs(s.z - w.z), default=None)
-            if st is None and w.z <= lowest + .60:
+            if st is None and (w.z <= lowest + .60 or any(
+                    abs(g.top - w.z) < NEAR and g.outline.buffer(.10)
+                    .contains(LineString(w.path)) for g in ground)):
                 continue                  # on the ground
             if w.load is None:
                 unknown[w.type, w.why].append(w.id)
@@ -509,12 +528,18 @@ class Carry:
             for a, b in zip(w.path, w.path[1:]):
                 if math.dist(a, b) < 1e-3:
                     continue
-                gone = sum(v - u for u, v in self.line(
-                    case, st, a, b, w.load, w.load))
+                left = [LineString([self._on(a, (complex(*b) - complex(
+                    *a)) / math.dist(a, b), x) for x in span]) for span in
+                    self.line(case, st, a, b, w.load, w.load)]
+                gone = sum(g.length for g in left)
                 self.count(st.key, "walls", w.load * (math.dist(a, b)
                                                       - gone))
-                # Beside the beams along the ground, the ground has it.
-                if gone > .05 and st.z > lowest + .10:
+                # The ground has it beside the beams along it, and on the
+                # slabs it carries.
+                under = unary_union([g.outline for g in ground if abs(
+                    g.top - w.z) < NEAR] or [Polygon()]).buffer(.02)
+                if st.z > lowest + .10 and sum(
+                        g.difference(under).length for g in left) > .05:
                     lost.append(w.id)
         for (_type, why), ids in unknown.items():
             self.make.tell("wall-weight", tr("{n} walls: {why}", n=len(ids),
@@ -541,18 +566,16 @@ class Carry:
                     "{name}: the weight of the table goes up to a slope of "
                     "40 %: give yours", name=roof.name), [roof.id])
                 continue
-            st = max((s for s in self.make.storeys if s.z <= roof.z + .60),
-                     key=lambda s: s.z, default=None)
+            st, beams = self._under(roof)
             way = said.get("way")
-            if way is None:               # over the shorter side
-                x0, y0, x1, y1 = roof.outline.bounds
-                way = 0.0 if x1 - x0 <= y1 - y0 else 90.0
+            if way is None:
+                way = _across(roof.outline)
             dead = self.case("dead", tr("Finishes and walls"))
             use = self.case("use|store|roof", tr("Use, roofs"), nature="use",
                             sort="store", action="use|store")
             q = nbr6120.roof_use(roof.slope)
             past = None if st is None else self._handed(
-                st, roof.outline, way, ((dead, weight), (use, q)))
+                beams, roof.outline, way, ((dead, weight), (use, q)))
             if past is None:
                 self.make.tell("roof-loose", tr(
                     "{name}: no beam under it to carry the roof",
@@ -563,10 +586,36 @@ class Carry:
                     "{name}: it goes {gap} m past the last beam that carries "
                     "it", name=roof.name, gap=localized(f"{past:.1f}")),
                     [roof.id], None, st.key)
+            down = roof.z - st.z
+            if not st.alone and down > 1.0:
+                self.make.tell("roof-down", tr(
+                    "{name}: taken {gap} m down to the beams of {storey}, as "
+                    "if walls carried it there", name=roof.name,
+                    gap=localized(f"{down:.1f}"), storey=st.name), [roof.id],
+                    None, st.key, TELLS)
             self.count(st.key, "finish", weight * roof.outline.area)
             self.count(st.key, "use", q * roof.outline.area)
 
-    def _handed(self, st, area, way: float, loads) -> float | None:
+    def _under(self, roof) -> tuple:
+        """The storey that carries a roof, and its beams: the bars of a frame
+        up to it, the uppermost at each place; else the highest storey under
+        it."""
+        nodes = self.make.nodes
+        frame = next((s for s in self.make.storeys if s.alone), None)
+        if frame is not None:
+            near = [b for b in self.beams[frame.key] if min(
+                nodes[b.i][2], nodes[b.j][2]) > roof.z - .80
+                and roof.outline.intersects(LineString([b.a, b.b]))]
+            if near:
+                level = [b for s in self.make.storeys if s.flat
+                         and abs(s.z - roof.z) < .80 for b in
+                         self.beams[s.key]]
+                return frame, near + level
+        st = max((s for s in self.make.storeys if not s.alone
+                  and s.z <= roof.z + .60), key=lambda s: s.z, default=None)
+        return st, self.beams[st.key] if st else []
+
+    def _handed(self, beams, area, way: float, loads) -> float | None:
         """A load on an area with no slab, carried across to the beams on its
         way: how far past the last of them it goes; None when there is
         none."""
@@ -586,18 +635,24 @@ class Carry:
             line = LineString([(a.real, a.imag), (b.real, b.imag)])
             band = _strip((a.real, a.imag), (b.real, b.imag), wide / 2)
             on = []
-            for bar in self.beams[st.key]:
+            for bar in beams:
                 own = (complex(*bar.b) - complex(*bar.a)) / bar.length
                 if abs((own.conjugate() * along).imag) < .17:
                     continue
                 hit = line.intersection(LineString([bar.a, bar.b]))
                 if hit.geom_type == "Point":
+                    at = _along(bar.a, bar.b, hit.coords[0])[0]
                     on.append((_along(line.coords[0], line.coords[1],
-                                      hit.coords[0])[0], bar,
-                               _along(bar.a, bar.b, hit.coords[0])[0]))
-            on.sort(key=lambda o: o[0])
-            on = [o for i, o in enumerate(on) if not i or o[0] - on[i - 1][0]
-                  > .01]
+                                      hit.coords[0])[0], bar, at,
+                               self.make._on_bar(bar, at)[2]))
+            # Of those over one another, the uppermost.
+            tops: list = []
+            for o in sorted(on, key=lambda o: o[0]):
+                if tops and o[0] - tops[-1][0] < .02:
+                    tops[-1] = max(tops[-1], o, key=lambda o: o[3])
+                else:
+                    tops.append(o)
+            on = [o[:3] for o in tops]
             for part in _parts(band.intersection(area)):
                 us = [_along(line.coords[0], line.coords[1], c)[0]
                       for c in part.exterior.coords]
@@ -628,6 +683,7 @@ class Carry:
 
     def by_hand(self) -> None:
         own = {c["id"]: c for c in self.make.hand["cases"]}
+        zs = {lv["id"]: lv["z"] for lv in self.make.levels}
         for i, c in own.items():
             self.case(f"hand|{i}", c["name"], nature=c["nature"],
                       sort=c.get("sort") or "", action=f"hand|{i}",
@@ -635,11 +691,13 @@ class Carry:
                       psi=tuple(c["psi"]) if c.get("psi") else None)
         for item in self.make.hand["items"]:
             pts = [tuple(p) for p in item["points"]]
-            # Of those of its level, the one it was put on.
-            st = min((s for s in self.make.storeys if s.level == item[
-                "level"] and not s.alone), key=lambda s: (
-                    abs(s.height(*pts[0]) - item["z"]) if "z" in item
-                    else 0.0, not any(p.area.contains(Point(
+            # The one it was put on, as high over the level as it was; not
+            # said, the one of the level.
+            at = zs.get(item["level"], 0.0) + item.get("up", 0.0)
+            st = min((s for s in self.make.storeys if not s.alone and (
+                abs(s.height(*pts[0]) - at) < .60 if "up" in item
+                else s.level == item["level"])), key=lambda s: (
+                    abs(s.height(*pts[0]) - at) if "up" in item else 0.0, not any(p.area.contains(Point(
                         pts[0])) for p in self.panels[s.key]), s.key),
                 default=None)
             if st is None:
@@ -749,6 +807,12 @@ class Carry:
                                            or 1e-3},
                 "sets": [{"id": i, "factors": {i: 1.0}} for i in
                          make.cases]}]}
+
+
+def _across(area) -> float:
+    """The way over the shorter side of an area, degrees."""
+    x0, y0, x1, y1 = area.bounds
+    return 0.0 if x1 - x0 <= y1 - y0 else 90.0
 
 
 def _climb(st) -> float:

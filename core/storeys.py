@@ -77,7 +77,10 @@ def _units(elements: list[dict]) -> dict:
 
 
 def _mark(unit: list[dict]) -> str:
-    plain = [{k: v for k, v in e.items() if k != "uid"} for e in unit]
+    """What tells whether an element changed; its name in the drawing is its
+    own."""
+    plain = [{k: v for k, v in e.items() if k not in ("uid", "mark")}
+             for e in unit]
     return hashlib.sha1(json.dumps(plain, sort_keys=True).encode()
                         ).hexdigest()[:12]
 
@@ -90,6 +93,8 @@ def _taller(unit: list[dict], was: float | None, now: float | None,
     more = now - was if was and now else 0.0
     for e in out:
         (name, params), = e["kind"].items()
+        if name in ("Beam", "Column", "Floor"):
+            e["mark"] = ""                # each storey has its own names
         if name == "Beam" and was and params["top_offset"] > .5 * was:
             params["top_offset"] += more
             if params.get("end_offset") is not None:
@@ -119,11 +124,10 @@ def _paste(link, scene, units: dict, source: str, target: str) -> dict:
 
 # ---- what the design keeps of each piece -------------------------------------------
 
-def _twins(scene, zs: dict, pairs: dict, source: str, target: str,
+def _twins(scene, pairs: dict, source: str, target: str,
            gone=()) -> dict:
     """The sections of the design with what they say of each element said of
-    its twin; of ``gone`` nothing any more. ``zs``: how high the levels
-    are."""
+    its twin; of ``gone`` nothing any more."""
     uses = copy.deepcopy(calc_store.section(scene, "uses") or {})
     held = copy.deepcopy(calc_store.section(scene, "restraints") or {})
     criteria = copy.deepcopy(calc_store.section(scene, "criteria"))
@@ -147,11 +151,8 @@ def _twins(scene, zs: dict, pairs: dict, source: str, target: str,
         i["level"] == target and i.get("twin"))]
     for i in list(items):
         if i["level"] == source:
-            made = {**i, "id": f"{i['id']}@{target}", "level": target,
-                    "twin": i["id"]}
-            if "z" in i:                  # as high over its own level
-                made["z"] = round(i["z"] + zs[target] - zs[source], 4)
-            items.append(made)
+            items.append({**i, "id": f"{i['id']}@{target}", "level": target,
+                          "twin": i["id"]})
     out = {"uses": {k: v for k, v in uses.items() if v != {}} or None,
            "restraints": {k: v for k, v in held.items() if v} or None,
            "loads": {**loads, "items": items} if items or loads.get(
@@ -218,9 +219,8 @@ def _said(scene, source: str, made: dict, **more):
     from types import SimpleNamespace
     data = copy.deepcopy(scene.plugin_data.get(calc_store.KEY) or {})
     now = SimpleNamespace(plugin_data={calc_store.KEY: data})
-    zs = {lv["id"]: lv["z"] for lv in levels.items_of(scene)}
     for target, (pairs, gone) in made.items():
-        for name, value in _twins(now, zs, pairs, source, target, gone).items():
+        for name, value in _twins(now, pairs, source, target, gone).items():
             if value is None:
                 data.pop(name, None)
             else:

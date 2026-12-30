@@ -8890,6 +8890,7 @@
  "half held": "meio presa",
  "Write the names": "Gravar os nomes",
  "Its edges": "Bordas",
+ "Slab panel": "Pano",
  "slab": "laje",
  "carried by the ground": "apoiada no chão",
  "weight on the slab under it": "só peso, na laje de baixo",
@@ -8897,5 +8898,7 @@
  "only rest": "só apoiadas",
  "may cantilever": "pode ficar em balanço",
  "and tie the columns along the ground": "e ligar os pilares junto ao chão",
- "Exceptional (explosion, a fall)": "Excepcional (explosão, queda)"
+ "Exceptional (explosion, a fall)": "Excepcional (explosão, queda)",
+ "The beams stop {gap} cm under the slab: raise them, or lower it": "As vigas param {gap} cm abaixo da laje: suba as vigas ou desça a laje",
+ "{name}: taken {gap} m down to the beams of {storey}, as if walls carried it there": "{name}: levado {gap} m abaixo, às vigas de {storey}, como se paredes o apoiassem"
 }

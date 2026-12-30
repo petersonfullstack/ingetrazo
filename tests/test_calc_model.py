@@ -604,9 +604,14 @@ def test_a_load_goes_to_the_storey_it_was_put_on():
     assert low.level == high.level == "n1"
     h.run(calc_loads.put_item(h.scene, {
         "kind": "point", "nature": "dead", "name": "q", "level": "n1",
-        "z": high.z, "points": [[2, 3]], "value": 12}))
+        "up": high.z - 3, "points": [[2, 3]], "value": 12}))
     hand = {r["storey"]: r["hand"] for r in h.now().table}
     assert (hand[low.key], hand[high.key]) == (0, 12)
+    # The level goes up with its two storeys: the load stays on its own.
+    h.run(SetPluginDataCommand(levels.KEY, levels.payload([
+        {**lv, "z": lv["z"] + (1.3 if lv["id"] == "n1" else 0)}
+        for lv in levels.items_of(h.scene)])))
+    assert [r["hand"] for r in h.now().table if r["area"]] == [12, 0]
 
 
 def test_no_slab_is_left_out_in_silence():
@@ -653,9 +658,10 @@ def test_a_truss_and_the_rafters_of_a_shed():
     s = h.now()
     assert h.codes() == set()
     names = {line.name for line in s.lines if line.storey == "bars"}
-    # Eight that slope, two chords and three purlins.
-    assert names == {f"T{k}" for k in range(1, 14)}
-    assert not [st for st in s.storeys if not st.alone]
+    # Eight that slope and three purlins; the chords are on the columns.
+    assert names == {f"T{k}" for k in range(1, 12)}
+    assert [(st.z, len(st.beams)) for st in s.storeys if not st.alone] == [
+        (4.0, 2)]
     tried(s)
 
 
@@ -808,6 +814,140 @@ def test_the_loads_of_the_building_of_bastos():
         row, area = s.table[0], lx * ly
         got = thick * 25 + (row["finish"] + row["walls"]) / area
         assert got == pytest.approx(total, abs=.02), (lx, ly)
+
+
+@solved
+def test_a_roof_goes_to_the_frame_right_under_it():
+    """Over a floor with its slab, trusses up to 7 m and a roof on them."""
+    def make(link, level):
+        ring = ((0, 0), (8, 0), (8, 5), (0, 5))
+        out = room(link, level, ring)
+        for y in (0, 5):
+            for x in (0, 8):
+                link.run("column_create", position=(x, y), level=level[1],
+                         height=4, top_level=level[2], top_offset=1)
+            for a, za, b, zb in ((0, 4, 8, 4), (0, 4, 4, 6), (4, 6, 8, 4)):
+                link.run("beam_create", start=(a, y), end=(b, y),
+                         level=level[1], top_offset=za,
+                         **({} if za == zb else {"end_offset": zb}))
+        out["roof"] = link.run("roof_create", boundary=ring, level=level[1],
+                               offset=4, overhang=0)["id"]
+        return out
+    h = House(make)
+    h.run(calc_loads.keep(h.scene, "roofs", h.ids["roof"], finish="fibre",
+                          way=90.0))
+    s = h.now()
+    assert h.codes() == set()
+    dead = next(c for c in s.model["cases"] if c["id"] == "dead")["loads"]
+    on = [s.bars[ld["member"]] for ld in dead if ld["type"] == "point"]
+    assert on and all(min(s.nodes[b.i][2], s.nodes[b.j][2]) >= 6.99
+                      for b in on)
+    slanted = {b.piece for b in s.bars.values() if b.kind == "beam"
+               and abs(s.nodes[b.i][2] - s.nodes[b.j][2]) > .1}
+    assert {b.piece for b in on} <= slanted, "the uppermost, not the chords"
+    tried(s)
+
+
+def test_one_beam_that_slopes_leaves_the_storeys_as_they_are():
+    def make(link, level):
+        out = room(link, level)
+        room(link, level, k=2, slab=False)
+        for j, p in enumerate(ROOM):          # parapets on the beams above
+            link.run("wall_create", start=p, end=ROOM[(j + 1) % 4],
+                     level=level[2], height=1)
+        link.run("beam_create", start=(0, 1), end=(4, 1), level=level[1],
+                 top_offset=0, end_offset=1.6)
+        return out
+    h = House(make)
+    s = h.now()
+    assert h.codes() == set()
+    assert [(st.name, len(st.beams)) for st in s.storeys if not st.alone] == [
+        ("N1", 4), ("N2", 4)]
+    assert "V201" in {line.name for line in s.lines}
+
+
+@solved
+def test_the_trusses_of_the_program_stand():
+    for pattern in ("pratt", "howe", "warren"):
+        def make(link, level):
+            for x in (0, 8):
+                link.run("column_create", position=(x, 0), level=level[0],
+                         height=4, top_level=level[1], top_offset=1)
+            link.run("truss_create", start=(0, 0), end=(8, 0),
+                     level=level[0], bottom_offset=3.0, height=1.0, pattern=pattern)
+        h = House(make)
+        assert h.codes() == set(), pattern
+        tried(h.now())
+
+
+@solved
+def test_a_floor_with_no_slab_under_it_is_on_the_beams():
+    def make(link, level):
+        out = room(link, level, slab=False)
+        like = link.query("type_get", type=min(
+            t["id"] for t in link.types("floor")))["params"]["layers"]
+        deck = link.run("type_duplicate", type=min(
+            t["id"] for t in link.types("floor")), name="Boards")["id"]
+        link.run("type_set", type=deck, params={"layers": [{
+            **like[0], "function": "Structure", "material": "Screed",
+            "thickness": .05}]})
+        link.run("floor_create", boundary=ROOM, level=level[1], type=deck)
+        return out
+    h = House(make)
+    assert h.codes() == set()
+    assert tried(h.now())["dead"] == pytest.approx(
+        24 * 1800 * 9.81e-3 * .05)
+
+
+@solved
+def test_a_flat_slab_that_slopes_on_its_columns():
+    def make(link, level):
+        s = link.run("floor_create", boundary=ROOM, level=level[1],
+                     structural=True, **solid(link, .18))["id"]
+        link.run("element_set", id=s, params={"slope": [.1, 0.0]})
+        for x, y in ROOM:
+            link.run("column_create", position=(x, y), level=level[0],
+                     height=3, top_offset=.1 * x)
+        return s
+    h = House(make)
+    assert h.codes() == set()
+    tried(h.now())
+
+
+def test_beams_that_both_go_to_the_far_face_of_what_carries_them():
+    def make(link, level):
+        out = room(link, level, ((0, 0), (8, 0), (8, 6), (0, 6)))
+        link.run("beam_create", start=(4, 0), end=(4, 6), level=level[1],
+                 top_offset=0)
+        for a, b in ((0, 4.075), (3.925, 8)):
+            link.run("beam_create", start=(a, 3), end=(b, 3), level=level[1],
+                     top_offset=0)
+        return out
+    h = House(make)
+    assert h.codes() == set()
+
+
+def test_a_wall_on_a_slab_the_ground_carries_higher_up():
+    def make(link, level):
+        out = room(link, level)
+        out["wall"] = link.run("wall_create", start=(0, 3), end=(4, 3),
+                               level=level[1], height=2.5)["id"]
+        return out
+    h = House(make)
+    h.run(calc_model.keep_held(h.scene, "slabs", h.ids["s"],
+                               **{"as": "ground"}))
+    assert "wall-loose" not in h.codes()
+
+
+def test_beams_that_stop_short_of_the_slab_over_them():
+    def make(link, level):
+        out = room(link, level, beams=False, **solid(link, .12))
+        for j, p in enumerate(ROOM):
+            link.run("beam_create", start=p, end=ROOM[(j + 1) % 4],
+                     level=level[1], top_offset=-.17)
+        return out
+    h = House(make)
+    assert "gap" in h.codes()
 
 
 # ---- first sizes, reviewed ------------------------------------------------------------------
@@ -985,6 +1125,20 @@ def test_tied_storeys_change_together_in_one_step():
     h.run(bim_link.BimCommand(lambda link, _s: link.run(
         "elements_delete", ids=[h.ids["w"]])))
     assert [_count(h, lv, "walls") for lv in ("n1", "n2")] == [0, 1]
+
+
+def test_the_names_of_tied_storeys_are_their_own():
+    h = House(lambda link, level: room(link, level), (0, 3, 6, 9))
+    for k in (1, 2):
+        h.run(bim_link.BimCommand(lambda link, _s, k=k: [link.run(
+            "column_create", position=p, level=link.level_ids[f"n{k}"],
+            height=3) for p in ROOM]))
+    h.run(storeys.tie("n1", ["n2", "n3"], ("beams", "slabs", "loads")))
+    before = {t: r for t, r in storeys.ties(h.scene)[0]["made"].items()}
+    h.run(calc_model.write_names(h.now()))
+    assert storeys.ties(h.scene)[0]["made"] == before, "nothing made again"
+    marks = {r["mark"] for r in h.link.project["elements"].values()}
+    assert {"V101", "V201", "V301", "L101", "L201", "L301"} <= marks
 
 
 def test_a_tie_goes_with_its_level():

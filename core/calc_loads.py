@@ -194,8 +194,8 @@ def bad_item(item: dict) -> str | None:
 
 def put_item(scene, item: dict):
     """The step that keeps a load put by hand: a new one, or the one with its
-    ``id``. ``level`` is the document's, ``z`` the height of the storey it was
-    put on; ``value`` in the unit of its kind (a
+    ``id``. ``level`` is the document's, ``up`` how high over it the
+    storey is that it was put on; ``value`` in the unit of its kind (a
     tank: the height of the water), ``end`` that at the other end of a line;
     ``nature`` ``dead`` or ``use``, with its ``sort``, or a ``case`` of the
     user's own; ``weight``, of the empty tank, kN/m²."""

@@ -291,6 +291,9 @@ class _Make:
         #: The beams of no storey, and the nodes they come to others at.
         self.free: list = []
         self.landed: list = []
+        #: The columns with nothing seen under them yet: ``(column, node,
+        #: storey)``; the posts of a truss stand on its bars.
+        self.hanging: list = []
         self.lowest = min((c.z[0] for c in read.columns), default=-1e9)
         self._numbers: dict = defaultdict(int)
 
@@ -377,14 +380,18 @@ class _Make:
                 for b in st.beams:
                     weigh[round(b.z[0], 3)] += LineString(b.path).length
             st.z = max(weigh, key=lambda z: (weigh[z], z))
+        for low, high in zip(self.storeys, self.storeys[1:]):
+            gap = high.low - low.high
+            if not low.slabs and high.slabs and not high.beams and \
+                    .02 < gap < .30:
+                c = high.slabs[0].outline.representative_point()
+                self.tell("gap", tr(
+                    "The beams stop {gap} cm under the slab: raise them, or "
+                    "lower it", gap=localized(f"{gap * 100:.0f}")),
+                    [s.id for s in high.slabs], (c.x, c.y))
         self._sloping()
         if self.free:
-            # Beside rafters and the bars of trusses, beams with no slab are
-            # of the same frame: each at its own height.
-            frames = [st for st in self.storeys if st.flat and not st.slabs
-                      and st.z > self.lowest + .10]
-            self.free += [b for st in frames for b in st.beams]
-            self.storeys = [st for st in self.storeys if st not in frames]
+            self._frames()
         for k, st in enumerate(self.storeys):
             near = min(self.levels, key=lambda lv: abs(lv["z"] - st.z),
                        default=None)
@@ -403,6 +410,36 @@ class _Make:
                     "Slabs at more than one height: all are taken at {z}",
                     z=_m(st.z)), [s.id for s in off], (c.x, c.y), st.key,
                     TELLS)
+
+    def _frames(self) -> None:
+        """Beside rafters and the bars of trusses, of the beams with no slab
+        only those that stand on columns make a storey, at their own height:
+        the others (purlins, rails, chords) are of the frame too."""
+        kept = []
+        for st in self.storeys:
+            if not st.flat or st.slabs or st.z <= self.lowest + .10:
+                kept.append(st)
+                continue
+            heights: dict = defaultdict(list)
+            for b in sorted(st.beams, key=lambda b: b.z[0]):
+                near = next((z for z in heights if b.z[0] - z < .04), b.z[0])
+                heights[near].append(b)
+            for z, beams in heights.items():
+                on = [b for b in beams if any(
+                    c.z[0] - REACH <= z and c.z[1] >= b.low - REACH
+                    and c.outline(REACH).intersects(LineString(b.path))
+                    for c in self.read.columns)]
+                # What ends on one of those goes with them.
+                more = [b for b in beams if b not in on and any(
+                    LineString(o.path).distance(Point(p)) < o.section.size[
+                        0] / 2 + REACH for o in on for p in (b.path[0],
+                                                             b.path[-1]))]
+                self.free += [b for b in beams if b not in on + more]
+                if on:
+                    top = max(b.z[0] for b in on)
+                    kept.append(Storey("", "", top, min(
+                        b.low for b in on), top, beams=on + more))
+        self.storeys = sorted(kept, key=lambda st: (not st.flat, st.z))
 
     def _sloping(self) -> None:
         """A plane for the slabs that slope alike, with the beams under them;
@@ -499,15 +536,14 @@ class _Make:
             None)
         if held is None and storey is not None \
                 and c.z[0] > self.lowest + .10:
+            if c.section.steel:           # a post of a truss, most often
+                return
             self.tell("born", tr("{name} begins on a beam or a slab, which "
                                  "carries it", name=self._word(c)), [c.id],
                       c.at, storey.key, TELLS)
             return
         if held is None and c.z[0] > self.lowest + .60:
-            self.tell("floating", tr("{name} has nothing under it: no column, "
-                                     "beam or foundation",
-                                     name=self._word(c)), [c.id], c.at,
-                      storey.key if storey else "")
+            self.hanging.append((c, node, storey.key if storey else ""))
             return
         pinned = c.pinned if own is None else own == "pinned"
         self.supports[node] = [True, True, True, not pinned, not pinned,
@@ -564,7 +600,7 @@ class _Make:
         for k, s in enumerate(stretches):
             for o in tree.query(s.body, predicate="intersects"):
                 if o > k:
-                    self._cross(st, s, stretches[o])
+                    self._cross(st, s, stretches[o], stretches)
         for s in stretches:
             if len(s.beam.path) > 2:      # the pieces of an arc
                 for end in (0, 1):
@@ -599,12 +635,13 @@ class _Make:
             s.columns.add(c.id)
             s.joints.append((u, node, max(far - u, u - near)))
 
-    def _cross(self, st: Storey, s: _Stretch, o: _Stretch) -> None:
+    def _cross(self, st: Storey, s: _Stretch, o: _Stretch,
+               stretches) -> None:
         if s.beam is o.beam:
             return
         turn = (s.way.conjugate() * o.way).imag
         if abs(turn) < math.sin(math.radians(8)):
-            self._in_line(st, s, o)
+            self._in_line(st, s, o, stretches)
             return
         gap = complex(*o.a) - complex(*s.a)
         u = (gap.conjugate() * o.way).imag / turn
@@ -623,7 +660,8 @@ class _Make:
         s.joints.append((u, node, reach[0]))
         o.joints.append((v, node, reach[1]))
 
-    def _in_line(self, st: Storey, s: _Stretch, o: _Stretch) -> None:
+    def _in_line(self, st: Storey, s: _Stretch, o: _Stretch,
+                 stretches) -> None:
         """Two that carry on one from the other, or lie on one another."""
         spots = sorted(_along(s.a, s.b, p)[0] for p in (o.a, o.b))
         over = min(spots[1], s.length) - max(spots[0], 0.0)
@@ -632,10 +670,15 @@ class _Make:
         spare = max((2 * half for u, _n, half in s.joints
                      if s.columns & o.columns), default=0.0)
         if over > 2 * REACH + spare and away < s.half + o.half - .01:
-            self.tell("twice", tr("{one} and {other} lie on one another",
-                                  one=self._word(s.beam),
-                                  other=self._word(o.beam)),
-                      [s.beam.id, o.beam.id], s.at(s.length / 2), st.key)
+            middle = s.at((min(spots[1], s.length) + max(spots[0], 0.0)) / 2)
+            # So may they over a beam that both end on.
+            if not any(over <= 2 * (t.half + REACH) and abs((
+                    s.way.conjugate() * t.way).imag) > .7 and _off(
+                        t.a, t.b, middle) <= t.half for t in stretches):
+                self.tell("twice", tr("{one} and {other} lie on one another",
+                                      one=self._word(s.beam),
+                                      other=self._word(o.beam)),
+                          [s.beam.id, o.beam.id], middle, st.key)
             return
         if away > s.half + o.half:
             return
@@ -812,9 +855,12 @@ class _Make:
         those along the ground."""
         if st.z <= self.lowest + .10:
             return letter + "B"
+        slabs = {s.level for s in self.storeys if s.slabs}
         floors = [s for s in self.storeys if s.z > self.lowest + .10 and (
-            s.slabs or not any(o.slabs for o in self.storeys))]
-        # Beams alone between two floors go with the one over them.
+            s.slabs or not slabs or s.level not in slabs and any(
+                lv["id"] == s.level and abs(lv["z"] - s.z) < .60
+                for lv in self.levels))]
+        # Beams between two floors go with the one over them.
         over = sum(s.z < st.z - 1e-6 for s in floors if s is not st)
         return letter + str(min(over + 1, max(len(floors), 1)))
 
@@ -1130,7 +1176,8 @@ class _Make:
                     continue
                 ring = list(p.area.exterior.simplify(.01).coords)
                 held = any(p.area.buffer(.01).contains(Point(
-                    self.nodes[n])) for n in mine)
+                    self.nodes[n])) for n in mine | {
+                        n for _c, n in self.of_storey[st.key]})
                 for a, b in zip(ring, ring[1:]):
                     long = math.dist(a, b)
                     middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
@@ -1260,6 +1307,16 @@ class _Make:
                     name, st.key, [b.id], [r.id for r in bars],
                     [bars[0].i, *(r.j for r in bars)], ((b.id, 0),
                                                         (b.id, 1))))
+
+    def floating(self) -> None:
+        """What stands on nothing, once all that meets in space is joined."""
+        tied = {n for m in self.members if m["kind"] == "stub"
+                for n in (m["i"], m["j"])} | set(self.landed)
+        for c, node, storey in self.hanging:
+            if node not in tied:
+                self.tell("floating", tr(
+                    "{name} has nothing under it: no column, beam or "
+                    "foundation", name=self._word(c)), [c.id], c.at, storey)
 
     def rigid_floors(self) -> None:
         for st in self.storeys:
@@ -1399,6 +1456,7 @@ def build(link, scene, criteria) -> Structure:
         make.find_panels(st)
     make.tie()
     make.in_space()
+    make.floating()
     make.rigid_floors()
     for n, why in read.left:
         make.tell("left", tr("[{n}] is not in the calculation: {why}", n=n,

@@ -502,12 +502,21 @@ class LoadsDialog(ModelDialog):
         plan.says = self._says()
         plan.items = [(i["kind"], i["points"], self._worth(i)) for i in
                       self.by_hand["items"]
-                      if i["level"] == self.storey.level and abs(i.get(
-                          "z", self.storey.z) - self.storey.height(
-                              *i["points"][0])) < .05]
+                      if self._here(i)]
         plan.placing = self._placing
         plan.placed.connect(self._placed)
         self.halves(box, left, plan, (620, 560))
+
+    def _level_z(self, level: str) -> float:
+        return next((lv["z"] for lv in levels.levels_of(self._scene)
+                     if lv["id"] == level), 0.0)
+
+    def _here(self, item: dict) -> bool:
+        """Whether a load by hand is on the storey shown."""
+        if "up" not in item:
+            return item["level"] == self.storey.level
+        return abs(self._level_z(item["level"]) + item["up"]
+                   - self.storey.height(*item["points"][0])) < .05
 
     def _kind(self, kind: str) -> None:
         self._new["kind"] = kind
@@ -611,8 +620,8 @@ class LoadsDialog(ModelDialog):
         if not n.get("end"):
             n.pop("end", None)
         n.update(points=[list(p) for p in self._placing],
-                 level=self.storey.level, z=round(self.storey.height(
-                     *self._placing[0]), 4))
+                 level=self.storey.level, up=round(self.storey.height(
+                     *self._placing[0]) - self._level_z(self.storey.level), 4))
         self._placing = None
         self.try_to(lambda: calc_loads.put_item(self._scene, n))
 
@@ -883,7 +892,7 @@ class StructureDialog(ModelDialog):
         table = QWidget()
         side = QVBoxLayout(table)
         side.setContentsMargins(0, 0, 6, 0)
-        rows = self.grid(side, [tr("Panel"), tr("Area"), tr("Thickness"), tr(
+        rows = self.grid(side, [tr("Slab panel"), tr("Area"), tr("Thickness"), tr(
             "It goes in as"), tr("Which way"), tr("Its edges")], (0,))
         kept = (calc_store.section(self._scene, "restraints") or {}).get(
             "slabs") or {}
