@@ -35,11 +35,24 @@ def test_table_10_as_it_is_printed():
 
 
 def test_walls_by_table_2_and_their_mortar():
-    # 14 cm with 2 cm on each face: 1,9 in the table, 1,1 + 0,76.
-    assert nbr6120.wall_weight("clay", .14, .04) == pytest.approx(1.86)
-    assert nbr6120.wall_weight("clay", .14, .06) == pytest.approx(2.24)
+    # As the table has them with 2 cm on each face; then the mortar's own.
+    assert [nbr6120.wall_weight("clay", t, .04) for t in (.09, .14, .19)] == [
+        1.6, 1.9, 2.3]
+    assert nbr6120.wall_weight("clay", .14, .03) == pytest.approx(1.7)
+    assert nbr6120.wall_weight("clay", .14, .06) == pytest.approx(2.28)
     assert nbr6120.wall_weight("concrete", .11) == 1.3   # the next: 11,5
     assert nbr6120.wall_weight("clay", .25) is None
+
+
+def test_wheels_and_tiles():
+    # Table 13, column 5, and Figures 3 to 6.
+    assert [round(u.spot[0] * u.spot[2] * u.spot[3], 1) for k, u
+            in nbr6120.USES.items() if u.place == "garage"] == [
+                12, 60, 100, 255, 170]
+    assert calc_loads.roof_weight("clay", .40) == .7
+    assert calc_loads.roof_weight("clay", .80) is None
+    assert calc_loads.roof_weight("t_steel5", .75) == pytest.approx(.075)
+    assert calc_loads.roof_weight(1.1, .80) == 1.1
 
 
 def test_partitions_and_roofs():
@@ -84,7 +97,8 @@ def test_ultimate_combinations_of_concrete():
     assert {"g": 1.4, "q": 1.4, "s": 1.12} in found
     assert {"g": 1.4, "q": .7, "s": 1.4} in found
     assert {"g": 1.4, "q": 1.4} in found
-    assert len(found) == 4
+    assert {"g": 1.4} in found, "the use may lighten what is far from it"
+    assert len(found) == 5
     found = _factors(combinations.ultimate([OWN, HOME, *WINDS]))
     assert {"g": 1.0, "w1": 1.4} in found, "the own weight may help"
     assert {"g": 1.4, "q": 1.4, "w0": .84} in found
@@ -95,9 +109,11 @@ def test_ultimate_combinations_of_concrete():
 def test_the_load_of_use_on_some_panels_and_not_on_others():
     sides = [Case("a", "Q", "use", "home", action="q", side="a"),
              Case("b", "Q", "use", "home", action="q", side="b")]
-    found = _factors(combinations.ultimate([OWN, *sides]))
-    assert found == [{"g": 1.4, "a": 1.4, "b": 1.4}, {"g": 1.4, "a": 1.4},
-                     {"g": 1.4, "b": 1.4}]
+    found = combinations.ultimate([OWN, *sides])
+    assert _factors(found) == [
+        {"g": 1.4}, {"g": 1.4, "a": 1.4, "b": 1.4}, {"g": 1.4, "a": 1.4},
+        {"g": 1.4, "b": 1.4}]
+    assert len({c.text([OWN, *sides]) for c in found}) == 4
 
 
 def test_steel_special_and_the_users_own():
@@ -129,7 +145,7 @@ def test_combinations_of_service():
 
 def test_the_same_on_a_column():
     many = Case("q", "Q", "use", "home", action="q", less=.4)
-    one = combinations.ultimate([OWN, many])[0]
+    one = combinations.ultimate([OWN, many])[1]
     assert combinations.on_columns(one, [OWN, many]).factors == {
         "g": 1.4, "q": .56}
 

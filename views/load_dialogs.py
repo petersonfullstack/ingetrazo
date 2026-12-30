@@ -9,9 +9,8 @@ from PySide6.QtWidgets import (QHeaderView, QLabel, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
-from core import (calc_criteria, calc_loads, calc_model, calc_read,
-                  calc_store, combinations, levels, nbr6120, presize, storeys)
-from core.bim_link import BimCommand
+from core import (calc_criteria, calc_loads, calc_model, calc_store,
+                  combinations, levels, nbr6120, presize, storeys)
 from core.calc_model import STOPS, TABLE
 from core.i18n import tr
 from views.calc_dialogs import CalcDialog, CriteriaDialog, number_text
@@ -21,9 +20,10 @@ RED, AMBER, GREEN = "#d64545", "#c98a1b", "#2e9d62"
 SORTS = {"home": "Homes and places few go in",
          "public": "Many people, or equipment that stays",
          "store": "Storage, garages, libraries and roofs"}
-NATURES = {"dead": "Permanent", "use": "Of use", "wind": "Wind",
-           "heat": "Temperature", "special": "Special, of short stay",
-           "exceptional": "Exceptional (impact, explosion)"}
+#: Of a case of the user's own: its loads are weights, down.
+NATURES = {"dead": "Permanent", "use": "Of use",
+           "special": "Special, of short stay",
+           "exceptional": "Exceptional (explosion, a fall)"}
 HEADS = {"own": "Own weight", "finish": "Finishes and roofs",
          "walls": "Walls", "hand": "By hand", "use": "Of use"}
 
@@ -84,6 +84,19 @@ class ModelDialog(CalcDialog):
     def _to_storey(self, key: str) -> None:
         self._storey = key
         self.later()
+
+    def tied(self, box, level: str) -> bool:
+        """Whether what is said of a level is a copy of another's, and where
+        to say it."""
+        of = storeys.master(self._scene, level)
+        if of is None:
+            return False
+        names = {lv["id"]: lv["name"] for lv in levels.levels_of(
+            self._scene)}
+        self.hint(box, tr("{name} is tied to {of}: say it there, or untie "
+                          "them in the Levels tab.", name=names[level],
+                          of=names[of]))
+        return True
 
     def plan(self) -> PlanView:
         """The plan of the storey, kept from one filling to the next."""
@@ -216,6 +229,8 @@ class LoadsDialog(ModelDialog):
 
     def _form(self, box, row, none: str) -> None:
         name, where, key = row
+        if self.tied(box, key if where == "storeys" else self.storey.level):
+            return
         said = self.kept[where].get(str(key)) or {}
 
         def put(**change) -> None:
@@ -263,11 +278,14 @@ class LoadsDialog(ModelDialog):
                 said.get("rail") or 0.0, lambda v: put(rail=v), 0.0, 20.0,
                 " kN/m", 2, tr("Weight of the railing"), tr("not given")),
                 tr("its edge takes {down} kN/m down and {push} kN/m outwards",
-                   down=number_text(use.edge and nbr6120.EDGE, 1),
+                   down=number_text(nbr6120.EDGE, 1),
                    push=number_text(use.edge, 1))]
         if use and use.spot:
-            last.append(tr("also {q} kN on one spot, with the slabs",
-                           q=number_text(use.spot[0], 0)))
+            kn, side, across, along = use.spot
+            last.append(tr("also {n} x {q} kN on squares of {side} cm: "
+                           "checked with the slabs", n=across * along,
+                           q=number_text(kn, 1), side=number_text(
+                               side * 100, 0)))
         box.addWidget(self.row(*last, None))
 
     def _finish(self, said, key, table, none, put) -> list:
@@ -360,7 +378,7 @@ class LoadsDialog(ModelDialog):
                           "and stands on the beam or the slab under it."))
         table = self.grid(box, [tr("Wall"), tr("How many"), tr("Block"), tr(
             "Yours"), tr("Height"), tr("On a metre")], (0,))
-        read = calc_read.read(self.link, self.criteria, w)
+        read = self.structure.read
         kinds = {t["id"]: t["name"] for t in self.link.project["types"]}
         found: dict = {}
         for wall in read.walls:
@@ -398,7 +416,8 @@ class LoadsDialog(ModelDialog):
                 now = said.get("finish")
                 self.line(
                     roofs, r.name, self.choice(now, table_choices(
-                        nbr6120.ROOFS, tr("Choose…"), now), lambda k,
+                        {**nbr6120.ROOFS, **nbr6120.TILES}, tr("Choose…"),
+                        now), lambda k,
                         tell=tell: tell(finish=k), tr("Weight, on plan")),
                     self.number(now if isinstance(now, (int, float))
                                 else 0.0, lambda v, tell=tell: tell(
@@ -458,10 +477,11 @@ class LoadsDialog(ModelDialog):
                 None]
         box.addWidget(self.row(*row))
         need = calc_loads.KINDS[n["kind"]][2]
+        self.tied(box, self.storey.level)
         if self._placing is None:
             place = self.button(tr("Place it in the plan"), self._place,
                                 tr("Then click where it is"), bool(
-                                    n["value"]))
+                                    n["value"]) and not self.storey.alone)
             place.setObjectName("main")
             tools = [place]
         else:
@@ -482,7 +502,9 @@ class LoadsDialog(ModelDialog):
         plan.says = self._says()
         plan.items = [(i["kind"], i["points"], self._worth(i)) for i in
                       self.by_hand["items"]
-                      if i["level"] == self.storey.level]
+                      if i["level"] == self.storey.level and abs(i.get(
+                          "z", self.storey.z) - self.storey.height(
+                              *i["points"][0])) < .05]
         plan.placing = self._placing
         plan.placed.connect(self._placed)
         self.halves(box, left, plan, (620, 560))
@@ -589,7 +611,8 @@ class LoadsDialog(ModelDialog):
         if not n.get("end"):
             n.pop("end", None)
         n.update(points=[list(p) for p in self._placing],
-                 level=self.storey.level)
+                 level=self.storey.level, z=round(self.storey.height(
+                     *self._placing[0]), 4))
         self._placing = None
         self.try_to(lambda: calc_loads.put_item(self._scene, n))
 
@@ -618,8 +641,7 @@ class LoadsDialog(ModelDialog):
                 cases, self._show)
         self.hint(box, tr("{n} combinations of {m} cases. The wind comes in "
                           "with its own step; shrinkage, temperature and "
-                          "settlement are not verified unless you add their "
-                          "case.", n=len(found), m=len(cases)))
+                          "settlement are not verified.", n=len(found), m=len(cases)))
         table = self.grid(box, [tr("Combination"), tr("What adds up"), tr(
             "Whose")], (1,))
         for c in found[:200]:
@@ -632,7 +654,11 @@ class LoadsDialog(ModelDialog):
             return
         table = self.grid(box, [tr("Storey"), tr("Slab area"), *(
             f"{tr(HEADS[k])} (kN)" for k in TABLE), tr("Total (kN)"),
-            "kN/m²"], (0,))
+            "kN/m²", tr("Use, on the columns")], (0,))
+        less: dict = {}
+        for c in self.structure.cases:
+            if c.id.startswith("use|") and c.id.count("|") == 4:
+                less.setdefault(c.id.split("|")[2], set()).add(c.less)
         whole = dict.fromkeys(TABLE, 0.0)
         area = 0.0
         for r in self.structure.table:
@@ -643,12 +669,14 @@ class LoadsDialog(ModelDialog):
             self.line(table, r["name"], number_text(r["area"], 1) + " m²",
                       *(number_text(r[k], 1) for k in TABLE),
                       number_text(total, 1), number_text(
-                          total / r["area"], 2) if r["area"] > .1 else "—")
+                          total / r["area"], 2) if r["area"] > .1 else "—",
+                      " · ".join(f"× {number_text(k, 1)}" for k in sorted(
+                          less.get(r["storey"], ()))) or "—")
         total = sum(whole.values())
         self.line(table, f"{tr('The whole')}", number_text(area, 1) + " m²",
                   *(number_text(whole[k], 1) for k in TABLE), number_text(
                       total, 1), number_text(total / area, 2) if area > .1
-                  else "—")
+                  else "—", "")
         self.hint(box, tr("The own weight of a storey has its columns below "
                           "in it, and its beams without the slab that stands "
                           "over them."))
@@ -674,6 +702,8 @@ class StructureDialog(ModelDialog):
 
     def __init__(self, window) -> None:
         self._tried: tuple = (None, None)
+        #: Whose problems are shown: ``all``, ``one`` or ``up``.
+        self._only = "all"
         super().__init__(window, tr("Check the Structure"), (1240, 780), [
             (tr("What is wrong"), "problems"), (tr("Beams"), "beams"),
             (tr("Slabs"), "slabs"), (tr("Structural columns"), "columns")])
@@ -694,8 +724,9 @@ class StructureDialog(ModelDialog):
             return
         s = self.structure
         stops = [p for p in s.problems if p.weight == STOPS]
-        only = self.check(getattr(self, "_only", False), self._one, tr(
-            "Only this storey"))
+        only = self.choice(self._only, [
+            ("all", tr("All the storeys")), ("one", tr("Only this storey")),
+            ("up", tr("This one and those over it"))], self._one, tr("Show"))
         head = QLabel(f"<b>{tr('Nothing keeps it from being calculated.')}"
                       "</b>" if not stops else "<b>" + tr(
                           "{n} things keep it from being calculated.",
@@ -707,8 +738,11 @@ class StructureDialog(ModelDialog):
                                        "Each load by itself: what goes in "
                                        "must come out at the supports"),
                                    not stops)))
-        shown = [p for p in s.problems if not getattr(
-            self, "_only", False) or p.storey in ("", self._storey)]
+        keys = [st.key for st in sorted(s.storeys, key=lambda st: st.z)]
+        k = keys.index(self._storey)
+        those = {"all": keys, "one": keys[k:k + 1], "up": keys[k:]}[
+            self._only]
+        shown = [p for p in s.problems if p.storey in ("", *those)]
         table = QTableWidget(len(shown), 2)
         table.setHorizontalHeaderLabels([tr("Storey"), tr("What")])
         table.verticalHeader().hide()
@@ -738,8 +772,8 @@ class StructureDialog(ModelDialog):
         self._answer(side)
         self.halves(box, left, self.plan(), (560, 620))
 
-    def _one(self, on) -> None:
-        self._only = bool(on)
+    def _one(self, which: str) -> None:
+        self._only = which
         self.later()
 
     def _go(self, p) -> None:
@@ -797,7 +831,7 @@ class StructureDialog(ModelDialog):
         if not self.ready(box):
             return
         box.addWidget(self.row(tr("Storey"), self.storey_choice(), None,
-                               self.button(tr("Number the Marks"),
+                               self.button(tr("Write the names"),
                                            self._number, tr(
                                    "Writes the names in the drawing; a mark "
                                    "changed by hand is the name used here"))))
@@ -807,7 +841,8 @@ class StructureDialog(ModelDialog):
         side.setContentsMargins(0, 0, 6, 0)
         rows = self.grid(side, [tr("Beam"), tr("Section"), tr("Spans"), tr(
             "At the start"), tr("At the end")], (0,))
-        held = [(None, tr("held")), ("hinged", tr("free to turn"))]
+        held = [(None, tr("held")), ("half", tr("half held")),
+                ("hinged", tr("free to turn"))]
         kept = calc_store.section(self._scene, "restraints") or {}
         for line in s.lines:
             if line.storey != self._storey:
@@ -832,8 +867,7 @@ class StructureDialog(ModelDialog):
         self.halves(box, table, self.plan(), (640, 520))
 
     def _number(self) -> None:
-        self.do(BimCommand(lambda link, _s: link.run("structure_number")
-                           or {}))
+        self.do(calc_model.write_names(self.structure))
 
     def slabs(self, box) -> None:
         if not self.ready(box):
@@ -850,33 +884,48 @@ class StructureDialog(ModelDialog):
         side = QVBoxLayout(table)
         side.setContentsMargins(0, 0, 6, 0)
         rows = self.grid(side, [tr("Panel"), tr("Area"), tr("Thickness"), tr(
-            "It goes in as"), tr("Which way"), tr("On the ground")], (0,))
+            "It goes in as"), tr("Which way"), tr("Its edges")], (0,))
+        kept = (calc_store.section(self._scene, "restraints") or {}).get(
+            "slabs") or {}
+
+        def hold(piece, **change) -> None:
+            self.apply(calc_model.keep_held(self._scene, "slabs", piece,
+                                            **change))
+
+        def goes(piece, now, plate=tr("slab")):
+            return self.choice(now, [
+                ("slab", plate), ("ground", tr("carried by the ground")),
+                ("weight", tr("weight on the slab under it"))],
+                lambda v: hold(piece, **{"as": v}), tr("It goes in as"))
         for p in s.panels:
             if p.storey != self._storey:
                 continue
             self.line(
                 rows, p.name, number_text(p.area.area, 2) + " m²",
                 number_text(p.slab.thickness * 100, 1) + " cm",
-                tr("plate") if p.angle is None else tr(
-                    "{n} joists", n=len(p.ribs)),
+                goes(p.piece, "slab", tr("plate") if p.angle is None
+                     else tr("{n} joists", n=len(p.ribs))),
                 self.number(p.angle, lambda v, p=p: self.do(
                     "element_set", id=p.piece, params={"span_deg": v}),
                     -180.0, 180.0, "°", 1, tr("Which way"))
                 if p.angle is not None else "—",
-                self.check(False, lambda on, p=p: self._ground(p.piece, on),
-                           "", tr("On the ground")))
-        for n in s.on_ground:
+                self.choice(
+                    (kept.get(str(p.piece)) or {}).get("edges"),
+                    [(None, tr("go on")), ("hinged", tr("only rest"))],
+                    lambda v, p=p: hold(p.piece, edges=v), tr("Its edges"))
+                if p.angle is None else self.check(
+                    (kept.get(str(p.piece)) or {}).get("cantilever"),
+                    lambda on, p=p: hold(p.piece, cantilever=on or None),
+                    tr("may cantilever")))
+        rest = [(n, "ground") for n in s.on_ground]
+        rest += [(c.id, "weight") for c in s.read.covers
+                 if (kept.get(str(c.id)) or {}).get("as") == "weight"]
+        for n, how in rest:
             row = self.link.project["elements"].get(str(n))
             if row is not None:
                 self.line(rows, row["mark"] or f"[{n}]", "—", "—",
-                          tr("the ground carries it"), "—", self.check(
-                              True, lambda on, n=n: self._ground(n, on), "",
-                              tr("On the ground")))
+                          goes(n, how), "—", "—")
         self.halves(box, table, self.plan(), (640, 520))
-
-    def _ground(self, piece: int, on) -> None:
-        self.apply(calc_model.keep_held(self._scene, "slabs", piece,
-                                        ground=bool(on)))
 
     def _split(self) -> None:
         command = calc_model.split_slabs(self.structure, self._scene)
@@ -922,6 +971,7 @@ class StructureDialog(ModelDialog):
 class PresizeDialog(ModelDialog):
     def __init__(self, window) -> None:
         self._off: set = set()
+        self._tie = False
         self._told = ""
         super().__init__(window, tr("First Sizes"), (980, 720))
 
@@ -964,27 +1014,30 @@ class PresizeDialog(ModelDialog):
             self.hint(box, tr("The footings wait for the pressure the soil "
                               "takes: Project Criteria › Foundation soil."))
         use = self.button(tr("Use the {n} ticked", n=len(chosen)),
-                          lambda: self._use(chosen), "", bool(chosen))
+                          lambda: self._use(chosen), "", bool(
+                              chosen or self._tie))
         use.setObjectName("main")
-        feet = [st.pieces[0] for st in s.stacks]
-        box.addWidget(self.row(use, self.button(
-            tr("Tie the columns along the ground"), lambda: self._tie(feet),
-            tr("A beam from each column to the next, at their foot, where "
-               "there is none")), None))
+        tie = self.check(self._tie, self._with_ties, tr(
+            "and tie the columns along the ground"))
+        tie.setToolTip(tr("A beam from each column to the next, at their "
+                          "foot, where there is none"))
+        box.addWidget(self.row(use, tie, None))
 
     def _tick(self, key, on) -> None:
         (self._off.discard if on else self._off.add)(key)
         self.later()
 
+    def _with_ties(self, on) -> None:
+        self._tie = bool(on)
+        self.later()
+
     def _use(self, chosen) -> None:
-        done = self.do(presize.apply(chosen))
+        feet = [st.pieces[0] for st in self.structure.stacks]
+        done = self.do(presize.apply(chosen, (self.structure, feet)
+                                     if self._tie else None))
         if done is not None:
             self._told = tr("Changed or made: {n}", n=len(done))
-
-    def _tie(self, feet) -> None:
-        done = self.do(presize.tie_columns(self.structure, feet))
-        if done is not None:
-            self._told = tr("Beams made: {n}", n=len(done))
+            self._tie = False
 
 
 # ---- storeys --------------------------------------------------------------------------------

@@ -133,6 +133,7 @@ class PlanView(QWidget):
             pen.setCapStyle(Qt.FlatCap)
             p.setPen(pen)
             p.drawLine(self.to(*bar.a), self.to(*bar.b))
+        self._restraints(p, look)
         columns = self.columns_here()
         for bar in columns:
             self._column(p, bar, wrong, look)
@@ -176,6 +177,37 @@ class PlanView(QWidget):
         if self.placing is not None and self._over:
             self._item(p, "", [*self.placing, self._over], "",
                        QColor(look["accent"]), look)
+
+    def _restraints(self, p, look) -> None:
+        """A ring at each end of a beam free to turn, half of one filled when
+        it is half held; dashes along the edges of a slab that only rest."""
+        s = self.structure
+        p.setPen(QPen(QColor(look["accent"]), 1.5))
+        for m in s.model["members"]:
+            bar = s.bars.get(m["id"])
+            if bar is None or bar.kind != "beam" or bar.storey != \
+                    self.storey or "release" not in m:
+                continue
+            way = (complex(*bar.b) - complex(*bar.a)) / bar.length
+            for end, at in ((0, bar.a), (1, bar.b)):
+                k = m["release"][end][4]
+                if k is None:
+                    continue
+                c = complex(*at) + way * (1 - 2 * end) * min(
+                    .35, bar.length / 4)
+                p.setBrush(QColor(look["accent"] if k else look["canvas"]))
+                p.drawEllipse(self.to(c.real, c.imag), 4, 4)
+        resting = {r["id"] for r in s.model["slabs"] if r.get("hinged")}
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(look["accent"]), 1.5, Qt.DashLine))
+        for panel in s.panels:
+            if panel.id in resting and panel.storey == self.storey:
+                inner = panel.area.buffer(-.20)
+                for ring in getattr(inner, "geoms", (inner,)):
+                    if not ring.is_empty:
+                        p.drawPolygon(QPolygonF([
+                            self.to(*c[:2]) for c in
+                            ring.exterior.coords]))
 
     def _panel(self, p, panel, wrong, look) -> None:
         path = QPainterPath()

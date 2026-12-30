@@ -331,10 +331,10 @@ def test_walls_rooms_and_roofs():
     lighter = calc_model.calc_read.read(
         h.link, calc_criteria.of(h.scene), calc_loads.uses(h.scene)["walls"])
     door = next(w for w in lighter.walls if w.id == h.ids["w"][4])
-    # 11 cm of block, 0,9, and 4 of mortar: 1,66; between the other walls,
-    # less a door of 0,80 x 2,10.
+    # 11 cm of block and 2 of mortar on each face: 1,7; between the other
+    # walls, less a door of 0,80 x 2,10.
     assert door.load * 4 == pytest.approx(
-        1.66 * (3.85 * 2.8 - 1.68) + .2 * 1.68, rel=.01)
+        1.7 * (3.85 * 2.8 - 1.68) + .2 * 1.68, rel=.01)
 
 
 @solved
@@ -471,7 +471,7 @@ def test_a_column_born_on_a_beam_and_the_ground():
     assert s.on_ground == (h.ids["floor"],)
     assert len(s.model["supports"]) == 4
     h.run(calc_model.keep_held(h.scene, "slabs", h.ids["floor"],
-                               ground=False))
+                               **{"as": "slab"}))
     assert h.now().on_ground == ()
 
 
@@ -489,6 +489,378 @@ def test_how_ends_are_held():
     h.history.undo()
     assert "release" not in next(m for m in h.now().model["members"]
                                  if m["id"].startswith(f"b{beam}."))
+
+
+# ---- what a review found ----------------------------------------------------------------
+
+@solved
+def test_a_slab_on_the_top_of_its_beams():
+    """As steel has it: one storey, and the beams with all their weight."""
+    def make(link, level):
+        out = room(link, level, beams=False, **solid(link, .12))
+        for j, p in enumerate(ROOM):
+            link.run("beam_create", start=p, end=ROOM[(j + 1) % 4],
+                     level=level[1], top_offset=-.12)
+        return out
+    h = House(make)
+    s = h.now()
+    assert len(s.storeys) == 1 and len(s.lines) == 4 and s.ready
+    beam = next(b for b in s.bars.values() if b.kind == "beam")
+    assert beam.weight == pytest.approx(.15 * .40 * 25)
+    tried(s)
+
+
+@solved
+def test_slabs_side_by_side_with_no_beam_between():
+    for rise, thick in ((0, .12), (0, .20), (.05, .12), (.10, .12)):
+        def make(link, level):
+            out = room(link, level, ((0, 0), (8, 0), (8, 6), (0, 6)),
+                       slab=((-.075, -.075), (4, -.075), (4, 6.075),
+                             (-.075, 6.075)), **solid(link, .12))
+            link.run("floor_create", boundary=(
+                (4, -.075), (8.075, -.075), (8.075, 6.075), (4, 6.075)),
+                level=level[1], structural=True, offset=rise,
+                **solid(link, thick))
+            return out
+        h = House(make)
+        s = h.now()
+        assert h.codes() == ({"steps"} if rise else set())
+        assert sum(p.area.area for p in s.panels) == pytest.approx(48)
+        tried(s)
+
+
+@solved
+def test_a_hole_in_a_slab_of_joists():
+    """Each side of it carries to its middle, once; joists that end at it
+    are told."""
+    def make(link, level):
+        return room(link, level, type=form_code.slab_type(
+            link, "clay", form_code.sizes_of("clay")), span=0,
+            openings=[((1, 2), (3, 2), (3, 4), (1, 4))])
+    h = House(make)
+    assert h.codes() == {"joists-one"}
+    h.run(calc_model.keep_held(h.scene, "slabs", h.ids["s"],
+                               cantilever=True))
+    s = h.now()
+    assert h.codes() == set()
+    (panel,) = s.panels
+    assert sum(band.area for _bar, band in panel.ribs) == pytest.approx(20)
+    tried(s)
+
+
+@solved
+def test_a_wall_on_the_ground_and_one_in_the_air():
+    def make(link, level):
+        out = room(link, level)
+        for j, p in enumerate(ROOM):          # beams along the ground
+            link.run("beam_create", start=p, end=ROOM[(j + 1) % 4],
+                     level=level[0], top_offset=0)
+        link.run("floor_create", boundary=ROOM, level=level[0],
+                 structural=True)
+        out["in"] = link.run("wall_create", start=(0, 3), end=(4, 3),
+                             level=level[0], height=2.5)["id"]
+        return out
+    h = House(make)
+    assert h.codes() == set(), "the ground has the wall inside"
+    air = h.run(bim_link.BimCommand(lambda link, _s: link.run(
+        "wall_create", start=(0, 1), end=(4, 1), level=link.level_ids["n0"],
+        base_offset=1.5, height=1)["id"]))
+    (told,) = [p for p in h.now().problems if p.code == "wall-loose"]
+    assert told.pieces == (air,)
+
+
+def test_a_slab_cut_by_panels_keeps_its_way_and_its_shafts():
+    def make(link, level):
+        out = room(link, level, ((0, 0), (8, 0), (8, 6), (0, 6)), span=30,
+                   type=form_code.slab_type(link, "clay",
+                                            form_code.sizes_of("clay")),
+                   openings=[((1, 1), (1.4, 1), (1.4, 1.5), (1, 1.5))])
+        link.run("beam_create", start=(4, 0), end=(4, 6), level=level[1],
+                 top_offset=0)
+        return out
+    h = House(make)
+    h.run(calc_model.split_slabs(h.now(), h.scene))
+    pieces = {p.piece for p in h.now().panels}
+    got = [h.link.query("element_get", id=n)["params"] for n in pieces]
+    assert [g["span_deg"] for g in got] == [30, 30]
+    assert sum(len(g.get("openings", ())) for g in got) == 1
+
+
+def test_a_load_goes_to_the_storey_it_was_put_on():
+    """Two storeys of one level, and one that slopes."""
+    def make(link, level):
+        out = room(link, level)
+        for j, p in enumerate(ROOM):
+            link.run("beam_create", start=p, end=ROOM[(j + 1) % 4],
+                     level=level[1], top_offset=1.3)
+        link.run("floor_create", boundary=ROOM, level=level[1], offset=1.3,
+                 structural=True)
+        for p in ROOM:
+            link.run("column_create", position=p, level=level[1],
+                     height=1.3, top_offset=-1.7)
+        return out
+    h = House(make)
+    low, high = [st for st in h.now().storeys if st.slabs]
+    assert low.level == high.level == "n1"
+    h.run(calc_loads.put_item(h.scene, {
+        "kind": "point", "nature": "dead", "name": "q", "level": "n1",
+        "z": high.z, "points": [[2, 3]], "value": 12}))
+    hand = {r["storey"]: r["hand"] for r in h.now().table}
+    assert (hand[low.key], hand[high.key]) == (0, 12)
+
+
+def test_no_slab_is_left_out_in_silence():
+    def make(link, level):
+        out = room(link, level, ((0, 0), (10, 0), (10, 10), (0, 10)),
+                   slab=((0, 0), (1.4, 0), (1.4, 1.4), (0, 1.4)))
+        out["thin"] = link.run("floor_create", boundary=(
+            (5, .1), (6, .1), (6, .15), (5, .15)), level=level[1],
+            structural=True)["id"]
+        return out
+    h = House(make)
+    s = h.now()
+    assert [round(p.area.area, 1) for p in s.panels] == [2.0]
+    (told,) = [p for p in s.problems if p.code == "slab-lost"]
+    assert told.pieces == (h.ids["thin"],)
+
+
+@solved
+def test_a_truss_and_the_rafters_of_a_shed():
+    """The bars of a frame are no storeys: they meet in space."""
+    def make(link, level):
+        of = {c: next(t["id"] for t in link.types(c) if t["sort"] == "Steel")
+              for c in ("column", "beam")}
+
+        def bar(a, za, b, zb):
+            return link.run("beam_create", start=a, end=b, level=level[0],
+                            top_offset=za, type=of["beam"],
+                            **({} if za == zb else {"end_offset": zb}))["id"]
+        out = {"bars": []}
+        for y in (0, 5):
+            for x in (0, 8):
+                link.run("column_create", position=(x, y), level=level[0],
+                         height=4, top_level=level[2], top_offset=-2,
+                         type=of["column"])
+            bar((0, y), 4, (8, y), 4)
+            out["bars"] += [bar((0, y), 4, (4, y), 6),
+                            bar((4, y), 6, (8, y), 4),
+                            bar((2, y), 4, (4, y), 6),
+                            bar((6, y), 4, (4, y), 6)]
+        for x, z in ((2, 5.2), (4, 6.2), (6, 5.2)):   # purlins over them
+            bar((x, 0), z, (x, 5), z)
+        return out
+    h = House(make)
+    s = h.now()
+    assert h.codes() == set()
+    names = {line.name for line in s.lines if line.storey == "bars"}
+    # Eight that slope, two chords and three purlins.
+    assert names == {f"T{k}" for k in range(1, 14)}
+    assert not [st for st in s.storeys if not st.alone]
+    tried(s)
+
+
+@solved
+def test_a_ramp_that_rests_on_the_beams_at_its_ends_alone():
+    def make(link, level):
+        out = room(link, level, **solid(link, .12))
+        for p in ((10, 0), (10, 6)):
+            link.run("column_create", position=p, level=level[0], height=4.5,
+                     top_level=level[2], top_offset=-1.5)
+        link.run("beam_create", start=(10, 0), end=(10, 6), level=level[1],
+                 top_offset=1.5)
+        r = link.run("floor_create", boundary=((4, 0), (10, 0), (10, 6),
+                                               (4, 6)), level=level[1],
+                     structural=True, **solid(link, .15))["id"]
+        link.run("element_set", id=r, params={"slope": [.25, 0.0]})
+        return out
+    h = House(make)
+    assert h.codes() == set()
+    tried(h.now())
+
+
+def test_a_roof_far_past_its_beams_and_one_too_steep():
+    def make(link, level):
+        out = room(link, level, slab=False)
+        out["roof"] = link.run("roof_create", boundary=(
+            (-6, 0), (10, 0), (10, 6), (-6, 6)), level=level[1], offset=0,
+            overhang=0)["id"]
+        return out
+    h = House(make)
+    h.run(calc_loads.keep(h.scene, "roofs", h.ids["roof"], finish="clay",
+                          way=0.0))
+    assert h.codes() == {"roof-far"}
+    h.run(calc_loads.keep(h.scene, "roofs", h.ids["roof"], way=90.0))
+    assert h.codes() == {"roof-far"}
+    h.run(bim_link.BimCommand(lambda link, _s: link.run(
+        "element_set", id=h.ids["roof"], params={"shape": {"Shed": {
+            "slope": .8, "direction_deg": 0}}})))
+    assert "roof-steep" in h.codes()
+
+
+def test_what_only_weighs_and_what_is_not_counted():
+    def make(link, level):
+        out = room(link, level, **solid(link, .12))
+        like = link.query("type_get", type=min(
+            t["id"] for t in link.types("floor")))["params"]["layers"]
+        screed = link.run("type_duplicate", type=min(
+            t["id"] for t in link.types("floor")), name="Screed")["id"]
+        link.run("type_set", type=screed, params={"layers": [{
+            **like[0], "function": "Structure", "material": "Screed",
+            "thickness": .06}]})
+        out["screed"] = link.run("floor_create", boundary=ROOM,
+                                 level=level[1], offset=.06,
+                                 type=screed)["id"]
+        out["top"] = link.run("floor_create", boundary=ROOM, level=level[1],
+                              offset=.20, **solid(link, .08))["id"]
+        return out
+    h = House(make)
+    h.run(calc_model.keep_held(h.scene, "slabs", h.ids["top"],
+                               **{"as": "weight"}))
+    s = h.now()
+    assert h.codes() == set() and len(s.panels) == 1
+    # 6 cm of screed of 1.800 kg/m³, and 8 cm of concrete.
+    assert s.table[0]["finish"] == pytest.approx(
+        24 * (1800 * 9.81e-3 * .06 + 2.0))
+
+
+def test_beams_over_one_another_and_columns_that_a_car_may_hit():
+    def make(link, level):
+        out = room(link, level)
+        for a, b in ((0, 5), (3.5, 8)):
+            link.run("beam_create", start=(a, 3), end=(b, 3), level=level[1],
+                     top_offset=0)
+        for p in ROOM:
+            link.run("column_create", position=p, level=level[1], height=3)
+        return out
+    h = House(make)
+    assert "twice" in h.codes()
+    h.run(calc_loads.keep(h.scene, "storeys", "n1", use="garage.i"))
+    s = h.now()
+    assert "hits" in h.codes()
+    assert {(a, b, z) for _n, a, b, z in s.hits} == {(100.0, 50.0, .5)}
+    assert len(s.hits) == 4
+
+
+def test_partly_held_ends_and_edges_that_rest():
+    h = House(lambda link, level: room(link, level, **solid(link, .10)))
+    h.run(calc_model.keep_held(h.scene, "beams", h.ids["v0"],
+                               **{"1": "half"}))
+    h.run(calc_model.keep_held(h.scene, "slabs", h.ids["s"],
+                               edges="hinged"))
+    s = h.now()
+    bar = next(b for b in s.bars.values() if b.piece == h.ids["v0"])
+    member = next(m for m in s.model["members"] if m["id"] == bar.id)
+    assert member["release"][1][4] == pytest.approx(
+        3 * bar.section.e * bar.section.i / 4)
+    assert s.model["slabs"][0]["hinged"] == [0, 1, 2, 3]
+
+
+@solved
+def test_half_held_has_half_the_moment():
+    calc = calc_engine.Calc()
+
+    def moment(release) -> float:
+        got = calc.analyse({
+            "nodes": [{"id": "1", "at": [0, 0, 0]},
+                      {"id": "2", "at": [6, 0, 0]}],
+            "supports": [{"node": n, "fix": [True] * 6} for n in "12"],
+            "members": [{"id": "b", "kind": "beam", "i": "1", "j": "2",
+                         "e": 25e6, "g": 1e7, "a": .1, "iy": 2e-3,
+                         "iz": 3e-4, "it": 1e-3, "release": [
+                             [None] * 4 + [release, None],
+                             [None] * 4 + [0.0, None]]}],
+            "cases": [{"id": "q", "loads": [{
+                "type": "line", "member": "b", "dir": [0, 0, -1],
+                "q": [10, 10]}]}],
+            "analyses": [{"id": "a", "sets": [{"id": "q", "factors": {
+                "q": 1.0}}]}]})
+        assert got["analyses"]
+        return calc.bars("a")["b"]["q"][0][5]
+    whole = moment(None)
+    assert whole == pytest.approx(-10 * 36 / 8)
+    assert moment(3 * 25e6 * 2e-3 / 6) == pytest.approx(whole / 2)
+    calc.close()
+
+
+def test_the_loads_of_the_building_of_bastos():
+    """Lajes, 3.17, Table 16: what is permanent on L5, L8 and L9, each of its
+    spans, with its walls of 2,80 m."""
+    for lx, ly, thick, walls, total in (
+            (4.86, 4.86, .10, (4.35, 4.35), 5.40),
+            (2.86, 4.86, .09, (2.86,), 4.38),
+            (2.56, 2.86, .08, (2.86, 2.86), 6.86)):
+        def make(link, level):
+            ring = ((0, 0), (lx, 0), (lx, ly), (0, ly))
+            out = room(link, level, ring, **solid(link, thick))
+            for k, long in enumerate(walls):
+                x = lx * (k + 1) / (len(walls) + 1)
+                off = (ly - long) / 2
+                link.run("wall_create", start=(x, off), end=(x, off + long),
+                         level=level[1], height=2.8)
+            return out
+        h = House(make)
+        kind = next(r["type"] for r in h.link.project["elements"].values()
+                    if r["category"] == "wall")
+        h.run(calc_loads.keep_walls(h.scene, types={str(kind): 13 * .13}))
+        h.run(calc_loads.keep(h.scene, "storeys", "n1", finish=.78,
+                              under="coat2"))
+        s = h.now()
+        row, area = s.table[0], lx * ly
+        got = thick * 25 + (row["finish"] + row["walls"]) / area
+        assert got == pytest.approx(total, abs=.02), (lx, ly)
+
+
+# ---- first sizes, reviewed ------------------------------------------------------------------
+
+def test_a_column_born_on_a_beam_hands_its_force_down():
+    def make(link, level):
+        out = room(link, level, k=1)
+        room(link, level, k=2)
+        for p in ((2, 0), (2, 6)):            # two more, over the beams
+            link.run("column_create", position=p, level=level[1], height=3)
+        return out
+    h = House(make)
+    s = h.now()
+    forces = presize.influence(s)
+    held = {b.piece for b in s.bars.values() if b.i in {
+        r["node"] for r in s.model["supports"]}}
+    assert sum(forces[n][0] for n in held) == pytest.approx(2 * 24 * 10)
+
+
+def test_round_columns_cantilevers_and_footings_that_meet():
+    def make(link, level):
+        of = next(t["id"] for t in link.types("column")
+                  if t["name"].startswith("Round"))
+        for x in (0, 1.2):
+            for y in (0, 6):
+                link.run("column_create", position=(x, y), level=level[0],
+                         height=3, type=of)
+        for y in (0, 6):
+            link.run("beam_create", start=(-3, y), end=(1.2, y),
+                     level=level[1], top_offset=0)
+        for x in (-3, 0, 1.2):
+            link.run("beam_create", start=(x, 0), end=(x, 6), level=level[1],
+                     top_offset=0)
+        return link.run("floor_create", boundary=(
+            (-3, 0), (1.2, 0), (1.2, 6), (-3, 6)), level=level[1],
+            structural=True)["id"]
+    h = House(make)
+    h.run(calc_criteria.keep_values(h.scene, "soil", pressure=30.0))
+    s, criteria = h.now(), calc_criteria.of(h.scene)
+    columns = presize.columns(s, criteria)
+    assert all(z.round and len(z.then) == 1 for z in columns)
+    assert columns[0].text[0] == "ø 30 cm"
+    assert any("3.00" in z.why or "3,00" in z.why for z in presize.beams(s)
+               if z.now == z.then), "the cantilever is told"
+    feet = presize.footings(s, h.scene)
+    assert all("P" in z.why for z in feet), "each runs into another"
+    h.run(presize.apply([*columns, *feet]))
+    again = presize.footings(h.now(), h.scene)
+    assert not [z for z in again if z.changes], "it reads what is there"
+    kinds = {next(iter(h.link.query("type_get", type=r["type"])["params"][
+        "section"])) for r in h.link.project["elements"].values()
+        if r["category"] == "column"}
+    assert kinds == {"Round"}
 
 
 # ---- in the model ------------------------------------------------------------------------------
@@ -615,6 +987,17 @@ def test_tied_storeys_change_together_in_one_step():
     assert [_count(h, lv, "walls") for lv in ("n1", "n2")] == [0, 1]
 
 
+def test_a_tie_goes_with_its_level():
+    h = House(lambda link, level: room(link, level), (0, 3, 6, 9))
+    h.run(storeys.tie("n1", ["n2"], ("beams", "loads")))
+    assert storeys.master(h.scene, "n2") == "n1"
+    h.run(SetPluginDataCommand(levels.KEY, levels.payload([
+        lv for lv in levels.items_of(h.scene) if lv["id"] != "n1"])))
+    assert storeys.ties(h.scene) == []
+    h.run(storeys.tie("n2", ["n3"], ("beams",)))
+    assert [g["of"] for g in storeys.ties(h.scene)] == ["n2"]
+
+
 def test_a_storey_is_tied_to_one_alone():
     h = House(lambda link, level: room(link, level), (0, 3, 6, 9))
     h.run(storeys.tie("n1", ["n2"], ("beams",)))
@@ -694,6 +1077,12 @@ def test_the_window_that_checks_the_structure(window):
     d.tabs.setCurrentIndex(2)
     _press(d, "One slab for each panel")
     assert len({p.piece for p in h.now().panels}) == 2
+    # The names of the window are those written in the drawing.
+    d.tabs.setCurrentIndex(1)
+    _press(d, "Write the names")
+    rows = h.link.project["elements"]
+    assert {rows[str(n)]["mark"] for n in h.now().names()} == set(
+        h.now().names().values()) >= {"V101", "P1", "L101"}
     piece = d._plan.piece_at(d._plan.to(0.0, 3.0))
     assert piece == h.ids["v3"]
     d._plan.picked.emit(piece)

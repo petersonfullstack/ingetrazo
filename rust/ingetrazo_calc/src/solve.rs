@@ -1813,7 +1813,6 @@ impl Frame {
     }
 }
 
-/// Entries of the same free movement added up, those that cancel left out.
 /// A triangle in plan.
 type Plan = [[f64; 2]; 3];
 
@@ -1876,6 +1875,7 @@ fn clipped(outline: &[[f64; 2]], p: &Plan) -> Vec<[f64; 2]> {
     left
 }
 
+/// Entries of the same free movement added up, those that cancel left out.
 fn joined(row: impl Iterator<Item = (usize, f64)>) -> Row {
     let mut out: std::collections::BTreeMap<usize, f64> = Default::default();
     row.for_each(|(c, v)| *out.entry(c).or_insert(0.0) += v);

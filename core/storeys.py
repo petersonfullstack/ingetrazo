@@ -119,10 +119,11 @@ def _paste(link, scene, units: dict, source: str, target: str) -> dict:
 
 # ---- what the design keeps of each piece -------------------------------------------
 
-def _twins(scene, pairs: dict, source: str, target: str,
+def _twins(scene, zs: dict, pairs: dict, source: str, target: str,
            gone=()) -> dict:
     """The sections of the design with what they say of each element said of
-    its twin; of ``gone`` nothing any more."""
+    its twin; of ``gone`` nothing any more. ``zs``: how high the levels
+    are."""
     uses = copy.deepcopy(calc_store.section(scene, "uses") or {})
     held = copy.deepcopy(calc_store.section(scene, "restraints") or {})
     criteria = copy.deepcopy(calc_store.section(scene, "criteria"))
@@ -146,8 +147,11 @@ def _twins(scene, pairs: dict, source: str, target: str,
         i["level"] == target and i.get("twin"))]
     for i in list(items):
         if i["level"] == source:
-            items.append({**i, "id": f"{i['id']}@{target}", "level": target,
-                          "twin": i["id"]})
+            made = {**i, "id": f"{i['id']}@{target}", "level": target,
+                    "twin": i["id"]}
+            if "z" in i:                  # as high over its own level
+                made["z"] = round(i["z"] + zs[target] - zs[source], 4)
+            items.append(made)
     out = {"uses": {k: v for k, v in uses.items() if v != {}} or None,
            "restraints": {k: v for k, v in held.items() if v} or None,
            "loads": {**loads, "items": items} if items or loads.get(
@@ -214,8 +218,9 @@ def _said(scene, source: str, made: dict, **more):
     from types import SimpleNamespace
     data = copy.deepcopy(scene.plugin_data.get(calc_store.KEY) or {})
     now = SimpleNamespace(plugin_data={calc_store.KEY: data})
+    zs = {lv["id"]: lv["z"] for lv in levels.items_of(scene)}
     for target, (pairs, gone) in made.items():
-        for name, value in _twins(now, pairs, source, target, gone).items():
+        for name, value in _twins(now, zs, pairs, source, target, gone).items():
             if value is None:
                 data.pop(name, None)
             else:
@@ -228,7 +233,20 @@ def _said(scene, source: str, made: dict, **more):
 # ---- tied storeys --------------------------------------------------------------------
 
 def ties(scene) -> list[dict]:
-    return list(calc_store.section(scene, "typical") or ())
+    """The ties of the levels there still are."""
+    there = {lv["id"] for lv in levels.items_of(scene)}
+    out = []
+    for g in calc_store.section(scene, "typical") or ():
+        to = [t for t in g["to"] if t in there]
+        if g["of"] in there and to:
+            out.append({**g, "to": to})
+    return out
+
+
+def master(scene, level: str) -> str | None:
+    """The level whose uses and loads those of ``level`` are a copy of."""
+    return next((g["of"] for g in ties(scene) if level in g["to"]
+                 and "loads" in g["what"]), None)
 
 
 def tie(source: str, targets, what=STRUCTURE) -> _Step:

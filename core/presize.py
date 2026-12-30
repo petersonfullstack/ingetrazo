@@ -11,13 +11,13 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 import shapely
-from shapely.geometry import LineString, MultiPoint, Point
+from shapely.geometry import LineString, MultiPoint, Point, Polygon
 from shapely.ops import unary_union
 
 from core import calc_criteria, calc_loads
 from core import nbr6118 as code
 from core.bim_link import BimCommand
-from core.calc_model import Structure, _along
+from core.calc_model import Structure, _along, _off
 from core.i18n import tr
 from core.units import localized
 
@@ -34,11 +34,13 @@ class Size:
     name: str
     pieces: tuple
     #: Sizes in metres: of a slab its thickness, of a beam or a column its
-    #: width and height, of a footing width, length and height.
+    #: width and height (of a round one its diameter), of a footing width,
+    #: length and height.
     now: tuple
     then: tuple
     #: How it was found, in the user's language.
     why: str = ""
+    round: bool = False
 
     @property
     def changes(self) -> bool:
@@ -48,8 +50,9 @@ class Size:
     @property
     def text(self) -> tuple[str, str]:
         def said(size):
-            return " x ".join(localized(f"{v * 100:.1f}".rstrip(
-                "0").rstrip(".")) for v in size) + " cm" if size else "—"
+            return "ø " * self.round + " x ".join(localized(
+                f"{v * 100:.1f}".rstrip("0").rstrip(".")) for v in size) \
+                + " cm" if size else "—"
         return said(self.now), said(self.then)
 
 
@@ -109,6 +112,8 @@ def _spans(panel) -> tuple[float, float]:
 def slabs(s: Structure, scene, criteria) -> list[Size]:
     kept = calc_loads.uses(scene)
     storeys = {st.key: st for st in s.storeys}
+    columns = [(b.storey, Point(b.b)) for b in s.bars.values()
+               if b.kind == "column"]
     found: dict = defaultdict(list)
     for p in s.panels:
         if p.slab.system is not None:
@@ -118,8 +123,19 @@ def slabs(s: Structure, scene, criteria) -> list[Size]:
                              if b.storey == p.storey and b.kind == "beam"]
                             or [Point(1e9, 1e9)])
         rim = p.area.exterior
+        short, long = _spans(p)
         if beams.buffer(.01).intersection(rim).length < .45 * rim.length:
-            continue                      # it cantilevers, or lies on columns
+            # The rule is not for these: they only keep to their least.
+            flat = any(k == p.storey and p.area.buffer(.01).contains(c)
+                       and beams.distance(c) > .30 for k, c in columns)
+            found[p.piece].append((
+                max(code.SLAB_LEAST["flat" if flat else "cantilever"],
+                    p.slab.thickness), p, tr(
+                        "{name} lies on columns: not estimated, 16 cm at "
+                        "least", name=p.name) if flat else tr(
+                        "{name} cantilevers: not estimated, 10 cm at least",
+                        name=p.name)))
+            continue
         held = 0
         corners = list(p.area.exterior.simplify(.01).coords)
         for a, b in zip(corners, corners[1:]):
@@ -134,49 +150,74 @@ def slabs(s: Structure, scene, criteria) -> list[Size]:
         sort = "roof" if use.startswith("roof.") else "floor"
         if use.startswith("garage."):
             sort = "cars" if use == "garage.i" else "trucks"
-        cover = criteria.cover("slab", p.piece)
-        short, long = _spans(p)
         found[p.piece].append((slab_thickness(
-            short, long, min(held, 4), cover, code.SLAB_LEAST[sort]),
-            short, long, held, p))
+            short, long, min(held, 4), criteria.cover("slab", p.piece),
+            code.SLAB_LEAST[sort]), p, tr(
+                "{name}: {a} x {b} m, {n} edges that go on", name=p.name,
+                a=localized(f"{short:.2f}"), b=localized(f"{long:.2f}"),
+                n=held)))
     out = []
     for piece, rows in found.items():
         # One slab is of one thickness: that of the panel that asks most.
-        thick, short, long, held, p = max(rows, key=lambda r: r[0])
-        out.append(Size("slab", ", ".join(r[4].name for r in rows), (piece,),
-                        (round(p.slab.thickness, 4),), (thick,), tr(
-                            "{name}: {a} x {b} m, {n} edges that go on",
-                            name=p.name, a=localized(f"{short:.2f}"),
-                            b=localized(f"{long:.2f}"), n=held)))
+        thick, p, why = max(rows, key=lambda r: r[0])
+        out.append(Size("slab", ", ".join(r[1].name for r in rows), (piece,),
+                        (round(p.slab.thickness, 4),), (thick,), why))
+    return out
+
+
+def _on_columns(s: Structure) -> set:
+    """The nodes a column holds, by itself or through a stub."""
+    out = {n for b in s.bars.values() if b.kind == "column"
+           for n in (b.i, b.j)}
+    stubs = [(m["i"], m["j"]) for m in s.model["members"]
+             if m["kind"] == "stub"]
+    return out | {i for i, j in stubs if j in out} | {
+        j for i, j in stubs if i in out}
+
+
+def _ranks(s: Structure, columns: set) -> dict:
+    """How far each line of beams is from the columns: 0 of one that stands
+    on them, 1 of one that ends on those, and so on."""
+    out = {k: 0 for k, line in enumerate(s.lines)
+           if columns & set(line.nodes)}
+    grew = True
+    while grew:
+        grew = False
+        for k, line in enumerate(s.lines):
+            if k in out:
+                continue
+            ends = [min((out[o] for o in out if end in s.lines[o].nodes),
+                        default=None)
+                    for end in (line.nodes[0], line.nodes[-1])]
+            if None not in ends:
+                out[k] = 1 + max(ends)
+                grew = True
     return out
 
 
 def held_at(s: Structure, line) -> list[float]:
     """Where along a line of beams a column, or a beam that carries it,
-    holds it."""
-    columns = {n for b in s.bars.values() if b.kind == "column"
-               for n in (b.i, b.j)}
-    stubs: dict = defaultdict(set)
-    for m in s.model["members"]:
-        if m["kind"] == "stub":
-            stubs[m["i"]].add(m["j"])
-            stubs[m["j"]].add(m["i"])
-    mine = set(line.bars)
-    others: dict = defaultdict(list)
-    for b in s.bars.values():
-        if b.kind == "beam" and b.id not in mine and b.storey == line.storey:
-            others[b.i].append(b)
-            others[b.j].append(b)
+    holds it: at its ends one nearer to the columns — not one that hangs
+    from the tips of cantilevers —, between them a deeper one."""
+    columns = _on_columns(s)
+    ranks = _ranks(s, columns)
+    own = next(k for k, o in enumerate(s.lines) if o is line)
     high = s.bars[line.bars[0]].section.size[1]
+    others: dict = defaultdict(list)
+    for k, o in enumerate(s.lines):
+        if k != own and o.storey == line.storey:
+            for node in o.nodes:
+                others[node].append((ranks.get(k, 99), s.bars[
+                    o.bars[0]].section.size[1]))
     out, at = [], 0.0
     for k, node in enumerate(line.nodes):
         if k:
             at += math.dist(s.nodes[line.nodes[k - 1]], s.nodes[node])
         end = k in (0, len(line.nodes) - 1)
-        # Of two beams that cross, the deeper one carries the other.
-        if (node in columns or stubs[node] & columns or any(
-                end or o.section.size[1] > high + 1e-6 for o in others[node])
-                ) and (not out or at - out[-1] > .05):
+        if (node in columns or any(
+                rank <= ranks.get(own, 99) if end else deep > high + 1e-6
+                for rank, deep in others[node])) and (
+                    not out or at - out[-1] > .05):
             out.append(at)
     return out
 
@@ -185,31 +226,42 @@ def beams(s: Structure) -> list[Size]:
     out = []
     for line in s.lines:
         first = s.bars[line.bars[0]]
-        if first.section.steel:
+        if first.section.steel or line.storey == "bars":
             continue
         held = held_at(s, line)
         spans = [b - a for a, b in zip(held, held[1:])]
-        if not spans:
-            continue
-        most = max(spans)
         w, h = first.section.size
-        out.append(Size("beam", line.name, tuple(line.pieces), (w, h), (
-            max(w, .12), beam_height(most, len(spans) > 1)), tr(
-                "span of {a} m, {how}", a=localized(f"{most:.2f}"),
-                how=tr("one of several") if len(spans) > 1 else tr(
-                    "by itself"))))
+        if spans:
+            most = max(spans)
+            out.append(Size("beam", line.name, tuple(line.pieces), (w, h), (
+                max(w, .12), beam_height(most, len(spans) > 1)), tr(
+                    "span of {a} m, {how}", a=localized(f"{most:.2f}"),
+                    how=tr("one of several") if len(spans) > 1 else tr(
+                        "by itself"))))
+        whole = sum(s.bars[b].length for b in line.bars)
+        past = max(held[0], whole - held[-1]) if held else whole
+        if past > .15:
+            out.append(Size("beam", line.name, tuple(line.pieces), (w, h),
+                            (w, h), tr("cantilever of {a} m: not estimated",
+                                       a=localized(f"{past:.2f}"))))
     return out
 
 
 def influence(s: Structure, weights: dict | None = None) -> dict:
     """What comes down on each column, kN, by the area nearest to it in every
-    storey it carries: ``{piece: (force, inner)}``. ``weights``: kN/m² of
+    storey it carries: ``{piece: (force, inner)}``. A column that begins on a
+    beam hands its force to those that hold the beam. ``weights``: kN/m² of
     each storey, :data:`STOREY` when there is none."""
     of_piece = {n: k for k, st in enumerate(s.stacks) for n in st.pieces}
+    held = {r["node"] for r in s.model["supports"]}
+    foot: dict = {}
     tops: dict = {}
     for b in s.bars.values():
         if b.kind == "column":
             tops[b.storey, b.piece] = b
+            k = of_piece[b.piece]
+            if k not in foot or s.nodes[b.i][2] < s.nodes[foot[k]][2]:
+                foot[k] = b.i
     down: dict = defaultdict(float)
     alone: dict = {}
     out: dict = {}
@@ -230,10 +282,37 @@ def influence(s: Structure, weights: dict | None = None) -> dict:
                     down[of_piece[piece]] += q * cell.intersection(whole).area
                 alone[of_piece[piece]] = whole.buffer(.02).contains(
                     at.buffer(.45))
+        for k, node in foot.items():
+            at = s.nodes[node]
+            if node not in held and here and abs(
+                    at[2] - st.height(*at[:2])) < .05:
+                for piece, part in _shared(s, st, at[:2], here):
+                    down[of_piece[piece]] += part * down[k]
         for piece, _b in here:
             out[piece] = (down[of_piece[piece]],
                           alone.get(of_piece[piece], False))
     return out
+
+
+def _shared(s: Structure, st, at, here) -> list[tuple]:
+    """Which of the columns ``here`` a force at ``at`` goes to, and how much
+    of it: the two on either side along its beam, else the nearest."""
+    for line in s.lines:
+        bars = [s.bars[b] for b in line.bars]
+        if line.storey != st.key or not any(_off(
+                b.a, b.b, at) < b.width / 2 + .05 for b in bars):
+            continue
+        a, b = s.nodes[line.nodes[0]][:2], s.nodes[line.nodes[-1]][:2]
+        u = _along(a, b, at)[0]
+        on = sorted((_along(a, b, c.a)[0], piece) for piece, c in here if any(
+            _off(o.a, o.b, c.a) < o.width / 2 + .30 for o in bars))
+        before = [o for o in on if o[0] <= u]
+        after = [o for o in on if o[0] > u]
+        if before and after:
+            (p, one), (q, other) = before[-1], after[0]
+            k = (u - p) / (q - p)
+            return [(one, 1 - k), (other, k)]
+    return [(min(here, key=lambda h: math.dist(h[1].a, at))[0], 1.0)]
 
 
 def columns(s: Structure, criteria, weights=None) -> list[Size]:
@@ -256,36 +335,66 @@ def columns(s: Structure, criteria, weights=None) -> list[Size]:
             area = max(column_area(force, criteria.grade("column", piece),
                                    side, inner), least)
             least = area
-            long = max(up(area / side), side)
-            then = (side, long) if w <= d else (long, side)
+            if section.round:
+                now = (w,)
+                then = (max(up(math.sqrt(4 * area / math.pi)), side),)
+            else:
+                long = max(up(area / side), side)
+                now, then = (w, d), (side, long) if w <= d else (long, side)
             name = names[piece] + (f" · {tops[piece]}" if len(stack.pieces)
                                    > 1 else "")
-            out.append(Size("column", name, (piece,), (w, d), then,
+            out.append(Size("column", name, (piece,), now, then,
                             tr("{n} kN, {where}", n=localized(f"{force:.0f}"),
                                where=tr("inner") if inner else tr(
-                                   "at the edge or in a corner"))))
+                                   "at the edge or in a corner")),
+                            section.round))
     return out
 
 
 def footings(s: Structure, scene, weights=None) -> list[Size]:
     """A pad for each column on the ground, by the pressure the soundings
-    allow; none without it."""
+    allow; none without it, nor where another kind of foundation is."""
     pressure = calc_criteria.soil(scene).get("pressure")
     if not pressure:
         return []
-    forces, out = influence(s, weights), []
-    sections = {b.piece: b.section for b in s.bars.values()
-                if b.kind == "column"}
+    forces, found = influence(s, weights), []
     held = {r["node"] for r in s.model["supports"]}
     for stack in s.stacks:
         first = stack.pieces[0]
-        if first not in forces or not any(
-                b.piece == first and b.i in held for b in s.bars.values()):
+        foot = next((b for b in s.bars.values()
+                     if b.piece == first and b.i in held), None)
+        if first not in forces or foot is None:
             continue
-        out.append(Size("footing", stack.name, (first,), (), footing(
-            forces[first][0], pressure, sections[first].size), tr(
-                "{n} kN on {p} kN/m²", n=localized(f"{forces[first][0]:.0f}"),
-                p=localized(f"{pressure:.0f}"))))
+        under = [g for g in s.read.ground if g.outline.buffer(.05).contains(
+            Point(foot.a)) and abs(g.top - s.nodes[foot.i][2]) < .60]
+        if any(g.sort != "Pad" for g in under):
+            continue
+        size, now = foot.section.size, ()
+        then = footing(forces[first][0], pressure, size)
+        if under:
+            ring = under[0].outline.minimum_rotated_rectangle.exterior.coords
+            a, b = math.dist(ring[0], ring[1]), math.dist(ring[1], ring[2])
+            now = (*((min(a, b), max(a, b)) if then[0] <= then[1] else (
+                max(a, b), min(a, b))), under[0].top - under[0].low)
+            now = tuple(round(v, 3) for v in now)
+        turn = next(c.turn for c in s.read.columns if c.id == first)
+        found.append((stack.name, first, now, then, Polygon([
+            (foot.a[0] + x * math.cos(turn) - y * math.sin(turn),
+             foot.a[1] + x * math.sin(turn) + y * math.cos(turn))
+            for x, y in ((-then[0] / 2, -then[1] / 2),
+                         (then[0] / 2, -then[1] / 2),
+                         (then[0] / 2, then[1] / 2),
+                         (-then[0] / 2, then[1] / 2))])))
+    out = []
+    for name, first, now, then, plan in found:
+        why = tr("{n} kN on {p} kN/m²", n=localized(
+            f"{forces[first][0]:.0f}"), p=localized(f"{pressure:.0f}"))
+        over = [o[0] for o in found if o[1] != first
+                and o[4].intersection(plan).area > 1e-3]
+        if over:
+            why += " · " + tr("it runs into that of {names}: make one for "
+                              "them all", names=", ".join(over))
+        out.append(Size("footing", name, (first,), now, then, why))
     return out
 
 
@@ -300,7 +409,8 @@ def _sized(link, category: str, like: int, then: tuple) -> int:
     there is none."""
     was = link.query("type_get", type=like)["params"]
     size = {"width": then[0], "height": then[1]} if category == "beam" else {
-        "section": {"Rectangular": {"width": then[0], "depth": then[1]}}}
+        "section": {"Rectangular": {"width": then[0], "depth": then[1]}}
+        if len(then) == 2 else {"Round": {"diameter": then[0]}}}
 
     def same(kind) -> bool:
         params = link.query("type_get", type=kind)["params"]
@@ -313,7 +423,8 @@ def _sized(link, category: str, like: int, then: tuple) -> int:
         return found
     word = tr("Beam") if category == "beam" else tr("Column")
     names = {t["name"] for t in link.types(category)}
-    stem = f"{word} {_cm(then[0])} x {_cm(then[1])} cm"
+    stem = f"{word} " + ("ø " if len(then) == 1 else "") + " x ".join(
+        _cm(v) for v in then) + " cm"
     name = next(n for k in range(1, 1000) if (
         n := stem if k == 1 else f"{stem} ({k})") not in names)
     made = link.run("type_duplicate", type=like, name=name)["id"]
@@ -321,8 +432,9 @@ def _sized(link, category: str, like: int, then: tuple) -> int:
     return made
 
 
-def apply(sizes) -> BimCommand:
-    """The sizes put in the model, in one step."""
+def apply(sizes, ties=None) -> BimCommand:
+    """The sizes put in the model, in one step; with ``ties``, what
+    :func:`tie_columns` takes, the beams along the ground too."""
     from core import form_code
 
     def work(link, _scene):
@@ -354,6 +466,8 @@ def apply(sizes) -> BimCommand:
                 continue
             link.run("elements_set_type", type=kind, ids=ids)
             done += ids
+        if ties is not None:
+            done += _tied(link, *ties)
         return [link.id_of(n) for n in done]
 
     def _solid(link, like: int, thickness: float) -> int:
@@ -388,6 +502,11 @@ def _pad_at(link, n) -> tuple | None:
 def tie_columns(s: Structure, columns) -> BimCommand:
     """Beams along the ground from each of the ``columns`` to the next in its
     row and in its line, where none is yet."""
+    return BimCommand(lambda link, _scene: [
+        link.id_of(n) for n in _tied(link, s, columns)])
+
+
+def _tied(link, s: Structure, columns) -> list[int]:
     at = {b.piece: b.a for b in s.bars.values() if b.kind == "column"
           and b.piece in set(columns)}
     pairs = set()
@@ -399,25 +518,21 @@ def tie_columns(s: Structure, columns) -> BimCommand:
                 pairs.add((n, min(ahead)[1]))
     base = {b.piece: b for b in reversed(list(s.bars.values()))
             if b.kind == "column"}
-
-    def work(link, _scene):
-        rows, done = link.project["elements"], []
-        for one, other in sorted(pairs):
-            level = rows[str(one)]["level"]
-            z = next(lv["z"] for lv in link.project["levels"]
-                     if lv["id"] == level)
-            top = s.nodes[base[one].i][2] - z
-            there = any(b.kind == "beam" and abs(
-                s.nodes[b.i][2] - s.nodes[base[one].i][2]) < .6 and all(
-                    -.1 <= _along(b.a, b.b, q)[0] <= b.length + .1 and abs(
-                        _along(b.a, b.b, q)[1]) < .3 for q in _between(
-                            at[one], at[other])) for b in s.bars.values())
-            if not there:
-                done += link.run("beam_create", start=list(at[one]),
-                                 end=list(at[other]), level=level,
-                                 top_offset=top).get("id"),
-        return [link.id_of(n) for n in done]
-    return BimCommand(work)
+    rows, done = link.project["elements"], []
+    for one, other in sorted(pairs):
+        level = rows[str(one)]["level"]
+        z = next(lv["z"] for lv in link.project["levels"]
+                 if lv["id"] == level)
+        foot = s.nodes[base[one].i][2]
+        there = any(b.kind == "beam" and abs(
+            s.nodes[b.i][2] - foot) < .6 and all(
+                _off(b.a, b.b, q) < .3 for q in _between(
+                    at[one], at[other])) for b in s.bars.values())
+        if not there:
+            done.append(link.run(
+                "beam_create", start=list(at[one]), end=list(at[other]),
+                level=level, top_offset=foot - z)["id"])
+    return done
 
 
 def _between(p, q) -> list:

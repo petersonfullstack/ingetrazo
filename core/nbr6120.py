@@ -35,8 +35,8 @@ class Use:
     #: The push on the railing of its free edges, kN/m (Table 12); such an
     #: edge has 2 kN/m down too (Table 10, note j).
     edge: float = 0.0
-    #: A load on a spot, kN, and the side of the square it is on, m (0: axles,
-    #: Figures 4 to 6), instead of ``q``.
+    #: A load on spots, instead of ``q``: kN on each, the side of its square,
+    #: how many across (1.80 m apart) and along (1.20 m; Figures 3 to 6).
     spot: tuple = ()
     #: A vehicle against a column: along its way, across it (kN), and how high
     #: over the floor (m).
@@ -90,15 +90,15 @@ _TABLE = (
         ("solar", "With solar panels", 1.5, {}))),
     ("garage", "Garages and vehicles", "store", False, (
         ("i", "Category I: up to 30 kN and 2.30 m high",
-         3.0, {"spot": (12.0, 0.1), "hit": (100.0, 50.0, 0.5)}),
+         3.0, {"spot": (12.0, 0.1, 1, 1), "hit": (100.0, 50.0, 0.5)}),
         ("ii", "Category II: up to 90 kN and 2.60 m high",
-         5.0, {"spot": (60.0, 0.2), "hit": (180.0, 90.0, 0.5)}),
+         5.0, {"spot": (30.0, 0.2, 2, 1), "hit": (180.0, 90.0, 0.5)}),
         ("iii", "Category III: up to 160 kN and 3.00 m high",
-         7.0, {"spot": (100.0, 0.0), "hit": (240.0, 120.0, 1.0)}),
+         7.0, {"spot": (50.0, 0.3, 2, 1), "hit": (240.0, 120.0, 1.0)}),
         ("iv", "Category IV: over 160 kN",
-         10.0, {"spot": (255.0, 0.0), "hit": (320.0, 160.0, 1.0)}),
+         10.0, {"spot": (42.5, 0.3, 2, 3), "hit": (320.0, 160.0, 1.0)}),
         ("v", "Category V: fire engines, up to 230 kN",
-         10.0, {"spot": (170.0, 0.0), "hit": (320.0, 160.0, 1.0)}))),
+         10.0, {"spot": (42.5, 0.3, 2, 2), "hit": (320.0, 160.0, 1.0)}))),
     ("office", "Shops and offices", "public", True, (
         ("room", "General rooms and toilets", 2.5, {}),
         ("files", "Sliding filing shelves", 5.0, {"sort": "store"}),
@@ -116,18 +116,18 @@ _TABLE = (
     ("shop", "Shops and shopping centres", "public", False, (
         ("general", "Shops in general and circulation", 4.0, {}),
         ("mezzanine_under", "Shops with a steel mezzanine, counted in",
-         7.5, {"spot": (20.0, 0.2)}),
+         7.5, {"spot": (20.0, 0.2, 1, 1)}),
         ("mezzanine", "Steel mezzanine, its use alone", 2.0, {}),
         ("food", "Food court, public", 5.0, {}),
         ("food_kitchen", "Food court, kitchens and services", 7.5, {}),
         ("cinema", "Cinema and theatre, fixed seats", 4.0, {}),
         ("cinema_access", "Cinema and theatre, access and corridors", 4.0, {}),
         ("cinema_under", "Cinema and theatre, the floor that carries it",
-         12.5, {"spot": (50.0, 0.3)}),
+         12.5, {"spot": (50.0, 0.3, 1, 1)}),
         ("toilet", "Toilets", 2.0, {}),
         ("storage", "Storage rooms", 5.0, {"sort": "store"}),
         ("admin", "Administration", 2.5, {}),
-        ("atm", "Cash machines", 12.0, {}))),
+        ("atm", "Cash machines", 12.0, {"spot": (10.0, 0.735, 1, 1)}))),
     ("market", "Supermarkets", "public", False, (
         ("sales", "Sales floor with shelves, chilled or not", 8.0, {}),
         ("sales_pallet", "Sales floor with pallet racks",
@@ -138,7 +138,7 @@ _TABLE = (
         ("tills", "Check-outs", 4.0, {}),
         ("toilet", "Toilets", 2.0, {}),
         ("admin", "Administration", 2.5, {}),
-        ("atm", "Cash machines", 12.0, {}),
+        ("atm", "Cash machines", 12.0, {"spot": (10.0, 0.735, 1, 1)}),
         ("vault", "Vaults and strong rooms", 10.0, {}))),
     ("storage", "General storage", "store", False, (
         ("general", "Storage, by the height of the goods",
@@ -218,7 +218,7 @@ _TABLE = (
         ("vault", "Vault", 30.0, {}),
         ("branch", "Branch, open to the public", 3.0, {}),
         ("files", "Sliding filing shelves", 5.0, {"sort": "store"}),
-        ("atm", "Cash machines", 12.0, {}))),
+        ("atm", "Cash machines", 12.0, {"spot": (10.0, 0.735, 1, 1)}))),
     ("assembly", "Convention centres, theatres, churches", "public", False, (
         ("fixed", "Audience, fixed seats", 4.0, {}),
         ("movable", "Audience, movable seats", 5.0, {}),
@@ -296,29 +296,34 @@ USES = {f"{place}.{key}": Use(f"{place}.{key}", place, name, q, **{
 #: railing is pushed (6.3), m.
 EDGE, RAIL = 2.0, 1.10
 
-#: Walls of blocks, bare, kN/m², by the thickness of the block in cm (Table
-#: 2); structural ones first.
+#: Walls of blocks, kN/m², by the thickness of the block in cm: bare, and with
+#: 1 and 2 cm of mortar on each face (Table 2); structural ones first.
 MASONRY = {
-    "concrete_bearing": ("Concrete block, structural",
-        {14: 2.0, 19: 2.7}),
-    "clay_solid_walls": ("Clay block with solid walls, structural",
-        {14: 2.0}),
-    "clay_bearing": ("Clay block with hollow walls, structural",
-        {9: 1.1, 11.5: 1.4, 14: 1.7, 19: 2.3}),
-    "clay_brick": ("Solid clay brick",
-        {9: 1.6, 11.5: 2.1, 14: 2.5, 19: 3.4}),
-    "lime_hollow": ("Sand-lime block, hollow",
-        {9: 1.1, 14: 1.5, 19: 1.9}),
-    "lime_drilled": ("Sand-lime block, drilled",
-        {11.5: 1.9, 14: 2.1, 17.5: 2.8}),
-    "concrete": ("Concrete block, for closing",
-        {6.5: 1.0, 9: 1.1, 11.5: 1.3, 14: 1.4, 19: 1.8}),
-    "clay": ("Clay block, holes lying, for closing",
-        {9: 0.7, 11.5: 0.9, 14: 1.1, 19: 1.4}),
-    "aerated": ("Aerated concrete block",
-        {7.5: 0.5, 10: 0.6, 12.5: 0.8, 15: 0.9, 17.5: 1.1, 20: 1.2}),
-    "glass": ("Glass block",
-        {8: 0.8}),
+    "concrete_bearing": ("Concrete block, structural", {
+        14: (2.0, 2.3, 2.7), 19: (2.7, 3.0, 3.4)}),
+    "clay_solid_walls": ("Clay block with solid walls, structural", {
+        14: (2.0, 2.3, 2.7)}),
+    "clay_bearing": ("Clay block with hollow walls, structural", {
+        9: (1.1, 1.5, 1.9), 11.5: (1.4, 1.8, 2.2), 14: (1.7, 2.1, 2.5),
+        19: (2.3, 2.7, 3.1)}),
+    "clay_brick": ("Solid clay brick", {
+        9: (1.6, 2.0, 2.4), 11.5: (2.1, 2.5, 2.9), 14: (2.5, 2.9, 3.3),
+        19: (3.4, 3.8, 4.2)}),
+    "lime_hollow": ("Sand-lime block, hollow", {
+        9: (1.1, 1.5, 1.9), 14: (1.5, 1.9, 2.3), 19: (1.9, 2.3, 2.7)}),
+    "lime_drilled": ("Sand-lime block, drilled", {
+        11.5: (1.9, 2.3, 2.7), 14: (2.1, 2.5, 2.9), 17.5: (2.8, 3.2, 3.6)}),
+    "concrete": ("Concrete block, for closing", {
+        6.5: (1.0, 1.4, 1.8), 9: (1.1, 1.5, 1.9), 11.5: (1.3, 1.7, 2.1),
+        14: (1.4, 1.8, 2.2), 19: (1.8, 2.2, 2.6)}),
+    "clay": ("Clay block, holes lying, for closing", {
+        9: (0.7, 1.1, 1.6), 11.5: (0.9, 1.3, 1.7), 14: (1.1, 1.5, 1.9),
+        19: (1.4, 1.8, 2.3)}),
+    "aerated": ("Aerated concrete block", {
+        7.5: (0.5, 0.9, 1.3), 10: (0.6, 1.0, 1.4), 12.5: (0.8, 1.2, 1.6),
+        15: (0.9, 1.3, 1.7), 17.5: (1.1, 1.5, 1.9), 20: (1.2, 1.6, 2.0)}),
+    "glass": ("Glass block", {
+        8: (0.8,)}),
 }
 #: The mortar of coats and joints, kN/m³ (Table 2, note).
 MORTAR = 19.0
@@ -338,6 +343,9 @@ FLOORS = {
     "industry7": ("Floor finish of industry, 7 cm", 2.4),
     "proof10": ("Roof waterproofing with its cover, 10 cm", 1.8),
     "proof15": ("Roof waterproofing with its cover, 15 cm", 2.7),
+    "sheet3": ("Asphalt sheet of 3 mm alone", 0.08),
+    "sheet4": ("Asphalt sheet of 4 mm alone", 0.1),
+    "sheet5": ("Asphalt sheet of 5 mm alone", 0.11),
     "raised_steel": ("Raised floor, steel plates", 0.5),
     "raised_plastic": ("Raised floor, plastic plates", 0.15),
 }
@@ -348,6 +356,10 @@ UNDER = {
     "plaster": ("Plaster tile ceiling", 0.15),
     "pvc": ("PVC ceiling", 0.1),
     "aluminium": ("Aluminium ceiling", 0.1),
+    "ducts": ("Ventilation ducts", 0.2),
+    "ducts_cold": ("Air conditioning ducts, lagged", 0.3),
+    "sprinkler65": ("Sprinklers, pipes up to 65 mm", 0.1),
+    "sprinkler80": ("Sprinklers, pipes up to 80 mm", 0.15),
     "coat1": ("Mortar under the slab, 1 cm", 0.19),
     "coat15": ("Mortar under the slab, 1.5 cm", 0.285),
     "coat2": ("Mortar under the slab, 2 cm", 0.38),
@@ -361,15 +373,44 @@ ROOFS = {
     "aluminium": ("Aluminium up to 0.8 mm on aluminium", 0.2),
     "channel": ("Fibre cement channels of 8 mm on timber", 0.35),
 }
+#: Those of them the table has only up to a slope of 40 %.
+STEEP = {"clay": .40, "colonial": .40}
+#: Tiles alone, kN/m² along the slope (Table 5): their frame is drawn, or
+#: weighs by itself.
+TILES = {
+    "t_clay": ("Clay tiles alone", 0.45),
+    "t_colonial": ("Colonial or German clay tiles alone", 0.6),
+    "t_fibre4": ("Fibre cement tiles alone, 4 mm", 0.14),
+    "t_fibre5": ("Fibre cement tiles alone, 5 mm", 0.16),
+    "t_fibre6": ("Fibre cement tiles alone, 6 mm", 0.18),
+    "t_fibre8": ("Fibre cement tiles alone, 8 mm", 0.24),
+    "t_module8": ("Fibre cement modules alone, 8 mm", 0.26),
+    "t_channel8": ("Fibre cement channels alone, 8 mm", 0.25),
+    "t_aluminium6": ("Aluminium tiles alone, 0.6 mm", 0.025),
+    "t_aluminium8": ("Aluminium tiles alone, 0.8 mm", 0.035),
+    "t_plastic": ("Plastic tiles alone", 0.05),
+    "t_plastic_colonial": ("Colonial plastic tiles alone", 0.15),
+    "t_steel5": ("Steel tiles alone, 0.5 mm", 0.06),
+    "t_steel8": ("Steel tiles alone, 0.8 mm", 0.1),
+    "t_steel12": ("Steel tiles alone, 1.25 mm", 0.14),
+    "t_glass": ("Glass tiles alone", 0.45),
+}
 
 
 def wall_weight(kind: str, block: float, coats: float = 0.0) -> float | None:
     """kN on a square metre of a wall of blocks ``block`` metres thick with
-    ``coats`` metres of mortar, both faces together. A thickness the table
-    has not weighs as the next one it has; None past the thickest."""
+    ``coats`` metres of mortar, both faces together: as the table has it with
+    1 and 2 cm a face, in proportion between, and past that by the weight of
+    the mortar. A thickness the table has not weighs as the next one it has;
+    None past the thickest."""
     table = MASONRY[kind][1]
     thick = next((t for t in sorted(table) if t / 100 >= block - 1e-4), None)
-    return None if thick is None else table[thick] + coats * MORTAR
+    if thick is None:
+        return None
+    row, face = table[thick], coats * 50
+    k = min(int(face), len(row) - 1)
+    return row[k] + (face - k) * (row[k + 1] - row[k] if k + 1 < len(row)
+                                  else MORTAR / 50)
 
 
 def partitions(weight: float) -> float | None:

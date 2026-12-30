@@ -6,6 +6,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
+from core.i18n import tr
+from core.units import localized
+
 #: What a load is.
 NATURES = ("dead", "use", "wind", "heat", "special", "exceptional")
 #: ψ0, ψ1 and ψ2 (NBR 6118, Table 11.2; NBR 8800:2024, Table 2).
@@ -70,14 +73,20 @@ class Combination:
     def text(self, cases) -> str:
         """``1,4 × Own weight + 0,98 × Use``: those of one action and one
         factor said once."""
-        from core.units import localized
         names = {c.id: c for c in cases}
         said: dict = {}
         for case, k in self.factors.items():
             c = names[case]
-            said.setdefault((c.action or c.id, round(k, 4)), c)
-        return " + ".join(f"{localized(f'{k:.4g}')} × {c.name}"
-                          for (_a, k), c in said.items())
+            name, sides = said.setdefault((c.action or c.id, round(k, 4)),
+                                          (c.name, set()))
+            sides.add(c.side)
+        # The two halves of the panels: every other one, like a chess board.
+        half = {"a": f" ({tr('on every other panel')})",
+                "b": f" ({tr('on the panels between')})"}
+        return " + ".join(
+            f"{localized(f'{k:.4g}')} × {name}"
+            f"{half.get(next(iter(sides)), '') if len(sides) == 1 else ''}"
+            for (_a, k), (name, sides) in said.items())
 
 
 def _actions(cases) -> list[list[Case]]:
@@ -139,8 +148,8 @@ def ultimate(cases, code: str = "concrete",
 
     def permanent(kind, light) -> dict:
         return {c.id: 1.0 if light else gamma(c, kind) for c in dead}
-    if not actions:
-        put("normal", permanent("normal", False))
+    # Alone too: a load of use may lighten what is far from it.
+    put("normal", permanent("normal", False))
     for k, action in enumerate(actions):
         for taken in _spread(actions, k):
             if not any(main for _c, main in taken):

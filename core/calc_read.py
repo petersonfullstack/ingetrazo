@@ -35,6 +35,7 @@ class Section:
     #: Width and height.
     size: tuple
     steel: bool = False
+    round: bool = False
 
 
 @dataclass
@@ -136,6 +137,29 @@ class RoofPiece:
 
 
 @dataclass
+class GroundPiece:
+    """What stands in or on the ground: its plan, its top and its bottom, and
+    the engine's sort (``Pad``, ``Strip``…)."""
+
+    id: int
+    outline: Polygon
+    top: float
+    low: float
+    sort: str
+
+
+@dataclass
+class CoverPiece:
+    """A floor that only weighs on the slab under it."""
+
+    id: int
+    outline: Polygon
+    z: float
+    #: kN/m².
+    weight: float
+
+
+@dataclass
 class Read:
     columns: list = field(default_factory=list)
     beams: list = field(default_factory=list)
@@ -143,8 +167,10 @@ class Read:
     walls: list = field(default_factory=list)
     rooms: list = field(default_factory=list)
     roofs: list = field(default_factory=list)
-    #: Of what stands in or on the ground: number, outline and top.
     ground: list = field(default_factory=list)
+    covers: list = field(default_factory=list)
+    #: What weighs and is not read, by its category: numbers.
+    aside: dict = field(default_factory=dict)
     #: What the analysis does not take: number and why.
     left: list = field(default_factory=list)
 
@@ -167,7 +193,7 @@ def circle(d: float, concrete) -> Section:
     e, a = concrete.ecs, math.pi * d * d / 4
     i = math.pi * d ** 4 / 64
     return Section(e, e / 2.4, a, i, i, 2 * i, (a / 1.11, a / 1.11),
-                   a * nbr6120.CONCRETE, (d, d))
+                   a * nbr6120.CONCRETE, (d, d), round=True)
 
 
 def _any(row: dict, box, *, concrete=None) -> Section:
@@ -218,8 +244,10 @@ def _slope_of(shape) -> float | None:
 
 
 class _Reader:
-    def __init__(self, link, criteria, walls: dict) -> None:
+    def __init__(self, link, criteria, walls: dict, slabs: dict) -> None:
         self.link, self.criteria, self.walls = link, criteria, walls
+        #: How the user has some slabs taken.
+        self.slabs = slabs
         self.levels = {lv["id"]: lv["z"] for lv in link.project["levels"]}
         self.kinds = {t["id"]: t for t in link.project["types"]}
         self._types: dict = {}
@@ -335,7 +363,17 @@ class _Reader:
         core = [k for k, lay in enumerate(layers) if lay.get(
             "function", "Structure") == "Structure" and self.material(
                 lay["material"]) == "Concrete"]
-        if not core:
+        if not core or (self.slabs.get(str(n)) or {}).get("as") == "weight":
+            outline = _polygon(params["boundary"], params.get(
+                "openings", ()))
+            if outline is not None:
+                made = self.made(n) if core and kind.get("system") else {}
+                self.out.covers.append(CoverPiece(
+                    n, outline, z + params["height_offset"], sum(
+                        self.heavy(lay) for k, lay in enumerate(layers)
+                        if k not in core) + (made.get("weight") or sum(
+                            layers[k]["thickness"] for k in core)
+                            * nbr6120.CONCRETE)))
             return
         thick = sum(layers[k]["thickness"] for k in core)
         holes = [h for h in (*params.get("openings", ()),
@@ -413,10 +451,11 @@ class _Reader:
 HOLE = .25
 
 
-def read(link, criteria, walls: dict) -> Read:
+def read(link, criteria, walls: dict, slabs: dict | None = None) -> Read:
     """What the project has, as the model shows it in its phase and its
-    option."""
-    reader = _Reader(link, criteria, walls)
+    option. ``walls``: what is said of them (:data:`core.calc_loads.WALLS`);
+    ``slabs``: how those of the user's choice go in."""
+    reader = _Reader(link, criteria, walls, slabs or {})
     out = reader.out
     away = link.put_away
     for key, row in link.project["elements"].items():
@@ -454,7 +493,12 @@ def read(link, criteria, walls: dict) -> Read:
             points = link.shown[i].points
             hull = shapely.convex_hull(shapely.MultiPoint(points[:, :2]))
             if hull.geom_type == "Polygon":
-                out.ground.append((n, hull, float(points[:, 2].max())))
+                out.ground.append(GroundPiece(
+                    n, hull, float(points[:, 2].max()),
+                    float(points[:, 2].min()),
+                    reader.kinds[row["type"]]["sort"] or ""))
+        elif kind in ("railing", "ceiling") and i in link.shown:
+            out.aside.setdefault(kind, []).append(n)
         elif kind in ("stair", "ramp") and i in link.shown:
             out.left.append((n, tr(
                 "a stair comes with the slabs; till then put its load on the "

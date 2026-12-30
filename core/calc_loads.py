@@ -11,6 +11,7 @@ the ``cases`` of the user's own. A room says it before its slab, and the slab
 before its storey. Nothing stands for what was not given."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from core import calc_store
@@ -48,6 +49,8 @@ class Loaded:
     q: float = 0.0
     #: Of what lies on the slab and under it.
     finish: float = 0.0
+    #: What may run into its columns (:attr:`core.nbr6120.Use.hit`).
+    hit: tuple = ()
     #: On its free edges, kN/m: down, and the push on the railing; and the
     #: railing's own weight.
     edge: float = 0.0
@@ -78,6 +81,17 @@ def worth(table: dict, value) -> float:
     return table[value][1] if isinstance(value, str) else float(value or 0.0)
 
 
+def roof_weight(value, slope: float) -> float | None:
+    """What a roof of that slope weighs on plan, kN/m²: with its frame, by
+    its tiles alone, which lie along the slope, or as given; None when it is
+    steeper than the table goes."""
+    if value in code.TILES:
+        return code.TILES[value][1] * math.hypot(1.0, slope)
+    if slope > code.STEEP.get(value, math.inf) + 1e-6:
+        return None
+    return worth(code.ROOFS, value)
+
+
 def loaded(said: dict, laid: float = 0.0) -> Loaded | None:
     """What an entry comes to; None while it has no use. ``laid``: what the
     slab's own layers weigh, which stands for a finish that was not said."""
@@ -88,8 +102,8 @@ def loaded(said: dict, laid: float = 0.0) -> Loaded | None:
     parts = code.partitions(said["parts"]) if said.get("parts") else 0.0
     return Loaded(
         use.place, use.sort, use.less, q + (parts or 0.0),
-        (worth(code.FLOORS, said["finish"]) if "finish" in said else laid) + worth(
-            code.UNDER, said.get("under")),
+        (worth(code.FLOORS, said["finish"]) if "finish" in said else laid)
+        + worth(code.UNDER, said.get("under")), use.hit,
         code.EDGE if use.edge else 0.0, use.edge,
         (said.get("rail") or 0.0) if use.edge else 0.0)
 
@@ -180,7 +194,8 @@ def bad_item(item: dict) -> str | None:
 
 def put_item(scene, item: dict):
     """The step that keeps a load put by hand: a new one, or the one with its
-    ``id``. ``level`` is the document's; ``value`` in the unit of its kind (a
+    ``id``. ``level`` is the document's, ``z`` the height of the storey it was
+    put on; ``value`` in the unit of its kind (a
     tank: the height of the water), ``end`` that at the other end of a line;
     ``nature`` ``dead`` or ``use``, with its ``sort``, or a ``case`` of the
     user's own; ``weight``, of the empty tank, kN/m²."""
