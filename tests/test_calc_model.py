@@ -13,7 +13,7 @@ from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication, QComboBox, QTableWidget
 
 from core import (bim_link, calc_criteria, calc_engine, calc_loads,
-                  calc_model, form_code, levels, presize, storeys)
+                  calc_model, calc_wind, form_code, levels, presize, storeys)
 from core.calc_read import arc
 from core.history import History, SetPluginDataCommand
 from core.scene import Scene
@@ -41,6 +41,9 @@ class House:
              for k, z in enumerate(heights)])))
         self.run(calc_criteria.keep(self.scene, calc_criteria.Criteria()))
         self.run(calc_loads.keep_walls(self.scene, block="clay"))
+        # Only weights, unless a test says otherwise.
+        self.run(calc_wind.keep(self.scene, "wind", speed=0))
+        self.run(calc_wind.keep(self.scene, "sway", tilt=False))
         for k in range(1, len(heights)):
             self.run(calc_loads.keep(self.scene, "storeys", f"n{k}",
                                      use="home.living", finish="none"))

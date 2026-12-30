@@ -98,6 +98,9 @@ CALC = {
                    "selected piece: which, how many, how far apart."),
     "loads": ("loads", "Loads", "What each storey, slab and room is used for, "
               "the walls, the roofs, loads by hand, and how they combine."),
+    "wind": ("wind", "Wind and Stability", "The wind by NBR 6123 on each floor "
+             "and on sheds, being out of plumb, the second order, "
+             "temperature, shrinkage and supports that move."),
     "check_structure": ("check-structure", "Check the Structure", "What keeps "
                         "the structure from being calculated, and how it was "
                         "read: beams, slabs, columns and what holds them."),
@@ -263,12 +266,14 @@ class BimActions:
 
     def calculation(self, key: str) -> None:
         if self._link() is not None:
-            from views import calc_dialogs, load_dialogs, result_dialogs
+            from views import (calc_dialogs, load_dialogs, result_dialogs,
+                               wind_dialog)
             calc_dialogs.opened(self._window, {
                 "criteria": calc_dialogs.CriteriaDialog,
                 "check_rebar": calc_dialogs.CheckDialog,
                 "rebar_bars": calc_dialogs.BarsDialog,
                 "loads": load_dialogs.LoadsDialog,
+                "wind": wind_dialog.WindDialog,
                 "check_structure": load_dialogs.StructureDialog,
                 "calculate": result_dialogs.CalculateDialog,
                 "forces": result_dialogs.ResultsDialog,

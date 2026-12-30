@@ -7779,5 +7779,7 @@
  "Adjust": "Ajustar",
  "Forces and Diagrams": "Esfuerzos y diagramas",
  "Works the structure out under its loads, step by step and piece by piece.": "Calcula la estructura bajo sus cargas, paso a paso y pieza por pieza.",
- "Moments, shears, axial forces, reactions and movements, by case, combination or envelope.": "Momentos, cortantes, axiles, reacciones y desplazamientos, por caso, combinación o envolvente."
+ "Moments, shears, axial forces, reactions and movements, by case, combination or envelope.": "Momentos, cortantes, axiles, reacciones y desplazamientos, por caso, combinación o envolvente.",
+ "Wind and Stability": "Viento y estabilidad",
+ "The wind by NBR 6123 on each floor and on sheds, being out of plumb, the second order, temperature, shrinkage and supports that move.": "El viento de la NBR 6123 en cada piso y en naves, el desplome, el segundo orden, la temperatura, la retracción y el asiento de los apoyos."
 }

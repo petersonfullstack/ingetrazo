@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import queue
 import threading
 import time
@@ -19,7 +18,8 @@ from collections import defaultdict
 
 import numpy as np
 
-from core import calc_answer, calc_engine, calc_model, calc_store
+from core import (calc_answer, calc_engine, calc_model, calc_store, calc_sway,
+                  calc_wind)
 from core.bim_engine import EngineError
 from core.calc_answer import MY, MZ, N, Answer
 from core.calc_engine import CalcRefused
@@ -31,6 +31,7 @@ from core.units import localized
 #: itself (:func:`core.calc_model.now`).
 STEPS = {"read": "Reading the model", "check": "Checking the structure",
          "loads": "Loads", "solve": "Solving the structure",
+         "sway": "Stability and second order",
          "beams": "Beams", "columns": "Structural columns",
          "slabs": "Slabs", "supports": "Supports and sums"}
 #: How a piece stands: the forces of it are known and nothing is verified yet;
@@ -119,44 +120,13 @@ def put_on(s: Structure) -> dict:
     out = defaultdict(float)
     where = {b.id: b.storey for b in s.bars.values()}
     where.update({p.id: p.storey for p in s.panels})
-    area = {}
-    for row in s.model["slabs"]:
-        a = np.array(row["outline"])
-        area[row["id"]] = _area(a) - sum(_area(np.array(h))
-                                         for h in row["holes"])
-    for case in s.model["cases"]:
-        for x in case["loads"]:
-            kind = x["type"]
-            if kind == "weight":
-                for m in s.model["members"]:
-                    if m.get("weight"):
-                        out[where[m["id"]]] += x["factor"] * m["weight"] * m[
-                            "a"] * math.dist(s.nodes[m["i"]], s.nodes[m["j"]])
-                for row in s.model["slabs"]:
-                    out[where[row["id"]]] += x["factor"] * row[
-                        "weight"] * row["t"] * area[row["id"]]
-            elif kind == "line":
-                out[where[x["member"]]] -= sum(x["q"]) / 2 * (
-                    x["to"] - x["from"]) * x["dir"][2]
-            elif kind == "point":
-                out[where[x["member"]]] -= x["f"][2]
-            elif kind == "area":
-                out[where[x["slab"]]] -= x["q"][2] * area[x["slab"]]
-            elif kind == "strip":
-                out[where[x["slabs"][0]]] -= sum(
-                    f[2] for f in x["f"]) / 2 * math.dist(x["from"], x["to"])
-            elif kind == "patch":
-                ring = np.array([(*p, 0.0) for p in x["outline"]])
-                out[where[x["slabs"][0]]] -= x["q"][2] * _area(ring)
-            elif kind == "spot":
-                out[where[x["slabs"][0]]] -= x["f"][2]
+    down = {c.id for c in s.cases if c.nature not in (
+        *calc_wind.SIDEWAYS, *calc_wind.IMPOSED)}
+    for _case, on, kn, _at in calc_wind.downwards(
+            s.nodes, s.model["members"], s.model["slabs"],
+            [c for c in s.model["cases"] if c["id"] in down]):
+        out[where[on]] += kn
     return out
-
-
-def _area(ring) -> float:
-    """Of a flat ring in space."""
-    a = ring - ring[0]
-    return float(np.linalg.norm(np.cross(a[:-1], a[1:]).sum(0)) / 2)
 
 
 def astray(s: Structure) -> list[tuple]:
@@ -169,6 +139,57 @@ def astray(s: Structure) -> list[tuple]:
         if abs(want - got) > .001 * abs(want) + .05:
             out.append((r["name"], want, got))
     return out
+
+
+class _Rows:
+    """What an analysis answered, set by set: its bars, its movements, its
+    slabs and its supports; one set may take the place of another."""
+
+    def __init__(self, calc, answer: dict) -> None:
+        self.sets = [dict(r) for r in answer["sets"]]
+        self.order = [r["id"] for r in self.sets]
+        self.bars = {b: dict(of) for b, of in calc.bars(
+            answer["id"], count=PLACES).items()} if self.sets else {}
+
+    def take(self, name: str, other: _Rows, of: str, factor: float,
+             less: _Rows | None = None, but: str = "") -> None:
+        """The set ``name`` becomes ``factor`` times the set ``of`` of
+        another, less the set ``but``."""
+        def mixed(a, b=None):
+            return (a if b is None else a - b) * factor
+        k = self.order.index(name)
+        new = other.sets[other.order.index(of)]
+        old = less.sets[less.order.index(but)] if less else None
+        row = self.sets[k]
+        for key in ("reactions", "moved"):
+            row[key] = mixed(new[key], old[key] if old else None)
+        for key in ("applied", "reacted"):
+            row[key] = [mixed(v, old[key][n] if old else None)
+                        for n, v in enumerate(new[key])]
+        if new["slabs"] is not None:
+            row["slabs"] = {**new["slabs"], "m": mixed(
+                new["slabs"]["m"], old["slabs"]["m"] if old else None)}
+        for b, sets in self.bars.items():
+            rows = np.array(other.bars[b][of])
+            if less:
+                rows[:, 1:] -= less.bars[b][but][:, 1:]
+            rows[:, 1:] *= factor
+            sets[name] = rows
+
+    def keep(self, name: str, as_: str) -> None:
+        """A set twice, before another takes its place."""
+        if as_ not in self.order:
+            self.sets.append({**self.sets[self.order.index(name)],
+                              "id": as_})
+            self.order.append(as_)
+            for sets in self.bars.values():
+                sets[as_] = sets[name]
+
+    def add(self, other: _Rows) -> None:
+        self.sets += other.sets
+        self.order += other.order
+        for b, sets in other.bars.items():
+            self.bars[b].update(sets)
 
 
 class Run(threading.Thread):
@@ -198,7 +219,7 @@ class Run(threading.Thread):
             last = self._work()
         except CalcRefused as why:
             last = ("wrong", *calc_model.refused(self.s, why))
-        except EngineError as why:
+        except (EngineError, _Wrong) as why:
             last = ("wrong", str(why), [])
         except _Stopped:
             last = ("stopped",)
@@ -247,9 +268,15 @@ class Run(threading.Thread):
                             "stand ({names}): taken as built all at once.",
                             names=names))
             got = calc.analyse(calc_model.at_once(model), told)
-        rows = calc.bars("cases", count=PLACES)
+        parts = {a["id"]: a for a in got["analyses"]}
+        cases = _Rows(calc, parts["cases"])
         self._tell("step", "solve", 1.0)
-        results = self._kept(got, rows, notes)
+        self._tell("step", "sway", 0.0)
+        sway = self._sideways(calc, parts, cases)
+        self._imposed(calc, cases)
+        self._tell("step", "sway", 1.0)
+        results = self._kept(got, cases, notes)
+        results.summary["sway"] = sway
         answer = Answer(self.s, results)
         self._tell("answer", results)
         done = results.summary["pieces"] = []
@@ -268,13 +295,109 @@ class Run(threading.Thread):
         results.summary["seconds"] = round(time.monotonic() - self.began, 1)
         return "done", results
 
-    def _kept(self, got: dict, rows: dict, notes: list):
+    def _sideways(self, calc, parts: dict, cases: _Rows) -> dict | None:
+        """The stability of the whole; the cases that push it sideways become
+        those of a structure that cracked, with what the second order adds to
+        them. As they were, they stay for the service."""
+        s = self.s
+        ways = calc_sway.sideways(s)
+        for case in ways:
+            cases.keep(case.id, calc_wind.PLAIN + case.id)
+        soft = _Rows(calc, parts["sway"]) if ways else None
+        whole = calc_sway.Moved(s, cases.sets, cases.order)
+        out = calc_sway.look(
+            s, s.sway, calc_sway.Moved(s, soft.sets, soft.order)
+            if ways else whole, whole, parts["cases"]["periods"],
+            parts["turns"]["sets"] if "turns" in parts else [])
+        for case in ways:
+            if out["cases"][case.id]["how"] not in ("first", "pdelta"):
+                cases.take(case.id, soft, case.id,
+                           out["factors"][case.id])
+        late = [c for c in ways if out["factors"][c.id] is None]
+        if late:
+            few = {b for c in late for b in out["cases"][c.id].get(
+                "few", ())}
+            if few:
+                out["light"] = calc_sway.light(s, cases.bars, late[0], few)
+            self._second(calc, late, soft, cases, out)
+        return out
+
+    def _second(self, calc, late, soft, cases, out) -> None:
+        """P-Δ: each case with the weight that goes with it, less the weight
+        alone in the first order; what is left over the factor of the case is
+        the case, its second order in it."""
+        model, sets, lone, of = self.s.model, [], {}, {}
+        for c in late:
+            down, _n = calc_sway.heaviest(self.s, c)
+            sets.append({"id": c.id, "factors": {**down, **dict.fromkeys(
+                filter(None, (c.id, self.s.wind.beside.get(c.id))), 1.4)}})
+            of[c.id] = lone.setdefault(tuple(sorted(down.items())), {
+                "id": f"0{len(lone)}", "factors": down})["id"]
+        lone = list(lone.values())
+        way = next(a for a in model["analyses"] if a["id"] == "sway")
+        try:
+            got = calc.analyse({**model, "analyses": [
+                {**way, "id": "second", "second": "global",
+                 "sets": sets + lone}, {**way, "id": "first", "sets": lone}]})
+        except CalcRefused as why:
+            if why.code != "unstable":
+                raise
+            c = next((c for c in late if c.id in why.about.replace(
+                ",", " ").split()), late[0])
+            gz = out["cases"][c.id]["gz"]
+            raise _Wrong(tr(
+                "{case}: it does not stand once the second order counts (γz "
+                "{gz}). It is too slender sideways: larger columns or beams, "
+                "or walls.", case=c.name, gz="∞" if gz is None
+                else localized(f"{gz:.2f}"))) from why
+        both, first = (_Rows(calc, a) for a in got["analyses"])
+        for c in late:
+            cases.take(c.id, both, c.id, 1 / 1.4, first, of[c.id])
+            row = out["cases"][c.id]
+            row["turns"] = next(r["turns"] for r in both.sets
+                                if r["id"] == c.id)
+            # What the weight alone makes of a structure that leans under it
+            # is in the case, and is no measure of what the case grew.
+            alone = self._turned(c, soft, c.id)
+            row["more"] = (self._turned(c, both, c.id) - self._turned(
+                c, both, of[c.id])) / 1.4 / alone if abs(alone) > 1e-6 else 1.0
+
+    def _turned(self, case, rows: _Rows, name: str) -> float:
+        """What the feet hold against being turned over the way of a case, in
+        a set, kNm."""
+        nodes, feet = self.s.nodes, self.s.model["supports"]
+        r = np.asarray(rows.sets[rows.order.index(name)]["reactions"]
+                       ).reshape(-1, 6)
+        at = np.array([nodes[p["node"]] for p in feet])
+        at -= [*at[:, :2].mean(0), at[:, 2].min()]
+        way = calc_sway.way_of(self.s, case)
+        return float(-(r[:, 2] * (at[:, :2] @ way)).sum() + (
+            r[:, 4] * way[0] - r[:, 3] * way[1]).sum() - (
+                (r[:, :2] @ way) * at[:, 2]).sum())
+
+    def _imposed(self, calc, cases) -> None:
+        """What swells or shrinks, with the floors free to do it."""
+        swell = [c.id for c in self.s.cases if c.id.startswith("heat|")
+                 or c.id == "set|shrink"]
+        if not swell:
+            return
+        model = self.s.model
+        first = model["analyses"][0]
+        got = calc.analyse({**model, "floors": [], "analyses": [{
+            "id": "swell", "torsion": first["torsion"], "sets": [
+                {"id": i, "factors": {i: 1.0}} for i in swell]}],
+            # The others stay, for the places along the bars are of them all.
+            "cases": [{**c, "loads": [x for x in c["loads"]
+                                      if x["type"] != "floor"]}
+                      for c in model["cases"]]})
+        cases.add(_Rows(calc, got["analyses"][0]))
+
+    def _kept(self, got: dict, rows: _Rows, notes: list):
         """The answer of the analysis as the document keeps it."""
-        sets = got["analyses"][0]["sets"]
-        order = [r["id"] for r in sets]
+        sets, order = rows.sets, rows.order
         bars = [m["id"] for m in self.s.model["members"]
                 if m["kind"] != "stub"]
-        one = [np.stack([rows[b][c] for c in order]) for b in bars]
+        one = [np.stack([rows.bars[b][c] for c in order]) for b in bars]
         ends = np.cumsum([0] + [a.shape[1] for a in one])
         all_ = np.concatenate(one, 1) if one else np.zeros((len(order), 0, 10))
         n = len(got["points"]) // 3
@@ -310,6 +433,10 @@ class Run(threading.Thread):
 
 class _Stopped(Exception):
     pass
+
+
+class _Wrong(Exception):
+    """What keeps it from being worked out, said to the user."""
 
 
 def pieces(s: Structure, a: Answer):

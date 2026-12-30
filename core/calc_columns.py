@@ -60,7 +60,8 @@ def _braces(s: Structure):
     plan that gives how deep the beam that goes that way is, 0.0 for the
     ground and None when nothing holds it. A beam that only hangs from the
     column (a cantilever) holds nothing."""
-    floors = {n: f["id"] for f in s.model["floors"] for n in f["nodes"]}
+    floors = {n: f["id"].partition("/")[0] for f in s.model["floors"]
+              for n in f["nodes"]}
     ground = {r["node"] for r in s.model["supports"]}
     stub = defaultdict(set)
     for m in s.model["members"]:

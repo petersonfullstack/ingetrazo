@@ -20,6 +20,7 @@ from shapely.geometry import LineString, Point
 from core import combinations, presize
 from core.calc_columns import lifts_of
 from core.calc_model import Structure
+from core.calc_wind import PLAIN
 
 #: The columns of what is kept of a bar at each place.
 FORCES = ("N", "Vy", "Vz", "T", "My", "Mz", "ux", "uy", "uz")
@@ -104,14 +105,21 @@ class Answer:
         use of many floors (NBR 6120, 6.12)."""
         key = (kind, steel, column)
         if key not in self._combos:
-            cases = [self._cases[i] for i in self.order]
+            cases = [self._cases[i] for i in self.order if i in self._cases]
             found = combinations.ultimate(
                 cases, "steel" if steel else "concrete", lighter=True) \
                 if kind == "ultimate" else combinations.service(cases, kind)
             if column:
                 found = [combinations.on_columns(c, cases) for c in found]
-            rows = np.array([[c.factors.get(i, 0.0) for i in self.order]
-                             for c in found]).reshape(-1, len(self.order))
+            # In service, what pushes it sideways is of the first order and
+            # of the whole section.
+            own = {i: PLAIN + i if kind != "ultimate" and PLAIN + i
+                   in self.order else i for i in self._cases}
+            at = {i: k for k, i in enumerate(self.order)}
+            rows = np.zeros((len(found), len(self.order)))
+            for row, c in zip(rows, found):
+                for i, k in c.factors.items():
+                    row[at[own[i]]] = k
             self._combos[key] = (found, rows)
         return self._combos[key]
 

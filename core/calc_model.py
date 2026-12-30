@@ -15,6 +15,7 @@ import json
 import math
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 
 import numpy as np
 import shapely
@@ -31,6 +32,8 @@ from core.units import localized
 SAME, REACH = .01, .05
 #: A piece this near what it does not touch was meant to (a slip in drawing).
 SLIP = .50
+#: How much of a floor may be open, holes over the whole, before it is told.
+OPEN = .25
 #: How a problem weighs: it keeps the structure from being analysed, or is
 #: only to be known.
 STOPS, TELLS = "stops", "tells"
@@ -139,6 +142,26 @@ class Stack:
 
 
 @dataclass
+class Plate:
+    """What goes along the ground as one piece: the slabs of a storey that
+    touch; a storey with none, whole."""
+
+    #: Of the storey, for the first of it.
+    key: str
+    storey: str
+    name: str
+    z: float
+    area: Polygon | None = None
+    #: The bars of frames and trusses, of no storey.
+    alone: bool = False
+    #: The first of those of its storey that beams tie it to.
+    tied: str = ""
+    #: Which of the buildings side by side it is of
+    #: (:class:`core.calc_wind.Sideways`).
+    block: int = 0
+
+
+@dataclass
 class Structure:
     model: dict
     cases: list
@@ -158,10 +181,23 @@ class Structure:
     #: The columns a vehicle may run into: ``(piece, along its way, across
     #: it, how high over the floor)``, kN and m; for their design.
     hits: tuple = ()
+    #: How the wind was worked out (:class:`core.calc_wind.Report`).
+    wind: object = None
+    #: What is said of its stability (:data:`core.calc_wind.SWAY`).
+    sway: dict = field(default_factory=lambda: dict(_sway()))
+    plates: list = field(default_factory=list)
+    #: ``{bar or panel: the plate it is of}``.
+    where: dict = field(default_factory=dict)
 
     @property
     def ready(self) -> bool:
         return not any(p.weight == STOPS for p in self.problems)
+
+    @cached_property
+    def foot(self) -> float:
+        """The height of the lowest support."""
+        return min((self.nodes[r["node"]][2] for r in self.model["supports"]),
+                   default=0.0)
 
     def names(self) -> dict:
         """What each piece is called; a slab, by its panels."""
@@ -172,6 +208,11 @@ class Structure:
         for p in self.panels:
             out.setdefault(p.piece, p.name)
         return out
+
+
+def _sway() -> dict:
+    from core.calc_wind import SWAY
+    return SWAY
 
 
 #: The columns of :attr:`Structure.table`.
@@ -278,6 +319,8 @@ class _Make:
         self.bars: dict[str, Bar] = {}
         self.supports: dict = {}
         self.floors: list = []
+        self.plates: list[Plate] = []
+        self.where: dict = {}
         self.storeys: list[Storey] = []
         self.panels: list[Panel] = []
         self.lines: list[Line] = []
@@ -1340,27 +1383,63 @@ class _Make:
 
     def rigid_floors(self) -> None:
         for st in self.storeys:
-            panels = [p.area for p in self.panels if p.storey == st.key]
-            if not panels or not st.flat:
-                continue
-            whole = unary_union(panels).buffer(REACH)
+            panels = [p for p in self.panels if p.storey == st.key]
+            parts = sorted(_parts(unary_union([p.area for p in panels]).buffer(
+                REACH)), key=lambda a: a.bounds) if panels and st.flat else []
+            mine = [Plate(f"{st.key}/{k + 1}" if k else st.key, st.key,
+                          f"{st.name} ({k + 1})" if len(parts) > 1
+                          else st.name, st.z, part, st.alone,
+                          f"{st.key}/{k + 1}" if k else st.key)
+                    for k, part in enumerate(parts or [None])]
+            self.plates += mine
             ids = [i for i, at in self.nodes.items()
                    if abs(at[2] - st.z) < SAME]
-            if not ids:
+            on: dict = {}
+            for plate in mine if parts and ids else ():
+                there = shapely.contains_xy(plate.area, [
+                    self.nodes[i][:2] for i in ids])
+                nodes = [i for i, in_ in zip(ids, there) if in_]
+                on.update(dict.fromkeys(nodes, plate.key))
+                if len(nodes) > 1:
+                    self._as_one(st, plate, nodes)
+            self._places(st, mine, panels, on)
+
+    def _as_one(self, st, plate: Plate, nodes: list) -> None:
+        self.floors.append({"id": plate.key, "z": st.z, "nodes": nodes})
+        x0, y0, x1, y1 = plate.area.bounds
+        sides = sorted((x1 - x0, y1 - y0))
+        if sides[1] > 3 * sides[0]:
+            self.tell("floor-long", tr(
+                "{storey}: over three times as long as wide, its slab may "
+                "not hold as one plate in its plane (NBR 6118, 14.6.6.4)",
+                storey=plate.name), (), None, st.key, TELLS)
+        open_ = sum(Polygon(h).area for h in plate.area.interiors)
+        part = open_ / (plate.area.area + open_)
+        if part > OPEN:
+            self.tell("floor-open", tr(
+                "{storey}: {part} % of it is open; with large openings its "
+                "slab may not hold as one plate in its plane (NBR 6118, "
+                "14.6.6.4, which gives no number)", storey=plate.name,
+                part=round(100 * part)), (), None, st.key, TELLS)
+
+    def _places(self, st, mine: list, panels, on: dict) -> None:
+        """Which plate of a storey each bar and panel is of, and which beams
+        tie together."""
+        def nearest(at) -> str:
+            return mine[0].key if len(mine) == 1 else min(
+                mine, key=lambda p: p.area.distance(at)).key
+        for p in panels:
+            self.where[p.id] = nearest(p.area.representative_point())
+        plates = {p.key: p for p in mine}
+        for b in self.bars.values():
+            if b.storey != st.key:
                 continue
-            on = shapely.contains_xy(whole, [self.nodes[i][:2] for i in ids])
-            nodes = [i for i, there in zip(ids, on) if there]
-            if len(nodes) > 1:
-                self.floors.append({"id": st.key, "z": st.z,
-                                    "nodes": nodes})
-                x0, y0, x1, y1 = whole.bounds
-                sides = sorted((x1 - x0, y1 - y0))
-                if sides[1] > 3 * sides[0]:
-                    self.tell("floor-long", tr(
-                        "{storey}: over three times as long as wide, its "
-                        "slab may not hold as one plate in its plane (NBR "
-                        "6118, 14.6.6.4)", storey=st.name), (), None, st.key,
-                        TELLS)
+            of = [on[n] for n in (b.j, b.i) if n in on]
+            self.where[b.id] = of[0] if of else nearest(Point(b.b))
+            if b.kind == "beam" and len({plates[k].tied for k in of}) > 1:
+                one, two = (plates[k].tied for k in of)
+                for p in mine:
+                    p.tied = one if p.tied == two else p.tied
 
     def connected(self) -> None:
         """Every piece reaches a support through the others."""
@@ -1463,12 +1542,15 @@ def _tee(s: SlabPiece, wide: float) -> calc_read.Section:
 
 def build(link, scene, criteria) -> Structure:
     """The structure of the document as it is now."""
+    from core import calc_wind
     from core.calc_carry import Carry
     kept, hand = calc_loads.uses(scene), calc_loads.by_hand(scene)
     held = {**{k: {} for k in ("beams", "columns", "slabs")},
             **(calc_store.section(scene, "restraints") or {})}
     read = calc_read.read(link, criteria, kept["walls"], held["slabs"])
     make = _Make(read, scene, kept, hand, held)
+    make.wind, make.sway = (calc_wind.said(scene, k) for k in ("wind",
+                                                               "sway"))
     make.find_storeys()
     make.find_columns()
     for st in make.storeys:
@@ -1506,7 +1588,8 @@ def build(link, scene, criteria) -> Structure:
         carry.model(criteria), list(make.cases.values()), make.storeys,
         make.lines, make.panels, make.stacks, make.bars, make.nodes,
         make.problems, carry.table(), tuple(make.on_ground), read,
-        carry.hits)
+        carry.hits, carry.sideways.report, make.sway, make.plates,
+        make.where)
 
 
 def now(scene) -> Structure | None:
@@ -1517,7 +1600,8 @@ def now(scene) -> Structure | None:
     if criteria is None:
         return None
     data = {k: v for k, v in scene.plugin_data[calc_store.KEY].items()
-            if k in ("criteria", "uses", "loads", "restraints")}
+            if k in ("criteria", "uses", "loads", "restraints", "wind",
+                     "sway")}
     key = (link.project["revision"], link.phase, len(link.shown), json.dumps(
         [data, levels.items_of(scene)], sort_keys=True))
     if link.structure[0] != key:
@@ -1545,9 +1629,17 @@ def at_once(model: dict) -> dict:
         for a in model["analyses"]]}
 
 
+def alone(model: dict, analysis: str) -> dict:
+    """The model with one of its analyses, without its periods."""
+    return {**model, "analyses": [
+        {k: v for k, v in a.items() if k != "periods"}
+        for a in model["analyses"] if a["id"] == analysis]}
+
+
 def meant(s: Structure, about: str) -> tuple:
     """The pieces the analysis names, by their names and by their numbers."""
     names, pieces, said = s.names(), [], []
+    cases = {c.id: c.name for c in s.cases}
     panels = {p.id: p for p in s.panels}
     for word in about.replace(",", " ").split():
         if word in s.bars:
@@ -1556,6 +1648,8 @@ def meant(s: Structure, about: str) -> tuple:
         elif word in panels:
             pieces.append(panels[word].piece)
             said.append(panels[word].name)
+        elif word in cases:
+            said.append(cases[word])
         elif word in s.nodes:
             on = [b.piece for b in s.bars.values() if word in (b.i, b.j)]
             pieces += on
@@ -1579,14 +1673,15 @@ def tried(s: Structure, calc) -> dict:
     would not be, with the ``pieces`` it is about."""
     from core.calc_engine import CalcRefused
     try:
-        got = calc.analyse(at_once(s.model))
+        got = calc.analyse(alone(at_once(s.model), "cases"))
     except CalcRefused as why:
         text, pieces = refused(s, why)
         return {"wrong": text, "pieces": pieces}
     sets = got["analyses"][0]["sets"]
     return {"wrong": "", "pieces": [], "cases": {
         r["id"]: (round(-r["applied"][2], 6) + 0.0, round(
-            r["reacted"][2], 6) + 0.0) for r in sets}}
+            r["reacted"][2], 6) + 0.0) for r in sets
+        if r["id"] in {c.id for c in s.cases}}}
 
 
 def write_names(s: Structure):

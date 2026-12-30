@@ -128,7 +128,7 @@ def refusal(said: dict) -> str | None:
 
 def _kept(old: dict, change: dict) -> dict:
     return {k: v for k, v in {**old, **change}.items() if v not in (
-        None, "", 0.0) or (k in ("finish", "under") and v == 0.0)}
+        None, "", 0.0) or (k in ("finish", "under", "way") and v == 0.0)}
 
 
 def keep(scene, where: str, key, **change):

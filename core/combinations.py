@@ -10,7 +10,11 @@ from core.i18n import tr
 from core.units import localized
 
 #: What a load is.
-NATURES = ("dead", "use", "wind", "heat", "special", "exceptional")
+NATURES = ("dead", "use", "wind", "heat", "special", "exceptional", "tilt",
+           "set")
+#: What supports that move and shrinkage are multiplied by where they do harm
+#: (Table 11.1); where they help they are left out.
+SET = {"normal": 1.2, "special": 1.2, "exceptional": 0.0}
 #: ψ0, ψ1 and ψ2 (NBR 6118, Table 11.2; NBR 8800:2024, Table 2).
 PSI = {"home": (.5, .4, .3), "public": (.7, .6, .4), "store": (.8, .7, .6),
        "wind": (.6, .3, 0.0), "heat": (.6, .5, .3)}
@@ -122,6 +126,21 @@ def _spread(actions, k: int) -> list[list[tuple[Case, bool]]]:
     return out
 
 
+def _beside(cases, plumb: float, moved: float, still: bool) -> list[dict]:
+    """What goes with a combination, each way: the building out of plumb one
+    way or another when no wind blows (NBR 6118, 11.3.3.4.1), and what is
+    imposed on it — supports that move, shrinkage — each of them or not."""
+    ways: dict = {}
+    for c in cases:
+        if c.nature == "tilt" and still:
+            ways.setdefault(c.way, {})[c.id] = plumb
+    out = [{}, *ways.values()]
+    for c in cases:                       # one may help where another harms
+        if c.nature == "set" and moved:
+            out += [{**o, c.id: moved} for o in out]
+    return out
+
+
 def ultimate(cases, code: str = "concrete",
              lighter: bool = False) -> list[Combination]:
     """The combinations of the ultimate limit state. ``lighter``: also those
@@ -132,13 +151,18 @@ def ultimate(cases, code: str = "concrete",
     actions = _actions(cases)
     out: dict = {}
 
-    def put(kind, factors, main="") -> None:
-        factors = {c: round(k, 6) for c, k in factors.items() if k}
-        key = tuple(sorted(factors.items()))
-        if factors and (kind, key) not in out:
-            out[kind, key] = Combination(
-                f"{kind[0].upper()}{len(out) + 1}", kind, factors, main,
-                CLAUSES[code][kind])
+    winds = {c.id for c in cases if c.nature == "wind"}
+
+    def put(kind, given, main="") -> None:
+        for more in _beside(cases, max(gammas[kind][:2]), SET[kind],
+                            not winds & set(given)):
+            factors = {c: round(k, 6) for c, k in {**given, **more}.items()
+                       if k}
+            key = tuple(sorted(factors.items()))
+            if factors and (kind, key) not in out:
+                out[kind, key] = Combination(
+                    f"{kind[0].upper()}{len(out) + 1}", kind, factors, main,
+                    CLAUSES[code][kind])
 
     def gamma(c, kind) -> float:
         if c.gamma is not None and kind == "normal":
@@ -184,12 +208,15 @@ def service(cases, kind: str) -> list[Combination]:
         kind]
     out: dict = {}
 
-    def put(factors, main="") -> None:
-        factors = {c: round(k, 6) for c, k in factors.items() if k}
-        key = tuple(sorted(factors.items()))
-        if factors and key not in out:
-            out[key] = Combination(f"{kind[0].upper()}{len(out) + 1}", kind,
-                                   factors, main, "NBR 6118, Table 11.4")
+    def put(given, main="") -> None:
+        for more in _beside(cases, 0.0, 1.0, False):   # out of plumb: not here
+            factors = {c: round(k, 6) for c, k in {**given, **more}.items()
+                       if k}
+            key = tuple(sorted(factors.items()))
+            if factors and key not in out:
+                out[key] = Combination(
+                    f"{kind[0].upper()}{len(out) + 1}", kind, factors, main,
+                    "NBR 6118, Table 11.4")
     if not actions:
         put(dead)
     for k, action in enumerate(actions):

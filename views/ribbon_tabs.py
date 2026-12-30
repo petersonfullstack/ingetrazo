@@ -420,7 +420,9 @@ TABS = (
              "Project Criteria", BIG),)),
         ("Loads", (
             ("do:loads", "loads",
-             "Loads", BIG),)),
+             "Loads", BIG),
+            ("do:wind", "wind",
+             "Wind and Stability", BIG))),
         ("Calculate", (
             ("do:check_structure", "check-structure",
              "Check the Structure", BIG),

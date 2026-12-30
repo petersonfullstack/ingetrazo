@@ -14,10 +14,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHeaderView,
                                QLabel, QProgressBar, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
-from core import calc_answer, calc_columns, calc_criteria, calc_model, calc_run
+from core import (calc_answer, calc_columns, calc_criteria, calc_model,
+                  calc_run, calc_sway)
 from core.calc_answer import MY, MZ, N, VY, VZ, Answer
 from core.calc_model import STOPS
 from core.calc_store import SetResultsCommand
+from core.calc_wind import PLAIN
 from core.i18n import tr
 from core.units import localized
 from views import calc_diagram
@@ -91,6 +93,76 @@ def swatch(color: str, hatched: bool = False) -> QIcon:
     p.drawRect(1, 1, 11, 11)
     p.end()
     return QIcon(made)
+
+
+def judged(s, w: dict | None) -> list[tuple]:
+    """What is to be known of how the whole stands: text and colour, the worst
+    first."""
+    if w is None:
+        return [(tr("Worked out by an earlier version: calculate again."),
+                 AMBER)]
+    out = []
+    if not any(c.nature == "wind" for c in s.cases):
+        out.append((tr("No wind in it: say it in Calculation › Wind and "
+                       "Stability."), AMBER))
+    if w["period"] and w["period_about"]:
+        late = w["period"] > calc_sway.SLOW
+        text = tr("It swings in {u} s by its height (NBR 6123, Table 31), in "
+                  "{t} s by the frame alone.", t=number_text(w["period"], 2),
+                  u=number_text(w["period_about"], 2))
+        if late:
+            text += " " + tr("Over 1 s the gusts count (section 9): with few "
+                             "walls to stiffen it, look at it apart.")
+        out.append((text, AMBER if late else GREEN))
+    few = w["storeys"] < calc_sway.STOREYS
+    worst = [r["gz"] or 99 for r in w["cases"].values()
+             if few or r["storeys"] >= calc_sway.STOREYS]
+    hows = {r["how"] for r in w["cases"].values()}
+    done = tr("worked out with P-Δ.")
+    if worst and w["kind"] == "concrete" and not few:
+        most = max(worst)
+        text = tr("nodes held fixed.") if most <= calc_sway.FIXED else tr(
+            "nodes that move.") if most <= calc_sway.MOST else tr(
+                "nodes that move, over 1.30: better to stiffen it.")
+        if "gz" in hows:
+            text += " " + tr("Pushed sideways by 0.95·γz (15.7.2)") + "."
+        if "pdelta" in hows:
+            text += " " + done[0].upper() + done[1:]
+        out.append((tr("γz up to {z}: ", z="∞" if most >= 99 else number_text(
+            most, 3)) + text, GREEN if most <= calc_sway.FIXED else AMBER
+            if most <= calc_sway.MOST else RED))
+    elif worst and w["kind"] == "concrete":
+        over = [r for r in w["cases"].values() if r["alpha"]
+                > r["alpha_limit"]]
+        out.append((tr("Under four storeys it goes by α: ") + (tr(
+            "over its limit, ") if over else tr("nodes held fixed") + (
+                ", " if "pdelta" in hows else ".")) + (
+                    done if "pdelta" in hows else ""),
+            AMBER if over else GREEN))
+    elif worst:
+        out.append((calc_sway.words("steel"), AMBER))
+    if any(r.get("few") for r in w["cases"].values()):
+        text = tr("P-Δ took what cracks as softer by NBR 6118, 15.7.3, "
+                  "which is of four storeys up: stiffen it, or look at "
+                  "its forces sideways apart.")
+        if w.get("light"):
+            text += " " + tr(
+                "In {names} NSd is under 0.1·Ac·fcd, where the code asks "
+                "for it to be looked at column by column.",
+                names=", ".join(w["light"][:6]) + (
+                    "…" if len(w["light"]) > 6 else ""))
+        out.append((text, RED))
+    whole, between = w["limits"]
+    bad = [r for r in w["drift"] if between and r["between"] > r["high"]
+           / between or r["whole"] > w["high"] / whole]
+    if w["drift"]:
+        out.append((tr("It drifts more than it may in {n} places.",
+                       n=len(bad)), RED) if bad else (tr(
+                           "It drifts less than H/{a}{more}.", a=whole,
+                           more=tr(" and Hi/{b}", b=between) if between
+                           else ""), GREEN))
+    order = {RED: 0, AMBER: 1, GREEN: 2}
+    return sorted(out, key=lambda r: order[r[1]])
 
 
 # ---- the calculation -------------------------------------------------------------------------
@@ -346,14 +418,19 @@ class CalculateDialog(ModelDialog):
                     "forces of all of them with it. Calculate again.",
                     n=len(self._changed), when=_when(kept)), AMBER
             else:
-                put, back = (sum(v[k] for v in kept.summary[
-                    "sums"].values()) for k in (0, 1))
+                weighs = {c.id for c in self.structure.cases
+                          if c.nature in ("dead", "use")}
+                put, back = (sum(v[k] for i, v in kept.summary[
+                    "sums"].items() if i in weighs) for k in (0, 1))
                 text, ink = tr(
-                    "Up to date, worked out in {when}: {put} kN of loads, "
+                    "Up to date, worked out in {when}: {put} kN of weights, "
                     "{back} kN at the supports. The strength of the pieces is "
                     "not verified yet.", when=_when(kept),
                     put=number_text(put, 1), back=number_text(back, 1)), GREEN
-                text = " ".join([text, *kept.summary["notes"]])
+                bad = [t for t, i in judged(self.structure, kept.summary.get(
+                    "sway")) if i != GREEN]
+                text = " ".join([text, *kept.summary["notes"], *bad])
+                ink = AMBER if bad else ink
         self._head.setText(f"<b>{text}</b>")
         self._head.setStyleSheet(f"color: {ink}" if ink else "")
         self._show_clock()
@@ -497,7 +574,7 @@ class ResultsDialog(ModelDialog):
         super().__init__(window, tr("Forces and Diagrams"), (1280, 820), [
             (tr("Beams"), "beams"), (tr("Structural columns"), "columns"),
             (tr("Slabs"), "slabs"), (tr("Reactions"), "supports"),
-            (tr("Movements"), "movements")])
+            (tr("Movements"), "movements"), (tr("Stability"), "stability")])
         self.finished.connect(self._leave)
         self.tabs.currentChanged.connect(lambda _k: self._draw_over())
 
@@ -593,7 +670,7 @@ class ResultsDialog(ModelDialog):
                 for k, v in KINDS.items()]
         rows += [(f"case:{i}", f"{tr('Case')} · "
                   f"{self.answer.summary['names'].get(i, i)}")
-                 for i in self.answer.order]
+                 for i in self.answer.order if not i.startswith(PLAIN)]
         cases = self.structure.cases
         for kind in KINDS:
             found, _f = self.answer.combos(kind, steel, column)
@@ -935,8 +1012,78 @@ class ResultsDialog(ModelDialog):
             "Elastic, of the whole section, without cracking or creep: the "
             "deflection that is held against the limits of the code comes "
             "with the design of each piece. Built floor by floor, a storey "
-            "goes down from where it was laid level. The drift comes with the "
-            "wind."))
+            "goes down from where it was laid level. How far it drifts is in "
+            "the page of Stability."))
+
+    # ---- stability -----------------------------------------------------------------------------
+    def stability(self, box) -> None:
+        if not self.there(box):
+            return
+        s, w = self.structure, self.answer.summary.get("sway")
+        for text, ink in judged(s, w):
+            label = QLabel(f"<b>{text}</b>")
+            label.setWordWrap(True)
+            label.setStyleSheet(f"color: {ink}")
+            box.addWidget(label)
+        if not w or not w["cases"]:
+            box.addStretch(1)
+            return
+        names = self.answer.summary["names"]
+        table = self.grid(box, [tr("Case"), "α", "γz", tr(
+            "Pushed over by"), tr("Its second order"), tr(
+                "What was done")], (0, 5))
+        for case, r in w["cases"].items():
+            how = calc_sway.words(r["how"])
+            if r.get("more"):
+                how += f" · × {number_text(r['more'], 2)}"
+            self.line(table, names.get(case, case),
+                      f"{number_text(r['alpha'], 2)} / "
+                      f"{number_text(r['alpha_limit'], 2)}",
+                      "∞" if r["gz"] is None else number_text(r["gz"], 3),
+                      number_text(r["first"], 0) + " kNm",
+                      number_text(r["second"], 0) + " kNm", how)
+        if w["drift"]:
+            whole, between = w["limits"]
+            rows = self.grid(box, [tr("Storey"), tr("Along"), tr(
+                "From the one below"), tr("Its limit"), tr("From the foot"),
+                tr("Its limit"), tr("Column")], (0,))
+            floors = {st.key: st.name for st in s.storeys}
+            last = {r["axis"]: r["z"] for r in w["drift"]}
+            for r in w["drift"]:
+                top = r["z"] == last[r["axis"]]
+                cells = [floors.get(r["storey"], "—"), "XY"[r["axis"]]]
+                limit = 1000 * r["high"] / between if between else None
+                cells += [self._held(1000 * r["between"], limit), "—"
+                          if limit is None else f"{number_text(limit, 1)} mm"]
+                limit = 1000 * w["high"] / whole if top else None
+                cells += [self._held(1000 * r["whole"], limit), "—"
+                          if limit is None else f"{number_text(limit, 1)} mm"]
+                self.line(rows, *cells, r["column"])
+        floors = [c for c in w["centres"] if c["mass"] and c["stiff"]]
+        if floors:
+            rows = self.grid(box, [tr("Storey"), tr("Middle of the mass"), tr(
+                "Middle of the stiffness"), tr("Apart, x and y")], (0,))
+            names = {p.key: p.name for p in s.plates}
+            for c in reversed(floors):
+                m, k = c["mass"], c["stiff"]
+                self.line(rows, names.get(c["storey"], "—"), *(
+                    " ; ".join(number_text(v, 2) for v in p) + " m"
+                    for p in (m, k, (abs(m[0] - k[0]), abs(m[1] - k[1])))))
+        self.hint(box, tr(
+            "γz under the heaviest combination that goes with each case, with "
+            "what cracks as in NBR 6118, 15.7.3; good from four storeys up, "
+            "and under that by α (15.5); of buildings side by side, the "
+            "worst. The drift is of the whole section, in the first order, "
+            "under {part} % of the wind alone. The farther the mass is from the "
+            "stiffness, the more the building twists.",
+            part=number_text(100 * w["part"], 0)))
+
+    @staticmethod
+    def _held(value: float, limit: float | None) -> QLabel:
+        label = QLabel(f"{number_text(value, 1)} mm")
+        if limit is not None:
+            label.setStyleSheet(f"color: {RED if value > limit else GREEN}")
+        return label
 
     @staticmethod
     def _where(s, st, at) -> str:

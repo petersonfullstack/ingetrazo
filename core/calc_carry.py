@@ -12,7 +12,7 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
-from core import calc_loads, nbr6120
+from core import calc_loads, calc_wind, nbr6120
 from core.calc_model import (REACH, TABLE, TELLS, _along, _lines, _off,
                              _parts, _strip, ribbed)
 from core.combinations import Case
@@ -24,6 +24,10 @@ DOWN = (0.0, 0.0, -1.0)
 NEAR = .35
 #: Between the points a roof hands its load over at, m.
 STEP = .50
+#: How stiff what bends is once it cracks, for the stability of the whole
+#: (NBR 6118, 15.7.3), with Ecs 10 % up (15.5.1). Steel stays as it is.
+SOFT = {"column": .8 * 1.1, "beam": .4 * 1.1, "rib": .3 * 1.1,
+        "slab": .3 * 1.1}
 #: How far a roof goes past the last beam that carries it, m: eaves.
 EAVE = 1.50
 
@@ -65,11 +69,13 @@ class Carry:
         return math.dist(self.make.nodes[bar.i],
                          self.make.nodes[bar.j]) / bar.length
 
-    def on_spot(self, case, bar, u, kn, couple=(0.0, 0.0)) -> None:
-        """A force down, and a couple, at a point along a bar."""
+    def on_spot(self, case, bar, u, kn, couple=(0.0, 0.0),
+                aside=(0.0, 0.0)) -> None:
+        """A force down, one along the ground (``aside``) and a couple, at a
+        point along a bar."""
         u = min(max(u, 0.0), bar.length) * self.climb(bar)
         self.put(case, {"type": "point", "member": bar.id, "at": u,
-                        "f": [0, 0, -kn, *couple, 0]})
+                        "f": [*aside, -kn, *couple, 0]})
 
     def area(self, case: str, st, shape, q: float) -> float:
         """``q`` kN on a square metre of plan, on what of ``shape`` is on the
@@ -263,6 +269,10 @@ class Carry:
         self.walls()
         self.roofs()
         self.by_hand()
+        self.sideways = calc_wind.Sideways(self, self.make.wind,
+                                           self.make.sway)
+        self.sideways.blow()
+        self.sideways.impose()
 
     def weights(self) -> None:
         """A beam weighs what is left of it out of the slabs beside it."""
@@ -619,6 +629,17 @@ class Carry:
         """A load on an area with no slab, carried across to the beams on its
         way: how far past the last of them it goes; None when there is
         none."""
+        found, past = self.shares(beams, area, way)
+        for bar, at, part in found:
+            for case, q in loads:
+                self.on_spot(case, bar, at, q * part.area)
+        return past if found else None
+
+    def shares(self, beams, area, way: float, halves: bool = False) -> tuple:
+        """Of an area with no slab, what each place of the beams under it
+        has: ``[(bar, along it, plan)]``, and how far past the last of them
+        it goes. ``halves``: that on either side of a beam by itself, with
+        the ``(bar, along it)`` its other end is on, None past the last."""
         along = complex(math.cos(math.radians(way)), math.sin(
             math.radians(way)))
         turned = [complex(*c[:2]) * along.conjugate()
@@ -628,7 +649,7 @@ class Carry:
             c.real for c in turned) + 1
         n = max(int(math.ceil((v1 - v0) / STEP)), 1)
         wide = (v1 - v0) / n
-        found, bare, past = [], [], 0.0
+        found, split, bare, past = [], [], [], 0.0
         for k in range(n):
             v = v0 + (k + .5) * wide
             a, b = (complex(u, v) * along for u in (u0, u1))
@@ -662,24 +683,38 @@ class Carry:
                     bare.append(part)
                     continue
                 past = max(past, here[0][0] - u, w - here[-1][0])
-                cuts = [u, *((p[0] + r[0]) / 2 for p, r in zip(
-                    here, here[1:])), w]
-                deep = part.area / (w - u)
-                found += [(bar, at, deep * (d - c)) for (_u, bar, at), c, d
-                          in zip(here, cuts, cuts[1:])]
+                cuts = [u, *(min(max((p[0] + r[0]) / 2, u), w)
+                             for p, r in zip(here, here[1:])), w]
+                start = complex(*line.coords[0])
+                for (_u, bar, at), c, d in zip(here, cuts, cuts[1:]):
+                    if d - c < 1e-9:
+                        continue
+                    p, q = (start + x * along for x in (c, d))
+                    found.append((bar, at, part if len(here) == 1 else
+                                  part.intersection(_strip(
+                                      (p.real, p.imag), (q.real, q.imag),
+                                      wide))))
+                for k, (o, bar, at) in enumerate(here) if halves else ():
+                    for c, d, n in ((cuts[k], o, k - 1), (o, cuts[k + 1],
+                                                          k + 1)):
+                        c, d = (min(max(x, u), w) for x in (c, d))
+                        if d - c < 1e-9:
+                            continue
+                        p, q = (start + x * along for x in (c, d))
+                        split.append((bar, at, part.intersection(_strip(
+                            (p.real, p.imag), (q.real, q.imag), wide)),
+                            here[n][1:] if 0 <= n < len(here) else None))
         if not found:
-            return None
+            return [], past
         for part in bare:                 # at a corner past the last beam
             middle = part.centroid
             bar = min((o[0] for o in found), key=lambda b: LineString(
                 [b.a, b.b]).distance(middle))
             past = max(past, LineString([bar.a, bar.b]).distance(middle))
-            found.append((bar, _along(bar.a, bar.b, (middle.x, middle.y))[0],
-                          part.area))
-        for bar, at, m2 in found:
-            for case, q in loads:
-                self.on_spot(case, bar, at, q * m2)
-        return past
+            at = _along(bar.a, bar.b, (middle.x, middle.y))[0]
+            found.append((bar, at, part))
+            split.append((bar, at, part, None))
+        return split if halves else found, past
 
     def by_hand(self) -> None:
         own = {c["id"]: c for c in self.make.hand["cases"]}
@@ -786,8 +821,18 @@ class Carry:
                 row["hinged"] = list(range(len(row["outline"])))
             slabs.append(row)
         self.put("own", {"type": "weight", "factor": 1.0})
+        self.sideways.lean(calc_wind.gathered(
+            make.nodes, make.members, slabs, [
+                {"id": i, "loads": make.loads.get(i, [])}
+                for i, c in make.cases.items() if c.nature in ("dead", "use")],
+            make.where))
+        beside = self.sideways.report.beside
         cases = [{"id": i, "loads": make.loads.get(i, [])}
-                 for i in make.cases]
+                 for i in dict.fromkeys((*make.cases, *beside.values()))]
+        for m in make.members:            # what cracks is of concrete
+            bar = make.bars.get(m["id"])
+            if bar is not None and bar.section.steel:
+                m["kind"] = "steel"
         used = {n for m in make.members for n in (m["i"], m["j"])}
         used |= set(make.supports)
         floors = [{**f, "nodes": [n for n in f["nodes"] if n in used]}
@@ -796,6 +841,39 @@ class Carry:
                      for p in make.panels if self.beams[p.storey]),
                     default=4.0)
         _stages(make, slabs)
+        ways = [i for i, c in make.cases.items() if c.nature
+                in calc_wind.SIDEWAYS]
+        swelling = [i for i in make.cases if i.startswith("heat|")
+                    or i == "set|shrink"]
+        torsion = {"beam": criteria["torsion"] or 1e-3}
+
+        def with_(i: str) -> dict:
+            return dict.fromkeys(filter(None, (i, beside.get(i))), 1.0)
+        analyses = [{
+            "id": "cases", "torsion": torsion,
+            "sets": [{"id": i, "factors": with_(i), **(
+                {"staged": True} if i in by_floor else {})}
+                for i in make.cases if i not in swelling] + [
+                    {"id": calc_wind.PLAIN + i, "factors": {i: 1.0}}
+                    for i in beside],
+            "periods": {"id": "mass", "factors": {
+                c.id: 1.0 if c.nature == "dead" else c.psis()[2]
+                for c in make.cases.values() if c.nature in (
+                    "dead", "use")}}}]
+        if ways:
+            # As cracked as the code takes them (15.7.3), Ecs 10 % up
+            # (15.5.1).
+            analyses.append({
+                "id": "sway", "torsion": torsion, "bending": SOFT,
+                "sets": [{"id": i, "factors": with_(i)} for i in ways]})
+        whole = [f for f in floors if len(f["nodes"]) > 1]
+        if whole:                         # a unit twist of each floor
+            analyses.append({"id": "turns", "torsion": torsion, "sets": [
+                {"id": f"turn|{f['id']}", "factors": {f"turn|{f['id']}": 1.0}}
+                for f in whole]})
+            cases += [{"id": f"turn|{f['id']}", "loads": [{
+                "type": "floor", "floor": f["id"], "f": [0.0, 0.0, 1000.0],
+                "at": [0.0, 0.0]}]} for f in whole]
         return {
             "mesh": min(max(short / 8, .25), .50),
             "nodes": [{"id": i, "at": list(at)} for i, at in
@@ -803,14 +881,7 @@ class Carry:
             "supports": [{"node": i, "fix": fix} for i, fix in
                          make.supports.items()],
             "members": make.members, "slabs": slabs,
-            "floors": [f for f in floors if len(f["nodes"]) > 1],
-            "cases": cases,
-            "analyses": [{
-                "id": "cases", "torsion": {"beam": criteria["torsion"]
-                                           or 1e-3},
-                "sets": [{"id": i, "factors": {i: 1.0}, **(
-                    {"staged": True} if i in by_floor else {})}
-                    for i in make.cases]}]}
+            "floors": whole, "cases": cases, "analyses": analyses}
 
 
 def _stages(make, slabs) -> None:

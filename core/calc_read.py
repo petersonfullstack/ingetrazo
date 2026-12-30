@@ -36,6 +36,8 @@ class Section:
     size: tuple
     steel: bool = False
     round: bool = False
+    #: Of its concrete, MPa.
+    fck: float = 0.0
 
 
 @dataclass
@@ -134,6 +136,10 @@ class RoofPiece:
     outline: Polygon
     z: float
     slope: float
+    #: ``Flat``, ``Shed``, ``Gable`` or ``Hip``; and which way it climbs or
+    #: its ridge runs, degrees.
+    shape: str = "Flat"
+    turn: float = 0.0
 
 
 @dataclass
@@ -186,14 +192,15 @@ def rectangle(w: float, h: float, concrete) -> Section:
     a = w * h
     return Section(e, e / 2.4, a, w * h ** 3 / 12, h * w ** 3 / 12,
                    torsion(w, h), (a / 1.2, a / 1.2), a * nbr6120.CONCRETE,
-                   (w, h))
+                   (w, h), fck=concrete.fck)
 
 
 def circle(d: float, concrete) -> Section:
     e, a = concrete.ecs, math.pi * d * d / 4
     i = math.pi * d ** 4 / 64
     return Section(e, e / 2.4, a, i, i, 2 * i, (a / 1.11, a / 1.11),
-                   a * nbr6120.CONCRETE, (d, d), round=True)
+                   a * nbr6120.CONCRETE, (d, d), round=True,
+                   fck=concrete.fck)
 
 
 def _any(row: dict, box, *, concrete=None) -> Section:
@@ -207,7 +214,8 @@ def _any(row: dict, box, *, concrete=None) -> Section:
         e, g, w = STEEL_E, STEEL_G, nbr6120.STEEL
         shear = (a / 2, a / 2)
     return Section(e, g, a, row["ix"], row["iy"], max(row["j"], 1e-9), shear,
-                   a * w, tuple(box), concrete is None)
+                   a * w, tuple(box), concrete is None,
+                   fck=concrete.fck if concrete else 0.0)
 
 
 def arc(a, b, bulge: float, step: float = math.radians(10)) -> list:
@@ -241,6 +249,14 @@ def _slope_of(shape) -> float | None:
             if found is not None:
                 return found
     return None
+
+
+def _kind_of(shape) -> tuple:
+    """The kind of a roof and the way it goes."""
+    if not isinstance(shape, dict):
+        return shape or "Flat", 0.0
+    (kind, more), = shape.items()
+    return kind, more.get("ridge_deg", more.get("direction_deg", 0.0))
 
 
 class _Reader:
@@ -488,7 +504,8 @@ def read(link, criteria, walls: dict, slabs: dict | None = None) -> Read:
                 slope = _slope_of(params.get("shape")) or 0.0
                 out.roofs.append(RoofPiece(
                     n, got["type"]["name"], made, reader.levels[row["level"]]
-                    + (params.get("base_offset") or 0.0), slope))
+                    + (params.get("base_offset") or 0.0), slope,
+                    *_kind_of(params.get("shape"))))
         elif kind in ("foundation", "pile") and i in link.shown:
             points = link.shown[i].points
             hull = shapely.convex_hull(shapely.MultiPoint(points[:, :2]))

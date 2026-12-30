@@ -659,9 +659,19 @@ class LoadsDialog(ModelDialog):
             cases, self._code, lighter=True) \
             if self._show == "normal" else combinations.service(
                 cases, self._show)
-        self.hint(box, tr("{n} combinations of {m} cases. The wind comes in "
-                          "with its own step; shrinkage, temperature and "
-                          "settlement are not verified.", n=len(found), m=len(cases)))
+        text = tr("{n} combinations of {m} cases.", n=len(found),
+                  m=len(cases))
+        left = [name for name, there in (
+            (tr("wind"), any(c.nature == "wind" for c in cases)),
+            (tr("temperature"), any(c.nature == "heat" for c in cases)),
+            (tr("shrinkage"), any(c.id == "set|shrink" for c in cases)),
+            (tr("supports that move"), any(c.id == "set|settle"
+                                           for c in cases))) if not there]
+        if left:
+            text += " " + tr("Not in them, for they were not said: {what} "
+                             "(Calculation › Wind and Stability).",
+                             what=", ".join(left))
+        self.hint(box, text)
         table = self.grid(box, [tr("Combination"), tr("What adds up"), tr(
             "Whose")], (1,))
         for c in found[:200]:

@@ -867,9 +867,9 @@ def test_it_ends_in_its_own_document(house):
 def test_only_the_page_looked_at_is_filled(house):
     keep(house)
     d = result_dialogs.ResultsDialog(house.window)
-    assert d._stale == {1, 2, 3, 4}
+    assert d._stale == {1, 2, 3, 4, 5}
     d.tabs.setCurrentIndex(3)
-    assert d._stale == {1, 2, 4}
+    assert d._stale == {1, 2, 4, 5}
     # What is selected in the model fills nothing again.
     house.scene.selection.clear()
     assert d._now() == d._state
