@@ -32,7 +32,7 @@ struct Stretch {
     release: [Option<f64>; 12],
 }
 
-struct Loads {
+pub struct Loads {
     /// On the points, global, 6 each.
     nodes: Vec<f64>,
     /// On each stretch, local: from, to and the two values; and points.
@@ -94,8 +94,11 @@ const PIECES: f64 = 8.0;
 
 pub struct Solved {
     pub id: String,
-    /// Movements of every point, 6 each.
+    /// Movements of every point, 6 each; of a staged set, since it was built.
     pub u: Vec<f64>,
+    /// Of a staged set, the movements since each stage was built: what the
+    /// pieces of that stage feel.
+    since: Vec<(u32, Vec<f64>)>,
     /// Forces at the ends of each stretch, local.
     pub ends: Vec<V12>,
     pub applied: [f64; 6],
@@ -112,6 +115,31 @@ pub struct Station {
     pub f: [f64; 6],
     /// Movement of the axis, local.
     pub u: V3,
+}
+
+impl Solved {
+    /// The movements that a piece of a stage feels.
+    fn felt(&self, stage: u32) -> &[f64] {
+        self.since
+            .iter()
+            .find(|(k, _)| *k == stage)
+            .map_or(&self.u, |(_, u)| u)
+    }
+
+    /// One more stage on what stands by then.
+    fn grown(mut self, next: Solved) -> Solved {
+        let add = |a: &mut [f64], b: &[f64]| a.iter_mut().zip(b).for_each(|(x, y)| *x += y);
+        for (_, u) in &mut self.since {
+            add(u, &next.u);
+        }
+        self.since.extend(next.since);
+        let ends = self.ends.iter_mut().zip(&next.ends);
+        ends.for_each(|(a, b)| add(a, b));
+        let held = self.reactions.iter_mut().zip(&next.reactions);
+        held.for_each(|(a, b)| add(a, b));
+        add(&mut self.applied, &next.applied);
+        self
+    }
 }
 
 impl Frame {
@@ -330,7 +358,7 @@ impl Frame {
             cases: Vec::new(),
         };
         frame.cases = (0..frame.model.cases.len())
-            .map(|c| frame.loads(c))
+            .map(|c| frame.loads(c, None))
             .collect::<Result<_, _>>()?;
         Ok(frame)
     }
@@ -435,8 +463,25 @@ impl Frame {
         }
     }
 
-    fn loads(&self, case: usize) -> Result<Loads, Refusal> {
+    /// When each point is built: with the first piece it is of.
+    fn built(&self) -> Vec<u32> {
+        let mut out = vec![u32::MAX; self.mesh.at.len()];
+        let mut put = |n: usize, k: u32| out[n] = out[n].min(k);
+        for (m, on) in self.model.members.iter().zip(&self.mesh.along) {
+            on.iter().for_each(|(_, n)| put(*n, m.stage));
+        }
+        for t in &self.mesh.triangles {
+            let k = self.model.slabs[t.slab].stage;
+            t.nodes.iter().for_each(|n| put(*n, k));
+        }
+        out
+    }
+
+    /// The loads of a case: all, or those on the pieces of one stage.
+    fn loads(&self, case: usize, stage: Option<u32>) -> Result<Loads, Refusal> {
         let n = self.stretches.len();
+        let built = stage.map(|_| self.built());
+        let now = |k: u32| stage.is_none_or(|s| s == k);
         let mut out = Loads {
             nodes: vec![0.0; 6 * self.mesh.at.len()],
             lines: vec![Vec::new(); n],
@@ -452,7 +497,25 @@ impl Frame {
                 .position(|m| m.id == id)
                 .unwrap_or(0)
         };
+        let slab = |id: &String| self.model.slabs.iter().find(|s| &s.id == id);
         for load in &self.model.cases[case].loads {
+            let here = match load {
+                Load::Node { node, .. } => built.as_ref().is_none_or(|b| now(b[self.index[node]])),
+                Load::Line { member: id, .. } | Load::Point { member: id, .. } => {
+                    now(self.model.members[member(id)].stage)
+                }
+                Load::Area { slab: id, .. } => slab(id).is_some_and(|s| now(s.stage)),
+                // Over slabs of one floor.
+                Load::Strip { slabs, .. }
+                | Load::Patch { slabs, .. }
+                | Load::Spot { slabs, .. } => {
+                    slabs.first().and_then(slab).is_some_and(|s| now(s.stage))
+                }
+                _ => true,
+            };
+            if !here {
+                continue;
+            }
             match load {
                 Load::Node { node, f } => {
                     let k = self.index[node];
@@ -529,14 +592,14 @@ impl Frame {
                         .members
                         .iter()
                         .enumerate()
-                        .filter(|(_, m)| m.weight > 0.0)
+                        .filter(|(_, m)| m.weight > 0.0 && now(m.stage))
                     {
                         let q = m.weight * m.a * factor;
                         self.line(&mut out, k, [0.0, 0.0, -1.0], [q, q], 0.0, f64::MAX);
                     }
                     self.area(
                         &mut out,
-                        |_| true,
+                        |s| now(self.model.slabs[s].stage),
                         |s| {
                             let s = &self.model.slabs[s];
                             [0.0, 0.0, -s.weight * s.t * factor]
@@ -868,10 +931,11 @@ impl Frame {
     }
 
     /// The slabs, which no axial force changes.
-    fn slabs(&self, how: &Analysis) -> Vec<Triplet<usize, usize, f64>> {
+    fn slabs(&self, how: &Analysis, by: u32) -> Vec<Triplet<usize, usize, f64>> {
         let f = how.bending.get("slab").copied().unwrap_or(1.0);
         (0..self.mesh.triangles.len())
             .into_par_iter()
+            .filter(|k| self.model.slabs[self.mesh.triangles[*k].slab].stage <= by)
             .fold(Vec::new, |mut out, k| {
                 let (nodes, g) = self.plate(k, f);
                 self.scatter(&nodes, &|p, q| g[p][q], &mut out);
@@ -1046,11 +1110,13 @@ impl Frame {
         how: &Analysis,
         done: &(dyn Fn(&str) + Sync),
     ) -> Result<Vec<Solved>, Refusal> {
-        let mut still = self.slabs(how);
+        let mut still = self.slabs(how, u32::MAX);
         self.supports(&mut still);
-        let bars = |axial: Option<&[f64]>| -> Result<Vec<Triplet<usize, usize, f64>>, Refusal> {
+        let bars = |axial: Option<&[f64]>,
+                    by: u32|
+         -> Result<Vec<Triplet<usize, usize, f64>>, Refusal> {
             let mut out = Vec::new();
-            for k in 0..self.stretches.len() {
+            for k in (0..self.stretches.len()).filter(|k| self.stage(*k) <= by) {
                 let m = self.stretch(k, how, axial.map_or(0.0, |n| n[k]), &mut [])?;
                 let t = self.reach(k);
                 let mut half = [[0.0; 12]; 12];
@@ -1076,7 +1142,7 @@ impl Frame {
             Ok(out)
         };
         let mut first = still.clone();
-        first.extend(bars(None)?);
+        first.extend(bars(None, u32::MAX)?);
         if self.free > 0
             && let Some(loose) = self.loose(&first)
         {
@@ -1085,11 +1151,71 @@ impl Frame {
         let Some(first) = self.factor(&first) else {
             return refuse("loose", "");
         };
+        // What stands by each stage, and the loads that come with it.
+        let mut stages = Vec::new();
+        if how.sets.iter().any(|s| s.staged) {
+            let mut numbers: Vec<u32> = self.model.members.iter().map(|m| m.stage).collect();
+            numbers.extend(self.model.slabs.iter().map(|s| s.stage));
+            numbers.sort_unstable();
+            numbers.dedup();
+            stages = numbers
+                .into_par_iter()
+                .map(|by| {
+                    let mut k = self.slabs(how, by);
+                    self.supports(&mut k);
+                    k.extend(bars(None, by)?);
+                    // What is still to be built stays where it is.
+                    let mut there = vec![false; self.free];
+                    k.iter()
+                        .filter(|t| t.row == t.col && t.val != 0.0)
+                        .for_each(|t| there[t.row] = true);
+                    k.extend(
+                        (0..self.free)
+                            .filter(|i| !there[*i])
+                            .map(|i| Triplet::new(i, i, 1.0)),
+                    );
+                    if self.free > 0
+                        && let Some(loose) = self.loose(&k)
+                    {
+                        return refuse("staged-loose", format!("{by} {}", loose.about));
+                    }
+                    let loads = (0..self.cases.len())
+                        .map(|c| self.loads(c, Some(by)))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    match self.factor(&k) {
+                        Some(l) => Ok((by, l, loads)),
+                        None => refuse("staged-loose", by),
+                    }
+                })
+                .collect::<Result<_, _>>()?;
+        }
+        let built = self.built();
         how.sets
             .par_iter()
             .map(|set| {
-                let loads = self.sum(set);
-                let mut solved = self.solve(how, set, &loads, &first, None)?;
+                let loads = self.sum(set, &self.cases);
+                let mut solved = if set.staged && !stages.is_empty() {
+                    let mut whole: Option<Solved> = None;
+                    for (by, l, cases) in &stages {
+                        let mut next = self.solve(how, set, &self.sum(set, cases), l, None, *by)?;
+                        next.since = vec![(*by, next.u.clone())];
+                        whole = Some(match whole {
+                            Some(w) => w.grown(next),
+                            None => next,
+                        });
+                    }
+                    let Some(mut whole) = whole else {
+                        return refuse("staged-loose", "");
+                    };
+                    for (n, k) in built.iter().enumerate() {
+                        for d in 6 * n..6 * n + 6 {
+                            whole.u[d] = whole.felt(*k)[d];
+                        }
+                    }
+                    whole
+                } else {
+                    self.solve(how, set, &loads, &first, None, u32::MAX)?
+                };
                 if how.second != Second::No {
                     let axial = |s: &Solved| {
                         s.ends
@@ -1102,11 +1228,11 @@ impl Frame {
                     loop {
                         turns += 1;
                         let mut t = still.clone();
-                        t.extend(bars(Some(&n))?);
+                        t.extend(bars(Some(&n), u32::MAX)?);
                         let Some(l) = self.factor(&t) else {
                             return refuse("unstable", &set.id);
                         };
-                        let next = self.solve(how, set, &loads, &l, Some(&n))?;
+                        let next = self.solve(how, set, &loads, &l, Some(&n), u32::MAX)?;
                         let size = next.u.iter().fold(0.0_f64, |a, v| a.max(v.abs()));
                         let gap = next
                             .u
@@ -1150,7 +1276,12 @@ impl Frame {
             .collect()
     }
 
-    fn sum(&self, set: &Set) -> Loads {
+    /// When a stretch is built.
+    fn stage(&self, k: usize) -> u32 {
+        self.model.members[self.stretches[k].member].stage
+    }
+
+    fn sum(&self, set: &Set, cases: &[Loads]) -> Loads {
         let n = self.stretches.len();
         let mut out = Loads {
             nodes: vec![0.0; 6 * self.mesh.at.len()],
@@ -1160,7 +1291,7 @@ impl Frame {
             total: [0.0; 6],
             settle: vec![0.0; 6 * self.mesh.at.len()],
         };
-        for (c, l) in self.model.cases.iter().zip(&self.cases) {
+        for (c, l) in self.model.cases.iter().zip(cases) {
             let f = set.factors.get(&c.id).copied().unwrap_or(0.0);
             if f == 0.0 {
                 continue;
@@ -1190,10 +1321,16 @@ impl Frame {
         loads: &Loads,
         l: &Llt<usize, f64>,
         axial: Option<&[f64]>,
+        by: u32,
     ) -> Result<Solved, Refusal> {
-        // Each stretch with its loads, its ends let go.
+        // Each stretch with its loads, its ends let go; nothing of those not
+        // built by this stage.
         let mut bars = Vec::with_capacity(self.stretches.len());
         for k in 0..self.stretches.len() {
+            if self.stage(k) > by {
+                bars.push(([[0.0; 12]; 12], [0.0; 12], [[0.0; 12]; 12]));
+                continue;
+            }
             let mut f = [self.fixed(k, how, loads)];
             let m = self.stretch(k, how, axial.map_or(0.0, |n| n[k]), &mut f)?;
             bars.push((m, f[0], self.reach(k)));
@@ -1290,7 +1427,7 @@ impl Frame {
         }
         let factor = how.bending.get("slab").copied().unwrap_or(1.0);
         for (k, t) in self.mesh.triangles.iter().enumerate() {
-            if !t.nodes.iter().any(|n| asked[*n]) {
+            if self.model.slabs[t.slab].stage > by || !t.nodes.iter().any(|n| asked[*n]) {
                 continue;
             }
             let (nodes, g) = self.plate(k, factor);
@@ -1362,6 +1499,7 @@ impl Frame {
         Ok(Solved {
             id: set.id.clone(),
             u,
+            since: Vec::new(),
             ends,
             applied: loads.total,
             reactions,
@@ -1445,6 +1583,28 @@ impl Frame {
             .collect()
     }
 
+    /// The couples and the axial force a slab hands a bar at the same points,
+    /// spread too: what is added to N, T, My and Mz at both ends of each
+    /// stretch, so that they run on from one to the next. Where a column or
+    /// another bar holds it they stay as they are.
+    fn eased(&self, of: &[usize], s: &Solved) -> Vec<[[f64; 4]; 2]> {
+        let mut out = vec![[[0.0; 4]; 2]; of.len()];
+        for (i, w) in of.windows(2).enumerate() {
+            if self.handed[self.stretches[w[1]].nodes[0]] {
+                let (a, b) = (&s.ends[w[0]], &s.ends[w[1]]);
+                let before = [a[6], a[9], -a[10], a[11]];
+                let after = [-b[0], -b[3], b[4], -b[5]];
+                for d in 0..4 {
+                    let half = 0.5 * (after[d] - before[d]);
+                    out[i][1][d] = half;
+                    out[i + 1][0][d] = -half;
+                }
+            }
+        }
+        out
+    }
+
+    #[cfg(test)]
     /// The forces and the movement along a bar, at about `count` places and
     /// on both sides of every point load.
     pub fn stations(
@@ -1454,17 +1614,39 @@ impl Frame {
         member: usize,
         count: usize,
     ) -> Vec<Station> {
-        let Some(set) = how.sets.iter().find(|x| x.id == s.id) else {
-            return Vec::new();
+        self.stations_under(&self.laid(how, s), how, s, member, count)
+    }
+
+    /// All that a solved set has on the pieces.
+    pub fn laid(&self, how: &Analysis, s: &Solved) -> Loads {
+        let set = how.sets.iter().find(|x| x.id == s.id);
+        let none = Set {
+            id: String::new(),
+            factors: Default::default(),
+            staged: false,
         };
+        self.sum(set.unwrap_or(&none), &self.cases)
+    }
+
+    /// The same for many bars of one set, whose loads were added up once. The
+    /// places are those of every case, so that two sets can be added.
+    pub fn stations_under(
+        &self,
+        loads: &Loads,
+        how: &Analysis,
+        s: &Solved,
+        member: usize,
+        count: usize,
+    ) -> Vec<Station> {
         let of: Vec<usize> = (0..self.stretches.len())
             .filter(|k| self.stretches[*k].member == member)
             .collect();
         let whole: f64 = of.iter().map(|k| self.stretches[*k].l).sum();
         let handed = self.spread(&of, s);
-        let loads = self.sum(set);
+        let eased = self.eased(&of, s);
+        let felt = s.felt(self.model.members[member].stage);
         let mut out = Vec::new();
-        for (&k, w) in of.iter().zip(&handed) {
+        for ((&k, w), ease) in of.iter().zip(&handed).zip(&eased) {
             let e = &self.stretches[k];
             let bar = self.bar(k, Some(how));
             let (lines, points, strain) = (&loads.lines[k], &loads.points[k], loads.strains[k]);
@@ -1474,10 +1656,10 @@ impl Frame {
             } else {
                 0.5 * (end[6] - end[0])
             };
-            let v = self.gather(&s.u, e.nodes);
+            let v = self.gather(felt, e.nodes);
             let t = self.reach(k);
             let v: V12 = std::array::from_fn(|a| (0..12).map(|b| t[a][b] * v[b]).sum());
-            let v = self.own_ends(k, how, axial, &v, &self.fixed(k, how, &loads), end);
+            let v = self.own_ends(k, how, axial, &v, &self.fixed(k, how, loads), end);
             // Forces just after `x` (`past`) or just before it.
             let at = |x: f64, past: bool| -> [f64; 6] {
                 let mut p = [end[0], end[1], end[2]];
@@ -1511,6 +1693,9 @@ impl Frame {
                     out[1 + d] += first + a * x + (b - a) * x * x / (2.0 * e.l);
                     out[moment] += first * x + a * x * x / 2.0 + (b - a) * x.powi(3) / (6.0 * e.l);
                 }
+                for (d, force) in [0, 3, 4, 5].into_iter().enumerate() {
+                    out[force] += ease[0][d] + (ease[1][d] - ease[0][d]) * x / e.l;
+                }
                 out
             };
             // What the axial force adds to a moment: its arm is how far the
@@ -1521,7 +1706,7 @@ impl Frame {
             let mut places: Vec<(f64, bool)> = (0..=n)
                 .map(|i| (e.l * i as f64 / n as f64, i < n))
                 .collect();
-            for (a, _) in points {
+            for (a, _) in self.cases.iter().flat_map(|c| &c.points[k]) {
                 places.extend([(*a, false), (*a, true)]);
             }
             places.retain(|(x, past)| !(*x <= 0.0 && !past || *x >= e.l && *past));
@@ -1617,10 +1802,11 @@ impl Frame {
         for (k, piece) in self.mesh.triangles.iter().enumerate() {
             let slab = &self.model.slabs[piece.slab];
             let (tri, r, nodes) = turned(k);
+            let felt = s.felt(slab.stage);
             let mut w = [0.0; 9];
             let mut flat = [[0.0; 2]; 3];
             for (i, n) in nodes.iter().enumerate() {
-                let d = &s.u[6 * n..6 * n + 6];
+                let d = &felt[6 * n..6 * n + 6];
                 w[3 * i] = dot(r[2], [d[0], d[1], d[2]]);
                 w[3 * i + 1] = dot(r[0], [d[3], d[4], d[5]]);
                 w[3 * i + 2] = dot(r[1], [d[3], d[4], d[5]]);
@@ -1686,7 +1872,7 @@ impl Frame {
     /// The longest periods of vibration with the downward loads of `set` as
     /// masses, `count` of them or as many as there are.
     pub fn periods(&self, how: &Analysis, set: &Set, count: usize) -> Result<Vec<Mode>, Refusal> {
-        let loads = self.sum(set);
+        let loads = self.sum(set, &self.cases);
         let mut down: Vec<f64> = (0..self.mesh.at.len())
             .map(|n| -loads.nodes[6 * n + 2])
             .collect();
@@ -1697,7 +1883,7 @@ impl Frame {
                     to_global(&self.turn[s.member], [f[6 * e], f[6 * e + 1], f[6 * e + 2]])[2];
             }
         }
-        let mut k = self.slabs(how);
+        let mut k = self.slabs(how, u32::MAX);
         self.supports(&mut k);
         for e in 0..self.stretches.len() {
             let m = self.stretch(e, how, 0.0, &mut [])?;

@@ -1628,3 +1628,469 @@ fn loads_on_a_part_of_a_slab() {
         "load-slab"
     );
 }
+
+/// Two floors, one on the other, of a column alone: the second is laid level
+/// on the first, already down.
+#[test]
+fn a_column_built_floor_by_floor() {
+    let column = |id: &str, i: &str, j: &str, stage: u32| {
+        json!({"id": id, "kind": "column", "i": i, "j": j, "up": [0, 1, 0], "e": 25e6, "g": 1e7,
+            "a": 0.06, "iy": 2e-4, "iz": 4.5e-4, "it": 1e-3, "stage": stage})
+    };
+    let sets = |staged: bool| json!([{"id": "g", "factors": {"g": 1}, "staged": staged}]);
+    let model = |staged: bool| {
+        json!({
+            "nodes": [{"id": "0", "at": [0, 0, 0]}, {"id": "1", "at": [0, 0, 3]},
+                      {"id": "2", "at": [0, 0, 6]}],
+            "supports": [{"node": "0", "fix": [true, true, true, true, true, true]}],
+            "members": [column("a", "0", "1", 1), column("b", "1", "2", 2)],
+            "cases": [{"id": "g", "loads": [
+                {"type": "node", "node": "1", "f": [0, 0, -300, 0, 0, 0]},
+                {"type": "node", "node": "2", "f": [0, 0, -200, 0, 0, 0]}]}],
+            "analyses": one(sets(staged)),
+        })
+    };
+    let k = 3.0 / (25e6 * 0.06);
+    let (f, all) = solve(model(true)).unwrap();
+    let s = &all[0][0];
+    balanced(&f, s);
+    near(moved(&f, s, "1")[2], -500.0 * k, 1e-9, "first floor");
+    near(moved(&f, s, "2")[2], -400.0 * k, 1e-9, "second floor");
+    near(along(&f, s, "a")[0].f[0], -500.0, 1e-9, "below");
+    near(along(&f, s, "b")[0].f[0], -200.0, 1e-9, "above");
+    let (f, all) = solve(model(false)).unwrap();
+    near(moved(&f, &all[0][0], "2")[2], -700.0 * k, 1e-9, "at once");
+}
+
+/// A frame of two floors with slabs, on columns that shorten unlike: built
+/// floor by floor it is the first floor alone under its loads and, over it,
+/// the whole under those of the second.
+#[test]
+fn a_frame_built_floor_by_floor() {
+    let at = [[0.0, 0.0], [5.0, 0.0], [5.0, 4.0], [0.0, 4.0]];
+    // What each of two models has: up to `floors`, the loads of `on`.
+    let model = |floors: u32, on: &[u32], staged: bool| {
+        let mut nodes = vec![];
+        let mut supports = vec![];
+        let (mut members, mut slabs) = (vec![], vec![]);
+        let mut loads = vec![];
+        for (n, p) in at.iter().enumerate() {
+            for z in 0..=floors {
+                nodes.push(json!({"id": format!("{n}.{z}"), "at": [p[0], p[1], 3.0 * z as f64]}));
+            }
+            supports.push(json!({"node": format!("{n}.0"),
+                "fix": [true, true, true, true, true, true]}));
+        }
+        for z in 1..=floors {
+            for n in 0..4 {
+                let a = if n == 0 { 0.02 } else { 0.12 };
+                let id = format!("c{n}.{z}");
+                members.push(
+                    json!({"id": id, "kind": "column", "i": format!("{n}.{}", z - 1),
+                    "j": format!("{n}.{z}"), "up": [0, 1, 0], "e": 25e6, "g": 1e7, "a": a,
+                    "iy": 4e-4, "iz": 9e-4, "it": 1e-3, "stage": z}),
+                );
+                let id = format!("b{n}.{z}");
+                let mut b = beam(&id, &format!("{n}.{z}"), &format!("{}.{z}", (n + 1) % 4));
+                b["stage"] = json!(z);
+                members.push(b);
+                if on.contains(&z) {
+                    loads.push(json!({"type": "line", "member": id, "dir": [0, 0, -1],
+                        "q": [9, 9]}));
+                }
+                // Of nothing too: the places along the bar are the same.
+                let p = if on.contains(&z) { -20.0 } else { 0.0 };
+                loads.push(json!({"type": "point", "member": id, "at": 1.1,
+                    "f": [0, 0, p, 0, 0, 0]}));
+            }
+            let ring: Vec<_> = at
+                .iter()
+                .map(|p| json!([p[0], p[1], 3.0 * z as f64]))
+                .collect();
+            slabs.push(
+                json!({"id": format!("s{z}"), "outline": ring, "t": 0.12, "e": 25e6,
+                "nu": 0.2, "stage": z}),
+            );
+            if on.contains(&z) {
+                loads.push(json!({"type": "area", "slab": format!("s{z}"), "q": [0, 0, -6]}));
+            }
+        }
+        json!({"nodes": nodes, "supports": supports, "members": members, "slabs": slabs,
+            "cases": [{"id": "g", "loads": loads}],
+            "analyses": one(json!([{"id": "g", "factors": {"g": 1}, "staged": staged}]))})
+    };
+    let (f, both) = solve(model(2, &[1, 2], true)).unwrap();
+    let (low, first) = solve(model(1, &[1], false)).unwrap();
+    let (high, second) = solve(model(2, &[2], false)).unwrap();
+    let (both, first, second) = (&both[0][0], &first[0][0], &second[0][0]);
+    balanced(&f, both);
+    for id in ["b0.1", "b3.1", "c0.1", "b0.2", "c0.2", "c1.2"] {
+        let got = along(&f, both, id);
+        let more = along(&high, second, id);
+        let less = if id.ends_with(".1") {
+            along(&low, first, id)
+        } else {
+            vec![]
+        };
+        for (i, g) in got.iter().enumerate() {
+            for d in 0..6 {
+                let want = more[i].f[d] + less.get(i).map_or(0.0, |s| s.f[d]);
+                assert!(
+                    (g.f[d] - want).abs() < 1e-6,
+                    "{id} {i} {d}: {} for {want}",
+                    g.f[d]
+                );
+            }
+            for d in 0..3 {
+                let want = more[i].u[d] + less.get(i).map_or(0.0, |s| s.u[d]);
+                assert!(
+                    (g.u[d] - want).abs() < 1e-9,
+                    "{id} {i} u{d}: {} for {want}",
+                    g.u[d]
+                );
+            }
+        }
+    }
+    let of = |f: &Frame, s: &Solved, slab: usize| -> Vec<[f64; 8]> {
+        let rows = f.moments(&f.model.analyses[0], s);
+        rows.into_iter()
+            .filter(|r| r.0 == slab)
+            .map(|r| r.2)
+            .collect()
+    };
+    let (a, b, c) = (of(&f, both, 0), of(&low, first, 0), of(&high, second, 0));
+    let near = |g: f64, w: f64| assert!((g - w).abs() < 1e-6, "slab: {g} for {w}");
+    for i in 0..a.len() {
+        (0..8).for_each(|d| near(a[i][d], b[i][d] + c[i][d]));
+    }
+    for (g, w) in of(&f, both, 1).iter().zip(of(&high, second, 1)) {
+        (0..8).for_each(|d| near(g[d], w[d]));
+    }
+}
+
+/// What a stage cannot stand on is said; loads of no piece have no stage.
+#[test]
+fn what_cannot_be_built_floor_by_floor() {
+    let hung = json!({
+        "nodes": [{"id": "0", "at": [0, 0, 0]}, {"id": "1", "at": [0, 0, 6]},
+                  {"id": "2", "at": [2, 0, 6]}, {"id": "3", "at": [2, 0, 3]}],
+        "supports": [{"node": "0", "fix": [true, true, true, true, true, true]}],
+        "members": [{"id": "c", "kind": "column", "i": "0", "j": "1", "up": [0, 1, 0], "e": 25e6,
+                "g": 1e7, "a": 0.1, "iy": 1e-3, "iz": 1e-3, "it": 1e-3, "stage": 2},
+            {"id": "b", "kind": "beam", "i": "1", "j": "2", "e": 25e6, "g": 1e7, "a": 0.1,
+                "iy": 1e-3, "iz": 1e-3, "it": 1e-3, "stage": 2},
+            {"id": "h", "kind": "column", "i": "3", "j": "2", "up": [0, 1, 0], "e": 25e6,
+                "g": 1e7, "a": 0.1, "iy": 1e-3, "iz": 1e-3, "it": 1e-3, "stage": 1}],
+        "cases": [{"id": "g", "loads": [{"type": "node", "node": "3", "f": [0, 0, -5, 0, 0, 0]}]}],
+        "analyses": one(json!([{"id": "g", "factors": {"g": 1}, "staged": true}])),
+    });
+    assert_eq!(refused(hung.clone()), "staged-loose");
+    let mut second = hung.clone();
+    second["analyses"][0]["second"] = json!("global");
+    assert_eq!(refused(second), "staged-second");
+    let mut heat = hung;
+    heat["cases"][0]["loads"] = json!([{"type": "strain", "member": "c", "axial": 1e-4}]);
+    assert_eq!(refused(heat), "staged-load");
+}
+
+/// What a stiff slab on one side hands a beam at its points comes to it all
+/// along: its forces run on from one to the next, those at its ends are what
+/// holds it.
+#[test]
+fn the_moments_of_a_beam_under_a_slab_run_on() {
+    let (f, all) = solve(json!({
+        "nodes": [{"id": "1", "at": [0, 0, 0]}, {"id": "2", "at": [5, 0, 0]},
+                  {"id": "3", "at": [5, 4, 0]}, {"id": "4", "at": [0, 4, 0]}],
+        "supports": [{"node": "1", "fix": HELD}, {"node": "2", "fix": HELD},
+                     {"node": "3", "fix": HELD}, {"node": "4", "fix": HELD}],
+        "members": [beam("a", "1", "2"), beam("b", "2", "3"), beam("c", "3", "4"), beam("d", "4", "1")],
+        "mesh": 0.5,
+        "slabs": [{"id": "s", "outline": [[0, 0, 0], [5, 0, 0], [5, 4, 0], [0, 4, 0]], "t": 0.15, "e": 25e6, "nu": 0.2}],
+        "cases": [{"id": "q", "loads": [{"type": "area", "slab": "s", "q": [0, 0, -10]}]}],
+        "analyses": one(json!([{"id": "q", "factors": {"q": 1}}])),
+    }))
+    .unwrap();
+    let rows = along(&f, &all[0][0], "a");
+    let mut met = 0;
+    for w in rows.windows(2).filter(|w| w[1].x - w[0].x < 1e-9) {
+        met += 1;
+        for d in [0, 3, 4, 5] {
+            assert!(
+                (w[0].f[d] - w[1].f[d]).abs() < 1e-9,
+                "{} {d}: {w:?}",
+                w[0].x
+            );
+        }
+    }
+    assert!(met > 5, "{met}");
+    let ends = &all[0][0].ends;
+    near(rows[0].f[4], ends[0][4], 1e-9, "at its start");
+    near(rows[0].f[3], -ends[0][3], 1e-9, "twist at its start");
+}
+
+/// The beam VS1 of P. S. Bastos, *Vigas de Concreto Armado* (Unesp Bauru),
+/// 19.5 and 19.6, which he solved in Ftool: 19 × 60, two spans, the outer
+/// columns (19 and 30 cm deep, 3 m up and down) as what they are, bars whose
+/// far ends turn. Moments in kN·cm in the book: 13.538 on the middle column,
+/// 2.843 on the outer one, 6.700 in the second span.
+#[test]
+fn a_continuous_beam_of_bastos() {
+    let e = 3221.0e4;
+    let section = |b: f64, h: f64| {
+        json!({"e": e, "g": e / 2.4, "a": b * h, "iy": b * h.powi(3) / 12.0,
+            "iz": h * b.powi(3) / 12.0, "it": 1e-4})
+    };
+    let bar = |id: &str, kind: &str, i: &str, j: &str, s: Value| {
+        let mut b = json!({"id": id, "kind": kind, "i": i, "j": j});
+        if kind == "column" {
+            b["up"] = json!([1, 0, 0]);
+        }
+        let own = s.as_object().expect("a section").clone();
+        b.as_object_mut().expect("a bar").extend(own);
+        b
+    };
+    let pin = |n: &str| json!({"node": n, "fix": [true, true, true, true, false, true]});
+    let load = |m: &str| {
+        json!({"type": "line", "member": m, "dir": [0, 0, -1],
+        "q": [22.62, 22.62]})
+    };
+    let (f, all) = solve(json!({
+        "nodes": [{"id": "1", "at": [0, 0, 0]}, {"id": "2", "at": [7.19, 0, 0]},
+                  {"id": "3", "at": [14.325, 0, 0]}, {"id": "1a", "at": [0, 0, 3]},
+                  {"id": "1b", "at": [0, 0, -3]}, {"id": "3a", "at": [14.325, 0, 3]},
+                  {"id": "3b", "at": [14.325, 0, -3]}],
+        "supports": [pin("1"), pin("2"), pin("3"), pin("1a"), pin("1b"), pin("3a"), pin("3b")],
+        "members": [bar("a", "beam", "1", "2", section(0.19, 0.60)),
+            bar("b", "beam", "2", "3", section(0.19, 0.60)),
+            bar("p1", "column", "1b", "1", section(0.19, 0.19)),
+            bar("p1a", "column", "1", "1a", section(0.19, 0.19)),
+            bar("p3", "column", "3b", "3", section(0.19, 0.30)),
+            bar("p3a", "column", "3", "3a", section(0.19, 0.30))],
+        "cases": [{"id": "q", "loads": [load("a"), load("b")]}],
+        "analyses": one(json!([{"id": "q", "factors": {"q": 1}}])),
+    }))
+    .unwrap();
+    let (one, two) = (along(&f, &all[0][0], "a"), along(&f, &all[0][0], "b"));
+    near(two[0].f[4], -135.38, 1e-3, "on the middle column");
+    near(two.last().unwrap().f[4], -28.43, 1e-3, "on the outer one");
+    let most = |r: &[Station]| r.iter().map(|s| s.f[4]).fold(0.0, f64::max);
+    near(most(&two), 67.00, 3e-3, "in the second span");
+    near(
+        one.last().unwrap().f[4],
+        -135.38,
+        1e-3,
+        "from the other side",
+    );
+    // The column takes half of it up and half down (Figure 81).
+    let column = along(&f, &all[0][0], "p3");
+    near(
+        column.last().unwrap().f[4].abs(),
+        14.22,
+        1e-3,
+        "in the column",
+    );
+}
+
+/// Its second beam, VS2, 20.5 to 20.7: 14 × 70 on columns 19 and 35 cm deep,
+/// 2,95 m down and 3 m up. In the book 20.711 kN·cm on the middle column and
+/// 10.287 in the second span.
+#[test]
+fn another_continuous_beam_of_bastos() {
+    let ei = 3221.0e4 * 0.14 * 0.7f64.powi(3) / 12.0;
+    let (l1, l2, q) = (7.15, 7.07, 35.32);
+    // The springs he worked out, in kN·cm on a radian.
+    let model = json!({
+        "nodes": [{"id": "1", "at": [0, 0, 0]}, {"id": "2", "at": [l1, 0, 0]},
+                  {"id": "3", "at": [l1 + l2, 0, 0]}],
+        "supports": [
+            {"node": "1", "fix": [true, true, true, true, false, true],
+             "spring": [0, 0, 0, 0, 11140.36, 0]},
+            {"node": "2", "fix": [true, true, true, true, false, true]},
+            {"node": "3", "fix": [true, true, true, true, false, true],
+             "spring": [0, 0, 0, 0, 32496.61, 0]}],
+        "members": [
+            {"id": "a", "kind": "beam", "i": "1", "j": "2", "e": 3221.0e4, "g": 1e7,
+             "a": 0.098, "iy": ei / 3221.0e4, "iz": 1e-3, "it": 1e-3},
+            {"id": "b", "kind": "beam", "i": "2", "j": "3", "e": 3221.0e4, "g": 1e7,
+             "a": 0.098, "iy": ei / 3221.0e4, "iz": 1e-3, "it": 1e-3}],
+        "cases": [{"id": "q", "loads": [
+            {"type": "line", "member": "a", "dir": [0, 0, -1], "q": [q, q]},
+            {"type": "line", "member": "b", "dir": [0, 0, -1], "q": [q, q]}]}],
+        "analyses": one(json!([{"id": "q", "factors": {"q": 1}}])),
+    });
+    let (f, all) = solve(model).unwrap();
+    let two = along(&f, &all[0][0], "b");
+    near(two[0].f[4], -207.11, 1e-3, "on the middle column");
+    let most = two.iter().map(|s| s.f[4]).fold(0.0, f64::max);
+    near(most, 102.87, 5e-3, "in the second span");
+}
+
+/// A bar of a grid: its nodes, what it is of and what is on it, kN/m.
+type GridBar = (usize, usize, [f64; 2], f64);
+
+/// A grid of beams as the books have them, in cm and kN: nodes in plan, what
+/// holds each (z; the springs of its turns), bars, forces on nodes.
+fn grid(
+    e: f64,
+    g: f64,
+    nodes: &[[f64; 2]],
+    held: &[(usize, bool, [f64; 2])],
+    bars: &[GridBar],
+    forces: &[(usize, f64)],
+) -> (Frame, Vec<Vec<Solved>>) {
+    let supports: Vec<Value> = (1..=nodes.len())
+        .map(|n| {
+            let own = held.iter().find(|h| h.0 == n);
+            let (z, k) = own.map_or((false, [0.0; 2]), |h| (h.1, h.2));
+            // In metres: kN·cm on a radian to kN·m.
+            let spring = |v: f64| if v.is_finite() { v / 100.0 } else { 0.0 };
+            json!({"node": n.to_string(),
+                "fix": [true, true, z, k[0].is_infinite(), k[1].is_infinite(), true],
+                "spring": [0, 0, 0, spring(k[0]), spring(k[1]), 0]})
+        })
+        .collect();
+    let mut members = vec![];
+    let mut loads = vec![];
+    for (n, (i, j, s, q)) in bars.iter().enumerate() {
+        let id = (n + 1).to_string();
+        members.push(
+            json!({"id": id, "kind": "beam", "i": i.to_string(), "j": j.to_string(),
+            "e": e * 1e4, "g": g * 1e4, "a": 0.1, "iy": s[0] * 1e-8, "iz": 1e-3,
+            "it": s[1] * 1e-8}),
+        );
+        loads.push(json!({"type": "line", "member": id, "dir": [0, 0, -1],
+            "q": [q * 100.0, q * 100.0]}));
+    }
+    for (n, f) in forces {
+        loads.push(json!({"type": "node", "node": n.to_string(), "f": [0, 0, -f, 0, 0, 0]}));
+    }
+    let at: Vec<Value> = nodes
+        .iter()
+        .enumerate()
+        .map(|(n, p)| json!({"id": (n + 1).to_string(), "at": [p[0] / 100.0, p[1] / 100.0, 0]}))
+        .collect();
+    solve(
+        json!({"nodes": at, "supports": supports, "members": members,
+        "cases": [{"id": "q", "loads": loads}],
+        "analyses": one(json!([{"id": "q", "factors": {"q": 1}}]))}),
+    )
+    .unwrap()
+}
+
+/// The grid of example 1 of P. S. Bastos, *Torção em Vigas de Concreto
+/// Armado*, annex B2, solved in GPLAN4: a beam held at one end that another,
+/// cantilevered from its tip, twists.
+#[test]
+fn a_twisted_cantilever_of_bastos() {
+    let (f, all) = grid(
+        2415.0,
+        1006.3,
+        &[[165.0, 0.0], [0.0, 95.0], [165.0, 95.0]],
+        &[(2, true, [f64::INFINITY; 2])],
+        &[
+            (1, 3, [208333.0, 100.0], 0.025),
+            (2, 3, [364583.0, 405169.0], 0.04375),
+        ],
+        &[(1, 50.0)],
+    );
+    let s = &all[0][0];
+    let (one, two) = (along(&f, s, "1"), along(&f, s, "2"));
+    near(one.last().unwrap().f[4], -48.62803, 1e-4, "at the joint");
+    near(two[0].f[4], -92.37424, 1e-4, "at the root");
+    near(two[0].f[3].abs(), 48.62807, 1e-4, "torsion");
+    near(two[0].f[2], 59.594, 1e-4, "shear");
+    near(
+        moved(&f, s, "1")[2],
+        -0.3095357e-2,
+        2e-3,
+        "the tip goes down",
+    );
+    near(
+        moved(&f, s, "3")[2],
+        -0.0936757e-2,
+        2e-3,
+        "the joint goes down",
+    );
+}
+
+/// The grid of example 3 of the same, annex B4: a floor of nineteen bars on
+/// columns taken as springs, with a balcony beam in two that twists.
+#[test]
+fn a_floor_of_beams_of_bastos() {
+    let p1 = [342000.0, 100.0];
+    let p2 = [543083.0, 100.0];
+    let p3 = [342000.0, 109470.0];
+    let p4 = [144281.0, 100.0];
+    let x = [0.0, 359.5, 719.0, 1078.5, 1438.0];
+    let mut nodes: Vec<[f64; 2]> = x.iter().map(|x| [*x, 0.0]).collect();
+    nodes.extend(x.iter().map(|x| [*x, 523.0]));
+    nodes.extend([
+        [1438.0, 807.0],
+        [1243.5, 926.5],
+        [0.0, 1046.0],
+        [359.5, 1046.0],
+        [719.0, 1046.0],
+        [1049.0, 1046.0],
+    ]);
+    let (a, b, c) = (2043418.0, 3226568.0, 8043840.0);
+    let held = [
+        (1, true, [a, a]),
+        (5, true, [a, a]),
+        (6, true, [0.0, b]),
+        (10, true, [0.0, b]),
+        (3, true, [c, 0.0]),
+        (15, true, [c, 0.0]),
+        (13, true, [a, a]),
+        (8, true, [0.0, 0.0]),
+        (16, true, [0.0, 0.0]),
+    ];
+    let bars = [
+        (1, 2, p1, 0.2504),
+        (2, 3, p1, 0.2504),
+        (3, 4, p1, 0.2504),
+        (4, 5, p1, 0.2504),
+        (6, 7, p2, 0.4003),
+        (7, 8, p2, 0.4003),
+        (8, 9, p2, 0.4003),
+        (9, 10, p2, 0.4003),
+        (13, 14, p1, 0.2504),
+        (14, 15, p1, 0.2504),
+        (15, 16, p1, 0.2504),
+        (16, 12, p3, 0.2372),
+        (12, 11, p3, 0.2009),
+        (11, 10, p3, 0.1217),
+        (10, 5, p1, 0.1217),
+        (1, 6, p4, 0.1194),
+        (6, 13, p4, 0.1194),
+        (3, 8, p4, 0.1357),
+        (8, 15, p4, 0.1357),
+    ];
+    let (f, all) = grid(3528.0, 1470.0, &nodes, &held, &bars, &[]);
+    let s = &all[0][0];
+    // At the start and at the end of each: bending and twist, kN·cm.
+    for (id, first, last, twist) in [
+        ("1", -2517.474, 7461.077, 0.0),
+        ("2", 7461.076, -14922.130, 0.0),
+        ("5", -4049.563, 12058.500, 0.0),
+        ("6", 12058.500, -23568.300, 0.0),
+        ("8", 11509.900, -5146.579, 0.0),
+        ("10", 9309.856, -10600.700, 0.0),
+        ("12", -2631.553, 5791.522, 1615.580),
+        ("14", 2842.176, -12300.030, 1539.775),
+        ("16", -936.837, -3614.002, 0.0),
+        ("19", -3597.524, -2084.080, 0.0),
+    ] {
+        let rows = along(&f, s, id);
+        let (one, two) = (&rows[0], rows.last().unwrap());
+        near(one.f[4] * 100.0, first, 3e-3, id);
+        near(two.f[4] * 100.0, last, 3e-3, id);
+        if twist > 0.0 {
+            near(one.f[3].abs() * 100.0, twist, 3e-3, id);
+        }
+    }
+    for (n, down) in [("2", 0.2551578), ("9", 0.2427865), ("11", 0.5397304)] {
+        near(moved(&f, s, n)[2], -down / 100.0, 3e-3, n);
+    }
+    let whole: f64 = s.reactions.iter().map(|r| r[2]).sum();
+    near(whole, 1663.431, 1e-4, "all of it");
+}

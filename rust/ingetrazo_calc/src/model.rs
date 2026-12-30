@@ -76,6 +76,9 @@ pub struct Member {
     /// is a spring.
     #[serde(default)]
     pub release: [[Option<f64>; 6]; 2],
+    /// When it is built, for the sets that are [`Set::staged`].
+    #[serde(default)]
+    pub stage: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -96,6 +99,9 @@ pub struct Slab {
     /// The direction of its x axis; else the global X.
     #[serde(default)]
     pub axis: Option<V3>,
+    /// When it is built, for the sets that are [`Set::staged`].
+    #[serde(default)]
+    pub stage: u32,
 }
 
 /// A floor that moves in its plane as one piece.
@@ -199,6 +205,11 @@ pub struct Case {
 pub struct Set {
     pub id: String,
     pub factors: BTreeMap<String, f64>,
+    /// What is on the pieces of each stage comes with them, on what stands
+    /// by then: a floor is laid level on columns already shortened. The
+    /// movements of a point are those since it was built.
+    #[serde(default)]
+    pub staged: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
@@ -452,6 +463,27 @@ impl Model {
                 .any(|f| !(f.is_finite() && *f > 0.0))
             {
                 return refuse("analysis-factor", &a.id);
+            }
+            for s in a.sets.iter().filter(|s| s.staged) {
+                if a.second != Second::No {
+                    return refuse("staged-second", &s.id);
+                }
+                // These are of no piece, so of no stage.
+                let of = |c: &&Case| s.factors.get(&c.id).is_some_and(|f| *f != 0.0);
+                if self
+                    .cases
+                    .iter()
+                    .filter(of)
+                    .flat_map(|c| &c.loads)
+                    .any(|l| {
+                        matches!(
+                            l,
+                            Load::Floor { .. } | Load::Strain { .. } | Load::Settle { .. }
+                        )
+                    })
+                {
+                    return refuse("staged-load", &s.id);
+                }
             }
         }
         Ok(())

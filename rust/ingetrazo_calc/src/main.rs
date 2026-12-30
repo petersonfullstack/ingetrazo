@@ -14,8 +14,9 @@ mod proofs;
 mod solve;
 
 use model::{Analysis, Model, Refusal};
+use rayon::prelude::*;
 use serde_json::{Value, json};
-use solve::{Frame, Solved};
+use solve::{Frame, Solved, Station};
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -71,6 +72,7 @@ impl Host {
                 self.analyse(model, out)
             }
             "bar" => self.bar(q, out),
+            "version" => Ok(json!(version())),
             other => Err(Refusal {
                 code: "words",
                 about: other.to_string(),
@@ -155,26 +157,41 @@ impl Host {
         let named: Option<Vec<&str>> = q["members"]
             .as_array()
             .map(|m| m.iter().filter_map(Value::as_str).collect());
+        let asked: Vec<usize> = (0..frame.model.members.len())
+            .filter(|k| {
+                let id = frame.model.members[*k].id.as_str();
+                named.as_ref().is_none_or(|n| n.contains(&id))
+            })
+            .collect();
+        let sets: Vec<&Solved> = self.solved[a]
+            .iter()
+            .filter(|s| q["set"].as_str().is_none_or(|x| x == s.id))
+            .collect();
+        // By set, by bar.
+        let rows: Vec<Vec<Vec<Station>>> = sets
+            .par_iter()
+            .map(|s| {
+                let loads = frame.laid(how, s);
+                asked
+                    .par_iter()
+                    .map(|k| frame.stations_under(&loads, how, s, *k, count))
+                    .collect()
+            })
+            .collect();
         let mut answer = serde_json::Map::new();
-        for (k, m) in frame.model.members.iter().enumerate() {
-            if named.as_ref().is_some_and(|n| !n.contains(&m.id.as_str())) {
-                continue;
-            }
-            let mut sets = serde_json::Map::new();
-            for s in &self.solved[a] {
-                if q["set"].as_str().is_some_and(|x| x != s.id) {
-                    continue;
-                }
-                let rows = frame.stations(how, s, k, count);
-                sets.insert(
+        for (i, k) in asked.iter().enumerate() {
+            let mut of = serde_json::Map::new();
+            for (s, rows) in sets.iter().zip(&rows) {
+                of.insert(
                     s.id.clone(),
                     out.f64(
-                        rows.iter()
+                        rows[i]
+                            .iter()
                             .flat_map(|r| std::iter::once(r.x).chain(r.f).chain(r.u)),
                     ),
                 );
             }
-            answer.insert(m.id.clone(), Value::Object(sets));
+            answer.insert(frame.model.members[*k].id.clone(), Value::Object(of));
         }
         Ok(Value::Object(answer))
     }
