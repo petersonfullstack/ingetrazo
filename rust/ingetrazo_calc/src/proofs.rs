@@ -2094,3 +2094,53 @@ fn a_floor_of_beams_of_bastos() {
     let whole: f64 = s.reactions.iter().map(|r| r[2]).sum();
     near(whole, 1663.431, 1e-4, "all of it");
 }
+
+/// A slab that swells: free, it grows and feels nothing; held all round, it is
+/// pressed by Etε/(1 - ν) each way.
+#[test]
+fn a_slab_that_swells() {
+    let corners = [[0.0, 0.0], [4.0, 0.0], [4.0, 3.0], [0.0, 3.0]];
+    let run = |held: bool| {
+        let nodes: Vec<Value> = corners
+            .iter()
+            .enumerate()
+            .map(|(n, p)| json!({"id": n.to_string(), "at": [p[0], p[1], 0]}))
+            .collect();
+        let mut supports = vec![
+            json!({"node": "0", "fix": HELD}),
+            json!({"node": "1", "fix": [held, true, true, true, true, true]}),
+            json!({"node": "2", "fix": [held, held, true, true, true, true]}),
+            json!({"node": "3", "fix": [true, held, true, true, true, true]}),
+        ];
+        if !held {
+            supports[0] = json!({"node": "0", "fix": [true, true, true, true, true, true]});
+        }
+        // One piece a side: the corners are all the points there are.
+        solve(json!({"nodes": nodes, "supports": supports, "mesh": 9.0,
+            "slabs": [{"id": "s", "t": 0.1, "e": 25e6, "nu": 0.2,
+                "outline": corners.iter().map(|p| json!([p[0], p[1], 0])).collect::<Vec<_>>()}],
+            "cases": [{"id": "t", "loads": [{"type": "swell", "slab": "s", "strain": 1e-4}]}],
+            "analyses": one(json!([{"id": "t", "factors": {"t": 2}}]))}))
+        .unwrap()
+    };
+    let (f, all) = run(true);
+    let pressed = -25e6 * 0.1 * 2e-4 / 0.8;
+    for (_, _, m) in f.moments(&f.model.analyses[0], &all[0][0]) {
+        near(m[5], pressed, 1e-9, "nx");
+        near(m[6], pressed, 1e-9, "ny");
+    }
+    balanced_by_itself(&f, &all[0][0]);
+    let (f, all) = run(false);
+    near(moved(&f, &all[0][0], "2")[0], 8e-4, 1e-9, "longer");
+    near(moved(&f, &all[0][0], "2")[1], 6e-4, 1e-9, "wider");
+    for (_, _, m) in f.moments(&f.model.analyses[0], &all[0][0]) {
+        assert!(m[5].abs() < 1e-6 && m[6].abs() < 1e-6, "{m:?}");
+    }
+}
+
+/// Supports that cancel one another, nothing being put on.
+fn balanced_by_itself(f: &Frame, s: &Solved) {
+    let size: f64 = s.reactions.iter().flatten().map(|v| v.abs()).sum();
+    assert!(size > 1.0);
+    assert!(f.reacted(s).iter().all(|v| v.abs() < 1e-9 * size));
+}

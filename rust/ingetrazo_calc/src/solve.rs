@@ -39,6 +39,8 @@ pub struct Loads {
     lines: Vec<Vec<(f64, f64, V3, V3)>>,
     points: Vec<Vec<(f64, [f64; 6])>>,
     strains: Vec<[f64; 3]>,
+    /// Free strain of each slab.
+    swell: Vec<f64>,
     /// All that was put on: forces, and moments about the origin.
     total: [f64; 6],
     settle: Vec<f64>,
@@ -487,6 +489,7 @@ impl Frame {
             lines: vec![Vec::new(); n],
             points: vec![Vec::new(); n],
             strains: vec![[0.0; 3]; n],
+            swell: vec![0.0; self.model.slabs.len()],
             total: [0.0; 6],
             settle: vec![0.0; 6 * self.mesh.at.len()],
         };
@@ -651,6 +654,10 @@ impl Frame {
                             }
                         }
                     }
+                }
+                Load::Swell { slab: id, strain } => {
+                    let of = self.model.slabs.iter().position(|s| &s.id == id);
+                    out.swell[of.unwrap_or(0)] += strain;
                 }
                 Load::Settle { node, u } => {
                     let k = self.index[node];
@@ -1288,6 +1295,7 @@ impl Frame {
             lines: vec![Vec::new(); n],
             points: vec![Vec::new(); n],
             strains: vec![[0.0; 3]; n],
+            swell: vec![0.0; self.model.slabs.len()],
             total: [0.0; 6],
             settle: vec![0.0; 6 * self.mesh.at.len()],
         };
@@ -1300,6 +1308,7 @@ impl Frame {
                 |a: &mut [f64], b: &[f64]| a.iter_mut().zip(b).for_each(|(x, y)| *x += f * y);
             into(&mut out.nodes, &l.nodes);
             into(&mut out.settle, &l.settle);
+            into(&mut out.swell, &l.swell);
             into(&mut out.total, &l.total);
             for k in 0..n {
                 into(&mut out.strains[k], &l.strains[k]);
@@ -1336,7 +1345,9 @@ impl Frame {
             bars.push((m, f[0], self.reach(k)));
         }
         let settled = loads.settle.iter().any(|v| *v != 0.0);
-        let mut all = loads.nodes.clone();
+        let mut nodes = loads.nodes.clone();
+        self.swollen(how, loads, &mut nodes);
+        let mut all = nodes.clone();
         for (k, (m, f, t)) in bars.iter().enumerate() {
             let s = &self.stretches[k];
             let mut end = *f;
@@ -1382,7 +1393,7 @@ impl Frame {
         // Forces at the ends, and what holds each point: the supports, the
         // node a rigid end follows, the floor.
         let mut ends = Vec::with_capacity(bars.len());
-        let mut held: Vec<f64> = loads.nodes.iter().map(|f| -f).collect();
+        let mut held: Vec<f64> = nodes.iter().map(|f| -f).collect();
         for (k, (m, f, t)) in bars.iter().enumerate() {
             let s = &self.stretches[k];
             let v = self.gather(&u, s.nodes);
@@ -1558,6 +1569,30 @@ impl Frame {
             .enumerate()
             .for_each(|(i, r)| out[*r] = x[(i, 0)]);
         out
+    }
+
+    /// What would hold the slabs that swell as they were, let go: forces that
+    /// cancel one another.
+    fn swollen(&self, how: &Analysis, loads: &Loads, out: &mut [f64]) {
+        if loads.swell.iter().all(|e| *e == 0.0) {
+            return;
+        }
+        let factor = how.bending.get("slab").copied().unwrap_or(1.0);
+        for (k, t) in self.mesh.triangles.iter().enumerate() {
+            let e = loads.swell[t.slab];
+            if e == 0.0 {
+                continue;
+            }
+            let (nodes, g) = self.plate(k, factor);
+            let first = self.mesh.at[nodes[0]];
+            let free: [V3; 3] = std::array::from_fn(|i| mul(sub(self.mesh.at[nodes[i]], first), e));
+            for p in 0..18 {
+                out[6 * nodes[p / 6] + p % 6] += (0..18)
+                    .filter(|q| q % 6 < 3)
+                    .map(|q| g[p][q] * free[q / 6][q % 6])
+                    .sum::<f64>();
+            }
+        }
     }
 
     /// What a slab hands a bar at the points it is cut at, spread along each
@@ -1779,6 +1814,7 @@ impl Frame {
     /// all per meter. One row per (slab, point), in order.
     pub fn moments(&self, how: &Analysis, s: &Solved) -> Vec<(usize, usize, [f64; 8])> {
         let factor = how.bending.get("slab").copied().unwrap_or(1.0);
+        let swell = self.laid(how, s).swell;
         let mut at: std::collections::BTreeMap<(usize, usize), ([f64; 8], f64)> =
             Default::default();
         let mut put = |slab: usize, node: usize, area: f64, from: usize, v: &[f64]| {
@@ -1823,7 +1859,15 @@ impl Frame {
             };
             let g = tri.slopes();
             let pull = |a: usize, b: usize| (0..3).map(|i| g[i][b] * flat[i][a]).sum::<f64>();
-            let n = law([pull(0, 0), pull(1, 1), pull(0, 1) + pull(1, 0)], c);
+            let free = swell[piece.slab];
+            let n = law(
+                [
+                    pull(0, 0) - free,
+                    pull(1, 1) - free,
+                    pull(0, 1) + pull(1, 0),
+                ],
+                c,
+            );
             for (i, node) in nodes.iter().enumerate() {
                 let mut corner = [0.0; 3];
                 corner[i] = 1.0;

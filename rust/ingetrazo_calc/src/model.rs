@@ -184,6 +184,12 @@ pub enum Load {
         #[serde(default)]
         kz: f64,
     },
+    /// Free strain of a slab in its plane, every way (temperature,
+    /// shrinkage).
+    Swell {
+        slab: String,
+        strain: f64,
+    },
     /// A support moved.
     Settle {
         node: String,
@@ -423,7 +429,7 @@ impl Model {
                         Some(_) => return refuse("load-place", member),
                         None => return refuse("load-member", member),
                     },
-                    Load::Area { slab, .. } => {
+                    Load::Area { slab, .. } | Load::Swell { slab, .. } => {
                         if !slabs.contains_key(slab.as_str()) {
                             return refuse("load-slab", slab);
                         }
@@ -478,7 +484,10 @@ impl Model {
                     .any(|l| {
                         matches!(
                             l,
-                            Load::Floor { .. } | Load::Strain { .. } | Load::Settle { .. }
+                            Load::Floor { .. }
+                                | Load::Strain { .. }
+                                | Load::Swell { .. }
+                                | Load::Settle { .. }
                         )
                     })
                 {
@@ -547,6 +556,7 @@ impl Model {
                         Load::Weight { factor } => fine(&[*factor]),
                         Load::Floor { f, at, .. } => fine(f) && fine(at),
                         Load::Strain { axial, ky, kz, .. } => fine(&[*axial, *ky, *kz]),
+                        Load::Swell { strain, .. } => fine(&[*strain]),
                     },
                     &c.id,
                 )?;
