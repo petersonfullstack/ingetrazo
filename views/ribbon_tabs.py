@@ -423,10 +423,14 @@ TABS = (
              "Loads", BIG),)),
         ("Calculate", (
             ("do:check_structure", "check-structure",
-             "Check the Structure", BIG),)),
+             "Check the Structure", BIG),
+            ("do:calculate", "calculate",
+             "Calculate", BIG))),
         ("Results", (
+            ("do:forces", "diagrams",
+             "Forces and Diagrams", BIG),
             ("do:check_rebar", "macro-check",
-             "Check Reinforcement", BIG),)),
+             "Check Reinforcement", BIG))),
         ("Adjust", (
             ("do:first_sizes", "presize",
              "First Sizes", BIG),)),

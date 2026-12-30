@@ -520,6 +520,11 @@ class BimLink:
         #: The structure last read for the analysis, and for what
         #: (core/calc_model.py).
         self.structure: tuple = (None, None)
+        #: The structure of the results the document has, by its mark
+        #: (core/calc_run.py).
+        self.worked: tuple = (None, None)
+        #: The results of a calculation still going, and their structure.
+        self.working: tuple | None = None
         #: The document's levels when the engine last had them.
         self._synced: list = []
         #: What :meth:`catch_up` has to do to the groups, once the engine

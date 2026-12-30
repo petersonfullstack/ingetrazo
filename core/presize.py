@@ -195,12 +195,18 @@ def _ranks(s: Structure, columns: set) -> dict:
     return out
 
 
-def held_at(s: Structure, line) -> list[float]:
+def holding(s: Structure) -> tuple:
+    """The nodes the columns hold, and how far each line is from them."""
+    columns = _on_columns(s)
+    return columns, _ranks(s, columns)
+
+
+def held_at(s: Structure, line, known=None) -> list[float]:
     """Where along a line of beams a column, or a beam that carries it,
     holds it: at its ends one nearer to the columns — not one that hangs
-    from the tips of cantilevers —, between them a deeper one."""
-    columns = _on_columns(s)
-    ranks = _ranks(s, columns)
+    from the tips of cantilevers —, between them a deeper one. ``known``:
+    what :func:`holding` gives, for who asks for many lines."""
+    columns, ranks = known or holding(s)
     own = next(k for k, o in enumerate(s.lines) if o is line)
     high = s.bars[line.bars[0]].section.size[1]
     others: dict = defaultdict(list)

@@ -52,9 +52,10 @@ class CalcDialog(EngineDialog):
     """A window that also reads what the document keeps of the design."""
 
     def _now(self) -> tuple | None:
-        now = super()._now()
+        now, kept = super()._now(), self._scene.calc_results
         return now and (*now, json.dumps(
-            self._scene.plugin_data.get(calc_store.KEY), sort_keys=True))
+            self._scene.plugin_data.get(calc_store.KEY), sort_keys=True),
+            kept and (kept.mark, id(kept)), id(self._scene.bim.working))
 
     def apply(self, command) -> bool:
         """``command`` done as one step to undo."""
@@ -69,6 +70,19 @@ class CalcDialog(EngineDialog):
             self.wrong.setText(history.last_rejected or history.last_error)
         self.later()
         return done
+
+
+def opened(window, kind, *args) -> CalcDialog:
+    """The window of that kind of the document in front: the one there is
+    already, or a new one."""
+    for d in window.findChildren(kind):
+        if d.isVisible() and d._scene is window.viewport.scene:
+            d.raise_()
+            d.activateWindow()
+            return d
+    made = kind(window, *args)
+    made.show()
+    return made
 
 
 # ---- the criteria -----------------------------------------------------------------
@@ -297,6 +311,10 @@ class CriteriaDialog(CalcDialog):
             lambda v: self.change(torsion=v),
             tr("Stiffness of the beams in torsion")),
             f"{yours} · {given}14.6.6.2")
+        self.line(table, tr("How the work goes up"), self.choice(
+            c["built"], [(k, tr(v)) for k, v in calc_criteria.BUILT.items()],
+            lambda v: self.change(built=v), tr("How the work goes up")),
+            f"{yours} · {given}11.4.1.4")
         self.line(table, tr("How much of the strength to use"), self.number(
             c["target"] * 100, lambda v: self.change(target=v / 100), 70.0,
             100.0, " %", 0, tr("How much of the strength to use")), yours)

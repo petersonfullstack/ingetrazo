@@ -7776,5 +7776,8 @@
  "First Sizes": "Predimensionar",
  "Copy or Tie Storeys": "Copiar o ligar plantas",
  "Calculate": "Calcular",
- "Adjust": "Ajustar"
+ "Adjust": "Ajustar",
+ "Forces and Diagrams": "Esfuerzos y diagramas",
+ "Works the structure out under its loads, step by step and piece by piece.": "Calcula la estructura bajo sus cargas, paso a paso y pieza por pieza.",
+ "Moments, shears, axial forces, reactions and movements, by case, combination or envelope.": "Momentos, cortantes, axiles, reacciones y desplazamientos, por caso, combinación o envolvente."
 }

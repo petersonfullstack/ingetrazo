@@ -4,12 +4,15 @@ how they combine, how it was read from the drawing and what is wrong with it,
 its first sizes, and storeys copied or tied to one another."""
 from __future__ import annotations
 
+import math
+
+from PySide6.QtCore import QItemSelectionModel
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QHeaderView, QLabel, QSplitter,
+from PySide6.QtWidgets import (QHeaderView, QLabel, QLineEdit, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
-from core import (calc_criteria, calc_loads, calc_model, calc_store,
+from core import (calc_columns, calc_criteria, calc_loads, calc_model, calc_store,
                   combinations, levels, nbr6120, presize, storeys)
 from core.calc_model import STOPS, TABLE
 from core.i18n import tr
@@ -24,6 +27,13 @@ SORTS = {"home": "Homes and places few go in",
 NATURES = {"dead": "Permanent", "use": "Of use",
            "special": "Special, of short stay",
            "exceptional": "Exceptional (explosion, a fall)"}
+#: What of a column stays in place when its section changes, in plan.
+KEEPS = {"middle": "The middle", "left": "The left face",
+         "right": "The right face", "low": "The lower face",
+         "high": "The upper face", "low-left": "The lower left corner",
+         "low-right": "The lower right corner",
+         "high-left": "The upper left corner",
+         "high-right": "The upper right corner"}
 HEADS = {"own": "Own weight", "finish": "Finishes and roofs",
          "walls": "Walls", "hand": "By hand", "use": "Of use"}
 
@@ -645,7 +655,8 @@ class LoadsDialog(ModelDialog):
                 ("steel", tr("steel (NBR 8800:2024)"))], to("_code"),
                 tr("For")), self.choice(self._show, kinds, to("_show"), tr(
                     "Combinations")), None))
-        found = combinations.ultimate(cases, self._code) \
+        found = combinations.ultimate(
+            cases, self._code, lighter=True) \
             if self._show == "normal" else combinations.service(
                 cases, self._show)
         self.hint(box, tr("{n} combinations of {m} cases. The wind comes in "
@@ -698,6 +709,12 @@ class LoadsDialog(ModelDialog):
             box.addWidget(label)
 
 
+def _size(section) -> str:
+    w, d = section.size
+    return f"ø {number_text(w * 100, 0)}" if section.round else \
+        f"{number_text(w * 100, 0)} x {number_text(d * 100, 0)}"
+
+
 def _range(values) -> str:
     low, high = min(values), max(values)
     return number_text(low, 2) if high - low < .005 else (
@@ -713,7 +730,10 @@ class StructureDialog(ModelDialog):
         self._tried: tuple = (None, None)
         #: Whose problems are shown: ``all``, ``one`` or ``up``.
         self._only = "all"
-        super().__init__(window, tr("Check the Structure"), (1240, 780), [
+        #: The columns being looked at, and what of them stays in place.
+        self._stacks: list = []
+        self._keep = "middle"
+        super().__init__(window, tr("Check the Structure"), (1300, 780), [
             (tr("What is wrong"), "problems"), (tr("Beams"), "beams"),
             (tr("Slabs"), "slabs"), (tr("Structural columns"), "columns")])
         self.finished.connect(self._unmark)
@@ -945,19 +965,44 @@ class StructureDialog(ModelDialog):
         if not self.ready(box):
             return
         s = self.structure
+        names = [k.name for k in s.stacks if any(
+            b.piece in k.pieces for b in s.bars.values())]
+        self._stacks = [n for n in self._stacks if n in names] or names[:1]
+        long = calc_columns.long_ones(s)
+        box.addWidget(self.row(
+            tr("When a section changes, keep in place"), self.choice(
+                self._keep, [(k, tr(v)) for k, v in KEEPS.items()],
+                self._keeping, tr("What stays in place")), None, self.button(
+                    tr("One column for each storey"), self._one_each, tr(
+                        "Cuts the columns drawn through many storeys at each "
+                        "of them; bars drawn in them stay in the lowest"),
+                    bool(long))))
+        left, right = QWidget(), QWidget()
+        side = QVBoxLayout(left)
+        side.setContentsMargins(0, 0, 6, 0)
+        self._stack_list(side)
+        self.hint(side, tr("Select more than one to change them together."))
+        side = QVBoxLayout(right)
+        side.setContentsMargins(6, 0, 0, 0)
+        if self._stacks:
+            self._lifts(side, long)
+        self.halves(box, left, right, (360, 900))
+
+    def _stack_list(self, box) -> None:
+        s = self.structure
         held = {r["node"]: r["fix"] for r in s.model["supports"]}
         kept = (calc_store.section(self._scene, "restraints")
                 or {}).get("columns") or {}
         rows = self.grid(box, [tr("Column"), tr("Sections, from the base up"),
-                               tr("Height"), tr("At its foot")], (0,))
+                               tr("Height"), tr("At its foot")], (1,))
+        rows.setSelectionMode(QTableWidget.ExtendedSelection)
+        shown = []
         for stack in s.stacks:
             bars = [b for n in stack.pieces for b in s.bars.values()
                     if b.piece == n]
             if not bars:
                 continue
-            sizes = list(dict.fromkeys(
-                " x ".join(number_text(v * 100, 0) for v in b.section.size)
-                for b in bars))
+            sizes = list(dict.fromkeys(_size(b.section) for b in bars))
             zs = [s.nodes[n][2] for b in bars for n in (b.i, b.j)]
             first = stack.pieces[0]
             foot = tr("on a beam or a slab")
@@ -973,6 +1018,179 @@ class StructureDialog(ModelDialog):
                     tr("At its foot"))
             self.line(rows, stack.name, " · ".join(sizes) + " cm",
                       number_text(max(zs) - min(zs), 2) + " m", foot)
+            if stack.name in self._stacks:
+                rows.selectionModel().select(
+                    rows.model().index(len(shown), 0),
+                    QItemSelectionModel.Select | QItemSelectionModel.Rows)
+            shown.append(stack.name)
+
+        def take() -> None:
+            now = [shown[i.row()] for i in
+                   rows.selectionModel().selectedRows()]
+            if now and set(now) != set(self._stacks):
+                self._stacks = now
+                stack = next(k for k in self.structure.stacks
+                             if k.name == now[-1])
+                self.show_piece(stack.pieces[0])
+                self.later()
+        rows.itemSelectionChanged.connect(take)
+
+    def _keeping(self, how: str) -> None:
+        self._keep = how
+
+    def _one_each(self) -> None:
+        command = calc_columns.one_each(self.structure, self._scene)
+        if command is not None:
+            self.apply(command)
+
+    def _alike(self) -> dict:
+        """The pieces of the selected columns by the storey they come up
+        to."""
+        s, out = self.structure, {}
+        for stack in s.stacks:
+            if stack.name in self._stacks:
+                for b in s.bars.values():
+                    if b.kind == "column" and b.piece in stack.pieces:
+                        out.setdefault(b.storey, []).append(b.piece)
+        return out
+
+    def _lifts(self, box, long: dict) -> None:
+        """The first of the selected columns storey by storey."""
+        s, link = self.structure, self.link
+        stack = next(k for k in s.stacks if k.name == self._stacks[0])
+        lifts = sorted((b for b in s.bars.values() if b.kind == "column"
+                        and b.piece in stack.pieces),
+                       key=lambda b: -s.nodes[b.i][2])
+        lengths = calc_columns.buckling(s, self._scene)
+        kept = (calc_store.section(self._scene, "restraints")
+                or {}).get("columns") or {}
+        alike = self._alike()
+        floors = {st.key: st.name for st in s.storeys}
+        turns = {c.id: round(math.degrees(c.turn), 1)
+                 for c in s.read.columns}
+        foot = s.nodes[lifts[-1].i][2]
+        feet = [k.pieces[0] for k in s.stacks if k.name in self._stacks]
+        box.addWidget(self.row(
+            QLabel(f"<b>{', '.join(self._stacks)}</b>"), None,
+            tr("Begins at"), self.number(foot, lambda v: self._lower(
+                feet, v), -50.0, min(
+                    s.nodes[lifts[-1].j][2] - .3, 500.0), " m", 2, tr(
+                        "Begins at"))))
+        table = self.grid(box, [tr("Up to"), tr("Width"), tr("Depth"), tr(
+            "Turned"), tr("Top end"), tr("Foot end"), tr(
+                "Buckling length over the height, across the width"), tr(
+                    "across the depth"), tr("Length and slenderness")],
+            (8,))
+        table.horizontalHeader().setMinimumHeight(30)
+        for c, words in ((6, "β " + tr("width")), (7, "β " + tr("depth"))):
+            item = table.horizontalHeaderItem(c)
+            item.setToolTip(item.text())
+            item.setText(words)
+        ground = {r["node"] for r in s.model["supports"]}
+        for b in lifts:
+            if len(lifts) > 1 and s.nodes[b.j][2] - s.nodes[b.i][
+                    2] < calc_columns.SHORT:
+                continue                  # between two beams, no lift
+            pieces = alike[b.storey]
+            own = kept.get(str(b.piece)) or {}
+            cells = [floors.get(b.storey, "—")]
+            if b.piece in long or b.section.steel:
+                size = [f"{number_text(v * 100, 0)} cm" for v in
+                        b.section.size]
+                self.line(table, *cells, *size, f"{turns[b.piece]:g}°", "—",
+                          "—", "—", "—", self._slender(lengths[b.id]))
+                continue
+            cells += self._sides(b, pieces)
+            cells.append(self.number(
+                turns[b.piece], lambda v, pieces=pieces: self.apply(
+                    calc_columns.turned(pieces, v)), -360.0, 360.0, "°", 1,
+                tr("Turned")))
+            for end, node in (("top", b.j), ("foot", b.i)):
+                if node in ground:
+                    cells.append("—")     # said in the list, for its base
+                    continue
+                part = own.get(end)
+                cells.append(self.number(
+                    1.0 if part is None else part,
+                    lambda v, end=end, pieces=pieces: self.apply(
+                        calc_columns.hold(self._scene, pieces, **{
+                            end: None if v >= 1 else v})), 0.0, 1.0, "", 2,
+                    tr("Held at the top") if end == "top"
+                    else tr("Held at the foot")))
+            for way in (0, 1):
+                beta = own.get("length") or [None, None]
+
+                def say(v, way=way, beta=beta, pieces=pieces) -> None:
+                    new = list(beta)
+                    new[way] = v or None
+                    self.apply(calc_columns.hold(
+                        self._scene, pieces, length=new if any(new)
+                        else None))
+                cells.append(self.number(
+                    beta[way] or 0.0, say, 0.0, 5.0, "", 2, table
+                    .horizontalHeaderItem(6 + way).text(), tr("code")))
+            for cell in cells:
+                if isinstance(cell, QLineEdit):
+                    cell.setFixedWidth(62)
+            self.line(table, *cells, self._slender(lengths[b.id]))
+        if any(b.piece in long for b in lifts):
+            self.hint(box, tr("It is drawn as one through many storeys: "
+                              "“One column for each storey” lets each "
+                              "have its own section."))
+        self.hint(box, tr(
+            "Held at its ends: 1 is held, 0 turns freely. The buckling length "
+            "is by NBR 6118, 15.6, where nothing is said: the lesser of the "
+            "clear height plus the side and of the height between axes; twice "
+            "the height with a free top. The slenderness designed here goes up "
+            "to 90; over 200 the code allows none (15.8.1)."))
+
+    def _lower(self, feet, z: float) -> None:
+        command = calc_columns.lowered(self.structure, feet, z)
+        if self.apply(command) and command.stay:
+            self.wrong.setText(tr(
+                "{n} foundations stayed where they are, for another column "
+                "stands on them", n=len(command.stay)))
+
+    def _sides(self, b, pieces) -> list:
+        """The fields of its width and its depth, or of its diameter."""
+        s, link = self.structure, self.link
+
+        def give(way: int, cm: float) -> None:
+            """That side alone of each: the other stays as it is; what is of
+            steel, hollow, round or drawn whole is left, and told."""
+            sizes, left = {}, []
+            for n in dict.fromkeys(pieces):
+                own = calc_columns.sized(s, link, n)
+                if own is None or len(own) != len(now):
+                    left.append(names[n])
+                    continue
+                sizes[n] = tuple(cm / 100 if k == way else v
+                                 for k, v in enumerate(own))
+            if sizes and self.apply(calc_columns.resized(
+                    s, sizes, self._keep)) and left:
+                self.wrong.setText(tr(
+                    "Left as they were, for they are of steel, of another "
+                    "shape or drawn whole: {names}", names=", ".join(left)))
+        names = s.names()
+        now = calc_columns.sized(s, link, b.piece)
+        if now is None:
+            return [f"{number_text(v * 100, 0)} cm" for v in b.section.size]
+        if len(now) == 1:
+            return [self.number(now[0] * 100, lambda v: give(0, v), 10, 400,
+                                " cm", 1, tr("Diameter")), "ø"]
+        return [self.number(now[way] * 100, lambda v, way=way: give(way, v),
+                            10, 1000, " cm", 1, tr(name))
+                for way, name in enumerate(("Width", "Depth"))]
+
+    @staticmethod
+    def _slender(ways) -> QLabel:
+        text = "  /  ".join(f"{number_text(w.length, 2)} m · λ "
+                            f"{number_text(w.slender, 0)}" for w in ways)
+        label = QLabel(text)
+        worst = max(w.slender for w in ways)
+        if worst > calc_columns.SLENDER:
+            label.setStyleSheet(f"color: {RED if worst > calc_columns.MOST else AMBER}")
+        return label
 
 
 # ---- first sizes --------------------------------------------------------------------------

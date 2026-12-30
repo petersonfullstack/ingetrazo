@@ -43,6 +43,12 @@ STEELS = {"MR250": (250, 400), "AR350": (350, 450), "A36": (250, 400),
 #: What stiffens a beam in torsion, as a part of its whole stiffness
 #: (14.6.6.2): 15 %, or none at the ultimate limit state.
 TORSION = (0.15, 0.0)
+#: How the work goes up, for what weighs all along (NBR 6118, 11.4.1.4): each
+#: floor laid level on columns that have shortened already, with all that is
+#: permanent or with its own weight alone; or the whole at once.
+BUILT = {"floors": "Floor by floor, with all that is permanent",
+         "own": "Floor by floor, the own weight alone",
+         "once": "All at once"}
 
 SUGGESTED = {
     "grade": {"foundation": 25, "column": 25, "beam": 25, "slab": 25},
@@ -66,7 +72,7 @@ SUGGESTED = {
                             ["CA-50", .016]],
         "foundation_stirrup": [["CA-60", .005], ["CA-50", .0063]]},
     "hook": 135, "stock": 12.0, "waste": .10, "blinding": .05,
-    "target": 1.0, "torsion": .15, "steel": "MR250", "pieces": {}}
+    "target": 1.0, "torsion": .15, "built": "floors", "steel": "MR250", "pieces": {}}
 SOIL = ("pressure", "depth", "spring")
 PRICES = ("steel", "concrete", "formwork", "labour")
 

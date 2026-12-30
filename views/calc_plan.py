@@ -39,6 +39,8 @@ class PlanView(QWidget):
         #: ``{panel: (how it combines or None, words under its name)}``.
         self.says: dict = {}
         self.chosen: set = set()
+        #: ``{piece: (colour, whether it is hatched)}``: how each stands.
+        self.tones: dict = {}
         #: The loads put by hand on it: ``(kind, points, words)``.
         self.items: list = []
         #: While a load is placed: its points so far.
@@ -127,9 +129,12 @@ class PlanView(QWidget):
         for bar in s.bars.values():
             if bar.storey != self.storey or bar.kind != "beam":
                 continue
-            pen = QPen(QColor(WRONG if bar.piece in wrong else look["accent"]
-                              if bar.piece in self.chosen else
-                              look["line_strong"]), max(bar.width * k, 3))
+            tone, late = self.tones.get(bar.piece, (look["line_strong"],
+                                                    False))
+            ink = QColor(WRONG if bar.piece in wrong else look["accent"]
+                         if bar.piece in self.chosen else tone)
+            pen = QPen(QBrush(ink, Qt.BDiagPattern if late and ink == QColor(
+                tone) else Qt.SolidPattern), max(bar.width * k, 3))
             pen.setCapStyle(Qt.FlatCap)
             p.setPen(pen)
             p.drawLine(self.to(*bar.a), self.to(*bar.b))
@@ -215,10 +220,13 @@ class PlanView(QWidget):
             path.addPolygon(QPolygonF([self.to(*c[:2]) for c in
                                        ring.coords]))
         sort = self.says.get(panel.id, (None, ""))[0]
-        tint = QColor(WRONG if panel.piece in wrong else TINTS[sort])
-        tint.setAlpha(95 if panel.piece in self.chosen else 48)
+        tone, late = self.tones.get(panel.piece, (TINTS[sort], False))
+        tint = QColor(WRONG if panel.piece in wrong else tone)
+        tint.setAlpha(210 if late else 95 if panel.piece in self.chosen
+                      else 48)
         p.setPen(QPen(QColor(look["line"]), 1))
-        p.setBrush(QBrush(tint))
+        p.setBrush(QBrush(tint, Qt.BDiagPattern if late else
+                          Qt.SolidPattern))
         p.drawPath(path)
         # Which way it runs, or both.
         c = panel.area.representative_point()
@@ -249,8 +257,11 @@ class PlanView(QWidget):
                 for x, y in ((-w / 2, -d / 2), (w / 2, -d / 2),
                              (w / 2, d / 2), (-w / 2, d / 2))]
         p.setPen(QPen(QColor(look["text"]), 1))
-        p.setBrush(QColor(WRONG if bar.piece in wrong else look["accent"]
-                          if bar.piece in self.chosen else look["text"]))
+        tone, late = self.tones.get(bar.piece, (look["text"], False))
+        ink = QColor(WRONG if bar.piece in wrong else look["accent"]
+                     if bar.piece in self.chosen else tone)
+        p.setBrush(QBrush(ink, Qt.BDiagPattern if late and ink == QColor(
+            tone) else Qt.SolidPattern))
         p.drawPolygon(QPolygonF(ring))
 
     def _write(self, p, at, words, angle, look, ink, off) -> None:

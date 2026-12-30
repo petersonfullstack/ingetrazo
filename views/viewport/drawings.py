@@ -102,6 +102,9 @@ class DrawingsMixin:
     def _draw_failed(self, painter: QPainter) -> None:
         """The pieces that do not pass the check, boxed in red in the free
         views; the drawings paint them themselves."""
+        if self.scene.calc_shown is not None and self.drawing_view is None \
+                and self._export_size is None:
+            self.scene.calc_shown.paint(painter, self.world_to_pixels)
         failed, link = self.scene.calc_failed, self.scene.bim
         if not failed or link is None or self.drawing_view is not None \
                 or self._export_size is not None:

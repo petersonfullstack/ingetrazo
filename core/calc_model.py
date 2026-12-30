@@ -121,8 +121,10 @@ class Panel:
     slab: SlabPiece
     #: Which way its ribs run, degrees; None for a plate.
     angle: float | None = None
-    #: ``(bar, from, to, band)`` of each rib.
+    #: ``(bar, band)`` of each rib, and which end of those that cantilever is
+    #: held, by bar.
     ribs: list = field(default_factory=list)
+    rooted: dict = field(default_factory=dict)
     #: Of the storey's two halves when the load of use goes from one to the
     #: other.
     side: str = "a"
@@ -507,6 +509,8 @@ class _Make:
                                st.key if st else "", c.section,
                                c.section.size[0], up=up)
                 bar.weight = c.section.weight
+            self._hold_column(c, [m for m in self.members
+                                  if m["id"].startswith(f"c{c.id}.")])
             ends[c.id] = made
             if len(made) < 2:
                 self.tell("short", tr("{name} is shorter than its storey",
@@ -519,6 +523,20 @@ class _Make:
                     self.stub(ends[low.id][-1][0], node)
             else:
                 self._foot(c, node, st)
+
+    def _hold_column(self, c, lifts: list) -> None:
+        """Its ends held in part, by the user's choice: 0 turns freely, 1 is
+        held."""
+        said = self.held["columns"].get(str(c.id)) or {}
+        for end, name in ((0, "foot"), (1, "top")):
+            part = said.get(name)
+            if part is None or part >= 1 or not lifts:
+                continue
+            m = lifts[-end]
+            long = math.dist(self.nodes[m["i"]], self.nodes[m["j"]])
+            release = m.setdefault("release", [[None] * 6 for _ in (0, 1)])
+            for d, i in ((4, m["iy"]), (5, m["iz"])):
+                release[end][d] = part / (1 - part) * 3 * m["e"] * i / long
 
     def _reached(self, c: ColumnPiece, st: Storey) -> bool:
         """Whether anything of the storey is where the column is."""
@@ -1129,6 +1147,8 @@ class _Make:
                                    free if on[0] and all(on) else held,
                                    free if on[1] and all(on) else held])
                 p.ribs.append((bar, own))
+                if not all(on):
+                    p.rooted[bar.id] = on.index(True)
         self._all_on_ribs(p)
         c = p.area.representative_point()
         if loose:
@@ -1518,32 +1538,51 @@ REFUSALS = {
     "member-short": "A bar is too short: {about}"}
 
 
+def at_once(model: dict) -> dict:
+    """The model with nothing built floor by floor."""
+    return {**model, "analyses": [{**a, "sets": [
+        {k: v for k, v in x.items() if k != "staged"} for x in a["sets"]]}
+        for a in model["analyses"]]}
+
+
+def meant(s: Structure, about: str) -> tuple:
+    """The pieces the analysis names, by their names and by their numbers."""
+    names, pieces, said = s.names(), [], []
+    panels = {p.id: p for p in s.panels}
+    for word in about.replace(",", " ").split():
+        if word in s.bars:
+            pieces.append(s.bars[word].piece)
+            said.append(names.get(pieces[-1], word))
+        elif word in panels:
+            pieces.append(panels[word].piece)
+            said.append(panels[word].name)
+        elif word in s.nodes:
+            on = [b.piece for b in s.bars.values() if word in (b.i, b.j)]
+            pieces += on
+            said += [names.get(n, f"[{n}]") for n in on]
+    return ", ".join(dict.fromkeys(said)) or about, list(
+        dict.fromkeys(pieces))
+
+
+def refused(s: Structure, why) -> tuple:
+    """What the analysis said of the structure, in words, and the pieces it is
+    about."""
+    about, pieces = meant(s, why.about)
+    return tr(REFUSALS.get(
+        why.code, "The analysis will not take it: {about}"),
+        about=about), pieces
+
+
 def tried(s: Structure, calc) -> dict:
     """The structure analysed under each of its loads by itself: what was put
     on it and what its supports gave back, kN, by case. ``wrong`` says why it
     would not be, with the ``pieces`` it is about."""
     from core.calc_engine import CalcRefused
     try:
-        got = calc.analyse(s.model)
+        got = calc.analyse(at_once(s.model))
     except CalcRefused as why:
-        names, pieces, said = s.names(), [], []
-        panels = {p.id: p for p in s.panels}
-        for word in why.about.replace(",", " ").split():
-            if word in s.bars:
-                pieces.append(s.bars[word].piece)
-                said.append(names.get(pieces[-1], word))
-            elif word in panels:
-                pieces.append(panels[word].piece)
-                said.append(panels[word].name)
-            elif word in s.nodes:
-                on = [b.piece for b in s.bars.values()
-                      if word in (b.i, b.j)]
-                pieces += on
-                said += [names.get(n, f"[{n}]") for n in on]
-        about = ", ".join(dict.fromkeys(said)) or why.about
-        return {"wrong": tr(REFUSALS.get(
-            why.code, "The analysis will not take it: {about}"),
-            about=about), "pieces": list(dict.fromkeys(pieces))}
+        text, pieces = refused(s, why)
+        return {"wrong": text, "pieces": pieces}
     sets = got["analyses"][0]["sets"]
     return {"wrong": "", "pieces": [], "cases": {
         r["id"]: (round(-r["applied"][2], 6) + 0.0, round(
@@ -1644,7 +1683,9 @@ def split_slabs(s: Structure, scene):
 def keep_held(scene, where: str, key, **change):
     """The step that keeps how a piece is held: of ``beams`` the ends ``0``
     and ``1`` (``half`` or ``hinged``), of ``columns`` the ``base`` (``fixed``
-    or ``pinned``), of ``slabs`` what they go in ``as`` (``slab``, on the
+    or ``pinned``), how much their ``foot`` and their ``top`` are held (0 to
+    1) and their buckling lengths over their heights (``length``, across the
+    width and the depth), of ``slabs`` what they go in ``as`` (``slab``, on the
     ``ground``, or only the ``weight`` of), whether their ``edges`` are
     ``hinged`` and whether their joists ``cantilever`` (None: as the program
     has it)."""

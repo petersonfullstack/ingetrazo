@@ -150,6 +150,8 @@ def ultimate(cases, code: str = "concrete",
         return {c.id: 1.0 if light else gamma(c, kind) for c in dead}
     # Alone too: a load of use may lighten what is far from it.
     put("normal", permanent("normal", False))
+    if lighter:
+        put("normal", permanent("normal", True))
     for k, action in enumerate(actions):
         for taken in _spread(actions, k):
             if not any(main for _c, main in taken):
@@ -204,6 +206,6 @@ def on_columns(combination: Combination, cases) -> Combination:
     """The same for a column or a foundation, the loads of use of many floors
     being less (NBR 6120, 6.12)."""
     less = {c.id: c.less for c in cases}
-    return replace(combination, id=combination.id + "r", factors={
+    return replace(combination, factors={
         c: round(k * less.get(c, 1.0), 6)
         for c, k in combination.factors.items()})

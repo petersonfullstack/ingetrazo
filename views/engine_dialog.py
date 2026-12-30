@@ -95,6 +95,10 @@ class EngineDialog(QDialog):
     """``pages``: the words of its tabs, each filled by a method of that
     name; without any, :meth:`fill` fills the window."""
 
+    #: Whether only the page looked at is filled, the others when they are
+    #: gone to: for pages that take long.
+    lazy = False
+
     def __init__(self, window, title: str, size=(860, 520),
                  pages=()) -> None:
         super().__init__(window)
@@ -114,8 +118,8 @@ class EngineDialog(QDialog):
         self.tabs = QTabWidget()
         if pages:
             box.addWidget(self.tabs, 1)
-            self.tabs.currentChanged.connect(
-                lambda _k: self._measure(self.tabs.currentWidget()))
+            self._stale: set = set()
+            self.tabs.currentChanged.connect(self._turned)
             for text, _fill in pages:
                 self.tabs.addTab(QWidget(), text)
         else:
@@ -206,12 +210,24 @@ class EngineDialog(QDialog):
             if not self._pages:
                 self._refill(self.body, self.fill)
             for k, (_text, fill) in enumerate(self._pages):
+                if self.lazy and k != self.tabs.currentIndex():
+                    self._stale.add(k)
+                    continue
+                self._stale.discard(k)
                 self._refill(self.tabs.widget(k), getattr(self, fill))
             self._state = self._now()
         except (EngineError, EngineRefused) as exc:
             self._state = self._now()
             self._window.viewport.flash_status(str(exc), 8000)
             self.close()
+
+    def _turned(self, k: int) -> None:
+        """Another page to the front."""
+        if k in self._stale:
+            self._stale.discard(k)
+            self._refill(self.tabs.widget(k), getattr(self,
+                                                      self._pages[k][1]))
+        self._measure(self.tabs.currentWidget())
 
     def read(self) -> None:
         """What every page needs, read before they are filled."""

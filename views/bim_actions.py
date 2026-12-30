@@ -101,6 +101,11 @@ CALC = {
     "check_structure": ("check-structure", "Check the Structure", "What keeps "
                         "the structure from being calculated, and how it was "
                         "read: beams, slabs, columns and what holds them."),
+    "calculate": ("calculate", "Calculate", "Works the structure out under "
+                  "its loads, step by step and piece by piece."),
+    "forces": ("diagrams", "Forces and Diagrams", "Moments, shears, axial "
+               "forces, reactions and movements, by case, combination or "
+               "envelope."),
     "first_sizes": ("presize", "First Sizes", "Slabs, beams, columns and "
                     "footings by their spans and the area they carry, before "
                     "the calculation."),
@@ -258,15 +263,17 @@ class BimActions:
 
     def calculation(self, key: str) -> None:
         if self._link() is not None:
-            from views import calc_dialogs, load_dialogs
-            {"criteria": calc_dialogs.CriteriaDialog,
-             "check_rebar": calc_dialogs.CheckDialog,
-             "rebar_bars": calc_dialogs.BarsDialog,
-             "loads": load_dialogs.LoadsDialog,
-             "check_structure": load_dialogs.StructureDialog,
-             "first_sizes": load_dialogs.PresizeDialog,
-             "copy_storeys": load_dialogs.StoreysDialog}[key](
-                 self._window).show()
+            from views import calc_dialogs, load_dialogs, result_dialogs
+            calc_dialogs.opened(self._window, {
+                "criteria": calc_dialogs.CriteriaDialog,
+                "check_rebar": calc_dialogs.CheckDialog,
+                "rebar_bars": calc_dialogs.BarsDialog,
+                "loads": load_dialogs.LoadsDialog,
+                "check_structure": load_dialogs.StructureDialog,
+                "calculate": result_dialogs.CalculateDialog,
+                "forces": result_dialogs.ResultsDialog,
+                "first_sizes": load_dialogs.PresizeDialog,
+                "copy_storeys": load_dialogs.StoreysDialog}[key])
 
     def steel(self, key: str) -> None:
         if self._link() is not None:

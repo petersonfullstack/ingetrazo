@@ -765,6 +765,8 @@ class Carry:
                 m["weight"] = bar.weight / m["a"]
         slabs = []
         heights = {st.key: st for st in make.storeys}
+        dead = [c.id for c in make.cases.values() if c.nature == "dead"]
+        by_floor = {"floors": dead, "own": ["own"]}.get(criteria["built"], ())
         for p in make.panels:
             if p.angle is not None:
                 continue
@@ -793,6 +795,7 @@ class Carry:
         short = min((min(b.length for b in self.beams[p.storey])
                      for p in make.panels if self.beams[p.storey]),
                     default=4.0)
+        _stages(make, slabs)
         return {
             "mesh": min(max(short / 8, .25), .50),
             "nodes": [{"id": i, "at": list(at)} for i, at in
@@ -805,8 +808,30 @@ class Carry:
             "analyses": [{
                 "id": "cases", "torsion": {"beam": criteria["torsion"]
                                            or 1e-3},
-                "sets": [{"id": i, "factors": {i: 1.0}} for i in
-                         make.cases]}]}
+                "sets": [{"id": i, "factors": {i: 1.0}, **(
+                    {"staged": True} if i in by_floor else {})}
+                    for i in make.cases]}]}
+
+
+def _stages(make, slabs) -> None:
+    """When each piece is built: with the first floor that is not under its
+    top; what goes past the last of them, after it."""
+    floors = sorted(st.z for st in make.storeys if st.flat)
+
+    def stage(top: float) -> int:
+        return next((k for k, z in enumerate(floors) if z >= top - .05),
+                    len(floors))
+    at, first = make.nodes, {}
+    for m in make.members:
+        if m["kind"] != "stub":
+            m["stage"] = stage(max(at[m["i"]][2], at[m["j"]][2]))
+            for n in (m["i"], m["j"]):
+                first[n] = min(first.get(n, m["stage"]), m["stage"])
+    for m in make.members:
+        if m["kind"] == "stub":           # once there are both to be tied
+            m["stage"] = max(first.get(n, 0) for n in (m["i"], m["j"]))
+    for row in slabs:
+        row["stage"] = stage(max(p[2] for p in row["outline"]))
 
 
 def _across(area) -> float:

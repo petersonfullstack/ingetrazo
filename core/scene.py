@@ -281,6 +281,9 @@ class Scene:
     #: The pieces of the BIM project (the engine's numbers) that do not pass
     #: a check open now: drawn in red, never saved.
     calc_failed: frozenset = frozenset()
+    #: What a window of the calculation draws over the model while it is open
+    #: (views.calc_diagram.Shown); never saved.
+    calc_shown: object = None
     #: The model's variables, ``{name: text}`` as typed (``3.20m``, ``4``,
     #: ``=ancho-2*muro``): what a calculation after «=» reads by name
     #: (``core.units.model_variables``). Travels in the .igz; changed
@@ -1206,6 +1209,7 @@ class Scene:
         bim_link.close(self)
         self.calc_results = None
         self.calc_failed = frozenset()
+        self.calc_shown = None
         # Outside the guard: an empty document has a camera to forget too.
         self.plan_cut = None
         self.camera_home = None

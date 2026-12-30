@@ -21,6 +21,26 @@ NAME = "ingetrazo-calc.exe" if sys.platform == "win32" else "ingetrazo-calc"
 STATION = ("x", "N", "Vy", "Vz", "T", "My", "Mz", "ux", "uy", "uz")
 
 
+#: The version of a program, by its path and when it was made.
+_versions: dict = {}
+
+
+def version() -> str:
+    """The version of the analysis installed, as its answers carry it; "" when
+    there is none."""
+    program = find_calc()
+    if program is None:
+        return ""
+    key = (str(program), program.stat().st_mtime_ns)
+    if key not in _versions:
+        calc = Calc(program)
+        try:
+            _versions[key] = calc.ask("version")
+        finally:
+            calc.close()
+    return _versions[key]
+
+
 class CalcRefused(RuntimeError):
     """What was given cannot be analysed: ``code`` says why (``loose``,
     ``unstable``, ``unbalanced``, ``slab-over``…) and ``about`` names the
