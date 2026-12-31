@@ -1,0 +1,246 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The windows of the slabs, the rafts, the foundations, the walls and the
+stairs (views/slab_dialogs.py, field_view.py), used as a person does."""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from PySide6.QtWidgets import QApplication
+from shapely.geometry import box
+
+from core import calc_design, calc_slab_bars
+from core.calc_checks import FAIL, PASS
+from tests.test_calc_design import _wait
+from tests.test_calc_dialogs import _Views
+from tests.test_calc_footings import raft_house
+from tests.test_calc_model import House, room, solid, solved
+from tests.test_calc_run import keep
+from tests.test_calc_walls import basement
+from tests.test_steel_code import real
+from views import design_dialogs, slab_dialogs
+from views.field_view import FieldView
+
+pytestmark = [real, solved]
+
+
+@pytest.fixture
+def shown():
+    app = QApplication.instance() or QApplication([])
+
+    def make(h, kind=None):
+        h.app, h.window = app, _Views(h.scene, h.history)
+        if kind is None:
+            return h
+        d = kind(h.window)
+        d.show()
+        return d
+    yield make
+    for d in app.topLevelWidgets():
+        if isinstance(d, design_dialogs.WholeDialog):
+            d._changed = d._dirty = False
+            d.close()
+
+
+def armed(h, *kinds):
+    w = calc_design.read(h.scene)
+    plan = calc_design.Arming(w, [g for g in w.groups
+                                  if g.kind in kinds]).work()
+    h.run(calc_design.put(h.scene, w, plan))
+    return plan
+
+
+def test_a_map_says_what_is_under_the_mouse():
+    QApplication.instance() or QApplication([])
+    view = FieldView()
+    at = np.array([(x, y) for x in range(5) for y in range(5)], float)
+    view.show_map([("L1", box(0, 0, 4, 4), at, at[:, 0] * 10 - 20)], "kNm/m",
+                  True)
+    assert view.value_at(3, 2) == ("L1", pytest.approx(10))
+    assert view.value_at(9, 9) is None
+    red, grey, blue = view._colours(np.array([-20.0, 0.0, 20.0]))
+    assert red[0] > red[2] and blue[2] > blue[0]
+    assert np.ptp(grey) < 1               # nothing is of no hue
+    image, _box = view._images[0]
+    assert image.width() > 50 and image.pixelColor(2, 2).alpha() == 255
+
+
+def test_the_mesh_of_a_slab_is_chosen_and_changed(shown):
+    h = House(lambda link, level: room(link, level, **solid(link, .12)))
+    keep(h)
+    armed(h, "slabs")
+    d = shown(h, slab_dialogs.SlabsDialog)
+    g = d._group()
+    for what in slab_dialogs.calc_slabs.MAPS:
+        d._show(what)
+        d.refresh()
+        assert d._view.parts, what
+    was = len(d._design.sheets)
+    assert not d._changed and d._design.verdict and not d._design.verdict.fails
+    # A mesh of the user's, too thin alone: more goes where it lacks.
+    d._base = {"face": "low", "bar": ("CA-60", .005), "x": .20, "y": .20}
+    d._use_base()
+    d.refresh()
+    assert d._changed
+    assert {s.use for s in d._design.sheets} >= {"mesh", "more"}
+    low = [s for s in d._design.sheets if s.use == "mesh"
+           and s.face == "low"]
+    assert [(s.d, s.apart) for s in low] == [(.005, .20)] * 2
+    # One of them opened too much does not pass; filled, it does.
+    k = d._design.sheets.index(low[0])
+    d._pick(k)
+    d.refresh()
+    d._change(apart=.33)
+    d.refresh()
+    assert d._design.verdict.fails
+    d._undo()
+    d.refresh()
+    assert len(d._design.sheets) == was and not d._changed
+    d._pick(0)
+    d._change(d=.010, steel="CA-50")
+    d.refresh()
+    d._put("slabs")
+    w = calc_design.read(h.scene)
+    assert w.made[g.pieces[0]] == calc_design.BY_HAND
+    own = calc_slab_bars.sheets_in(g.of, w.sets)
+    assert any(s.d == pytest.approx(.010) for s in own)
+
+
+def test_the_ways_of_arming_a_slab_are_compared(shown):
+    h = House(lambda link, level: room(link, level, **solid(link, .12)))
+    keep(h)
+    armed(h, "slabs")
+    d = shown(h, slab_dialogs.SlabsDialog)
+    d._compare()
+    _wait(h, lambda: d._offers is not None, 60)
+    kg = [x.kg for _w, x in d._offers if not x.verdict.fails]
+    assert len(d._offers) >= 2 and kg == sorted(kg)
+    d._take(d._offers[0][1])
+    d.refresh()
+    assert d._changed
+
+
+def test_a_raft_is_in_the_same_window(shown):
+    h = raft_house(((-1, -1), (11, -1), (11, 6), (-1, 6)), spring=20000,
+                   pressure=150)
+    armed(h, "columns", "footings")
+    d = shown(h, slab_dialogs.SlabsDialog)
+    g = next(g for g in d._groups() if g.kind == "footings")
+    d.go(g.key)
+    assert d._design.verdict and not d._design.verdict.fails
+    d._base = {"face": "high", "bar": ("CA-50", .010), "x": .12, "y": .12}
+    d._use_base()
+    d.refresh()
+    assert not d._design.verdict.fails
+    d._put("footings")
+    w = calc_design.read(h.scene)
+    assert w.look(next(o for o in w.groups if o.key == g.key)
+                  ).result == PASS
+
+
+def test_the_bars_of_a_wall_and_of_its_strip(shown):
+    h = basement(floor=True, door=False)
+    keep(h)
+    armed(h, "walls", "footings")
+    d = shown(h, slab_dialogs.PiecesDialog)
+    assert len(d._groups()) == 8
+    wall = next(g for g in d._groups() if g.kind == "walls")
+    d.go(wall.key)
+    assert not d._design.verdict.fails
+    k = next(k for k, r in enumerate(d._design.rods) if r.use == "up")
+    d._pick(k)
+    d.refresh()
+    many = len(d._design.rods[k].lines)
+    d._change(*("CA-50", .0063), many // 4)
+    d.refresh()
+    assert len(d._design.rods[k].lines) == many // 4
+    assert "Least upright bars of a face" in {
+        c.name for c in d._design.verdict.fails}
+    d._again()
+    d.refresh()
+    assert not d._design.verdict.fails
+    strip = next(g for g in d._groups() if g.kind == "footings")
+    d._changed = False
+    d.go(strip.key)
+    d._pick(0)
+    r = d._design.rods[0]
+    d._change("CA-50", .010, len(r.lines))
+    d.refresh()
+    d._put("footings")
+    w = calc_design.read(h.scene)
+    assert w.made[strip.pieces[0]] == calc_design.BY_HAND
+
+
+def test_the_main_window_has_every_kind(shown):
+    h = basement(floor=True)
+    keep(h)
+    armed(h, "walls", "footings", "slabs")
+    d = shown(h, design_dialogs.DesignDialog)
+    d.refresh()
+    _wait(h, lambda: d.whole.looking() is None, 60)
+    d.refresh()
+    assert {g.kind for g, _f in d._rows} == {"walls", "footings", "slabs"}
+    for kind in ("walls", "slabs", FAIL):
+        d._filter(kind)
+        d.refresh()
+        assert all(g.kind == kind or kind == FAIL for g, _f in d._shown())
+    for g in (next(g for g, _f in d._rows if g.kind == k)
+              for k in ("walls", "footings", "slabs")):
+        d._open(g)
+    found = {type(x).__name__ for x in h.app.topLevelWidgets()
+             if x.isVisible()}
+    assert {"SlabsDialog", "PiecesDialog"} <= found
+
+
+def test_the_loads_say_what_is_against_the_walls(shown):
+    from PySide6.QtWidgets import QComboBox, QLineEdit
+    from views import load_dialogs
+    h = basement(door=False)
+    d = shown(h, load_dialogs.LoadsDialog)
+
+    def named(kind, name):
+        return next(w for w in d.findChildren(kind)
+                    if w.accessibleName() == name)
+    n = h.ids["w0"]
+    name = next(w.name for w in h.now().shells if w.piece == n)
+    combo = named(QComboBox, f"{name} · Against it")
+    combo.setCurrentIndex(3)
+    combo.activated.emit(3)
+    assert h.now().held["walls"][str(n)] == {"liquid": "left"}
+    d.refresh()
+    combo = named(QComboBox, f"{name} · Against it")
+    combo.activated.emit(1)
+    d.refresh()
+    edit = named(QLineEdit, f"{name} · On the ground")
+    edit.setText("5")
+    edit.editingFinished.emit()
+    assert h.now().held["walls"][str(n)] == {"earth": "left", "load": 5.0}
+
+
+def test_every_piece_has_its_report(shown):
+    from tests.test_calc_stairs import stair
+    d = None
+    for h in (raft_house(((-1, -1), (11, -1), (11, 6), (-1, 6)),
+                         spring=20000, pressure=150), basement(floor=True),
+              stair("u_shaped", waist=.15)):
+        keep(h)
+        w = calc_design.read(h.scene)
+        armed(h, *{g.kind for g in w.groups})
+        d = shown(h, design_dialogs.MemoDialog)
+        for g in d.whole.groups:
+            d.of(g.key)
+            assert g.name in d._html and "NBR 6118" in d._html, g.name
+            assert d._html.count("<tr>") > 8, g.name
+    d.of(next(g.key for g in d.whole.groups if g.kind == "stairs"))
+    assert "25·(" in d._html              # what a flight weighs, worked out
+
+
+def test_a_report_is_kept_as_a_pdf(shown, tmp_path):
+    from core import calc_memo
+    h = House(lambda link, level: room(link, level, **solid(link, .12)))
+    keep(h)
+    armed(h, "slabs")
+    d = shown(h, design_dialogs.MemoDialog)
+    d.of(next(g.key for g in d.whole.groups if g.kind == "slabs"))
+    path = tmp_path / "laje.pdf"
+    calc_memo.saved(d._html, str(path))
+    assert path.read_bytes()[:4] == b"%PDF" and path.stat().st_size > 5000

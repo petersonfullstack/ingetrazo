@@ -330,6 +330,14 @@ class Found:
         return c.used if c else 0.0
 
 
+def judged(whole: Whole, g: Group, rods):
+    """Bars of a foundation, a wall or a stair held against its forces."""
+    if g.kind in ALONE:
+        return ALONE[g.kind].verify(g.of, rods)
+    return calc_footings.verify(calc_footings.reached(
+        g.of, whole.reach), rods)
+
+
 def _none(why: str) -> Check:
     return Check("Strength of the piece", "", UNVERIFIED, unit="", note=why)
 

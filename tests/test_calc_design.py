@@ -324,7 +324,7 @@ def test_the_window_designs_all(house):
     _wait(house, lambda: d._work is None, 60)
     d.refresh()
     assert {t[0] for t in d._tone.values()} == {design_dialogs.GREEN}
-    assert "8" in d._head.text()
+    assert "9" in d._head.text()
     d.begin([d.whole.groups[0]])
     d._cancel()
     _wait(house, lambda: d._work is None, 60)

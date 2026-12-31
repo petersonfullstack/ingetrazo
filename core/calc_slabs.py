@@ -202,6 +202,9 @@ class Floor:
     #: The steel each beam asks for across it, by its name: it holds the slab
     #: that is its flange to its web (18.3.7), m² a metre.
     asks: dict = field(default_factory=dict)
+    #: The middle of the box of each piece: where the model has the regions of
+    #: its bars from.
+    origins: dict = field(default_factory=dict)
 
     def field(self, name: str) -> Field:
         return next(f for f in self.fields if f.name == name)
@@ -289,8 +292,10 @@ def floor_of(s, a, st, members, criteria) -> Floor | None:
     use_only = np.array([1.0 if i.startswith("use") else 0.0
                          for i in a.order])
     own_only = np.array([1.0 if i in ("own",) else 0.0 for i in a.order])
-    fields, z = [], {}
+    fields, z, origins = [], {}, {}
     for p in panels:
+        x0, y0, x1, y1 = p.slab.outline.bounds
+        origins[p.piece] = (x0 + x1) / 2, (y0 + y1) / 2
         m = members.all.get(p.piece)
         if m is None:
             continue
@@ -328,7 +333,7 @@ def floor_of(s, a, st, members, criteria) -> Floor | None:
             f.piece for f in fields)), whole.buffer(-1e-6), [
                 Polygon(h) for g in shapely.get_parts(whole)
                 for h in g.interiors if Polygon(h).area > 1e-3], how,
-        exposure, z, margin)
+        exposure, z, margin, origins=origins)
     floor.sides = _sides(floor, beams)
     floor.posts = _posts(s, a, st, floor, holders, found["ultimate"], margin)
     for f in fields:                      # from column to column
@@ -726,6 +731,88 @@ class Verdict:
     def worst(self) -> Check | None:
         return max((c for c in self.checks if c.used is not None),
                    key=lambda c: c.used, default=None)
+
+
+#: What a map of a floor shows: ``{key: (words, unit)}``.
+MAPS = {
+    "mx": ("Moment along x", "kNm/m"), "my": ("Moment along y", "kNm/m"),
+    "v": ("Shear", "kN/m"), "sag": ("Sag at once, not cracked", "mm"),
+    "low_x": ("Steel asked below, along x", "cm²/m"),
+    "low_y": ("Steel asked below, along y", "cm²/m"),
+    "high_x": ("Steel asked on top, along x", "cm²/m"),
+    "high_y": ("Steel asked on top, along y", "cm²/m"),
+    "used_low": ("Used of the bars below", "%"),
+    "used_high": ("Used of the bars on top", "%")}
+
+
+def mapped(floor: Floor, verdict, what: str, k: int | None = None) -> list:
+    """A map of a floor: ``[(panel, points, values)]`` in the units of
+    :data:`MAPS`; of the combination ``k``, or the greatest of them all with
+    its sign."""
+    out = []
+
+    def most(rows):
+        if k is not None and k < len(rows):
+            return rows[k]
+        return np.take_along_axis(rows, np.abs(rows).argmax(0)[None], 0)[0]
+    for f in floor.fields:
+        if f.why:
+            continue
+        if what.startswith("used"):
+            got = verdict.maps.get(f.name) if verdict is not None else None
+            if got is not None:
+                out.append((f, got[0], got[1 if what == "used_low" else 2]
+                            * 100))
+            continue
+        if f.m is None:
+            out += _mapped_joists(f, what, most)
+            continue
+        if what in ("mx", "my"):
+            values = most(f.m[0 if what == "mx" else 1])
+        elif what == "v":
+            values = most(f.q)
+        elif what == "sag":
+            down = f.service.get("quasi")
+            if down is None or down[0] is None:
+                continue
+            values = most(down[0]) * 1000
+        else:
+            top, turn = what.startswith("high"), 90.0 * what.endswith("y")
+            a = math.radians(turn)
+            c, s = math.cos(a), math.sin(a)
+            along = f.m[0] * c * c + f.m[1] * s * s + 2 * f.m[2] * c * s
+            twist = np.abs((f.m[1] - f.m[0]) * c * s + f.m[2] * (
+                c * c - s * s))
+            ask = np.maximum((-along if top else along) + twist, 0.0)
+            ask = ask[k] if k is not None and k < len(ask) else ask.max(0)
+            need, _p, _x = steel_for(f, ask, .9 * f.h)
+            values = np.where(f.inner, need, 0.0) * 1e4
+        out.append((f, f.at, values))
+    return out
+
+
+def _mapped_joists(f: Field, what: str, most) -> list:
+    """What a floor of joists has along them, on a metre."""
+    points, values = [], []
+    for j in f.joists:
+        along = abs(j.b[0] - j.a[0]) >= abs(j.b[1] - j.a[1])
+        if what in ("mx", "low_x", "high_x") and not along or what in (
+                "my", "low_y", "high_y") and along:
+            continue
+        points.append(np.array(j.a) + (np.array(j.b) - j.a) * (
+            j.x / max(j.x[-1], 1e-9))[:, None])
+        if what == "v":
+            got = most(np.abs(j.v)) / j.wide
+        elif what == "sag":
+            got = most(j.downs["quasi"][0]) * 1000
+        else:
+            got = most(j.m) / j.wide
+            if what[0] in "lh":
+                ask = np.maximum(-got if what[0] == "h" else got, 0.0)
+                got = steel_for(f, ask, .9 * f.h)[0] * 1e4
+        values.append(got)
+    return [(f, np.concatenate(points), np.concatenate(values))] \
+        if points else []
 
 
 def _place(p) -> str:

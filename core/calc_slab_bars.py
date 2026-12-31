@@ -1198,6 +1198,102 @@ def read_back(floor: Floor, sets: dict) -> tuple:
     return out, _rings_of(floor, studs)
 
 
+# ---- changed by hand -------------------------------------------------------------------------------------------
+
+def sheets_in(floor: Floor, sets: dict) -> list[Sheet]:
+    """The meshes and the bars of the joists the model has, as they can be
+    changed: what closes edges and goes round columns is made again from
+    them."""
+    from core.rebar_check import layout_of
+    out = []
+    by: dict = {}
+    for f in floor.fields:
+        by.setdefault(f.piece, []).append(f)
+    for n in floor.pieces:
+        x, y = floor.origins.get(n, (0.0, 0.0))
+        low, high = floor.z[n]
+        for s in sets.get(n, ()):
+            what, use = layout_of(s), s.set.get("partition") or "mesh"
+            if what == "SlabStraight":
+                own = s.set["layout"][what]
+                ring = (s.set.get("placement") or {}).get("region")
+                region = Polygon([(a + x, b + y) for a, b in ring]) if ring \
+                    else by[n][0].area
+                sheet = Sheet("high" if own["top"] else "low", s.grade,
+                              s.diameter, own["spacing"], own["angle_deg"]
+                              % 180, region, s.set["cover"] + s.diameter / 2,
+                              n, use, abs(own["hook"]))
+            elif what == "Drawn" and use == "joist":
+                rows = [_run(b.points) for b in s.bars]
+                z = float(np.mean([r[1] for r in rows]))
+                top = z > (low + high) / 2
+                lines = np.array([r[0] for r in rows])
+                turn = math.degrees(math.atan2(*(lines[0, 1] - lines[0, 0])[
+                    ::-1])) % 180
+                region = shapely.MultiPoint(lines.reshape(-1, 2)).convex_hull
+                sheet = Sheet("high" if top else "low", s.grade, s.diameter,
+                              s.set["layout"][what]["spacing"], turn, region,
+                              high - z if top else z - low, n, use,
+                              rows[0][2][0], lines=lines)
+            else:
+                continue
+            middle = sheet.region.centroid
+            sheet.panel = min(by[n], key=lambda f: f.area.distance(
+                middle)).name
+            out.append(sheet)
+    return out
+
+
+def completed(floor: Floor, sheets, criteria, rings=None) -> Design:
+    """The bars of a floor with those meshes: its edges closed, its columns
+    held against punching — by ``rings`` when given —, and all of it held
+    against the forces."""
+    sheets = list(sheets)
+    left: list = []
+    if rings is None:
+        rings, left = _ringed(floor, sheets)
+    d = Design(sheets, [*_trimmed(floor, sheets), *_studs(floor, rings)],
+               rings, None, list(left))
+    judge(floor, d)
+    return d
+
+
+def based(floor: Floor, sheets, criteria, face: str, bars: tuple,
+          panels=None) -> list[Sheet]:
+    """The meshes with a base of the user's: ``bars`` as ``(steel, size,
+    apart along, apart across)`` all over the ``panels`` (names; None: all),
+    and more only where it is not enough."""
+    steel, d, *apart = bars
+    kinds = criteria.bars("slab_bottom" if face == "low" else "slab_top")
+    kinds = sorted({*kinds, (steel, d)}, key=lambda b: b[1])
+    chosen = [f for f in floor.fields if not f.joists and not f.why
+              and (panels is None or f.name in panels)]
+    names = {f.name for f in chosen}
+    out = [s for s in sheets if not (s.panel in names and s.face == face
+                                     and s.use in ("mesh", "more"))]
+    for f in chosen:
+        old = next((s for s in sheets if s.panel == f.name and s.use
+                    == "mesh" and s.face == face), None)
+        region = old.region if old is not None else _reach(
+            floor, f, slabs.PAST)
+        for k, turn in enumerate((f.turn, f.turn + 90)):
+            deep = f.cover[face == "high"] + d * (k + .5)
+            base = Sheet(face, steel, d, apart[k], turn % 180, region, deep,
+                         f.piece, "mesh", old.leg if old else 0.0, f.name)
+            out.append(base)
+            out += _extras(f, turn, _need(f, turn, face == "high", f.h
+                                          - deep), base, kinds) or []
+    return out
+
+
+def filled(floor: Floor, sheets, criteria) -> list[Sheet]:
+    """The meshes with more bars where those there are not enough."""
+    d = Design(list(sheets))
+    _mended(floor, d, {True: criteria.bars("slab_top"), False: criteria.bars(
+        "slab_bottom")})
+    return d.sheets
+
+
 def _run(points: np.ndarray) -> tuple:
     """The longest straight part of a bar in plan, how high it is and the
     bends at its ends."""

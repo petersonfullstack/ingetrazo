@@ -436,7 +436,7 @@ class CalculateDialog(ModelDialog):
                 text, ink = tr(
                     "Up to date, worked out in {when}: {put} kN of weights, "
                     "{back} kN at the supports. The bars come next: Calculation "
-                    "› Design Beams and Columns.", when=_when(kept),
+                    "› Design the Structure.", when=_when(kept),
                     put=number_text(put, 1), back=number_text(back, 1)), GREEN
                 bad = [t for t, i in judged(self.structure, kept.summary.get(
                     "sway")) if i != GREEN]

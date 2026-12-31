@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The windows that give the beams and the columns their bars: all of them,
+"""The windows that give the pieces of the structure their bars: all of them,
 one by one with how they stand; a line of beams with its bars, changed by hand
 and held against the forces at once; the columns storey by storey; the bars the
 whole work keeps to; and the report of a piece."""
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QFileDialog, QHeaderView, QLabel, QMessageBox,
                                QTextBrowser, QVBoxLayout, QWidget)
 
 from core import (calc_beam_bars, calc_beams, calc_criteria, calc_design,
-                  calc_lifts, calc_memo, rebar_code)
+                  calc_lifts, calc_memo, calc_slab_bars, rebar_code)
 from core import nbr6118 as code
 from core.calc_beam_bars import Bars
 from core.calc_checks import FAIL, FORCE, PASS, RESULTS, UNVERIFIED
@@ -175,7 +175,7 @@ class WholeDialog(ModelDialog):
 # ---- all of them ---------------------------------------------------------------------------------
 
 class DesignDialog(WholeDialog):
-    """Every beam and column, with its bars and how it stands."""
+    """Every piece, with its bars and how it stands."""
 
     def __init__(self, window) -> None:
         self._work: calc_design.Arming | None = None
@@ -185,7 +185,7 @@ class DesignDialog(WholeDialog):
         self._table = self._head = self._bar = None
         self._rows: list = []
         self._busy = False
-        super().__init__(window, tr("Design Beams and Columns"), (1280, 800))
+        super().__init__(window, tr("Design the Structure"), (1280, 800))
         self._poll = QTimer(self)
         self._poll.setInterval(80)
         self._poll.timeout.connect(self._hear)
@@ -222,8 +222,8 @@ class DesignDialog(WholeDialog):
         go = self.button(
             tr("Cancel") if going else tr("Design all"),
             self._cancel if going else lambda: self.begin(None),
-            "" if going else tr("Gives every beam and column its bars, by the "
-                                "forces there are; those made by hand stay"))
+            "" if going else tr("Gives every piece its bars, by the forces there "
+                                "are; those made by hand stay"))
         go.setObjectName("" if going else "main")
         one = self._picked_group()
         box.addWidget(self.row(
@@ -231,15 +231,17 @@ class DesignDialog(WholeDialog):
                 [one]), tr("Also when its bars were made by hand"),
                 one is not None and one.of is not None and not going),
             self.button(tr("Its bars…"), lambda: self._open(one), tr(
-                "The beam with its bars, or the columns storey by storey"),
+                "The window of that kind of piece, with its bars"),
                 one is not None and not going),
             self.button(tr("Report…"), lambda: self.report(one), "",
                         one is not None and not going),
             None, self.button(tr("Standard Bars…"), lambda: opened(
                 self._window, StandardDialog), tr(
                     "The sizes the work keeps to"), not going),
-            self.choice(self._kinds, [("all", tr("Beams and columns")), (
+            self.choice(self._kinds, [("all", tr("All the pieces")), (
                 "beams", tr("Beams")), ("columns", tr("Structural columns")),
+                ("slabs", tr("Slabs")), ("footings", tr("Foundations")), (
+                    "walls", tr("Concrete walls")), ("stairs", tr("Stairs")),
                 (FAIL, tr("Those that do not pass"))], self._filter,
                 tr("Show"))))
         self._head = QLabel()
@@ -333,6 +335,16 @@ class DesignDialog(WholeDialog):
                 return tr("no bars yet")
             return calc_beam_bars.words(calc_beam_bars.read_back(
                 g.of, self.whole.sets))
+        if g.kind == "slabs":
+            own = {n: self.whole.sets.get(n, ()) for n in g.pieces}
+            return calc_slab_bars.words(f.verdict, calc_slab_bars.read_back(
+                g.of, own)[0])
+        if g.kind != "columns":
+            sizes = sorted({s.diameter for n in g.pieces
+                            for s in self.whole.sets.get(n, ())})
+            return "ø " + " · ".join(localized(f"{d * 1000:g}")
+                                     for d in sizes) if sizes else tr(
+                                         "no bars yet")
         parts = []
         for _lift, got, _c in f.lifts:
             text = tr("none") if got is None else \
@@ -343,7 +355,7 @@ class DesignDialog(WholeDialog):
 
     def _clicked(self, g) -> None:
         self.picked = g.pieces[0]
-        if g.kind == "beams":
+        if g.kind in ("beams", "slabs"):
             self._storey = g.storey
         self.show_piece(self.picked)
         self.later()
@@ -351,10 +363,16 @@ class DesignDialog(WholeDialog):
     def _open(self, g) -> None:
         if g is None:
             return
+        from views import slab_dialogs
         if g.kind == "beams":
             opened(self._window, BeamDialog).go(g.key)
-        else:
+        elif g.kind == "columns":
             opened(self._window, ColumnsDialog).go(g.name)
+        elif g.kind == "slabs" or getattr(g.of, "kind", "") == "raft" \
+                and not g.why:
+            opened(self._window, slab_dialogs.SlabsDialog).go(g.key)
+        else:
+            opened(self._window, slab_dialogs.PiecesDialog).go(g.key)
 
     # ---- how it goes ---------------------------------------------------------------------------
     def _show_head(self) -> None:
@@ -437,12 +455,13 @@ class DesignDialog(WholeDialog):
             self._said = (tr("The project changed while they were worked out: "
                              "design them again."), AMBER)
             return
-        if plan.beams or plan.columns:
+        done = [*plan.beams, *plan.columns, *plan.slabs, *plan.footings,
+                *plan.others]
+        if done:
             if not self.give(plan):
                 self._said = (self.wrong.text(), RED)
                 return
-        parts = [tr("{n} given their bars, {kg} kg", n=len(plan.beams) + len(
-            plan.columns), kg=number_text(plan.kg, 0))]
+        parts = [tr("{n} given their bars, {kg} kg", n=len(done), kg=number_text(plan.kg, 0))]
         if plan.kept:
             parts.append(tr("{n} made by hand or locked stay as they are",
                             n=len(plan.kept)))
@@ -1482,7 +1501,17 @@ class MemoDialog(WholeDialog):
                  self.whole.groups[0])
         self._key = g.key
         found = self.whole.look(g)
-        if found.verdict is not None:
+        raft = getattr(g.of, "kind", "") == "raft" and not g.why
+        if g.kind == "slabs" and found.verdict is not None or raft:
+            floor = g.of.floor if raft else g.of
+            self._html = calc_memo.slab(
+                g.name, floor, found.verdict, calc_slab_bars.sheets_in(
+                    floor, self.whole.sets)) \
+                if found.verdict is not None else calc_memo.page(
+                    f"<h2>{g.name}</h2><p>{tr('no bars yet')}</p>")
+        elif g.kind not in ("beams", "columns") and g.of is not None:
+            self._html = calc_memo.piece(g.name, g.of, found.verdict)
+        elif found.verdict is not None:
             self._html = calc_memo.beam(found.verdict, self.whole.storeys.get(
                 g.storey, ""))
         elif found.lifts:

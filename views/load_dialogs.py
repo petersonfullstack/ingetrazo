@@ -172,7 +172,9 @@ class LoadsDialog(ModelDialog):
         self._place_of: str | None = None
         super().__init__(window, tr("Loads"), (1240, 780), [
             (tr("Storeys"), "storeys"), (tr("Slabs and rooms"), "slabs"),
-            (tr("Walls and roofs"), "walls"), (tr("By hand"), "hand"),
+            (tr("Walls and roofs"), "walls"), (
+                tr("Concrete walls and stairs"), "ground"), (
+                    tr("By hand"), "hand"),
             (tr("Combinations"), "combos"), (tr("Sum"), "sums")])
 
     def read(self) -> None:
@@ -365,6 +367,80 @@ class LoadsDialog(ModelDialog):
                 out[p.id] = (on.sort, f"{text} + {number_text(on.finish, 2)}"
                              f"\n{tr('use')} {number_text(on.q, 2)} kN/m²")
         return out
+
+    def ground(self, box) -> None:
+        """What is against the concrete walls, and what the stairs carry."""
+        if not self.ready(box):
+            return
+        s = self.structure
+        held = s.held
+        walls = list({w.piece: w for w in s.shells}.values())
+        if walls:
+            table = self.grid(box, [
+                tr("Concrete wall"), tr("Against it"), tr(
+                    "Ground, height (m)"), tr("On the ground"), tr("Foot"),
+                tr("Water up to (m)")], (0, 1))
+        for w in walls:
+            own = (held.get("walls") or {}).get(str(w.piece)) or {}
+            now = next((f"{k}|{own[k]}" for k in ("earth", "liquid")
+                        if own.get(k)), "none" if own.get("none") else "")
+
+            def against(v, n=w.piece):
+                kind, _bar, side = v.partition("|")
+                self.apply(calc_model.keep_held(self._scene, "walls", n, **{
+                    "earth": None, "liquid": None, "none": None,
+                    kind: side or True}))
+
+            def keep(n=w.piece, **change):
+                self.apply(calc_model.keep_held(self._scene, "walls", n,
+                                                **change))
+            earth, water = (now.startswith(k) for k in ("earth", "liquid"))
+            self.line(table, w.name, self.choice(now, [
+                ("none", tr("nothing")), ("earth|left", tr(
+                    "earth on the outer face")), ("earth|right", tr(
+                        "earth on the inner face")), ("liquid|left", tr(
+                            "water on the outer face")), ("liquid|right", tr(
+                                "water on the inner face"))], against,
+                f"{w.name} · {tr('Against it')}"),
+                self.number(own.get("ground", 0.0), lambda v, n=w.piece: keep(
+                    n, ground=v), -50, 50, "", 2, f"{w.name} · "
+                    f"{tr('Ground, height (m)')}") if earth else "—",
+                self.number(own.get("load", 0.0), lambda v, n=w.piece: keep(
+                    n, load=v or None), 0, 200, " kN/m²", 1, f"{w.name} · "
+                    f"{tr('On the ground')}") if earth else "—",
+                self.choice(own.get("base", "fixed"), [
+                    ("fixed", tr("held")), ("pinned", tr("turns"))],
+                    lambda v, n=w.piece: keep(n, base=v), f"{w.name} · "
+                    f"{tr('Foot')}"),
+                self.number(own.get("level", w.z[1]), lambda v, n=w.piece:
+                            keep(n, level=v), -50, 50, "", 2, f"{w.name} · "
+                            f"{tr('Water up to (m)')}") if water else "—")
+        if walls:
+            self.hint(box, tr(
+                "The outer face is on the left of the wall as it was drawn. "
+                "The weight and the friction of the earth and the depth of "
+                "the water are in Project Criteria › Foundation soil."))
+        stairs = s.read.stairs
+        if stairs:
+            table = self.grid(box, [tr("Stair"), tr("Use"), "kN/m²", tr(
+                "Finish (kN/m²)")], (0, 1))
+        uses = [(k, tr(u.name)) for k, u in nbr6120.USES.items()
+                if u.place == "stairs"]
+        for p in stairs:
+            def kept(n=p.id, **change):
+                self.apply(calc_model.keep_held(self._scene, "stairs", n,
+                                                **change))
+            self.line(table, p.name + (f": {p.why}" if p.why else ""),
+                      self.choice(p.use, uses, lambda v, n=p.id: kept(
+                          n, use=v), f"{p.name} · {tr('Use')}"), number_text(
+                              p.q, 1), self.number(
+                                  p.finish, lambda v, n=p.id: kept(
+                                      n, finish=v), 0, 10, "", 2,
+                                  f"{p.name} · {tr('Finish (kN/m²)')}"))
+        if not walls and not stairs:
+            self.hint(box, tr("There are neither concrete walls nor concrete "
+                              "stairs in the structure."))
+        box.addStretch(1)
 
     def walls(self, box) -> None:
         if not self.ready(box):

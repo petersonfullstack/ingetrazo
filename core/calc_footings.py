@@ -359,6 +359,10 @@ class Verdict:
     told: dict = field(default_factory=dict)
 
     @property
+    def checks(self) -> list:
+        return self.rows
+
+    @property
     def fails(self) -> list:
         return [c for c in self.rows if c.result == FAIL]
 
@@ -1857,6 +1861,22 @@ def placed(b: Base, d: Design, types: dict) -> list:
              "spacing": r.apart, "partition": r.use, "bars": [
                  [[round(float(v), 4) for v in p] for p in line]
                  for line in r.lines]} for r in d.rods if r.lines]
+
+
+def remade(r: Rods, steel: str, d: float, count: int | None = None) -> Rods:
+    """Bars of another size, or as many as ``count`` in the same place: each
+    where those there would have it between them."""
+    lines = [np.asarray(v, float) for v in r.lines]
+    apart = r.apart
+    if count and count != len(lines) and len({len(v) for v in lines}) == 1 \
+            and len(lines) > 1:
+        at = np.linspace(0, len(lines) - 1, count)
+        low = np.minimum(at.astype(int), len(lines) - 2)
+        apart = r.apart * (len(lines) - 1) / max(count - 1, 1)
+        lines = [lines[k] + (lines[k + 1] - lines[k]) * (u - k)
+                 for u, k in zip(at, low)]
+    return Rods(r.use, steel, d, [[tuple(map(float, p)) for p in v]
+                                  for v in lines], r.host, round(apart, 4))
 
 
 def read_back(b: Base, sets: dict) -> list[Rods]:

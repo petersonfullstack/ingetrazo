@@ -299,6 +299,152 @@ def column(name: str, rows, storeys: dict) -> str:
     return page("".join(out))
 
 
+# ---- slabs -------------------------------------------------------------------------------------
+
+def slab(name: str, floor, verdict, sheets=()) -> str:
+    """The report of the slabs of a storey, or of a raft: each panel with
+    what bends it the most and the steel it asks for."""
+    first = floor.fields[0]
+    out = [f"<h2>{escape(name)}</h2>", _materials(
+        first.concrete, first.cover[0], floor.exposure)]
+    rows = verdict.rows if isinstance(verdict.rows, dict) else {
+        f.name: verdict.rows for f in floor.fields}
+    for f in floor.fields:
+        spans = f"{num(f.spans[0])} × {num(f.spans[1])} m"
+        kind = tr("joists") if f.joists else tr("a plate")
+        out.append(f"<h3>{escape(f.name)}: {num(f.h * 100, 0)} cm, {spans}, "
+                   f"{escape(kind)}</h3>")
+        if f.m is not None and not f.why:
+            out.append(_table(_plate(f)))
+        mine = [s for s in sheets if f.name in s.panel.split(" | ")]
+        if mine:
+            out.append(_p(escape(tr("Bars")) + ": " + "; ".join(dict.fromkeys(
+                f"ø {num(s.d * 1000, 1)} c/ {num(s.apart * 100, 1)} "
+                + escape(tr("below") if s.face == "low" else tr("on top"))
+                for s in mine))))
+        out.append(_checks(sorted(rows.get(f.name, ()), key=_order)))
+    out.append(_foot())
+    return page("".join(out))
+
+
+def _order(c) -> tuple:
+    return list(RESULTS).index(c.result), -(c.used or 0)
+
+
+def _plate(f) -> list:
+    from core.calc_slabs import least_of
+    rows, c, fy = [], f.concrete, code.fyd("CA-50")
+    for axis, way in enumerate(("x", "y")):
+        for top, title in ((False, tr("Bottom steel")), (True, tr(
+                "Top steel"))):
+            m = (-1 if top else 1) * f.m[axis] + np.abs(f.m[2])
+            m = np.where(f.inner, m, 0.0)
+            k, j = np.unravel_index(m.argmax(), m.shape)
+            most = float(m[k, j])
+            if most <= .05:
+                continue
+            d = f.h - f.cover[top] - .005 - .010 * axis
+            a, _p2, x = (float(v) for v in cs.flexure(c, fy, most, 1.0, d))
+            rows.append(_formula(
+                f"{title}, {way}", "17.2.2",
+                "As = Md / (fyd·(d − 0,4x))",
+                f"Md = m{way} + |mxy| = {num(most, 1)} kNm/m ("
+                f"{escape(f.names[k]) if f.names else ''}); d = "
+                f"{num(d * 100, 1)} cm; x/d = {num(x)}",
+                f"{num(a * 1e4)} cm²/m"))
+    if not f.system:
+        rows.append(_formula(
+            tr("Least steel"), tr("Table") + " 19.1", "As,mín = ρmín·h",
+            f"{num(code.least_ratio(c) * 100, 3)} %·{num(f.h * 100, 0)} cm",
+            f"{num(least_of(f)['top'] * 1e4)} cm²/m"))
+    return rows
+
+
+# ---- foundations, walls and stairs -----------------------------------------------------------
+
+def piece(name: str, of, verdict) -> str:
+    """The report of a foundation, a concrete wall or a stair: what it is,
+    what comes on it, and each check with its numbers."""
+    kind = getattr(of, "kind", "wall")
+    c = of.concrete
+    out = [f"<h2>{escape(name)}</h2>", _materials(c, of.cover, None)]
+    rows = []
+    if kind == "wall":
+        rows = _wall(of)
+    elif kind == "stair":
+        rows = _stair(of)
+    elif kind == "strip":
+        n = of.rare[:, :, 0]
+        rows = [(tr("Strip"), f"{num(of.width)} × {num(of.h)} m"), (
+            tr("The most it takes, on a metre"), f"N = {num(n.max(), 1)} "
+            f"kN/m; M = {num(np.abs(of.rare[:, :, 1]).max(), 1)} kNm/m; H = "
+            f"{num(np.abs(of.rare[:, :, 2]).max(), 1)} kN/m"), (
+                tr("Its own weight and the earth over it"),
+                f"{num(of.weight, 1)} kN/m")]
+    else:
+        x0, y0, x1, y1 = of.plan.bounds
+        rows = [(tr("In plan"), f"{num(x1 - x0)} × {num(y1 - y0)} m; A = "
+                 f"{num(of.plan.area)} m²; h = {num(of.h * 100, 0)} cm")]
+        for p in of.posts:
+            k = int(p.rare[:, 2].argmax())
+            f = p.rare[k]
+            rows.append((escape(p.name), f"N = {num(f[2], 1)} kN; Mx = "
+                         f"{num(f[3], 1)}, My = {num(f[4], 1)} kNm; H = "
+                         f"{num(float(np.hypot(*f[:2])), 1)} kN"))
+        if kind != "raft":
+            rows.append((tr("Its own weight and the earth over it"),
+                         f"{num(of.weight, 1)} kN"))
+        if of.piles:
+            rows.append((tr("Piles"), f"{len(of.piles)} ø "
+                         f"{num(of.piles[0].size * 100, 0)} cm, "
+                         f"{num(of.piles[0].long, 1)} m"))
+    soil = getattr(of, "soil", None) or {}
+    words = {"pressure": (tr("Admissible pressure"), "kN/m²"), "pile": (
+        tr("Load of a pile"), "kN"), "friction": (tr(
+            "Friction under the footings"), ""), "spring": (tr(
+                "Coefficient of the ground"), "kN/m³")}
+    rows += [(t, f"{num(soil[k], 2 if k == 'friction' else 0)} {u}")
+             for k, (t, u) in words.items() if soil.get(k)]
+    out.append(_table([(f"<b>{a}</b>", b) for a, b in rows]))
+    if getattr(of, "why", ""):
+        out.append(_p(escape(of.why)))
+    out += ["<h3>" + tr("What was verified") + "</h3>", _checks(sorted(
+        verdict.checks if verdict is not None else (), key=_order)), _foot()]
+    return page("".join(out))
+
+
+def _wall(w) -> list:
+    rows = [(tr("Thickness"), f"{num(w.t * 100, 0)} cm")]
+    for k, p in enumerate(w.parts):
+        here = p.f[:, p.inner]
+        rows.append((f"{tr('Stretch')} {k + 1}", (
+            f"{num(p.shell.long)} × {num(p.high)} m; mv = "
+            f"{num(np.abs(here[:, :, 1]).max(), 1)}, mh = "
+            f"{num(np.abs(here[:, :, 0]).max(), 1)} kNm/m; n = "
+            f"{num(-here[:, :, 6].min(), 1)} kN/m; q = "
+            f"{num(np.hypot(here[:, :, 3], here[:, :, 4]).max(), 1)} kN/m")))
+    return rows
+
+
+def _stair(g) -> list:
+    p = g.piece
+    if not g.m:
+        return []
+    flight = next(x for x in p.plates if x.steps)
+    return [
+        (tr("Slab"), f"{num(p.waist * 100, 0)} cm; " + tr(
+            "steps of {h} cm", h=num(p.riser * 100, 1))),
+        (tr("Load, on plan"), f"g = 25·({num(p.waist)}·{num(flight.climb)} + "
+         f"{num(p.riser, 3)}/2) + {num(p.finish)} = {num(p.dead(flight))}; "
+         f"q = {num(p.q)} kN/m²"),
+        (tr("Between what holds it"), f"{num(g.span)} m"),
+        (tr("Moments"), "; ".join(
+            f"{escape(t)} {num(g.m[k], 1)}" for k, t in (
+                (("low", "along"), tr("along, below")),
+                (("high", "along"), tr("along, on top")),
+                (("low", "across"), tr("across, below")))) + " kNm/m")]
+
+
 def saved(html: str, path: str) -> None:
     """The report on paper: a PDF of A4 sheets."""
     from PySide6.QtCore import QMarginsF

@@ -201,7 +201,9 @@ def raft_of(n: int, plan: Polygon, z: tuple, posts, feet, walls, a, criteria,
     out.floor = Floor("", out.name, [f], [
         Holder("column", p.name, p.plan) for p in posts], [], [], (n,), plan,
         [Polygon(h) for h in plan.interiors], criteria["design"],
-        more["exposure"], {n: z}, margin)
+        more["exposure"], {n: z}, margin, origins={n: (
+            (plan.bounds[0] + plan.bounds[2]) / 2,
+            (plan.bounds[1] + plan.bounds[3]) / 2)})
     return out
 
 
@@ -347,15 +349,24 @@ def design(b: Raft, criteria) -> Design:
                 under = max(s.d for s in got)
         drawn = [*(Drawn(r.steel, r.d, r.lines, r.host, r.use, r.apart)
                    for r in cf._starters(b)), *_chairs(b)]
-        out = Design(sheets, drawn, left=list(dict.fromkeys(left)))
-        out.rods = [*sheets, *drawn]
-        out.verdict = verify(b, bars_of.mats(b.floor, sheets))
+        out = completed(b, sheets, drawn)
+        out.left = list(dict.fromkeys(left))
         short = [c.used for c in out.verdict.fails if c.name in (
             "Bottom steel", "Top steel", "Widest crack") and c.used]
         if not short or max(short) > 5:
             break
         more *= min(max(short) * 1.03, 1.5)
     return out
+
+
+def completed(b: Raft, sheets, drawn=None) -> Design:
+    """A raft with those meshes, held against its forces; its starters and
+    chairs as they were, or made again."""
+    if drawn is None:
+        drawn = [*(Drawn(r.steel, r.d, r.lines, r.host, r.use, r.apart)
+                   for r in cf._starters(b)), *_chairs(b)]
+    return Design(list(sheets), list(drawn), rods=[*sheets, *drawn],
+                  verdict=verify(b, bars_of.mats(b.floor, sheets)))
 
 
 def _mesh(b: Raft, kinds, room, face: str, turn: float, under: float,

@@ -431,10 +431,12 @@ TABS = (
             ("do:calculate", "calculate",
              "Calculate", BIG),
             ("do:design", "design",
-             "Design Beams and Columns", BIG))),
+             "Design the Structure", BIG))),
         ("Results", (
             ("do:forces", "diagrams",
              "Forces and Diagrams", BIG),
+            ("do:slab_maps", "floor",
+             "Slabs: Maps and Bars", BIG),
             ("do:column_schedule", "column-schedule",
              "Column Schedule and Bars", BIG),
             ("do:check_rebar", "macro-check",
@@ -444,6 +446,8 @@ TABS = (
              "First Sizes", BIG),
             ("do:beam_bars", "beam-bars",
              "Bars of the Beam", BIG),
+            ("do:piece_bars", "footing",
+             "Foundations, Walls and Stairs", BIG),
             ("do:standard_bars", "standard-bars",
              "Standard Bars", BIG))),
         ("Documents", (

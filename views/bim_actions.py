@@ -112,8 +112,15 @@ CALC = {
     "first_sizes": ("presize", "First Sizes", "Slabs, beams, columns and "
                     "footings by their spans and the area they carry, before "
                     "the calculation."),
-    "design": ("design", "Design Beams and Columns", "Gives every beam and "
-               "column its bars by the forces, and shows how each stands."),
+    "design": ("design", "Design the Structure", "Gives every beam, column, "
+               "slab, foundation, wall and stair its bars, by the forces of "
+               "the calculation, and says what does not pass."),
+    "slab_maps": ("floor", "Slabs: Maps and Bars", "The slabs and the rafts "
+                  "in colour — moments, shear, sag, the steel they ask for — "
+                  "and their meshes, chosen and changed by you."),
+    "piece_bars": ("footing", "Foundations, Walls and Stairs", "Each "
+                   "foundation, concrete wall and stair with its bars drawn, "
+                   "changed and verified at once."),
     "beam_bars": ("beam-bars", "Bars of the Beam", "A beam with its bars, the "
                   "steel asked for against the steel there is: change them and "
                   "see at once whether it passes."),
@@ -280,7 +287,7 @@ class BimActions:
     def calculation(self, key: str) -> None:
         if self._link() is not None:
             from views import (calc_dialogs, design_dialogs, load_dialogs,
-                               result_dialogs, wind_dialog)
+                               result_dialogs, slab_dialogs, wind_dialog)
             calc_dialogs.opened(self._window, {
                 "criteria": calc_dialogs.CriteriaDialog,
                 "check_rebar": calc_dialogs.CheckDialog,
@@ -293,6 +300,8 @@ class BimActions:
                 "design": design_dialogs.DesignDialog,
                 "beam_bars": design_dialogs.BeamDialog,
                 "column_schedule": design_dialogs.ColumnsDialog,
+                "slab_maps": slab_dialogs.SlabsDialog,
+                "piece_bars": slab_dialogs.PiecesDialog,
                 "standard_bars": design_dialogs.StandardDialog,
                 "calc_report": design_dialogs.MemoDialog,
                 "first_sizes": load_dialogs.PresizeDialog,
