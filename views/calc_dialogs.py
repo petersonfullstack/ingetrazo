@@ -383,9 +383,12 @@ class CriteriaDialog(CalcDialog):
             ("curvature", tr("approximate curvature")),
             ("stiffness", tr("approximate stiffness κ"))], of("second"), name),
             f"{yours} · {given}15.8.3.3")
-        for kind, name in (("beam", tr("Forces of the beams multiplied by")),
-                           ("column", tr("Forces of the columns multiplied "
-                                         "by"))):
+        for kind, name in (
+                ("beam", tr("Forces of the beams multiplied by")),
+                ("column", tr("Forces of the columns multiplied by")),
+                ("slab", tr("Forces of the slabs multiplied by")),
+                ("foundation", tr("Forces of the foundations multiplied "
+                                  "by"))):
             self.line(table, name, self.number(
                 c["margin"][kind], lambda v, k=kind: self.change(
                     margin={k: v}), 1, 2, "", 2, name), tr(
@@ -398,18 +401,32 @@ class CriteriaDialog(CalcDialog):
                           "foundations stay not verified."))
         table = self.grid(box, [tr("Foundation soil"), tr("Value"), tr("What it is")],
                           (0, 2))
-        for key, text, unit, most, what in (
-                ("pressure", tr("Admissible pressure"), " kN/m²", 5000.0,
+        for key, text, unit, places, most, what in (
+                ("pressure", tr("Admissible pressure"), " kN/m²", 0, 5000.0,
                  tr("what the soil takes under the footings")),
-                ("depth", tr("Depth of the bearing level"), " m", 50.0,
+                ("depth", tr("Depth of the bearing level"), " m", 2, 50.0,
                  tr("from the ground down to the bottom of the footings")),
-                ("spring", tr("Coefficient of the ground"), " kN/m³", 1e6,
-                 tr("vertical spring, for rafts and beams on the ground"))):
+                ("spring", tr("Coefficient of the ground"), " kN/m³", 0, 1e6,
+                 tr("vertical spring, for rafts and beams on the ground")),
+                ("friction", tr("Friction under the footings"), "", 2, 1.0,
+                 tr("tangent of the angle between the concrete and the "
+                    "ground, against sliding")),
+                ("pile", tr("Load of a pile"), " kN", 0, 1e5,
+                 tr("what the ground takes from each pile, pressed")),
+                ("pull", tr("Pull on a pile"), " kN", 0, 1e5,
+                 tr("what the ground holds of each pile, pulled up")),
+                ("weight", tr("Weight of the earth"), " kN/m³", 1, 30.0,
+                 tr("of what is against the retaining walls")),
+                ("angle", tr("Friction of the earth"), "°", 1, 50.0,
+                 tr("its own angle, for what it pushes the walls with")),
+                ("water", tr("Depth of the water"), " m", 2, 50.0,
+                 tr("from the ground down; without it, no water against the "
+                    "walls"))):
             self.line(table, text, self.number(
                 known.get(key, 0.0), lambda v, key=key: self.apply(
                     calc_criteria.keep_values(self._scene, "soil",
                                               **{key: v})),
-                0.0, most, unit, 2 if key == "depth" else 0, text,
+                0.0, most, unit, places, text,
                 tr("not given")), what)
         box.addStretch(1)
 

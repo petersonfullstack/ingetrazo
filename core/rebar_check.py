@@ -1406,7 +1406,8 @@ def report(m: Member, sets, criteria: Criteria, members: Members,
         checks.append(Check("Reinforcement", "", UNVERIFIED, unit="",
                             note=tr("no bars yet")))
     elif m.why or not isinstance(m, (Column, Beam, Slab)) or not all(
-            map(known_steel, sets)):
+            map(known_steel, sets)) or all(
+                layout_of(s) == "Drawn" for s in sets):
         checks += _other(m, sets, criteria)
     elif isinstance(m, Column):
         above = members.over(m)

@@ -89,7 +89,8 @@ SUGGESTED = {
     "design": {"model": 1, "angle": 45.0, "near": True, "flange": True,
                "redistribute": 1.0, "no_torsion": 0.0, "loaded": 1.0,
                "walls": True, "second": "curvature", "short": 0.0}}
-SOIL = ("pressure", "depth", "spring")
+SOIL = ("pressure", "depth", "spring", "pile", "pull", "friction", "weight",
+        "angle", "water")
 PRICES = ("steel", "concrete", "formwork", "labour")
 
 
@@ -317,8 +318,12 @@ def keep_standard(criteria: Criteria) -> None:
 
 def soil(scene) -> dict:
     """What the report of the soundings gives: ``pressure`` (admissible,
-    kN/m²), ``depth`` of the bearing level (m) and ``spring`` (kN/m³). What is
-    not there was not given, and nothing stands for it."""
+    kN/m²), ``depth`` of the bearing level (m), ``spring`` (kN/m³), ``pile``
+    and ``pull`` (what a pile takes pressed and pulled, kN), ``friction`` of
+    the concrete on the ground (a ratio), and of the earth against a wall its
+    ``weight`` (kN/m³), the ``angle`` of its own friction (degrees) and how
+    deep the ``water`` is (m). What is not there was not given, and nothing
+    stands for it."""
     return dict(calc_store.section(scene, "soil") or {})
 
 

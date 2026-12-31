@@ -68,11 +68,13 @@ def test_bars_soil_and_prices_are_kept(model) -> None:  # noqa: F811
     box.click()
     assert ("CA-50", .020) not in calc_criteria.of(scene).bars("beam_main")
     for name, text in (("Admissible pressure", "250"),
+                       ("Friction under the footings", "0,45"),
                        ("Steel, cut and bent", "9,50")):
         edit = _named(dialog, QLineEdit, name)[0]
         edit.setText(text)
         edit.editingFinished.emit()
-    assert calc_criteria.soil(scene) == {"pressure": 250.0}
+    assert calc_criteria.soil(scene) == {"pressure": 250.0,
+                                         "friction": .45}
     assert calc_criteria.prices(scene) == {"steel": 9.5}
 
 

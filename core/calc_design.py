@@ -9,16 +9,18 @@ the bars. A line of beams or a stack of columns whose bars were changed by hand
 since, or that the user locked, is verified and never made again unasked."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import queue
 import threading
 from dataclasses import dataclass, field
+from functools import cached_property
 
 import numpy as np
 
 from core import (bim_members, calc_beam_bars, calc_beams, calc_criteria,
-                  calc_lifts, calc_run, calc_slab_bars, calc_slabs, calc_store,
+                  calc_footings, calc_lifts, calc_run, calc_slab_bars, calc_slabs, calc_store,
                   rebar_code)
 from core.bim_bars import bar_sets
 from core.bim_link import BimCommand
@@ -73,6 +75,35 @@ class Whole:
     marks: dict = field(default_factory=dict)
     found: dict = field(default_factory=dict)
     _looking: object = field(default=None, repr=False)
+
+    @cached_property
+    def reach(self) -> dict:
+        """:meth:`feet` of the bars of the model, worked out once."""
+        return self.feet()
+
+    @cached_property
+    def lifts(self) -> dict:
+        """The lift of each column."""
+        return {k.piece: k for g in self.groups if g.kind == "columns"
+                for k in g.of or ()}
+
+    def feet(self, arms: dict | None = None) -> dict:
+        """The bars of the columns, for the foundations: those of the model,
+        or the ones just worked out (``{piece: arm}``)."""
+        out = {}
+        for n, lift in self.lifts.items():
+            arm = (arms or {}).get(n)
+            if arm is not None:
+                bars, steel = calc_lifts.stands(lift, arm), arm.steel
+            else:
+                got = calc_lifts.bars_in(lift, [
+                    s for s in self.sets.get(n, ()) if known_steel(s)])
+                if got is None:
+                    continue
+                bars, steel = got[:2]
+            out[n] = (lift.member, bars, steel, calc_lifts.pulled(
+                lift, bars, steel))
+        return out
 
     def held(self, g: Group) -> bool:
         """Whether its bars stay as they are."""
@@ -151,9 +182,14 @@ def _groups(s, answer, members, criteria, scene, link) -> list[Group]:
     """The lines of beams, the stacks of columns and the slabs of each
     storey, with their forces."""
     groups = []
+    bases = calc_footings.bases_of(s, answer, link, members, criteria,
+                                   calc_criteria.soil(scene))
+    straps = {t[0] for b in bases for t in b.straps}
     for line in s.lines:
         if line.storey == "bars" and s.bars[line.bars[0]].section.steel:
             continue                      # trusses and frames of steel
+        if set(line.pieces) <= straps:
+            continue                      # of the footings they tie
         g = Group("beams", line.name, line.storey, tuple(line.pieces), None)
         try:
             g.of = calc_beams.run_of(s, answer, line, members, criteria)
@@ -183,6 +219,8 @@ def _groups(s, answer, members, criteria, scene, link) -> list[Group]:
                 f.ribs = calc_slab_bars.within(f, axes)
         groups.append(Group("slabs", tr("Slabs") + f" · {st.name}", st.key,
                             floor.pieces, floor))
+    groups += [Group("footings", b.name, "", tuple(dict.fromkeys((
+        *b.pieces, *(p.piece for p in b.piles)))), b, b.why) for b in bases]
     return groups
 
 
@@ -199,7 +237,10 @@ def read(scene) -> Whole | None:
         return None
     data = scene.plugin_data[calc_store.KEY]
     of = (scene.calc_results.mark, calc_run.factors(s), json.dumps(
-        [data.get("criteria"), data.get("restraints")], sort_keys=True))
+        [data.get("criteria"), data.get("restraints"), data.get("soil"),
+         link.project["revision"] if any(r["category"] in (
+             "foundation", "pile") for r in link.project["elements"].values())
+         else 0], sort_keys=True))
     now = (link.project["revision"], link.phase, of, json.dumps(
         [data.get(k) for k in ("armed", "locks", "prices")],
         sort_keys=True))
@@ -294,6 +335,15 @@ def verify(whole: Whole, g: Group) -> Found:
         for f in g.of.fields:
             checks[f.piece] += verdict.rows[f.name]
         return Found(g, checks, verdict)
+    if g.kind == "footings":
+        base = calc_footings.reached(g.of, whole.reach)
+        verdict = calc_footings.verify(base, calc_footings.read_back(
+            base, known))
+        if not any(known.values()) and not base.why:
+            return Found(g, {n: [_none(tr("no bars yet"))] for n
+                             in g.pieces})
+        # What is of its bars is told of the piece they are in.
+        return Found(g, {n: list(verdict.rows) for n in g.pieces}, verdict)
     checks, rows = {}, []
     for lift in g.of:
         got = calc_lifts.bars_in(lift, known[lift.piece])
@@ -367,6 +417,7 @@ class Plan:
     beams: list = field(default_factory=list)
     columns: list = field(default_factory=list)
     slabs: list = field(default_factory=list)
+    footings: list = field(default_factory=list)
     #: ``(name, why)`` of what got none, and the groups left as they are.
     left: list = field(default_factory=list)
     kept: list = field(default_factory=list)
@@ -374,12 +425,14 @@ class Plan:
     @property
     def short(self) -> list:
         """The names of the lines whose best bars still do not pass."""
-        return [g.name for g, d in (*self.beams, *self.slabs)
+        return [g.name for g, d in (*self.beams, *self.slabs,
+                                    *self.footings)
                 if d.verdict is None or d.verdict.fails]
 
     @property
     def kg(self) -> float:
-        return sum(d.kg for _g, d in (*self.beams, *self.slabs)) + sum(
+        return sum(d.kg for _g, d in (*self.beams, *self.slabs,
+                                      *self.footings)) + sum(
             a.kg for _g, rows in self.columns for _k, a in rows)
 
 
@@ -431,9 +484,11 @@ class Arming(threading.Thread):
         alike = (c["standard"].get("beam") or {}).get("alike", True)
         done: list = []
         # The most loaded first: what serves it may serve the others.
-        order = sorted((g for g in self.groups), key=lambda g: -(
-            float(abs(g.of.m).max()) if g.kind == "beams" and g.of
-            else 0.0))
+        # The foundations last: they take the bars of the columns.
+        order = sorted((g for g in self.groups), key=lambda g: (
+            g.kind == "footings", -(float(abs(g.of.m).max())
+                                    if g.kind == "beams" and g.of else 0.0)))
+        feet = None
         for g in order:
             if self._stop_.is_set():
                 return None
@@ -452,6 +507,13 @@ class Arming(threading.Thread):
                 else:
                     done.append((g.of, got))
                     plan.beams.append((g, got))
+            elif g.kind == "footings":
+                if feet is None:
+                    feet = whole.feet({k.piece: a for _g, some in plan.columns
+                                       for k, a in some})
+                got = calc_footings.design(calc_footings.reached(
+                    copy.deepcopy(g.of), feet), c)
+                plan.footings.append((g, got))
             elif g.kind == "slabs":
                 got = calc_slab_bars.design(g.of, c, prices)
                 if got is None:
@@ -498,7 +560,7 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
     criteria = whole.criteria
     hosts = [n for g, _d in plan.beams for n in g.pieces] + [
         k.piece for _g, rows in plan.columns for k, _a in rows] + [
-        n for g, _d in plan.slabs for n in g.pieces]
+        n for g, _d in (*plan.slabs, *plan.footings) for n in g.pieces]
 
     def work(link, _scene):
         types: dict = {}
@@ -519,6 +581,10 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
             for s in (*d.sheets, *d.drawn):
                 kind(s.steel, s.d)
             rows += calc_slab_bars.placed(g.of, d, types, criteria["stock"])
+        for g, d in plan.footings:
+            for s in d.rods:
+                kind(s.steel, s.d)
+            rows += calc_footings.placed(g.of, d, types)
         if rows or gone:
             laps = [row.pop("lap", None) for row in rows]
             made = link.run("rebar_place", sets=rows, remove=gone)["ids"]

@@ -217,8 +217,9 @@ class _Places:
 
     def __init__(self, pieces) -> None:
         self.pieces = list(pieces)
-        plans = np.array([m.plan() for m in self.pieces]).reshape(-1, 4, 2)
-        self.low, self.high = plans.min(1), plans.max(1)
+        plans = [np.asarray(m.plan()) for m in self.pieces]
+        self.low, self.high = (np.array([f(p, 0) for p in plans]).reshape(
+            -1, 2) for f in (np.min, np.max))
 
     def near(self, point, reach: float) -> list:
         """Those whose box is within ``reach`` of ``point``."""

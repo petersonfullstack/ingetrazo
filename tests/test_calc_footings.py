@@ -1,0 +1,342 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Foundations held against what stands on them and given their bars
+(core/calc_footings.py): the worked examples of P. S. Bastos (*Sapatas*, 2023,
+and *Blocos de Fundação*, 2023) through the whole of it, and the foundations
+of a building."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+from shapely.geometry import Point, Polygon, box
+
+from core import (bim_link, calc_criteria, calc_design, calc_footings,
+                  form_code, rebar_check)
+from core.calc_checks import FAIL, FORCE, PASS, UNVERIFIED
+from core.calc_footings import Base, Pile, Post
+from core.nbr6118 import Concrete
+from tests.test_calc_beams import solved
+from tests.test_calc_model import House, solid
+from tests.test_steel_code import real
+
+CM2 = 1e-4
+
+
+def post(n, side, at=(0, 0), m=(0, 0), h=(0, 0), name="P1", piece=1) -> Post:
+    a, b = side
+    x, y = at
+    f = np.array([[*h, n, *m]], float)
+    turn = np.array([(sx * (a / 2 - .04), sy * (b / 2 - .04), .016)
+                     for sx in (-1, 1) for sy in (-1, 1)])
+    turn[:, :2] += at
+    return Post(piece, name, box(x - a / 2, y - b / 2, x + a / 2, y + b / 2),
+                1.4 * f, f, .8 * n, turn, "CA-50", 0.0, Concrete(25))
+
+
+def base(posts, plan, h, *, grade=25, cover=.04, edge=None, **more) -> Base:
+    if not isinstance(plan, Polygon):
+        a, b = plan
+        plan = box(-a / 2, -b / 2, a / 2, b / 2)
+    soil = more.pop("soil", {"pressure": 260})
+    return Base(more.pop("kind", "footing"), "S1", (9,), plan, (-h, 0.0),
+                edge or h, posts, ["N1"], np.array([False]), Concrete(grade),
+                cover, soil, 0.0, .019, **more)
+
+
+def named(rows, name):
+    return [c for c in rows if c.name == name]
+
+
+def test_a_footing_in_the_middle():
+    """Example 1: 1,250 kN on 265 by 205, 70 high."""
+    b = base([post(1250, (.80, .20))], (2.65, 2.05), .70, edge=.25)
+    d = calc_footings.design(b, calc_criteria.Criteria())
+    assert not d.verdict.fails
+    along, across = (d.verdict.told[k] for k in ("along", "across"))
+    assert (along.m_low, across.m_low) == pytest.approx((360.5, 389.2),
+                                                        rel=2e-3)
+    assert along.low / CM2 == pytest.approx(15.01, rel=.02)
+    assert across.low / CM2 == pytest.approx(16.20, rel=.03)
+    row, = named(d.verdict.rows, "Struts at the face of the column")
+    assert row.value == pytest.approx(4340, rel=2e-3)
+    assert row.limit == pytest.approx(1350, rel=.02)
+    on, = named(d.verdict.rows, "Pressure on the ground")
+    # With its own weight, never under 5 % of the permanent load (5.6).
+    own = max(b.weight, .05 * .8 * 1250)
+    assert on.value == pytest.approx((1250 + own) / (2.65 * 2.05))
+    # 20 ø 10 each way in the book.
+    kg = sum(r.kg for r in d.rods if r.use == "mesh")
+    assert 60 < kg < 100
+
+
+def test_a_footing_with_a_moment():
+    """Example 3: 1,600 kN and 100 kNm on 300 by 220."""
+    b = base([post(1600, (1.0, .20), m=(100, 0))], (3.0, 2.2), .80, edge=.30,
+             soil={"pressure": 300})
+    d = calc_footings.design(b, calc_criteria.Criteria())
+    assert d.verdict.told["along"].m_low == pytest.approx(540.6, rel=5e-3)
+    assert d.verdict.told["across"].m_low == pytest.approx(540.1, rel=5e-3)
+    assert not d.verdict.fails
+
+
+def test_a_footing_too_small_is_told():
+    b = base([post(1250, (.80, .20))], (1.6, 1.4), .50)
+    rows = calc_footings.design(b, calc_criteria.Criteria()).verdict.rows
+    assert named(rows, "Pressure on the ground")[0].result == FAIL
+    away = base([post(200, (.30, .20), m=(150, 0))], (1.2, 1.2), .50)
+    rows = calc_footings.design(away, calc_criteria.Criteria()).verdict.rows
+    assert named(rows, "The footing turns over")[0].result == FAIL
+
+
+def test_without_the_report_of_the_ground_nothing_is_supposed():
+    b = base([post(1250, (.80, .20), h=(20, 0))], (2.65, 2.05), .70, soil={})
+    rows = calc_footings.design(b, calc_criteria.Criteria()).verdict.rows
+    for name in ("Pressure on the ground", "Sliding"):
+        assert named(rows, name)[0].result == UNVERIFIED
+
+
+def test_the_wind_lets_the_ground_take_more():
+    b = base([post(1250, (.80, .20))], (2.45, 1.85), .70)
+    calm = calc_footings.verify(b, [])
+    b.windy = np.array([True])
+    windy = calc_footings.verify(b, [])
+    a, w = (named(v.rows, "Pressure on the ground")[0] for v in (calm,
+                                                                windy))
+    assert w.limit == pytest.approx(1.15 * a.limit)
+    assert (a.result, w.result) == (FAIL, PASS)
+
+
+def test_sliding_and_turning_over():
+    b = base([post(300, (.30, .30), h=(40, 0))], (1.6, 1.6), .50, soil={
+        "pressure": 300, "friction": .5})
+    rows = calc_footings.verify(b, []).rows
+    slide, = named(rows, "Sliding")
+    held = (300 + max(b.weight, .05 * 240)) / 1.2
+    assert slide.limit == pytest.approx(held * .5 / 1.4)
+    assert slide.value == pytest.approx(56)
+    turn, = named(rows, "Turning over")
+    assert turn.value == pytest.approx(1.4 * 40 * .5 / (held * .8))
+
+
+def test_a_flexible_footing_against_punching():
+    """Example 5: the footing of example 3 with 60 cm."""
+    b = base([post(1600, (1.0, .20), m=(100, 0))], (3.0, 2.2), .60, edge=.30,
+             soil={"pressure": 300})
+    rows = calc_footings.design(b, calc_criteria.Criteria()).verdict.rows
+    assert named(rows, "The footing is flexible")
+    punch, = named(rows, "Punching of the footing")
+    # 291.3 kN on 8.683 m, and 0.8·140 kNm on Wp at 1.00 m from the column,
+    # 8.24 m²: the book takes Wp at twice as far and has 153.
+    assert punch.limit == pytest.approx(291.3 / (8.683 * .25) + .8 * 140 / (
+        8.24 * .25), rel=.01)
+    assert named(rows, "Shear of the footing without stirrups")
+
+
+def test_a_footing_under_two_columns():
+    """Example 9: 900 and 1,560 kN 6.10 m apart on 8.10 by 2.10."""
+    b = base([post(900, (.30, .45), at=(-3.875, 0)), post(
+        1560, (.40, .40), at=(2.225, 0), name="P2", piece=2)], (8.10, 2.10),
+        .85, grade=20, soil={"pressure": 191.5})
+    d = calc_footings.design(b, calc_criteria.Criteria())
+    along = d.verdict.told["along"]
+    assert along.m_high == pytest.approx(1646.5, rel=.02)
+    top, = named(d.verdict.rows, "Top steel of the footing")
+    assert top.result == PASS and top.limit / CM2 == pytest.approx(
+        49.39, rel=.03)
+    # Across it at the second column: 375.8 kNm from its axis in the book.
+    strips = {p.name: need for p, _lo, _hi, need in calc_footings.bands_of(
+        b, d.verdict.told["across"])}
+    d_across = d.verdict.told["across"].d
+    assert strips["P2"] * .85 * d_across * 500e3 / 1.15 == pytest.approx(
+        375.8, rel=5e-3)
+    hoops, = named(d.verdict.rows, "Stirrups of the footing")
+    assert hoops.limit / CM2 == pytest.approx(18.56, rel=.01)
+    assert not d.verdict.fails
+
+
+def test_a_footing_at_the_boundary():
+    """Example 8: 550 kN, the inner column 4 m away with 850."""
+    first = post(550, (.30, .20), at=(.175, 0))
+    inner = post(850, (.30, .30), at=(4.175, 0), name="P2", piece=2)
+    plan = box(0, -1.30, 1.35, 1.30)
+    b = base([first], plan, .75, grade=20, soil={"pressure": 200},
+             kind="strap")
+    b.straps = [(7, (.1, 0), (4.175, 0), .35, .75, inner, None)]
+    x, v, m = calc_footings.strap_forces(b, b.straps[0])
+    # The book leaves out the 2.5 cm to the boundary: 410.3 and 242.34.
+    p = 628.57 / 1.35
+    assert v.min() == pytest.approx(-1.4 * (550 - .325 * p), rel=1e-3)
+    far = 550 / p
+    assert m.min() == pytest.approx(1.4 * (p * far ** 2 / 2 - 550 * (
+        far - .175)), rel=2e-3)
+    assert m.min() == pytest.approx(-1.4 * 242.34, rel=.06)
+    d = calc_footings.design(b, calc_criteria.Criteria())
+    top, = named(d.verdict.rows, "Top steel of the strap beam")
+    assert top.limit / CM2 == pytest.approx(12.12, rel=.07)
+    hoops = named(d.verdict.rows, "Stirrups of the strap beam")
+    assert hoops[0].limit / CM2 == pytest.approx(14.97, rel=.08)
+    assert not d.verdict.fails
+    # What is on the ground is N1·z/(z - e), with the weight of it.
+    on, = named(d.verdict.rows, "Pressure on the ground")
+    assert on.value == pytest.approx((628.6 + b.weight) / plan.area, rel=5e-3)
+
+
+def cap(piles, n, side, h, spacing, size=.30, m=(0, 0), grade=25, embed=.05,
+        kind="PrecastDriven", **more) -> Base:
+    at = np.array(piles, float) * spacing
+    plan = Polygon(np.array(Polygon(at).convex_hull.buffer(
+        size / 2 + .20, join_style="mitre").exterior.coords)) if len(
+            at) > 2 else box(at[:, 0].min() - .35, -.25, at[:, 0].max()
+                             + .35, .25)
+    b = base([post(n, side, m=m)], plan, h, grade=grade, cover=.03,
+             kind="cap", soil={"pile": 400}, **more)
+    b.piles = [Pile(20 + k, tuple(p), size, True, 10.0, kind, 0.0, (
+        -h - 10 + embed, -h + embed)) for k, p in enumerate(at)]
+    b.embedment = embed
+    return b
+
+
+def test_a_cap_on_two_piles():
+    """Blocos, example 1: 620 kN and 10 kNm, piles of 30 cm 80 apart."""
+    b = cap([(-.5, 0), (.5, 0)], 620, (.30, .20), .50, .80, m=(10, 0),
+            embed=.015)
+    d = calc_footings.design(b, calc_criteria.Criteria())
+    band = max(d.verdict.told["bands"].values())
+    assert band / 434.8e3 == pytest.approx(8.79e-4, rel=.05)
+    assert named(d.verdict.rows, "Load of a pile")[0].value == \
+        pytest.approx(328.7, rel=.02)
+    uses = {r.use for r in d.rods}
+    assert {"band", "side", "hoop", "top", "starter"} <= uses
+    assert not d.verdict.fails
+
+
+@pytest.mark.parametrize("piles", [
+    [(-.5, 0), (.5, 0)],
+    [(math.cos(a) / math.sqrt(3), math.sin(a) / math.sqrt(3)) for a in
+     np.radians((90, 210, 330))],
+    [(x, y) for x in (-.5, .5) for y in (-.5, .5)],
+    [(0, 0), *((x, y) for x in (-.5, .5) for y in (-.5, .5))],
+    [(.8507 * math.cos(a), .8507 * math.sin(a)) for a in np.radians(
+        (90, 162, 234, 306, 18))],
+    [(math.cos(a), math.sin(a)) for a in np.radians(range(0, 360, 60))],
+    [(0, 0), *((math.cos(a), math.sin(a)) for a in np.radians(
+        range(0, 360, 60)))],
+    [(x, y) for x in (-1, 0, 1) for y in (-.5, .5)],
+    [(x, 0) for x in (-1, 0, 1)]])
+def test_caps_of_every_kind_have_bars_that_pass(piles):
+    b = cap(piles, 300 * len(piles) * .9, (.40, .40), .95 if len(
+        piles) > 4 else .75, 1.0 if len(piles) == 5 else .90)
+    d = calc_footings.design(b, calc_criteria.Criteria())
+    assert [c.name for c in d.verdict.fails if c.name
+            != "Struts of the cap, degrees"] == []
+    ends = [np.asarray(v)[:, :2] for r in d.rods if r.use == "band"
+            for v in r.lines]
+    assert all(b.plan.buffer(1e-3).contains(Point(p)) for v in ends
+               for p in v)
+
+
+def test_a_moment_the_piles_in_a_row_do_not_hold():
+    b = cap([(-.5, 0), (.5, 0)], 500, (.30, .20), .60, .90, m=(0, 12))
+    rows = calc_footings.design(b, calc_criteria.Criteria()).verdict.rows
+    row, = named(rows, "Moment the piles in a line do not hold")
+    assert row.result == UNVERIFIED and row.value == pytest.approx(12)
+
+
+def test_a_caisson():
+    b = base([post(1500, (.40, .40))], Point(0, 0).buffer(.40, 24), 8.0,
+             kind="caisson", soil={"pressure": 600})
+    b.piles = [Pile(9, (0, 0), .80, True, 8.0, "Caisson", 2.0, (-8.0, 0.0))]
+    d = calc_footings.design(b, calc_criteria.Criteria())
+    on, = named(d.verdict.rows, "Pressure under the caisson")
+    assert on.value == pytest.approx((1500 + 25 * math.pi * .16 * 8)
+                                     / math.pi, rel=1e-3)
+    shaft, = named(d.verdict.rows, "The shaft itself")
+    assert shaft.result == PASS
+    bars = next(r for r in d.rods if r.use == "pile")
+    assert bars.area >= .004 * math.pi * .16 - 1e-9
+
+
+# ---- those of a building ------------------------------------------------------------------------------
+
+@real
+@solved
+def test_the_foundations_of_a_building():
+    """Six kinds under two storeys: designed with the rest, placed, read back
+    and verified."""
+    from tests.test_calc_run import keep
+
+    def make(link, level):
+        for t in link.types("column"):
+            link.run("type_set", type=t["id"], params={"section": {
+                "Rectangular": {"width": .30, "depth": .20}}})
+        beam = link.types("beam")[0]["id"]
+        link.run("type_set", type=beam, params={"width": .20, "height": .45})
+        feet = []
+        for k in range(2):
+            for x in (0, 4, 8, 12):
+                for y in (0, 4):
+                    n = link.run("column_create", position=(x, y),
+                                 level=level[k], height=3)["id"]
+                    if not k:
+                        feet.append(n)
+            for y in (0, 4):
+                link.run("beam_create", start=(0, y), end=(12, y),
+                         level=level[k + 1], top_offset=0)
+            for x in (0, 4, 8, 12):
+                link.run("beam_create", start=(x, 0), end=(x, 4),
+                         level=level[k + 1], top_offset=0)
+            link.run("floor_create", boundary=((0, 0), (12, 0), (12, 4), (
+                0, 4)), level=level[k + 1], structural=True, **solid(
+                    link, .12))
+        return {"c": feet}
+    h = House(make, (0, 3, 6))
+    link, c = h.link, h.ids["c"]
+
+    def under(sort, columns, sizes=None, **more):
+        h.run(form_code.make_footing(sort, {
+            **form_code.FOOTINGS[sort].sizes, **(sizes or {})}, columns,
+            **more))
+    under("eccentric", [c[1]], {"left": .3, "right": .5, "down": .5,
+                                "up": .5, "thickness": .5})
+    under("combined", [c[2], c[3]], {"margin": .4, "thickness": .6})
+    under("strap", [c[4], c[6]], {"width": 1.2, "length": 1.8,
+                                  "beam_width": .35})
+    for sort, key, column, sizes, more in (
+            ("pyramid", "foundation:Pad", c[0], {
+                "width": 1.4, "length": 1.3, "thickness": .45, "edge": .20,
+                "top_width": .40, "top_length": .30}, {}),
+            ("cap", "foundation:PileCap", c[5], {
+                "spacing": .90, "edge_distance": .40, "thickness": .70},
+             {"layout": "triangle"}),
+            ("caisson", "pile", c[7], {"diameter": .80, "bell": 1.50}, {})):
+        under(sort, [column], sizes, **more)
+        kind = link.next[key]
+        at = link.query("element_get", id=column)["params"]["position"]
+        h.run(bim_link.BimCommand(lambda link, _s, sort=sort, kind=kind,
+                                  at=at, column=column: link.run(
+            "pile_create", position=at, type=kind, length=8, cut_off=0)
+            if sort == "caisson" else link.run(
+                "pile_caps_under_columns" if sort == "cap" else
+                "footings_under_columns", columns=[column], type=kind)))
+    h.run(calc_criteria.keep_values(h.scene, "soil", pressure=300))
+    keep(h)
+    w = calc_design.read(h.scene)
+    groups = [g for g in w.groups if g.kind == "footings"]
+    assert sorted(g.of.kind for g in groups) == [
+        "caisson", "cap", "footing", "footing", "footing", "footing",
+        "strap"]
+    plan = calc_design.Arming(w, w.groups).work()
+    assert not plan.left and not plan.short
+    h.run(calc_design.put(h.scene, w, plan))
+    w = calc_design.read(h.scene)
+    for g in w.groups:
+        if g.kind == "footings":
+            found = w.look(g)
+            assert not [x.name for x in found.all if x.result == FAIL]
+            # The bars of the columns are there now, and held.
+            assert not [x for x in found.all if x.name == "Bars of the "
+                        "column held in the foundation" and x.result != PASS]
+    reports = rebar_check.check(link, w.criteria, None, w.checks())
+    assert not [(r.name, x.name) for r in reports for x in r.checks
+                if x.result in (FAIL, FORCE)]
