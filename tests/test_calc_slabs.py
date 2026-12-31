@@ -11,8 +11,8 @@ import pytest
 import shapely
 from shapely.geometry import box
 
-from core import (bim_members, calc_criteria, calc_run, calc_slab_bars,
-                  calc_slabs)
+from core import (bim_link, bim_members, calc_criteria, calc_run,
+                  calc_slab_bars, calc_slabs)
 from core import nbr6118 as code
 from core.calc_checks import FAIL, PASS
 from core.calc_slabs import Field, Floor, Mat
@@ -181,7 +181,7 @@ def porch(link, level):
              structural=True, **solid(link, .12))
 
 
-def on_columns(link, level, h=.20):
+def on_columns(link, level, h=.20, **more):
     for t in link.types("column"):
         link.run("type_set", type=t["id"], params={"section": {
             "Rectangular": {"width": .40, "depth": .30}}})
@@ -190,7 +190,7 @@ def on_columns(link, level, h=.20):
             link.run("column_create", position=(x, y), level=level[0],
                      height=3)
     link.run("floor_create", boundary=((0, 0), (9, 0), (9, 9), (0, 9)),
-             level=level[1], structural=True, **solid(link, h))
+             level=level[1], structural=True, **solid(link, h), **more)
 
 
 @real
@@ -250,6 +250,189 @@ def test_a_slab_on_columns_has_its_bars_against_punching():
     thin, _c, _h = floor_of(lambda link, level: on_columns(link, level, .14))
     rows = calc_slabs.verify(thin, []).rows["L101"]
     assert named(rows, "Thickness of the slab").result == FAIL
+
+
+@real
+@solved
+def test_a_column_that_begins_on_a_slab_punches_it():
+    """One in the middle of a panel: from over, against the bars below."""
+    def make(link, level):
+        out = beams(link, level, (0, 5), (0, 5))
+        link.run("floor_create", boundary=((0, 0), (5, 0), (5, 5), (0, 5)),
+                 level=level[1], structural=True, **solid(link, .16))
+        link.run("column_create", position=(2.5, 2.5), level=level[1],
+                 height=3)
+        for x in (0, 5):
+            for y in (0, 5):
+                link.run("column_create", position=(x, y), level=level[1],
+                         height=3)
+        link.run("floor_create", boundary=((0, 0), (5, 0), (5, 5), (0, 5)),
+                 level=level[2], structural=True, **solid(link, .12))
+        return out
+    from tests.test_calc_run import keep
+    h = House(make, (0, 3, 6))
+    keep(h)
+    s, a, _late = calc_run.answer_of(h.scene)
+    c = calc_criteria.of(h.scene)
+    st = next(st for st in s.storeys if abs(st.z - 3) < .1)
+    floor = calc_slabs.floor_of(s, a, st, bim_members.read(h.link), c)
+    (post,) = floor.posts
+    assert post.born and post.f.max() > 10
+    foot = next(b for b in s.bars.values() if b.kind == "column"
+                and b.piece == post.piece)
+    assert post.f.max() == pytest.approx(-(a.combos("ultimate")[1] @ a.bar(
+        foot.id)[1][:, 0, 0]).min(), rel=1e-6)
+    d = calc_slab_bars.design(floor, c)
+    rows = next(q for q in d.verdict.punches if q.post is post).rows
+    names = {r.name for r in rows}
+    assert "Punching: 2d from the column, without bars" in names
+    assert "Bottom bars over the column that hang the floor" not in names
+    # Four times the load asks for bars against it.
+    post.f = post.f * 400 / post.f.max()
+    rows = calc_slabs.punched(floor, post, calc_slab_bars.mats(
+        floor, d.sheets)).rows
+    assert named(rows, "Punching: 2d from the column, without bars"
+                 ).result == FAIL
+
+
+@real
+@solved
+def test_a_small_hole_by_a_column_counts_against_punching():
+    def holed(link, level):
+        on_columns(link, level, openings=[(
+            (4.9, 4.3), (5.3, 4.3), (5.3, 4.7), (4.9, 4.7))])
+    plain, _c, _h = floor_of(on_columns)
+    floor, _c, _h = floor_of(holed)
+    assert not plain.holes and [round(q.area, 2) for q in floor.holes] == [
+        .16]
+    middle = shapely.Point(4.5, 4.5)
+
+    def ring(f):
+        post = next(p for p in f.posts if p.plan.centroid.distance(
+            middle) < .1)
+        return calc_slabs.punched(f, post, []).around.length
+    assert ring(floor) < .95 * ring(plain)
+
+
+def _edge(h=.12):
+    """A panel held by a beam at its left, with no slab beyond."""
+    floor = plate(4, 5, h, lambda x, y: (5, 5, 0), step=.25)
+    floor.sides.append(calc_slabs.Side((0, 0), (0, 5), .075, "", "L1", "V1"))
+    return floor
+
+
+def test_the_least_steel_on_top_at_an_edge():
+    floor = _edge()
+    f = floor.fields[0]
+
+    def rows(*on):
+        out = []
+        calc_slabs._least_top(floor, f, on, out)
+        return {c.name: c for c in out}
+    name = "Least steel of the top at an edge"
+    assert rows()[name].result == FAIL
+    want = calc_slabs.least_of(f)["edge"]
+    assert rows()[name].limit == pytest.approx(want)
+    good = mesh(floor, "CA-60", .005, .10, 0, top=True)
+    got = rows(good)
+    assert not [c for c in got.values() if c.result == FAIL]
+    # The same steel in bars far apart, and bars that stop short.
+    far = mesh(floor, "CA-50", .010, .33, 0, top=True)
+    assert rows(far)["Distance between the bars of the top"].result == FAIL
+    good.lines = good.lines.copy()
+    good.lines[:, :, 0] = np.clip(good.lines[:, :, 0], 0, .30)
+    assert "How far the bars of an edge go" in rows(good)
+
+
+def test_what_goes_across_the_bars_of_a_cantilever():
+    floor = _edge()
+    f = floor.fields[0]
+    f.hangs, f.spans = True, (4.0, 5.0)
+    out = []
+    calc_slabs._least_top(floor, f, [mesh(floor, "CA-50", .008, .10, 0,
+                                          top=True)], out)
+    row = named(out, "Bars across those of a cantilever")
+    # A fifth of the main ones is more than 0.9 cm².
+    assert row.limit == pytest.approx(.2 * code.area(.008) / .10)
+    assert row.result == FAIL
+
+
+def test_the_moments_are_shifted_along_the_bars():
+    """A bar that ends where the moment does is short by 1.5 d."""
+    def bent(x, y):
+        return 20 * max(1 - abs(x - 2) / 1.0, 0), 0, 0
+    f = plate(4, 2, .20, bent, step=.10).fields[0]
+    wide, _by = f.shifted[False]
+    k = np.flatnonzero(np.isclose(f.at[:, 1], 1.0) & np.isclose(
+        f.at[:, 0], 2.5))[0]
+    far = 1.5 * .9 * .20
+    assert wide[0, k] == pytest.approx(20 * (.5 + far), rel=.02)
+    # Across them nothing is shifted.
+    assert wide[6, k] == pytest.approx(0, abs=1e-6)
+
+
+def test_the_topping_between_ribs_far_apart():
+    """Ribs 90 cm apart (13.2.4.2 b)."""
+    from core.calc_slabs import _topping
+    floor = plate(6, 7, .25, lambda x, y: (1, 1, 0))
+    f = floor.fields[0]
+    f.system = {"kind": "Joist", "spacing": .90, "rib": .12, "topping": .05}
+    f.load, f.cover = 10.0, (.02, .02)
+    f.joists = [calc_slabs.Joist((0, 1), (6, 1), .9, np.zeros(2), np.zeros(
+        (1, 2)), np.zeros((1, 2)), {}, np.zeros((1, 2)))]
+    on = [mesh(floor, "CA-60", .005, .10, t, top=True) for t in (0, 90)]
+    name = "Bending of the topping between the ribs"
+    rows = []
+    _topping(f, on, rows)
+    assert named(rows, name).limit in (
+        pytest.approx(10 * .78 ** 2 / 12), pytest.approx(10 * .78 ** 2 / 24))
+    assert named(rows, name).result == PASS
+    f.load, rows = 60.0, []
+    _topping(f, on, rows)
+    assert named(rows, name).result == FAIL
+    f.system["spacing"], rows = .50, []
+    _topping(f, on, rows)
+    assert name not in {c.name for c in rows}
+    f.walled = True
+    _topping(f, on, rows)
+    assert named(rows, "Joists side by side, or a beam, under a wall along "
+                       "them").result == calc_slabs.UNVERIFIED
+
+
+@real
+@solved
+def test_a_wall_along_the_joists():
+    """On the line between two strips of joists it weighs once; and the floor
+    asks for what goes under it."""
+    from core import calc_loads, form_code
+    from tests.test_calc_model import room, tried
+
+    def make(link, level):
+        kind = form_code.slab_type(link, "clay", {
+            **form_code.sizes_of("clay"), "fill": .16})
+        out = room(link, level, ring=((0, 0), (4, 0), (4, 6), (0, 6)),
+                   type=kind)
+        return {**out, "at": level[1]}
+    h = House(make)
+    s = h.now()
+    (p,) = s.panels
+    bar = p.ribs[0][0]
+    way = np.subtract(bar.b, bar.a) / math.dist(bar.a, bar.b)
+    edge = p.ribs[0][1].buffer(.001).intersection(min(
+        (band for _b, band in p.ribs[1:]), key=lambda band: band.centroid
+        .distance(p.ribs[0][1].centroid)))
+    c = np.array(edge.centroid.coords[0])
+    before = tried(s)
+    h.run(bim_link.BimCommand(lambda link, _s: link.run(
+        "wall_create", start=tuple(map(float, c - way)), end=tuple(
+            map(float, c + way)), level=h.ids["at"], height=2.5)))
+    h.run(calc_loads.keep_walls(h.scene, block="clay"))
+    s = h.now()
+    after = tried(s)
+    (w,) = s.read.walls
+    assert after["dead"] - before.get("dead", 0) == pytest.approx(
+        w.load * 2.0, rel=.01)
+    assert s.panels[0].walled
 
 
 # ---- ribs both ways ---------------------------------------------------------------------------

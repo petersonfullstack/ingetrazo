@@ -8,7 +8,7 @@ import pytest
 from PySide6.QtWidgets import QApplication
 from shapely.geometry import box
 
-from core import calc_design, calc_slab_bars
+from core import calc_criteria, calc_design, calc_slab_bars
 from core.calc_checks import FAIL, PASS
 from tests.test_calc_design import _wait
 from tests.test_calc_dialogs import _Views
@@ -103,6 +103,37 @@ def test_the_mesh_of_a_slab_is_chosen_and_changed(shown):
     assert w.made[g.pieces[0]] == calc_design.BY_HAND
     own = calc_slab_bars.sheets_in(g.of, w.sets)
     assert any(s.d == pytest.approx(.010) for s in own)
+
+
+def test_a_window_follows_the_model(shown):
+    """Undone in the model, the bars it shows are those there are again; what
+    was changed and not kept stays."""
+    h = basement(floor=True, door=False)
+    keep(h)
+    armed(h, "walls")
+    d = shown(h, slab_dialogs.PiecesDialog)
+    g = next(g for g in d._groups() if g.kind == "walls")
+    d.go(g.key)
+    k = next(k for k, r in enumerate(d._design.rods) if r.use == "up")
+    many = len(d._design.rods[k].lines)
+    d._pick(k)
+    d._change("CA-50", .0125, many)
+    d._put("others")
+    d.refresh()
+    assert .0125 in {r.d for r in d._design.rods if r.use == "up"}
+    h.history.undo()
+    d.refresh()
+    assert .0125 not in {r.d for r in d._design.rods if r.use == "up"}
+    # Changed here, other forces: held against them at once.
+    k = next(k for k, r in enumerate(d._design.rods) if r.use == "up")
+    d._pick(k)
+    d._change("CA-50", .0125, many)
+    was = d._design.verdict
+    h.run(calc_criteria.keep_values(h.scene, "soil", weight=25))
+    keep(h)
+    d.refresh()
+    assert d._changed and d._design.verdict is not was
+    assert .0125 in {r.d for r in d._design.rods if r.use == "up"}
 
 
 def test_the_ways_of_arming_a_slab_are_compared(shown):
@@ -202,18 +233,32 @@ def test_the_loads_say_what_is_against_the_walls(shown):
                     if w.accessibleName() == name)
     n = h.ids["w0"]
     name = next(w.name for w in h.now().shells if w.piece == n)
-    combo = named(QComboBox, f"{name} · Against it")
-    combo.setCurrentIndex(3)
-    combo.activated.emit(3)
-    assert h.now().held["walls"][str(n)] == {"liquid": "left"}
-    d.refresh()
-    combo = named(QComboBox, f"{name} · Against it")
+    # Earth on one side and water on the other, both at once.
+    combo = named(QComboBox, f"{name} · Water inside")
+    combo.setCurrentIndex(1)
     combo.activated.emit(1)
+    assert h.now().held["walls"][str(n)] == {"earth": "right",
+                                             "liquid": "left"}
+    assert {"earth", "liquid"} <= {c.id for c in h.now().cases}
+    d.refresh()
+    named(QComboBox, f"{name} · Water inside").activated.emit(0)
+    d.refresh()
+    named(QComboBox, f"{name} · Earth").activated.emit(0)
+    assert h.now().held["walls"][str(n)] == {"none": True}
+    d.refresh()
+    named(QComboBox, f"{name} · Earth").activated.emit(1)
     d.refresh()
     edit = named(QLineEdit, f"{name} · On the ground")
     edit.setText("5")
     edit.editingFinished.emit()
     assert h.now().held["walls"][str(n)] == {"earth": "left", "load": 5.0}
+    # What pushes it is in its report, with where it comes from.
+    keep(h)
+    w = calc_design.read(h.scene)
+    g = next(g for g in w.groups if g.pieces == (n,))
+    from core import calc_memo
+    page = calc_memo.piece(g.name, g.of, None)
+    assert "K = 0.5" in page.replace(",", ".") and "γ = 18" in page
 
 
 def test_every_piece_has_its_report(shown):

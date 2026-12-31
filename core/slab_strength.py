@@ -75,11 +75,9 @@ def passed(ratio: float) -> float:
     return float(np.interp(ratio, *PASSED))
 
 
-def strut(concrete: Concrete, inner: bool = False) -> float:
-    """τRd2, at the face of the column (19.5.3.1); ``inner``: a column inside
-    the floor whose spans are alike and with no opening beside it."""
-    return .27 * (1 - concrete.grade / 250) * concrete.fcd * (
-        1.2 if inner else 1.0)
+def strut(concrete: Concrete) -> float:
+    """τRd2, at the face of the column (19.5.3.1)."""
+    return .27 * (1 - concrete.grade / 250) * concrete.fcd
 
 
 def _size(d: float) -> float:

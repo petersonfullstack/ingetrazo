@@ -131,6 +131,8 @@ class Panel:
     #: Of the storey's two halves when the load of use goes from one to the
     #: other.
     side: str = "a"
+    #: Whether a wall runs along its joists.
+    walled: bool = False
 
 
 @dataclass
@@ -195,6 +197,7 @@ class Structure:
     feet: dict = field(default_factory=dict)
     #: How the user has some pieces held.
     held: dict = field(default_factory=dict)
+    walls_take: list = field(default_factory=list)
     #: What each panel is used for: keys of :data:`core.nbr6120.USES`.
     uses: dict = field(default_factory=dict)
 
@@ -352,6 +355,9 @@ class _Make:
         #: The walls of concrete, and the nodes at their feet.
         self.shells: list = []
         self.feet: dict = {}
+        #: What stairs put on walls that stand on the ground: ``(wall, from,
+        #: to, {case: kN/m})``.
+        self.walls_take: list = []
         #: The columns that end on the ground with no foundation drawn.
         self.no_ground: list = []
         #: The beams of no storey, and the nodes they come to others at.
@@ -1661,7 +1667,7 @@ def build(link, scene, criteria) -> Structure:
         make.problems, carry.table(), tuple(make.on_ground), read,
         carry.hits, carry.sideways.report, make.sway, make.plates,
         make.where, frozenset(make.propped), make.shells, make.feet,
-        held, carry.over)
+        held, make.walls_take, carry.over)
 
 
 def now(scene) -> Structure | None:

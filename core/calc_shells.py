@@ -14,13 +14,11 @@ from shapely.geometry import LineString, Point
 
 from core.calc_read import BeamPiece, rectangle
 from core.i18n import tr
-from core.nbr6120 import CONCRETE
+from core.nbr6120 import CONCRETE, WATER
 
 #: Between the supports of the foot of a wall, m: no more than what the
 #: analysis cuts it in, or what is between two hangs.
 STEP = .25
-#: What the water weighs, kN/m³.
-WATER = 10.0
 #: How deep the strip on top of a wall is that takes the slabs, m.
 CROWN = .20
 
@@ -44,6 +42,8 @@ class Shell:
     name: str = ""
     #: The storey its weight is counted with.
     storey: str = ""
+    #: What is said to push it, for its report.
+    against: list = field(default_factory=list)
 
     @property
     def long(self) -> float:
@@ -185,8 +185,12 @@ def stand(make) -> None:
                           make.names.get(w.id, ""))
             start += long
             make.shells.append(_open(shell))
-    for shell in make.shells:
-        _foot(make, shell)
+    bare = [s.piece for s in make.shells if _foot(make, s)]
+    if bare:
+        make.tell("no-foundation", tr(
+            "{n} concrete walls with no foundation drawn: taken as held at "
+            "their foot", n=len(set(bare))), tuple(dict.fromkeys(bare)),
+            weight="tells")
 
 
 def _open(s: Shell) -> Shell:
@@ -202,18 +206,18 @@ def _open(s: Shell) -> Shell:
     return s
 
 
-def _foot(make, s: Shell) -> None:
+def _foot(make, s: Shell) -> bool:
     """What holds a wall where it stands: the ground, unless it is on another
-    wall, a beam or a slab."""
+    wall, a beam or a slab. Whether no foundation is drawn under it."""
     middle = s.at(s.long / 2, s.z[0])
     for o in make.shells:
         if o is not s and o.z[0] < s.z[0] - .10 and o.z[1] >= s.z[0] - .01 \
                 and LineString([o.a, o.b]).distance(Point(middle)) < .02:
-            return
-    if s.z[0] > make.lowest + .60 and not any(
-            g.outline.buffer(.05).contains(Point(middle[:2])) and abs(
-                g.top - s.z[0]) < .60 for g in make.read.ground):
-        return
+            return False
+    ground = any(g.outline.buffer(.05).contains(Point(middle[:2])) and abs(
+        g.top - s.z[0]) < .60 for g in make.read.ground)
+    if s.z[0] > make.lowest + .60 and not ground:
+        return False
     fixed = (make.held.get("walls", {}).get(str(s.piece)) or {}).get(
         "base") != "pinned"
     n = max(math.ceil(s.long / STEP - 1e-6), 1)
@@ -222,6 +226,7 @@ def _foot(make, s: Shell) -> None:
         if node not in make.supports:
             make.supports[node] = [True, True, True, fixed, fixed, True]
         make.feet.setdefault(node, s.id)
+    return not ground
 
 
 def pushed(w: dict, soil: dict, ground: float, rest: bool) -> list[dict]:
@@ -237,7 +242,7 @@ def pushed(w: dict, soil: dict, ground: float, rest: bool) -> list[dict]:
         math.pi / 4 - turn / 2) ** 2
     out.append({"top": top, "q": k * w.get("load", 0.0), "more": k * soil[
         "weight"]})
-    if soil.get("water"):
+    if soil.get("water") is not None:
         # Under water the earth weighs less, and the water pushes whole.
         out.append({"top": ground - soil["water"], "q": 0.0,
                     "more": WATER * (1 - k)})
@@ -263,12 +268,16 @@ def push(make, carry, soil: dict) -> None:
                 continue
             way = -s.left if side == "left" else s.left
             if kind == "earth":
-                loads = pushed(own, soil, ground, held_on_top(make, s))
+                rest = held_on_top(make, s)
+                loads = pushed(own, soil, ground, rest)
             else:
                 loads = [{"top": own.get("level", s.z[1]), "q": 0.0,
                           "more": WATER}]
             carry.case(kind, names[kind], nature="use", action=kind,
                        psi=(1.0, 1.0, 1.0))
+            s.against.append({"kind": kind, "side": side, "loads": loads, **(
+                {"rest": rest, "soil": soil, "load": own.get("load", 0.0)}
+                if kind == "earth" else {})})
             for load in loads:
                 carry.put(kind, {"type": "push", "slab": s.id, "dir": [
                     float(way[0]), float(way[1]), 0.0], **load})
@@ -286,12 +295,17 @@ def push(make, carry, soil: dict) -> None:
             weight="tells")
 
 
+def holding(make, s: Shell) -> list[float]:
+    """The heights of the slabs that hold a wall."""
+    line = LineString([s.a, s.b]).buffer(.05)
+    return [st.z for st in make.storeys if st.flat and s.z[0] - .05 < st.z
+            < s.z[1] + .05 and any(p.storey == st.key and p.area.intersects(
+                line) for p in make.panels)]
+
+
 def held_on_top(make, s: Shell) -> bool:
     """Whether a storey holds the top of a wall."""
-    line = LineString([s.a, s.b]).buffer(.05)
-    return any(st.flat and st.slabs and abs(st.z - s.z[1]) < .05 and any(
-        p.storey == st.key and p.area.intersects(line) for p in make.panels)
-        for st in make.storeys)
+    return any(abs(z - s.z[1]) < .05 for z in holding(make, s))
 
 
 def _ground(make) -> float:

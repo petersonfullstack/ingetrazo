@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import cached_property
 
 import numpy as np
 import shapely
@@ -17,10 +18,12 @@ from shapely.ops import unary_union
 
 from core import concrete_strength as cs
 from core import nbr6118 as code
+from core import nbr6120
 from core import slab_strength as slab
 from core.calc_beams import (CAMBER, FELT, LEAST_STEADY, SEEN, STEADY, WALLS,
                              WALLS_MOST, _used, steady_uses)
-from core.calc_checks import FAIL, PASS, UNVERIFIED, Check, compared
+from core.calc_checks import (FAIL, PASS, UNVERIFIED, Check, Judged,
+                              compared)
 from core.calc_model import ribbed
 from core.i18n import tr
 from core.units import localized
@@ -32,6 +35,9 @@ PAST = .04
 #: The bars of an edge with no slab beyond go this part of the smaller span
 #: from the face (19.3.3.2).
 EDGE_REACH = .15
+#: How far along the forces are taken from, by d: a slab has no stirrups
+#: (17.4.2.2).
+SHIFT = 1.5
 #: Which side a moment about the other axis of a column leans on.
 SIDE = 1.0
 #: The most a load may shift a floor of joists: their webs, 65 cm apart at
@@ -89,7 +95,7 @@ class Field:
     #: The shear along x and along y.
     qs: np.ndarray = None
     names: list = field(default_factory=list)
-    #: Of service: how far down each point is under what holds it, by
+    #: Of service: how far down each point is under what holds it about it, by
     #: combination, and the moments: ``{kind: (down, m, names)}``.
     service: dict = field(default_factory=dict)
     #: What it has before the walls, down and under the use alone.
@@ -111,7 +117,42 @@ class Field:
     ribs: np.ndarray | None = None
     #: How much it climbs along x and y, and where it is at its height.
     slope: tuple = (0.0, 0.0, 0.0, 0.0)
+    #: All of its load at the ultimate limit, kN/m²; and whether a wall runs
+    #: along its joists.
+    load: float = 0.0
+    walled: bool = False
     why: str = ""
+
+    @cached_property
+    def shifted(self) -> tuple:
+        """What pulls the bottom and the top at each point in each of
+        :data:`WAYS`, the greatest of them within the shift of the forces,
+        and the combination it is of."""
+        ways = across(self.m)
+        out = []
+        far = SHIFT * .9 * self.h
+        tree = shapely.STRtree(shapely.points(self.at))
+        i, j = tree.query(tree.geometries, predicate="dwithin", distance=.60)
+        go = self.at[j] - self.at[i]
+        apart = np.hypot(*go.T)
+        beside = np.full(len(self.at), 9.0)
+        np.minimum.at(beside, i[apart > 1e-6], apart[apart > 1e-6])
+        reach = beside[i]
+        for top in (False, True):
+            ask = np.maximum(-ways if top else ways, 0.0)
+            by, most = ask.argmax(1), ask.max(1)
+            held = np.where(self.inner, most, 0.0)
+            wide = held.copy()
+            for k, turn in enumerate(np.radians(WAYS)):
+                u = np.abs(go @ (math.cos(turn), math.sin(turn)))
+                v = np.abs(go @ (-math.sin(turn), math.cos(turn)))
+                on = (v <= .5 * reach) & (u <= far + reach) & (apart > 1e-6) \
+                    & self.inner[i] & self.inner[j]
+                a, b = held[k, i[on]], held[k, j[on]]
+                np.maximum.at(wide[k], i[on], a + (b - a) * np.minimum(
+                    far / np.maximum(u[on], 1e-9), 1.0))
+            out.append((wide, by))
+        return tuple(out)
 
     def rise(self, x: float, y: float) -> float:
         a, b, u, v = self.slope
@@ -180,6 +221,8 @@ class Post:
     #: The permanent and the use alone, at 1.2 for the steel that keeps the
     #: floor from falling (19.5.4).
     keep: float
+    #: Whether it begins on the slab, which carries it.
+    born: bool = False
 
 
 @dataclass
@@ -312,6 +355,9 @@ def floor_of(s, a, st, members, criteria) -> Floor | None:
                   spans=_spans(p.area, turn), steady=steady_uses(
                       s.uses.get(p.id, ())))
         f.uses = tuple(sorted(s.uses.get(p.id, ())))
+        f.load = 1.4 * margin * (p.slab.weight + p.slab.laid + max(
+            (nbr6120.USES[u].q for u in f.uses), default=0.0))
+        f.walled = p.walled
         f.hangs = _hangs(p.area, holders)
         if f.hangs:
             f.spans = (_reach(p.area, holders), f.spans[1])
@@ -332,12 +378,15 @@ def floor_of(s, a, st, members, criteria) -> Floor | None:
         st.key, st.name, fields, holders, [], [], tuple(dict.fromkeys(
             f.piece for f in fields)), whole.buffer(-1e-6), [
                 Polygon(h) for g in shapely.get_parts(whole)
-                for h in g.interiors if Polygon(h).area > 1e-3], how,
+                for h in g.interiors if Polygon(h).area > 1e-3] + list({
+                    id(h): h for p in panels for h in p.slab.small}.values()),
+        how,
         exposure, z, margin, origins=origins)
     floor.sides = _sides(floor, beams)
     floor.posts = _posts(s, a, st, floor, holders, found["ultimate"], margin)
     for f in fields:                      # from column to column
-        mine = [p.plan.centroid for p in floor.posts if p.panel == f.name]
+        mine = [p.plan.centroid for p in floor.posts if p.panel == f.name
+                and not p.born]
         near_ = [min(p.distance(q) for q in mine if q is not p)
                  for p in mine] if len(mine) > 1 else []
         if near_:
@@ -390,11 +439,17 @@ def _forces(a, k, f: Field, found, margin, use_only, own_only,
         held = shapely.contains_xy(unary_union(
             [h.plan for h in holders]).buffer(.02), *f.at.T)
     down = a.down[:, on].astype(float)
+    # From the surface through what holds it: how far that goes down is of
+    # the beams and the columns, which are held against it by themselves.
+    share = np.zeros((len(on), len(on)))
+    if held.any():
+        far = np.hypot(*(f.at[:, None] - f.at[None, held]).transpose(2, 0, 1))
+        weight = 1 / np.maximum(far, 1e-4) ** 2
+        share[:, held] = weight / weight.sum(1, keepdims=True)
 
     def under(rows):
         u = rows @ down
-        rest = u[:, held].max(1) if held.any() else np.zeros(len(u))
-        return rest[:, None] - u
+        return u @ share.T - u
     for kind in ("rare", "frequent", "quasi"):
         cs_, rows = found[kind]
         f.service[kind] = under(rows), np.tensordot(
@@ -529,19 +584,21 @@ def _sides(floor: Floor, beams) -> list[Side]:
 
 
 def _posts(s, a, st, floor, holders, found, margin) -> list[Post]:
-    """The columns that no beam reaches, with what the plate puts on them."""
+    """The columns that no beam reaches, with what the plate puts on them;
+    and those that begin on it, with what they put on the plate."""
     beams = unary_union([h.plan for h in holders if h.kind == "beam"]) \
         if any(h.kind == "beam" for h in holders) else Polygon()
     out = []
     kept = [f for f in floor.fields if not f.joists]
     names, rows = found
-    last = np.array([1.2 if i in a.order else 0 for i in a.order])
-    over = {}
-    for b in s.bars.values():
-        if b.kind == "column":
-            over[b.i] = b
-    for b in s.bars.values():
-        if b.kind != "column" or b.storey != st.key:
+    weighs = {c.id for c in s.cases if c.nature in ("dead", "use")}
+    last = np.array([1.2 if i in weighs else 0.0 for i in a.order])
+    columns = [b for b in s.bars.values() if b.kind == "column"]
+    over = {b.i: b for b in columns}
+    under = {b.j for b in columns} | {r["node"] for r in s.model["supports"]}
+    for b in columns:
+        born = b.i not in under and abs(s.nodes[b.i][2] - st.z) < .10
+        if b.storey != st.key and not born:
             continue
         plan = _plan(s, b)
         if beams.intersection(plan).area > 1e-4:
@@ -550,18 +607,19 @@ def _posts(s, a, st, floor, holders, found, margin) -> list[Post]:
                   > .2 * plan.area), None)
         if f is None:
             continue
-        got = _passed(s, a, b, over)
+        got = _passed(s, a, b, over, born)
         out.append(Post(
             s.names().get(b.piece, ""), b.piece, plan, f.name,
             rows @ got[:, 0] * margin * f.more, np.stack(
                 [rows @ got[:, k] for k in (1, 2)], 1) * margin * f.more,
-            [c.id for c in names], float(last @ got[:, 0])))
+            [c.id for c in names], float(last @ got[:, 0]), born))
     return out
 
 
-def _passed(s, a, b, over) -> np.ndarray:
-    """What the floor puts on the column ``b`` under it, by case: the force
-    down and the moments that push the greater x and the greater y."""
+def _passed(s, a, b, over, born: bool = False) -> np.ndarray:
+    """What the floor puts on the column ``b`` under it, or takes from it when
+    it begins there, by case: the force down and the moments that push the
+    greater x and the greater y."""
     def end(bar, k):
         f = a.bar(bar.id)[1][:, k].astype(float)
         turn = next(c.turn for c in s.read.columns if c.id == bar.piece)
@@ -570,6 +628,8 @@ def _passed(s, a, b, over) -> np.ndarray:
         # A column with the face away from ``z`` pulled leans on ``z``.
         push = f[:, 4, None] * z + SIDE * f[:, 5, None] * y
         return np.c_[-f[:, 0], push]
+    if born:
+        return end(b, 0)
     under = end(b, -1)
     top = over.get(b.j)
     return under - (end(top, 0) if top is not None else 0 * under)
@@ -604,14 +664,18 @@ class Mat:
         """m² a metre."""
         return code.area(self.d) / self.apart
 
+    def gain(self, hold: float) -> list[float]:
+        """What the bends at its ends are worth as length: three tenths of
+        what holds it whole; one that goes on back, all of it."""
+        return [0.0 if v <= 0 else hold if v >= .7 * hold else .3 * hold
+                for v in self.legs]
+
     def over(self, at: np.ndarray, hold: float) -> np.ndarray:
         """How much of its strength the mat has at each point, 0 to 1:
         ``hold`` is the length that holds a bar whole."""
         rows: dict = {}
         across = np.array((-self.way[1], self.way[0]))
-        # A bend holds three tenths; one that goes on back holds it all.
-        gain = [0.0 if v <= 0 else hold if v >= .7 * hold else .3 * hold
-                for v in self.legs]
+        gain = self.gain(hold)
         for p, q in self.lines:
             go = q - p
             long = float(np.hypot(*go))
@@ -620,7 +684,8 @@ class Mat:
             way = go / long
             u = (at - p) @ way
             v = (at - p) @ np.array((-way[1], way[0]))
-            on = (np.abs(v) <= self.apart / 2 + 1e-6) & (u >= 0) & (
+            # No gap between bars whose spacing was rounded.
+            on = (np.abs(v) <= self.apart / 2 + 1e-4) & (u >= 0) & (
                 u <= long)
             if on.any():
                 gone = np.minimum(u[on] + gain[0], long - u[on] + gain[1])
@@ -709,7 +774,7 @@ def crossing(floor: Floor, mats, side: Side) -> float:
 # ---- the checks ------------------------------------------------------------------------------------
 
 @dataclass
-class Verdict:
+class Verdict(Judged):
     floor: Floor
     #: ``{panel: [checks]}``.
     rows: dict
@@ -722,15 +787,6 @@ class Verdict:
     @property
     def checks(self) -> list:
         return [c for rows in self.rows.values() for c in rows]
-
-    @property
-    def fails(self) -> list:
-        return [c for c in self.checks if c.result == FAIL]
-
-    @property
-    def worst(self) -> Check | None:
-        return max((c for c in self.checks if c.used is not None),
-                   key=lambda c: c.used, default=None)
 
 
 #: What a map of a floor shows: ``{key: (words, unit)}``.
@@ -836,6 +892,7 @@ def verify(floor: Floor, mats, rings: dict | None = None) -> Verdict:
         _thick(floor, f, rows)
         _bending(f, mats, z, rows, out)
         _least(f, mats, rows)
+        _least_top(floor, f, mats, rows)
         _shear(floor, f, mats, rows)
         _sag(floor, f, mats, z, rows, out)
         _crack(floor, f, mats, z, rows)
@@ -849,11 +906,9 @@ def verify(floor: Floor, mats, rings: dict | None = None) -> Verdict:
 
 
 def _bending(f, mats, z, rows, out) -> None:
-    ways = across(f.m)
     maps = []
     for name, top in (("Bottom steel", False), ("Top steel", True)):
-        ask = np.maximum(-ways if top else ways, 0.0)
-        most = ask.max(1)
+        most, by = f.shifted[top]
         have = taken(f, mats, f.spot, z, top)
         # What is next to nothing asks for no bars of its own.
         plain = _plain(f)
@@ -865,7 +920,7 @@ def _bending(f, mats, z, rows, out) -> None:
         maps.append(used.max(0))
         if used[k, j] <= 0:
             continue
-        c = int(ask[k, :, j].argmax())
+        c = int(by[k, j])
         d = .9 * f.h
         fy = code.fyd("CA-50")
         rows.append(Check(
@@ -888,7 +943,7 @@ def _thick(floor, f, rows) -> None:
         want = max(want, least["cantilever"])
     if any(u.startswith("garage.") for u in f.uses):
         want = max(want, least["cars" if "garage.i" in f.uses else "trucks"])
-    if any(p.panel == f.name for p in floor.posts):
+    if any(p.panel == f.name and not p.born for p in floor.posts):
         want = least["flat"]
     rows.append(compared("Thickness of the slab", "13.2.4.1", f.h, want))
 
@@ -960,6 +1015,77 @@ def _least(f, mats, rows) -> None:
                 1 / sum(1 / m.apart for m in there), code.SECONDARY_APART
                 if second else code.slab_apart(f.h, max(
                     m.d for m in there)), False))
+
+
+def _least_top(floor, f, mats, rows) -> None:
+    """The least steel on top over each side that holds a panel, how far
+    apart its bars are, how far they go from an edge with no slab beyond
+    (Table 19.1, 19.3.3.2, 20.1), and what goes across those of a
+    cantilever."""
+    worst: dict = {}
+
+    def keep(c: Check) -> None:
+        if c.name not in worst or c.used > worst[c.name].used:
+            worst[c.name] = c
+    high = [m for m in mats if m.top]
+
+    def there(at, way) -> tuple:
+        """The steel along ``way`` and how far apart its bars are, where
+        there is the least of it."""
+        area, many = np.zeros(len(at)), np.zeros(len(at))
+        for m in high:
+            if abs(float(m.way @ way)) > .9:
+                on = m.over(at, 1e-3)
+                area += on * m.area * code.YIELD[m.steel] / code.YIELD[
+                    "CA-50"]
+                many += on / m.apart
+        return float(np.quantile(area, .1)), 1 / max(float(np.quantile(
+            many, .1)), 1e-3)
+    least = least_of(f)
+    for s in floor.sides:
+        if f.name not in (s.left, s.right) or s.long < .40:
+            continue
+        beyond = floor.field(s.right if f.name == s.left else s.left) \
+            if s.left and s.right else None
+        goes = beyond is not None and not beyond.joists and not beyond.why
+        hangs = f.hangs or goes and beyond.hangs
+        out_ = np.array((-s.way[1], s.way[0])) * (
+            1 if f.name == s.left else -1)
+        u = np.linspace(.25, .75, max(int(s.long / .5), 3))[:, None] * s.long
+        at = np.array(s.a) + u * s.way + out_ * (s.half + .01)
+        at = at[shapely.contains_xy(f.area.buffer(1e-3), *at.T)]
+        if not len(at):
+            continue
+        note = f"{s.beam}, " + _place(at[len(at) // 2])
+        want = least["top" if goes or hangs else "edge"]
+        have, apart = there(at, out_)
+        keep(compared(
+            "Least steel of the top over a support" if goes or hangs else
+            "Least steel of the top at an edge", "Table 19.1", have, want,
+            unit="cm²/m", slack=5e-7, used=_used(want, have), note=note))
+        most = code.slab_apart(f.h, .010)
+        keep(compared("Distance between the bars of the top", "20.1", apart,
+                      most, False, slack=1e-3, used=apart / most, note=note))
+        if f.hangs:
+            other, wide = there(at, s.way)
+            want = max(code.SECONDARY_LEAST, code.SECONDARY_PART * have,
+                       .5 * least["top"])
+            keep(compared(
+                "Bars across those of a cantilever", "Table 19.1", other,
+                want, unit="cm²/m", slack=5e-7, used=_used(want, other),
+                note=note))
+            keep(compared("Distance between the bars across a cantilever",
+                          "20.1", wide, code.SECONDARY_APART, False,
+                          slack=1e-3, used=wide / code.SECONDARY_APART,
+                          note=note))
+        elif not goes and not hangs:
+            tip = at + out_ * (EDGE_REACH * f.spans[0] - .03)
+            tip = tip[shapely.contains_xy(f.area, *tip.T)]
+            if len(tip) and there(tip, out_)[0] < .99 * have:
+                keep(Check("How far the bars of an edge go", "19.3.3.2",
+                           FAIL, None, EDGE_REACH * f.spans[0], used=10.0,
+                           note=note))
+    rows.extend(worst.values())
 
 
 def _shear(floor, f, mats, rows) -> None:
@@ -1113,15 +1239,20 @@ def _crack(floor, f, mats, z, rows) -> None:
                 f"{mat.d * 1000:g}"), x=_place(at), combination=name)))
 
 
+def root_of(floor: Floor, f: Field) -> Side | None:
+    """The longest side a cantilever is held by."""
+    return max((s for s in floor.sides if f.name in (s.left, s.right)),
+               key=lambda s: s.long, default=None)
+
+
 def _kept(floor, f, mats, rows) -> None:
     """The bars under a cantilever that hold its permanent load if it breaks
     at its support (20.6, Amendment 1)."""
-    root = [s for s in floor.sides if f.name in (s.left, s.right)
-            and (s.left and s.right or True)]
-    long = sum(s.long for s in root) or f.spans[1]
-    want = f.lasting * f.area.area / long / code.fyd("CA-50")
+    s = root_of(floor, f)
+    want = f.lasting * f.area.area / (s.long if s else f.spans[1]) \
+        / code.fyd("CA-50")
     have = 0.0
-    for s in root[:1]:
+    if s is not None:
         across_ = np.array((-s.way[1], s.way[0]))
         side = 1 if f.name == s.left else -1
         p = (np.array(s.a) + s.b) / 2 + across_ * side * (s.half + .02)
@@ -1174,8 +1305,8 @@ def punched(floor: Floor, post: Post, mats, rings: Rings | None = None
         got = 0.0
         spots = at[0] + np.linspace(-.5, .5, 9)[:, None] * wide * np.array(
             (-way[1], way[0]))
-        for m in mats:
-            if m.top and abs(float(m.way @ way)) > .7:
+        for m in mats:            # those of the face it pulls
+            if m.top != post.born and abs(float(m.way @ way)) > .7:
                 got += m.area * float(m.over(spots, 1e-3).mean())
         ratios.append(got / d)
     ratio = math.sqrt(ratios[0] * ratios[1])
@@ -1190,7 +1321,7 @@ def punched(floor: Floor, post: Post, mats, rings: Rings | None = None
         slab.strut(f.concrete), pressed, unit="MPa", slack=1e-3,
         used=pressed / slab.strut(f.concrete), note=post.name)]
     plain = slab.alone(f.concrete, d, ratio)
-    least = .5 * float(post.f.max())
+    least = 0.0 if post.born else .5 * float(post.f.max())
     yield_ = slab.stirrup_stress(f.h)
     # Half of the force, even when the concrete is enough: the building
     # leans on these joints (19.5.3.5).
@@ -1199,7 +1330,13 @@ def punched(floor: Floor, post: Post, mats, rings: Rings | None = None
         rest = float(stress[c]) - slab.alone(f.concrete, d, ratio) * .10 / .13
         want = max(want, rest * ring.length * d / (
             1.5 * d / (slab.RING * d) * yield_))
-    if rings is None:
+    if rings is None and post.born:
+        rows.append(compared(
+            "Punching: 2d from the column, without bars", "19.5.3.2", plain,
+            float(stress[c]), unit="MPa", slack=1e-3,
+            used=float(stress[c]) / plain, note=f"{post.name}, "
+            + post.names[c]))
+    elif rings is None:
         rows.append(Check(
             "Punching: bars at the columns", "19.5.3.5", FAIL, 0.0, want,
             unit="cm²", used=10.0, note=tr(
@@ -1214,10 +1351,11 @@ def punched(floor: Floor, post: Post, mats, rings: Rings | None = None
             used=float(stress[c]) / takes, note=f"{post.name}, "
             + post.names[c]))
         need = least / (1.5 * d / rings.apart * yield_)
-        rows.append(compared(
-            "Punching: bars that take half of the force", "19.5.3.5",
-            rings.area, need, unit="cm²", slack=5e-7,
-            used=_used(need, rings.area), note=post.name))
+        if not post.born:
+            rows.append(compared(
+                "Punching: bars that take half of the force", "19.5.3.5",
+                rings.area, need, unit="cm²", slack=5e-7,
+                used=_used(need, rings.area), note=post.name))
         last = slab.FIRST * d + (rings.count - 1) * rings.apart
         out_ = slab.about(post.plan, plate, d, floor.holes, last + 2 * d)
         far = max(out_.stress(max(float(n), 0.0), tuple(m))
@@ -1226,6 +1364,8 @@ def punched(floor: Floor, post: Post, mats, rings: Rings | None = None
             "Punching: past the last bars", "19.5.3.4", plain, float(far),
             unit="MPa", slack=1e-3, used=float(far) / plain,
             note=post.name))
+    if post.born:                         # nothing to hang the floor from
+        return Punch(post, ring, rows, want)
     # Bars below that hang the floor if it punches (19.5.4).
     through = 0.0
     for m in mats:
@@ -1275,8 +1415,7 @@ def in_rib(f: Field, j: Joist, mat: Mat, at, pitch: float) -> np.ndarray:
     mine = np.abs(mat.lines[:, 0] @ across_ - near_) < .45 * pitch
     if even or mat.apart > .9 * pitch:
         mine = np.abs(mat.lines[:, 0] @ across_ - near_) < 2e-3
-    gain = [0.0 if v <= 0 else hold if v >= .7 * hold else .3 * hold
-            for v in mat.legs]
+    gain = mat.gain(hold)
     out: dict = {}
     for p, q in mat.lines[mine]:
         if (q - p) @ way < 0:
@@ -1378,6 +1517,7 @@ def _topping(f, mats, rows) -> None:
     the flange of, 1.5 cm² (NBR 6118, 18.3.7)."""
     c = np.array(f.area.representative_point().coords)
     least, clause = least_topping(f)
+    found: tuple = ()
     for way, name in zip(_both(f.turn), ("along the joists",
                                          "across the joists")):
         have = [m for m in mats if m.top and abs(float(m.way @ way)) > .7
@@ -1386,6 +1526,32 @@ def _topping(f, mats, rows) -> None:
         rows.append(compared(
             f"Bars of the topping, {name}", clause, area, least,
             unit="cm²/m", slack=5e-7, used=_used(least, area)))
+    rib = f.joists[0].rib or rib_of(f)
+    clear = rib["pitch"] - rib["web"]
+    if rib["pitch"] > AS_SLAB + 1e-6 and f.load > 0:
+        # A slab from rib to rib with its own mesh (13.2.4.2 b, c).
+        across_ = [m for m in mats if m.top and abs(float(
+            m.way @ _both(f.turn)[1])) > .7 and m.over(c, 1e-3)[0] > 0]
+        area = sum(m.area for m in across_)
+        deep = f.cover[1] + .0075
+        for m, d in ((f.load * clear ** 2 / 12, rib["top"] - deep),
+                     (f.load * clear ** 2 / 24, deep)):
+            takes = float(moment_of(f, area, d, across_[0].steel)) \
+                if across_ and d > 0 else 0.0
+            if not found or m / max(takes, 1e-9) > found[0]:
+                found = m / max(takes, 1e-9), m, takes
+        used, m, takes = found
+        rows.append(compared(
+            "Bending of the topping between the ribs", "13.2.4.2", takes, m,
+            unit="kNm", slack=1e-6, used=min(used, 10.0)))
+        if rib["pitch"] > 1.10 + 1e-6:
+            rows.append(compared(
+                "Thickness of the topping as a slab on the ribs",
+                "13.2.4.2, 13.2.4.1", rib["top"], code.SLAB_LEAST["floor"]))
+    if f.walled:
+        rows.append(Check(
+            "Joists side by side, or a beam, under a wall along them", "",
+            UNVERIFIED, unit=""))
 
 
 def least_topping(f: Field) -> tuple:

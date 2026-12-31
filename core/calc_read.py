@@ -98,6 +98,8 @@ class SlabPiece:
     mark: str = ""
     #: What the layers over and under its concrete weigh, kN/m².
     laid: float = 0.0
+    #: The holes too small for the analysis, which punching looks at.
+    small: tuple = ()
 
     @property
     def one_way(self) -> bool:
@@ -427,7 +429,8 @@ class _Reader:
             self.criteria.concrete("slab", n),
             kind.get("system"), made.get("span") or 0.0, row["mark"],
             sum(self.heavy(lay) for k, lay in enumerate(layers)
-                if k not in core)))
+                if k not in core), tuple(
+                    Polygon(h) for h in holes if Polygon(h).area <= HOLE)))
 
     def wall(self, n, row, params, z) -> None:
         kind = self.type(row["type"])
@@ -481,6 +484,19 @@ class _Reader:
             gone = 0.0
         frames = nbr6120.FRAMES[self.walls["frames"]][1]
         return ((whole - gone) * square + gone * frames) / length, ""
+
+
+def opening_of(kind: dict, derived: dict) -> tuple | None:
+    """How wide and how high a door, a window or an opening is: as it is
+    made, or as the component of its type says; None when it does not."""
+    for of in (derived, kind):
+        if of.get("width") and of.get("height"):
+            return of["width"], of["height"]
+    made = kind.get("def") or {}
+    own = {p["name"]: p["value"] for p in made.get("params", ())}
+    size = made.get("opening") or {}
+    got = [own.get(str(size.get(k))) for k in ("width", "height")]
+    return tuple(got) if all(got) else None
 
 
 def _core(path, layers, line: str) -> list:
@@ -572,10 +588,10 @@ def read(link, criteria, walls: dict, slabs: dict | None = None) -> Read:
             got = link.query("element_get", id=int(key))
             wall = shells.get(got["params"]["host"])
             if wall is not None:
-                size = got["derived"] if "width" in got["derived"] \
-                    else reader.type(row["type"])
+                size = opening_of(reader.type(row["type"]), got["derived"])
                 low = got["params"].get("sill_height") or 0.0
-                wall.holes.append((got["params"]["offset"], size["width"],
-                                   low, low + size["height"]))
+                if size is not None:
+                    wall.holes.append((got["params"]["offset"], size[0], low,
+                                       low + size[1]))
     out.columns.sort(key=lambda c: (c.z, c.id))
     return out

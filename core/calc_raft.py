@@ -25,13 +25,13 @@ from core.calc_checks import UNVERIFIED, Check, compared
 from core.calc_slab_bars import Drawn, Sheet
 from core.calc_slabs import Field, Floor, Holder
 from core.i18n import tr
+from core.nbr6120 import WATER
 from core.units import localized
 
 #: The side of the pieces a raft is cut in, m, and how many it has at most.
 MESH, MANY = .50, 4000
 #: How many times over the water the weight is (NBR 6122, 6.2.1.1.2).
 FLOATS = 1.1
-WATER = 10.0
 #: From one chair under the top mesh to the next, m.
 CHAIRS = 1.0
 
@@ -297,7 +297,7 @@ def _ground(b: Raft, rows) -> None:
                 f"{b.down.max() * 1000:.1f}"))))
     water = b.soil.get("water")
     top = b.z[1] + b.buried               # the ground
-    if water and top - water > b.z[0]:
+    if water is not None and top - water > b.z[0]:
         up = WATER * (top - water - b.z[0])
         held = b.weight + b.dead / b.plan.area
         rows.append(compared(

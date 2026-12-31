@@ -90,7 +90,7 @@ SUGGESTED = {
                "redistribute": 1.0, "no_torsion": 0.0, "loaded": 1.0,
                "walls": True, "second": "curvature", "short": 0.0}}
 SOIL = ("pressure", "depth", "spring", "pile", "pull", "friction", "weight",
-        "angle", "water")
+        "angle", "water", "sound")
 PRICES = ("steel", "concrete", "formwork", "labour")
 
 
@@ -322,7 +322,8 @@ def soil(scene) -> dict:
     and ``pull`` (what a pile takes pressed and pulled, kN), ``friction`` of
     the concrete on the ground (a ratio), and of the earth against a wall its
     ``weight`` (kN/m³), the ``angle`` of its own friction (degrees) and how
-    deep the ``water`` is (m). What is not there was not given, and nothing
+    deep the ``water`` is (m); and whether it is ``sound`` round the piles:
+    it neither settles beside them nor leaves them free. What is not there was not given, and nothing
     stands for it."""
     return dict(calc_store.section(scene, "soil") or {})
 
@@ -340,5 +341,7 @@ def keep_values(scene, name: str, **values):
     if unknown := set(values) - set(known):
         raise KeyError(*unknown)
     kept = {**(calc_store.section(scene, name) or {}), **values}
-    kept = {k: v for k, v in kept.items() if v}
+    # The water may be at the very surface.
+    kept = {k: v for k, v in kept.items() if v or k == "water"
+            and v is not None}
     return calc_store.set_sections(scene, **{name: kept or None})

@@ -52,7 +52,33 @@ class _Held(WholeDialog):
         self._design = None
         self._changed = False
         self._chosen = -1
+        #: The bars of the model and the results those here are of.
+        self._from = None
         super().__init__(*args)
+
+    def read(self) -> None:
+        """What is shown is of the model as it is: read again when its bars
+        or the results change; what was changed here is held against the new
+        forces."""
+        super().read()
+        if self.whole is None:
+            if not self._changed:
+                self._design = None
+            return
+        g = self._group()
+        now = g and (self._key, tuple(self.whole.marks.get(n)
+                                      for n in g.pieces), self.whole.now[2])
+        if now == self._from:
+            return
+        old, self._from = self._from, now
+        if not self._changed:
+            self._design, self._chosen = None, -1
+        elif g is not None and old and old[2] != now[2]:
+            self._held_again(g)
+
+    def _held_again(self, g) -> None:
+        """What was changed here against other forces."""
+        raise NotImplementedError
 
     def go(self, key) -> None:
         if self._leaving():
@@ -161,6 +187,10 @@ class SlabsDialog(_Held):
                 calc_slab_bars.Design([])
             if not sheets:
                 self._design.verdict = None
+
+    def _held_again(self, g) -> None:
+        self._offers = None
+        self._design = self._complete(g, self._design.sheets)
 
     def _set(self, sheets) -> None:
         g = self._group()
@@ -456,6 +486,9 @@ class PiecesDialog(_Held):
             own = {n: self.whole.sets.get(n, ()) for n in g.pieces}
             rods = calc_footings.read_back(g.of, own)
             self._hold(g, rods)
+
+    def _held_again(self, g) -> None:
+        self._hold(g, self._design.rods)
 
     def _hold(self, g, rods) -> None:
         verdict = calc_design.judged(self.whole, g, rods) if rods or g.why \

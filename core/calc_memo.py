@@ -413,8 +413,36 @@ def piece(name: str, of, verdict) -> str:
     return page("".join(out))
 
 
+def _pushes(w) -> list:
+    """What is said to push a wall, with what it comes from."""
+    rows = []
+    for push in w.parts[0].shell.against:
+        side = tr("outer face") if push["side"] == "left" else tr(
+            "inner face")
+        first = push["loads"][0]
+        if push["kind"] == "liquid":
+            rows.append((tr("Water inside"), f"{side}; " + tr(
+                "up to {z} m", z=num(first["top"])) + f"; {num(first['more'])}"
+                " kN/m³"))
+            continue
+        soil = push["soil"]
+        text = [side, f"γ = {num(soil['weight'], 1)} kN/m³, φ = "
+                f"{num(soil['angle'], 0)}°", tr("at rest, K₀ = 1 − sin φ")
+                if push["rest"] else tr(
+                    "active, Kₐ = tan²(45° − φ/2)"), "K = " + num(
+                        first["more"] / soil["weight"], 3), tr(
+                            "ground at {z} m", z=num(first["top"]))]
+        if push["load"]:
+            text.append(tr("{q} kN/m² on the ground", q=num(push["load"],
+                                                            1)))
+        text += [tr("water from {z} m down", z=num(x["top"]))
+                 for x in push["loads"][1:]]
+        rows.append((tr("Earth against it"), "; ".join(text)))
+    return rows
+
+
 def _wall(w) -> list:
-    rows = [(tr("Thickness"), f"{num(w.t * 100, 0)} cm")]
+    rows = [(tr("Thickness"), f"{num(w.t * 100, 0)} cm"), *_pushes(w)]
     for k, p in enumerate(w.parts):
         here = p.f[:, p.inner]
         rows.append((f"{tr('Stretch')} {k + 1}", (

@@ -213,11 +213,16 @@ class Carry:
 
     def _line_on_ribs(self, case, p, c, d, q, r) -> None:
         whole, at = math.dist(c, d), LineString([c, d])
-        for bar, band in p.ribs:
-            for part in _lines(band.intersection(at)):
-                us = sorted(_along(c, d, x)[0] for x in (
-                    part.coords[0], part.coords[-1]))
-                here = [q + (r - q) * u / whole for u in us]
+        parts = [(bar, *sorted(_along(c, d, x)[0] for x in (
+            part.coords[0], part.coords[-1]))) for bar, band in p.ribs
+            for part in _lines(band.intersection(at))]
+        cuts = sorted({round(u, 6) for _b, *us in parts for u in us})
+        for u0, u1 in zip(cuts, cuts[1:]):
+            on = [bar for bar, a, b in parts
+                  if a <= u0 + 1e-5 and b >= u1 - 1e-5]
+            for bar in on:                # between two of them, half on each
+                us = (u0, u1)
+                here = [(q + (r - q) * u / whole) / len(on) for u in us]
                 ends = [_along(bar.a, bar.b, self._on(c, (
                     complex(*d) - complex(*c)) / whole, u))[0] for u in us]
                 kn = sum(here) / 2 * (us[1] - us[0])
@@ -299,8 +304,10 @@ class Carry:
                 self.count(bar.storey, "own", bar.weight * math.dist(
                     self.make.nodes[bar.i], self.make.nodes[bar.j]))
         for w in self.make.shells:
+            # One lower than all of them counts with the first.
             st = max((s for s in self.make.storeys if s.z <= w.z[1] + .05),
-                     key=lambda s: s.z, default=None)
+                     key=lambda s: s.z, default=min(
+                         self.make.storeys, key=lambda s: s.z, default=None))
             if st is not None:
                 w.storey = st.key
                 self.count(st.key, "own", w.weight)
@@ -553,6 +560,7 @@ class Carry:
             for a, b in zip(w.path, w.path[1:]):
                 if math.dist(a, b) < 1e-3:
                     continue
+                self._beside_joists(st, a, b)
                 left = [LineString([self._on(a, (complex(*b) - complex(
                     *a)) / math.dist(a, b), x) for x in span]) for span in
                     self.line(case, st, a, b, w.load, w.load)]
@@ -575,6 +583,17 @@ class Carry:
             self.make.tell("wall-loose", tr(
                 "{n} walls stand partly or wholly on nothing that carries "
                 "them", n=len(lost)), lost, w.path[0])
+
+    def _beside_joists(self, st, a, b) -> None:
+        """The panels of joists a wall runs along, away from their beams."""
+        way = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+        beams = unary_union([LineString([x.a, x.b]).buffer(x.width / 2 + .05)
+                             for x in self.beams[st.key]] or [Polygon()])
+        for p in self.panels[st.key]:
+            if p.angle is not None and abs((way - p.angle + 90) % 180 - 90) \
+                    < 15 and LineString([a, b]).intersection(
+                        p.area).difference(beams).length > .50:
+                p.walled = True
 
     def roofs(self) -> None:
         kept = self.make.kept["roofs"]
@@ -850,7 +869,9 @@ class Carry:
             if bar is not None and bar.section.steel:
                 m["kind"] = "steel"
         used = {n for m in make.members for n in (m["i"], m["j"])}
-        used |= set(make.supports)
+        used |= set(make.supports) | {
+            load["node"] for loads in make.loads.values() for load in loads
+            if load["type"] == "node"}
         floors = [{**f, "nodes": [n for n in f["nodes"] if n in used]}
                   for f in make.floors]
         short = min((min(b.length for b in self.beams[p.storey])

@@ -1198,7 +1198,7 @@ def test_the_window_of_loads(window):
     assert calc_loads.uses(h.scene)["storeys"]["n1"]["use"] == "school.class"
     # A load by hand, clicked in the plan.
     d._new.update(value=12.0, name="Safe")
-    d.tabs.setCurrentIndex(3)
+    d.tabs.setCurrentIndex(4)
     d._place()
     _settle()
     at = d._plan.to(2.0, 3.0)
@@ -1211,7 +1211,7 @@ def test_the_window_of_loads(window):
     assert d._plan.snapped(at) == (4.0, 0.0)
     _press(d, "Add a case")
     assert calc_loads.by_hand(h.scene)["cases"]
-    sums = d.tabs.widget(5).findChildren(QTableWidget)[0]
+    sums = d.tabs.widget(6).findChildren(QTableWidget)[0]
     assert sums.rowCount() == 2
     d.close()
 

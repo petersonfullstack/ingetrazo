@@ -22,7 +22,7 @@ from core import nbr6118 as code
 from core import slab_strength as slab
 from core.calc_beam_bars import HOUR_KG, HOURS, MARK_KG, STEEL
 from core.calc_beams import _used
-from core.calc_checks import FAIL, PASS, UNVERIFIED, Check, compared
+from core.calc_checks import FAIL, PASS, UNVERIFIED, Check, Judged, compared
 from core.i18n import tr
 from core.units import localized
 
@@ -36,6 +36,14 @@ PRESSED = 2 / 3
 RELIEF = .5
 #: Bars of a footing: how far apart, m, and the thinnest (Bastos, 1.6.5.1).
 NEAR, FAR, THIN = .10, .20, .010
+#: The sharpest corner of a footing of a free outline, degrees: a rule of the
+#: program, as the bars of the mesh leave more than that bare.
+SHARP = 45.0
+#: The most of a pile or of a shaft in bars (17.3.5.3.2).
+MOST = .08
+#: The base of a caisson (NBR 6122, 8.2.3.6.1): how it leans, degrees, and how
+#: high it is, m.
+LEANS, TALL = 60.0, 1.80
 #: The least part of the steel of one way the other has (CEB-70).
 OTHER = .20
 CONCRETE, FILL = 25.0, 18.0
@@ -64,6 +72,8 @@ class Post:
     pull: float = 0.0
     #: What the concrete of the column is, for the laps in it.
     concrete: object = None
+    #: A wall: its bars are its own (:mod:`core.calc_walls`).
+    wall: bool = False
 
     @property
     def at(self) -> np.ndarray:
@@ -87,6 +97,8 @@ class Pile:
     #: Of a caisson with a widened base, its diameter; else 0.
     bell: float = 0.0
     z: tuple = (0.0, 0.0)
+    #: The base of a caisson as its type has it.
+    bell_: dict | None = None
 
 
 @dataclass
@@ -123,6 +135,8 @@ class Base:
     #: The class of exposure, for the concrete of the piles.
     exposure: int = 1
     why: str = ""
+    #: The sharpest corner of one of a free outline, degrees.
+    angle: float = 90.0
 
     @property
     def h(self) -> float:
@@ -214,7 +228,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
         pile = Pile(int(n), tuple(own["position"]), size.get("diameter")
                     or size.get("width"), shape == "Round", z[1] - z[0],
                     kind["kind"], (kind.get("bell") or {}).get(
-                        "diameter", 0.0), z)
+                        "diameter", 0.0), z, bell_=kind.get("bell"))
         if own.get("cap"):
             piles.setdefault(own["cap"]["cap"], []).append(pile)
         else:
@@ -224,7 +238,43 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
     more = dict(concrete=concrete, cover=cover, soil=dict(soil),
                 aggregate=criteria["aggregate"], names=[c.id for c in names],
                 windy=windy, exposure=criteria.exposure("foundation"))
-    walls = None
+    walls = calc_strips.coming(s, a)
+    points, lines, _floors = walls
+    #: What a foundation has taken already is of no other.
+    gone: set = set()
+    strips = []
+
+    def standing(plan, z) -> list[Post]:
+        """The walls over a pad or a cap, together, as a column."""
+        mine = [k for k, r in enumerate(points) if k not in gone
+                and plan.buffer(.02).contains(Point(r[:2]))
+                and abs(r[2] - z[1]) < .60]
+        plain = [(path.intersection(plan), load) for path, low, load in lines
+                 if abs(low - z[1]) < .60 and path.intersection(
+                     plan).length > .10]
+        if not mine and not plain:
+            return []
+        gone.update(mine)
+        thick = max((points[k][4] for k in mine), default=.15)
+        over = shapely.union_all([Point(points[k][:2]).buffer(
+            thick / 2, cap_style="square") for k in mine] + [
+                path.buffer(thick / 2, cap_style="flat")
+                for path, _q in plain]).intersection(plan)
+        over = over if over.geom_type == "Polygon" else over.convex_hull
+        c = np.array(over.centroid.coords[0])
+        took = np.zeros((len(a.order), 5))
+        for k in mine:
+            x, y, _z, f, _t = points[k]
+            took += np.column_stack([
+                f[:, 0], f[:, 1], f[:, 2], f[:, 4] + f[:, 2] * (x - c[0]),
+                -f[:, 3] + f[:, 2] * (y - c[1])])
+        for path, load in plain:
+            if "own" in a.order:
+                kn, off = load * path.length, np.array(
+                    path.centroid.coords[0]) - c
+                took[a.order.index("own")] += (0, 0, kn, *(kn * off))
+        return [Post(0, tr("wall"), over, ult @ took * margin, rare @ took,
+                     float(dead @ took[:, 2]), wall=True)]
     beams = [(int(n), link.query("element_get", id=int(n))["params"], params(
         r["type"])) for n, r in rows.items() if r["category"] == "beam"]
     for n, row in rows.items():
@@ -236,14 +286,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
         plan = _hull(shown)
         z = float(shown.points[:, 2].min()), float(shown.points[:, 2].max())
         if kind["kind"] == "Strip":
-            if walls is None:
-                walls = calc_strips.coming(s, a)
-            strip = calc_strips.strip_of(
-                int(n), link.query("element_get", id=int(n))["params"], kind,
-                plan, z, *walls, a, {**more, "buried": max(
-                    ground - z[1], 0.0)}, margin)
-            if strip is not None:
-                out.append(strip)
+            strips.append((int(n), kind, plan, z))
             continue
         on = [left[k] for k, f in left.items() if plan.buffer(.02).contains(
             Point(f["at"][:2])) and abs(f["at"][2] - z[1]) < .60]
@@ -254,8 +297,10 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
                 f["at"][:2]))]
             # One column in the middle of a sound outline is a footing.
             if len(on) != 1 or plan.convex_hull.area > 1.01 * plan.area:
-                if walls is None:
-                    walls = calc_strips.coming(s, a)
+                gone.update(k for k, r in enumerate(points) if plan.buffer(
+                    .02).contains(Point(r[:2])) and abs(r[2] - z[1]) < .60)
+                for f in on:
+                    left.pop(f["piece"])
                 out.append(calc_raft.raft_of(
                     int(n), plan, z, [post(f) for f in on], on, walls, a,
                     criteria, {**more, "buried": max(ground - z[1], 0.0)},
@@ -263,6 +308,9 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
                 continue
         taper, haunch = kind.get("taper"), kind.get("haunch")
         posts = [post(f) for f in on]
+        for f in on:
+            left.pop(f["piece"])
+        posts += standing(plan, z)
         base = Base("cap" if kind["kind"] == "PileCap" else "footing", tr(
             "Footing") + " " + " ".join(p.name for p in posts), (int(n),),
             plan, z, taper["edge"] if taper else haunch["edge_thickness"]
@@ -273,11 +321,26 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
                 p.name for p in posts)
             base.piles = sorted(piles.get(int(n), []), key=lambda p: p.piece)
             base.embedment = kind["pile_cap"]["embedment"]
+        elif kind["kind"] == "Slab":
+            base.angle = _sharpest(plan)
         if not posts:
             base.why = tr("no column stands on it")
             base.name = tr("Footing") + f" [{n}]"
         out.append(base)
     _strapped(out, beams, link)
+    for n, kind, plan, z in strips:
+        # The columns that no pad has stand on the strip as the walls do.
+        columns = [(*f["at"], f["f"].astype(float), min(_sides_of(_outline(
+            s, f["piece"])))) for f in left.values()
+            if plan.buffer(.02).contains(Point(f["at"][:2]))
+            and abs(f["at"][2] - z[1]) < .60]
+        strip = calc_strips.strip_of(
+            n, link.query("element_get", id=n)["params"], kind, plan, z, [
+                r for k, r in enumerate(points) if k not in gone] + columns,
+            lines, walls[2], a, {**more, "buried": max(ground - z[1], 0.0)},
+            margin)
+        if strip is not None:
+            out.append(strip)
     for pile in alone:
         plan = Point(pile.at).buffer(pile.size / 2, 24)
         on = [f for f in left.values() if plan.buffer(.25).contains(
@@ -291,6 +354,47 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
             piles=[pile], why="" if posts else tr("no column stands on it"),
             **more))
     return out
+
+
+def unborne(s, a, bases) -> list[tuple]:
+    """What stands on the ground and no foundation takes, when there are any
+    drawn: ``(piece, name)``."""
+    if not bases:
+        return []
+
+    def taken(p, z) -> bool:
+        for b in bases:
+            plan = b.plan if hasattr(b, "plan") else LineString(
+                [b.a, b.b]).buffer(b.width / 2, cap_style="flat")
+            alone = b.kind == "caisson"
+            if plan.buffer(.25 if alone else .02).contains(Point(p)) and abs(
+                    z - b.z[1]) < (1.0 if alone else .60):
+                return True
+        return False
+    out = {f["piece"]: f["name"] for f in a.feet() if f["piece"]
+           and not taken(f["at"][:2], f["at"][2])}
+    names = s.names()
+    for w, nodes, _took in a.wall_feet():
+        free = sum(not taken(s.nodes[n][:2], s.nodes[n][2]) for n in nodes)
+        if free > .1 * len(nodes):
+            out.setdefault(w.piece, names.get(w.piece) or w.name)
+    return list(out.items())
+
+
+def _sharpest(plan: Polygon) -> float:
+    """The least of the angles of an outline, degrees."""
+    at = np.array(shapely.geometry.polygon.orient(plan).exterior.coords)[:-1]
+    out = []
+    for p, q, r in zip(np.roll(at, 1, 0), at, np.roll(at, -1, 0)):
+        a, b = p - q, r - q
+        out.append(math.degrees(math.acos(np.clip(a @ b / (np.hypot(
+            *a) * np.hypot(*b)), -1, 1))))
+    return min(out)
+
+
+def _sides_of(plan: Polygon) -> tuple:
+    ring = np.array(plan.minimum_rotated_rectangle.exterior.coords)
+    return tuple(np.hypot(*np.diff(ring, axis=0)[:2].T))
 
 
 def reached(b: Base, columns: dict) -> Base:
@@ -349,7 +453,7 @@ def _strapped(bases, beams, link) -> None:
 # ---- what the ground gives ------------------------------------------------------------------------
 
 @dataclass
-class Verdict:
+class Verdict(Judged):
     base: Base
     rows: list
     #: What was found of the ground: the most pressure, and where it is, by
@@ -357,19 +461,6 @@ class Verdict:
     pressures: np.ndarray | None = None
     #: What was designed for: ``{name: value}``.
     told: dict = field(default_factory=dict)
-
-    @property
-    def checks(self) -> list:
-        return self.rows
-
-    @property
-    def fails(self) -> list:
-        return [c for c in self.rows if c.result == FAIL]
-
-    @property
-    def worst(self) -> Check | None:
-        return max((c for c in self.rows if c.used is not None),
-                   key=lambda c: c.used, default=None)
 
 
 def _n(value: float, places: int = 1) -> str:
@@ -455,6 +546,12 @@ def _steady(b: Base, t, own, base, rows) -> None:
     """Turning over about each side, sliding and lifting."""
     at = np.array(base.exterior.coords)
     held = (np.maximum(t[:, 0], 0) + own) / foot.HELPS
+    lift = float(-t[:, 0].min())
+    if lift > 0:
+        rows.append(compared(
+            "Its weight against what lifts it", "NBR 6122, 6.2.1.1.2",
+            own / foot.HELPS, foot.PUSHES * lift, unit="kN", slack=.01,
+            used=foot.PUSHES * lift * foot.HELPS / own))
     worst = 0.0
     for p, q in zip(at, at[1:]):
         way = (q - p) / max(math.dist(p, q), 1e-9)
@@ -862,13 +959,18 @@ def verify(b: Base, rods) -> Verdict:
     if b.kind == "cap":
         return _cap(b, rods)
     if b.kind == "caisson":
-        return _caisson(b)
+        return _caisson(b, rods)
     rows: list = []
     most = _on_ground(b, rows)
     box = np.array(b.plan.minimum_rotated_rectangle.exterior.coords)
     side = min(np.hypot(*np.diff(box, axis=0)[:2].T))
     rows.append(compared("Least side of a footing", "NBR 6122, 7.7.1",
                          float(side), .60))
+    if b.angle < 89.0:
+        rows.append(compared(
+            "Sharpest corner of the footing, degrees", "", b.angle, SHARP,
+            unit="", slack=.1, note=tr(
+                "sharper than that the bars do not reach it")))
     want = asked(b)
     told = {}
     stiff = _stiff(b)
@@ -1054,6 +1156,8 @@ def _depth_at(b: Base, d: float) -> float:
 def _held(b: Base, rows) -> None:
     """The bars of the columns held in the footing (22.6.4.1.2)."""
     for p in b.posts:
+        if p.wall:
+            continue
         if p.bars is None or not len(p.bars):
             rows.append(Check(
                 "Bars of the column held in the foundation", "22.6.4.1.2",
@@ -1141,7 +1245,7 @@ def _strap(b: Base, strap, rods, rows, told) -> None:
     # What it takes off the inner column counts by half (5.7).
     relief = _brought(b, "rare")[:, next(
         k for k, s in enumerate(b.straps) if s is strap)]
-    _pulled_up(b, strap, relief, rows)
+    _pulled_up(strap, relief, rows)
     k = int((relief / np.maximum(inner.rare[:, 2], 1e-6)).argmax())
     rows.append(Check(
         "Relief of the inner column", "NBR 6122, 5.7", PASS, RELIEF * float(
@@ -1280,7 +1384,7 @@ def _held_up(b: Base, ask: Asked, top: Rods) -> Rods:
         [(0.0, -.10)]), b.pieces[0], round(size / n, 3))
 
 
-def _pulled_up(b: Base, strap, relief, rows) -> None:
+def _pulled_up(strap, relief, rows) -> None:
     """An inner column the beam lifts more than it brings down: its footing
     holds all of that (NBR 6122, 5.7)."""
     inner, last = strap[5:]
@@ -1404,6 +1508,41 @@ def _reactions(b: Base, kind: str) -> np.ndarray | None:
     return np.array(out)
 
 
+def _hogs(b: Base, way) -> float:
+    """What the piles that are pulled bend a cap with, its top pulled, at the
+    faces of what stands on it, with the weight past them; kNm."""
+    if len(b.piles) < 2:
+        return 0.0
+    down = np.maximum(-_reactions(b, "ultimate"), 0.0)
+    if down.max() <= 0:
+        return 0.0
+    at = np.array([p.at for p in b.piles], float) @ way
+    ring = np.array(b.plan.exterior.coords)
+    over = np.concatenate([np.array(p.plan.exterior.coords) @ way
+                           for p in b.posts])
+    wide = float(np.ptp(ring @ np.array((-way[1], way[0]))))
+    out = 0.0
+    for sign in (1, -1):
+        face = float((sign * over).max())
+        arm = np.maximum(sign * at - face, 0.0)
+        past = max(float((sign * (ring @ way)).max()) - face, 0.0)
+        m = float((down @ arm).max())
+        if m > 0:
+            out = max(out, m + 1.4 * CONCRETE * b.h * wide * past ** 2 / 2)
+    return out
+
+
+def _top_need(b: Base, way) -> float:
+    """The steel on top of a cap whose piles are pulled, m²."""
+    m = _hogs(b, way)
+    wide = float(np.ptp(np.array(b.plan.exterior.coords) @ np.array(
+        (-way[1], way[0]))))
+    need, _p, _x = cs.flexure(b.concrete, code.fyd("CA-50"), m, wide,
+                              b.h - b.cover - .02)
+    return max(float(need), code.least_ratio(b.concrete) * wide * b.h) \
+        if m > 0 else 0.0
+
+
 def _loose(b: Base) -> float:
     """The moment, characteristic, that the piles in a line do not hold: the
     beams that tie the cap take it."""
@@ -1425,7 +1564,7 @@ def _cap_depth(b: Base) -> float:
     return b.h - max(b.embedment + .02, b.cover) - .015
 
 
-def _carries(b: Base, piles, rows) -> None:
+def _carries(b: Base, piles, rows, rods) -> None:
     """What each pile takes against what the ground lets it, and the pile
     itself (NBR 6122, 8.6.3, Table 4)."""
     rare = _reactions(b, "rare")
@@ -1466,16 +1605,67 @@ def _carries(b: Base, piles, rows) -> None:
                           unit="", note=tr("this kind is not used in this "
                                            "class of exposure")))
         return
-    most = float(ult.max())
+    for own, forces in zip(piles, ult.T):
+        _itself(b, own, made, float(forces.max()), float(-forces.min()),
+                grade, gamma, rods, rows, "The pile itself")
+    _unseen(b, rows)
+
+
+def _itself(b: Base, pile: Pile, made: str, most: float, pull: float,
+            grade: float, gamma: float, rods, rows, name: str) -> None:
+    """A pile or a shaft pressed and pulled, with the bars it has."""
+    mine = [r for r in rods if r.use == "pile" and r.host == pile.piece]
+    have = sum(r.area for r in mine)
+    down = max(min((pile.z[1] - float(np.asarray(v)[:, 2].min())
+                    for r in mine for v in r.lines), default=0.0), 0.0)
+    into = min((float(np.asarray(v)[:, 2].max()) - pile.z[1] for r in mine
+                for v in r.lines), default=0.0)
+    area = math.pi * pile.size ** 2 / 4 if pile.round else pile.size ** 2
     steel, long = foot.pile_steel(made, pile.size, most, grade, gamma)
-    takes = foot.pile_takes(pile.size, grade, gamma, steel, pile.round)
+    takes = foot.pile_takes(pile.size, grade, gamma, min(
+        have, MOST * area) if not long else 0.0, pile.round)
     rows.append(compared(
-        "The pile itself", "NBR 6122, 8.6.3, Table 4", most, takes, False,
-        "kN", slack=.5, used=most / takes, note=tr(
+        name, "NBR 6122, 8.6.3, Table 4", most, takes, False, "kN",
+        slack=.5, used=most / takes, note=tr(
             "C{grade}, γc {gamma}; {steel} cm² {long}", grade=grade,
-            gamma=_n(gamma), steel=_n(steel * 1e4), long=tr(
-                "in the first {m} m", m=_n(long)) if long else tr(
-                    "all along"))))
+            gamma=_n(gamma), steel=_n(have * 1e4), long=tr(
+                "in the first {m} m", m=_n(down)))))
+    need = steel
+    if pull > 0:                          # all along, up to the cap
+        need, long = max(steel, pull / code.fyd("CA-50")), 0.0
+        rows.append(compared(
+            "Bars of the pile that is pulled", "NBR 6118, 17.2.2", have,
+            pull / code.fyd("CA-50"), unit="cm²", slack=1e-7, used=_used(
+                pull / code.fyd("CA-50"), have), note=tr(
+                    "{f} kN up", f=_n(pull))))
+        d = max((r.d for r in mine), default=.010)
+        rows.append(compared(
+            "Bars of the pile held in the cap", "9.4.2", max(into, 0.0),
+            code.basic_anchorage(b.concrete, "CA-50", d, True) * min(
+                pull / code.fyd("CA-50") / max(have, 1e-9), 1.0),
+            slack=5e-3))
+    rows.append(compared(
+        "Bars of the pile", "NBR 6122, Table 4", have, need, unit="cm²",
+        slack=1e-7 + .001 * need, used=_used(need, have)))
+    rows.append(compared(
+        "Bars of the pile, how far down", "NBR 6122, Table 4", down,
+        min(long or pile.long - .20, pile.long - .20), slack=.02))
+    if need > MOST * area:
+        rows.append(Check(
+            "Most steel in a pile", "17.3.5.3.2", FAIL, need, MOST * area,
+            False, "cm²", used=need / MOST / area, note=tr(
+                "a thicker pile, or more of them")))
+
+
+def _unseen(b: Base, rows) -> None:
+    """What hangs on what the user says of the ground round the piles."""
+    if not b.soil.get("sound"):
+        rows.append(Check(
+            "Ground that settles round the piles, or leaves them free",
+            "NBR 6122, 5.8, 8.6.1", UNVERIFIED, unit="", note=tr(
+                "say that it does neither, or work out the negative friction "
+                "and the second order apart: Calculation › Project Criteria "
+                "› Foundation soil")))
 
 
 #: How the engine calls the piles cast in the ground, and Table 4.
@@ -1492,6 +1682,7 @@ def _bands(b: Base) -> tuple:
     """The struts of the worst combination and, by band of piles, the force
     that pulls it, of all of them: ``(struts, {(a, b): force}, forces)``."""
     ult = _reactions(b, "ultimate")
+    own = 1.4 * max(b.weight, OWN * b.dead) / len(b.piles)
     d = _cap_depth(b)
     at = [p.at for p in b.piles]
     column = shapely.union_all([p.plan for p in b.posts])
@@ -1502,6 +1693,8 @@ def _bands(b: Base) -> tuple:
     bands: dict = {}
     worst = None
     for row, n in zip(ult, top):
+        # With a moment, as if every pile had the most (Bastos, *Blocos*, 8).
+        n = max(n, len(at) * (float(row.max()) - own))
         got = foot.struts(at, np.maximum(row, 0), column, d, size, max(n, 0))
         for p, q, f in got.ties:
             bands[p, q] = max(bands.get((p, q), 0.0), f)
@@ -1519,7 +1712,14 @@ def _cap(b: Base, rods) -> Verdict:
     if not b.piles:
         return Verdict(b, [Check("Strength of the piece", "", UNVERIFIED,
                                  unit="", note=tr("no piles under it"))])
-    _carries(b, b.piles, rows)
+    _carries(b, b.piles, rows, rods)
+    push = np.hypot(*b.total("rare")[:, 3:5].T)
+    if push.max() > 1.0:
+        rows.append(Check(
+            "Push on the piles of the cap", "NBR 6122, 8.4.2", UNVERIFIED,
+            float(push.max() / len(b.piles)), unit="kN", note=tr(
+                "on each pile: what the ground gives sideways asks for its "
+                "spring; raked piles or tie beams take it")))
     loose = _loose(b)
     if loose > 1.0:
         rows.append(Check(
@@ -1553,6 +1753,14 @@ def _cap(b: Base, rods) -> Verdict:
                 note=tr("{f} kN from pile to pile", f=_n(f))))
     if len(b.piles) > 1:
         _cap_more(b, rods, bands, rows)
+    for way in ways_of(b):
+        need = _top_need(b, way)
+        if need > 0:
+            have = _steel(rods, "top", way)[0]
+            rows.append(compared(
+                "Top bars of the cap over the piles that are pulled",
+                "17.2.2", have, need, unit="cm²", slack=1e-6 + .001 * need,
+                used=_used(need, have)))
     _held(b, rows)
     worst_first: dict = {}
     for c in rows:                        # the worst of each
@@ -1668,10 +1876,9 @@ def _cap_bars(b: Base, criteria) -> Design:
                 rods.append(_laid(b, way, .25 * area, z + .045 + k * .010,
                                   max(b.h - .25, .15), "mesh"))
         for k, way in enumerate(ways_of(b)):
-            rods.append(_laid(b, way, .2 * area * (2 if len(b.piles) > 2
-                                                   else 1), b.z[1] - b.cover
-                              - .006 - k * .010, -min(b.h - .20, .25),
-                              "top"))
+            rods.append(_laid(b, way, max(.2 * area * (
+                2 if len(b.piles) > 2 else 1), _top_need(b, way)), b.z[1]
+                - b.cover - .006 - k * .010, -min(b.h - .20, .25), "top"))
         rods.append(_belt(b, max(bands.values()) * len(bands) / fy / 8))
         if len(b.piles) == 2:
             rods.append(_round(b))
@@ -1697,7 +1904,7 @@ def _laid(b: Base, way, area: float, z: float, bend: float, use: str
     across = np.array(b.plan.exterior.coords) @ np.array((-way[1], way[0]))
     wide = float(across.min()), float(across.max())
     size = wide[1] - wide[0]
-    for d in (.0063, .008, .010, .0125):
+    for d in (.0063, .008, .010, .0125, .016, .020, .025):
         n = max(math.ceil(area / code.area(d)), math.ceil(size / .20))
         if size / n >= .10:
             break
@@ -1746,7 +1953,7 @@ def _pile_bars(b: Base) -> list[Rods]:
     """The bars of the piles, up into the cap, and their spirals."""
     out = []
     ult = _reactions(b, "ultimate")
-    for pile, most in zip(b.piles, ult.max(0)):
+    for pile, most, pull in zip(b.piles, ult.max(0), -ult.min(0)):
         made = CAST.get(pile.kind)
         if made is None:
             continue
@@ -1755,6 +1962,8 @@ def _pile_bars(b: Base) -> list[Rods]:
             continue
         steel, long = foot.pile_steel(made, pile.size, float(most), grade,
                                       gamma)
+        if pull > 0:
+            steel, long = max(steel, pull / code.fyd("CA-50")), 0.0
         long = min(long or pile.long - .10, pile.long - .10)
         cover = max(b.cover, PILE_COVER)
         r = pile.size / 2 - cover - .012
@@ -1784,7 +1993,7 @@ def _pile_bars(b: Base) -> list[Rods]:
 
 # ---- caissons and piles alone -----------------------------------------------------------------------------------
 
-def _caisson(b: Base) -> Verdict:
+def _caisson(b: Base, rods) -> Verdict:
     """A caisson, or a pile straight under a column: its base on the ground,
     and its shaft, whose bars are those of Table 4."""
     rows: list = []
@@ -1809,9 +2018,15 @@ def _caisson(b: Base) -> Verdict:
                 "Pressure under the caisson", "NBR 6122, 8.2.3", float(
                     most[k]), float(limit[k]), False, "kN/m²", slack=.01,
                 used=float(most[k] / limit[k])))
-        _carries_alone(b, pile, rows)
+        _bell(pile, rows)
+        grade, gamma = _pile_concrete(b, "caisson")
+        ult = b.total("ultimate")[:, 0]
+        _itself(b, pile, "caisson", float(ult.max()) + 1.4 * CONCRETE * area
+                * pile.long, float(-ult.min()), grade, gamma, rods, rows,
+                "The shaft itself")
+        _unseen(b, rows)
     else:
-        _carries(b, [pile], rows)
+        _carries(b, [pile], rows, rods)
     push = np.hypot(t[:, 3], t[:, 4])
     if push.max() > 1.0 or np.hypot(t[:, 1], t[:, 2]).max() > 1.0:
         rows.append(Check(
@@ -1823,19 +2038,20 @@ def _caisson(b: Base) -> Verdict:
     return Verdict(b, rows)
 
 
-def _carries_alone(b: Base, pile: Pile, rows) -> None:
-    grade, gamma = _pile_concrete(b, "caisson")
-    most = float(b.total("ultimate")[:, 0].max()) + 1.4 * CONCRETE * math.pi \
-        * pile.size ** 2 / 4 * pile.long
-    steel, long = foot.pile_steel("caisson", pile.size, most, grade, gamma)
-    takes = foot.pile_takes(pile.size, grade, gamma, steel)
-    rows.append(compared(
-        "The shaft itself", "NBR 6122, 8.6.3, Table 4", most, takes, False,
-        "kN", slack=.5, used=most / takes, note=tr(
-            "C{grade}, γc {gamma}; {steel} cm² {long}", grade=grade,
-            gamma=_n(gamma), steel=_n(steel * 1e4), long=tr(
-                "in the first {m} m", m=_n(long)) if long else tr(
-                    "all along"))))
+def _bell(pile: Pile, rows) -> None:
+    """The form of the base of a caisson (NBR 6122, 8.2.3.6.1)."""
+    of = pile.bell_ or {}
+    out = (pile.bell - pile.size) / 2
+    if out <= 1e-3:
+        return
+    tall = of.get("height") or 0.0
+    lean = math.degrees(math.atan2(max(tall - (of.get("foot") or 0.0), 0.0),
+                                   out))
+    rows.append(compared("Lean of the base of the caisson, degrees",
+                         "NBR 6122, 8.2.3.6.1", lean, LEANS, unit="",
+                         slack=.1))
+    rows.append(compared("Height of the base of the caisson",
+                         "NBR 6122, 8.2.3.6.1", tall, TALL, False))
 
 
 def _held_in_shaft(b: Base, pile: Pile, rows) -> None:
@@ -1848,19 +2064,47 @@ def _held_in_shaft(b: Base, pile: Pile, rows) -> None:
 
 
 def _caisson_bars(b: Base) -> Design:
-    return Design(_pile_bars(b) + _starters(b), _caisson(b))
+    rods = _pile_bars(b) + _starters(b)
+    return Design(rods, _caisson(b, rods))
 
 
 # ---- in the model ---------------------------------------------------------------------------------------------------
 
-def placed(b: Base, d: Design, types: dict) -> list:
+def lapped(line, stock: float, lap: float) -> list:
+    """A bar longer than those that are sold as pieces that lap, cut in its
+    longest straight part."""
+    p = np.asarray(line, float)
+    runs = np.linalg.norm(np.diff(p, axis=0), axis=1)
+    if runs.sum() <= stock + 1e-6:
+        return [line]
+    k = int(runs.argmax())
+    before, long = float(runs[:k].sum()), float(runs[k])
+    after = float(runs[k + 1:].sum())
+    n = math.ceil((long + before + after - lap) / (stock - lap) - 1e-9)
+    each = (long + before + after + (n - 1) * lap) / n
+    way = (p[k + 1] - p[k]) / long
+    out, u = [], each - before
+    out.append([*p[:k + 1], p[k] + way * u])
+    for _i in range(n - 2):
+        out.append([p[k] + way * (u - lap), p[k] + way * (u - lap + each)])
+        u += each - lap
+    out.append([p[k] + way * (u - lap), *p[k + 1:]])
+    return out
+
+
+def placed(b: Base, d: Design, types: dict, stock: float = 12.0) -> list:
     """The sets the engine is given (``rebar_place``)."""
     piles = {p.piece for p in b.piles}
+
+    def cut(r) -> list:
+        lap = code.tension_lap(code.basic_anchorage(
+            b.concrete, r.steel, r.d, True), r.d, 1.0)
+        return [v for line in r.lines for v in lapped(line, stock, lap)]
     return [{"host": r.host, "cover": max(
-        b.cover, PILE_COVER) if r.host in piles else b.cover, "layout": "drawn", "type": types[r.steel, r.d],
-             "spacing": r.apart, "partition": r.use, "bars": [
+        b.cover, PILE_COVER) if r.host in piles else b.cover,
+             "layout": "drawn", "type": types[r.steel, r.d], "spacing": r.apart, "partition": r.use, "bars": [
                  [[round(float(v), 4) for v in p] for p in line]
-                 for line in r.lines]} for r in d.rods if r.lines]
+                 for line in cut(r)]} for r in d.rods if r.lines]
 
 
 def remade(r: Rods, steel: str, d: float, count: int | None = None) -> Rods:

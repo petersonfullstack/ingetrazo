@@ -418,16 +418,32 @@ class CriteriaDialog(CalcDialog):
                 ("weight", tr("Weight of the earth"), " kN/m³", 1, 30.0,
                  tr("of what is against the retaining walls")),
                 ("angle", tr("Friction of the earth"), "°", 1, 50.0,
-                 tr("its own angle, for what it pushes the walls with")),
-                ("water", tr("Depth of the water"), " m", 2, 50.0,
-                 tr("from the ground down; without it, no water against the "
-                    "walls"))):
+                 tr("its own angle, for what it pushes the walls with"))):
             self.line(table, text, self.number(
                 known.get(key, 0.0), lambda v, key=key: self.apply(
                     calc_criteria.keep_values(self._scene, "soil",
                                               **{key: v})),
                 0.0, most, unit, places, text,
                 tr("not given")), what)
+
+        def keep(**change) -> None:
+            self.apply(calc_criteria.keep_values(self._scene, "soil",
+                                                 **change))
+        water = known.get("water")
+        text = tr("Depth of the water")
+        self.line(table, text, self.row(self.check(
+            water is not None, lambda on: keep(water=2.0 if on else None), tr(
+                "there is water")), *((self.number(
+                    water, lambda v: keep(water=v), 0.0, 50.0, " m", 2,
+                    text),) if water is not None else ())), tr(
+                        "from the ground down, 0 at the very surface; it "
+                        "pushes the walls and raises the rafts"))
+        text = tr("Ground round the piles")
+        self.line(table, text, self.check(
+            bool(known.get("sound")), lambda on: keep(sound=on or None), tr(
+                "sound"), text), tr(
+                    "it neither settles beside them, which would pull them "
+                    "down, nor is so soft that it leaves them free"))
         box.addStretch(1)
 
     def prices(self, box) -> None:

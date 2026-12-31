@@ -97,9 +97,7 @@ def coming(s, a) -> list[tuple]:
             points.append((*s.nodes[n], took[:, k], w.thickness))
     at = {r["node"]: k for k, r in enumerate(s.model["supports"])}
     lines = []
-    low = {}
     for w in s.read.walls:
-        low[w.id] = w
         if w.load:
             lines.append((LineString(w.path), w.z, w.load))
     from core.calc_answer import TAKEN
@@ -112,6 +110,17 @@ def coming(s, a) -> list[tuple]:
         if under:
             foot_ = min(w.z for w in under)
             points.append((x, y, foot_, a.supports[:, at[n]] * TAKEN, .15))
+    base = {w.id: w.z for w in s.read.walls}
+    for wall, p, q, by in s.walls_take:   # of the stairs that lean on them
+        n = max(math.ceil(math.dist(p, q) / .25), 1)
+        for k in range(n + 1):
+            took = np.zeros((len(a.order), 6))
+            part = math.dist(p, q) / n * (.5 if k in (0, n) else 1.0)
+            for case, each in by.items():
+                if case in a.order:
+                    took[a.order.index(case), 2] = each * part
+            points.append((*(np.array(p) + (np.array(q) - p) * k / n),
+                           base[wall], took, .15))
     return points, lines, [g for g in s.read.slabs if g.id in s.on_ground]
 
 
@@ -133,9 +142,11 @@ def strip_of(n: int, own: dict, kind: dict, plan, z: tuple, points, lines,
                 more["soil"], more["buried"])
     on = [r for r in points if plan.buffer(.02).contains(Point(r[:2]))
           and abs(r[2] - z[1]) < .60]
-    dead = sum(load for path, low, load in lines if abs(low - z[1]) < .60
-               and path.intersection(plan).length > .5 * min(
-                   path.length, out.long))
+    plain = [(load, float((np.array(path.intersection(plan).centroid.coords[
+        0]) - p) @ out.left)) for path, low, load in lines
+        if abs(low - z[1]) < .60 and path.intersection(plan).length > .5
+        * min(path.length, out.long)]
+    dead = sum(load for load, _off in plain)
     out.tied = any(g.outline.distance(plan) < .05 and abs(
         g.top - g.thickness - z[1]) < .60 for g in floors)
     if abs(own.get("bulge") or 0.0) > 1e-3:
@@ -174,8 +185,9 @@ def strip_of(n: int, own: dict, kind: dict, plan, z: tuple, points, lines,
         each = np.zeros((len(a.order), 1, 3))
     out.rare = np.tensordot(rare, each, 1)
     out.ultimate = np.tensordot(ult, each, 1) * margin
-    out.rare[:, :, 0] += dead
-    out.ultimate[:, :, 0] += 1.4 * dead * margin
+    for load, off in plain:               # beside the axis it turns it
+        out.rare[:, :, :2] += np.array((load, load * off))
+        out.ultimate[:, :, :2] += 1.4 * margin * np.array((load, load * off))
     return out
 
 

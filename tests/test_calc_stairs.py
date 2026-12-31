@@ -217,3 +217,82 @@ def test_the_tool_makes_one_the_calculation_reads():
     kinds = {r["type"] for r in h.link.project["elements"].values()
              if r["category"] == "stair"}
     assert len(kinds) == 1                # one type for all three
+
+
+@solved
+def test_what_leans_on_a_wall_goes_down_with_it():
+    """A straight stair whose top is on a wall where there is no storey: of
+    masonry, its foot has what the edge took; of concrete, the analysis
+    carries it."""
+    for name, concrete in (("masonry", False), ("concrete", True)):
+        def make(link, level, concrete=concrete):
+            own = [t for t in link.types("wall")
+                   if t["name"].startswith("Concrete") == concrete]
+            kind = next(t["id"] for t in link.types("stair"))
+            build = link.query("type_get", type=kind)["params"]["build"]
+            link.run("type_set", type=kind, params={"build": {
+                **build, "construction": "CastInPlace", "waist": .14}})
+            out = {"s": link.run(
+                "stair_create", level=level[0], start=(0, 0), direction=90,
+                top_level=level[1], shape="straight")["id"], "lv": level}
+            ring = ((10, 0), (14, 0), (14, 4), (10, 4))
+            for p, q in zip(ring, (*ring[1:], ring[0])):
+                for at in level[:2]:
+                    link.run("column_create", position=p, level=at, height=3)
+                link.run("beam_create", start=p, end=q, level=level[2],
+                         top_offset=0)
+            link.run("floor_create", boundary=ring, level=level[2],
+                     structural=True)
+            return {**out, "wall": own[0]["id"]}
+        h = House(make)
+        (s,) = calc_read.read(h.link, calc_criteria.of(h.scene),
+                              WALLS).stairs
+        e = next(e for e in s.edges if e.kind == "top")
+        a, b = (np.array(q[:2]) for q in (e.a, e.b))
+        way = (b - a) / np.hypot(*(b - a))
+        h.run(bim_link.BimCommand(lambda link, _s, a=a, b=b, w=way: link.run(
+            "wall_create", start=tuple(map(float, a - w)), end=tuple(
+                map(float, b + w)), level=h.ids["lv"][0], height=3.0,
+            type=h.ids["wall"])))
+        now = h.now()
+        (s,) = now.read.stairs
+        held = next(e for e in s.held if e.kind == "top")
+        assert held.wall and held.on, name
+        put = calc_stairs.shares(s)[[id(e) for e in s.held].index(id(held))]
+        assert put[0] > 5
+        if concrete:
+            assert not now.walls_take
+            back = tried(now)
+            assert back["dead"] >= put[0] * .999
+        else:
+            (wall, p, q, by), = now.walls_take
+            assert wall == held.wall
+            assert by["dead"] * np.hypot(*np.subtract(q, p)) == \
+                pytest.approx(put[0])
+
+
+@solved
+def test_the_pull_of_the_folds_adds_steel():
+    """Never less than what the bending alone asks for."""
+    from core import concrete_strength as cs
+    from core import nbr6118 as code
+    h = stair("straight_landing")
+    keep(h)
+    (g,) = [g.of for g in calc_design.read(h.scene).groups
+            if g.kind == "stairs"]
+    alone = float(cs.flexure(g.concrete, code.fyd("CA-50"), g.m[
+        "low", "along"], 1.0, g.d)[0])
+    assert g.steel["low", "along"] >= alone * .999
+
+
+@solved
+@pytest.mark.parametrize("waist,ends", [(.22, PASS), (.12, FAIL)])
+def test_a_curved_one_is_worked_out(waist, ends):
+    h = stair("spiral", waist=waist, inner_radius=.5)
+    keep(h)
+    whole = calc_design.read(h.scene)
+    (g,) = [g for g in whole.groups if g.kind == "stairs"]
+    assert g.of.piece.curved and not g.why, g.why
+    d = calc_stairs.design(g.of, whole.criteria)
+    assert (FAIL if d.left or d.verdict.fails else PASS) == ends, [
+        (c.name, c.value, c.limit) for c in d.verdict.fails]

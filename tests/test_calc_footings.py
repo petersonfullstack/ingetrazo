@@ -12,7 +12,7 @@ import pytest
 from shapely.geometry import Point, Polygon, box
 
 from core import (bim_link, calc_criteria, calc_design, calc_footings,
-                  calc_slabs, form_code, rebar_check)
+                  calc_run, calc_slabs, form_code, rebar_check)
 from core.calc_checks import FAIL, FORCE, PASS, UNVERIFIED
 from core.calc_footings import Base, Pile, Post
 from core.nbr6118 import Concrete
@@ -271,6 +271,86 @@ def test_a_moment_the_piles_in_a_row_do_not_hold():
     assert row.result == UNVERIFIED and row.value == pytest.approx(12)
 
 
+def test_piles_that_are_pulled():
+    """100 kN and 150 kNm on two piles 80 cm apart: one of them holds the cap
+    down, and the top of the cap and the bars of the pile are for that."""
+    b = cap([(-.5, 0), (.5, 0)], 100, (.30, .20), .60, .80, m=(150, 0),
+            kind="Bored")
+    d = calc_footings.design(b, calc_criteria.Criteria())
+    assert not d.verdict.fails, d.verdict.fails
+    pull = -float(calc_footings._reactions(b, "ultimate").min())
+    assert pull == pytest.approx(1.4 * (150 / .8 - 50 - b.weight / 2),
+                                 rel=.02)
+    top, = named(d.verdict.rows,
+                 "Top bars of the cap over the piles that are pulled")
+    # At the face of the column, 25 cm from the pile.
+    assert calc_footings._hogs(b, np.array((1.0, 0))) == pytest.approx(
+        pull * .25, rel=.08)
+    assert named(d.verdict.rows, "Pull on a pile")[0].result == UNVERIFIED
+    held, = named(d.verdict.rows, "Bars of the pile that is pulled")
+    assert held.limit == pytest.approx(pull / 434.78e3, rel=1e-3)
+
+    def fails(use):
+        return {c.name for c in calc_footings.verify(b, [
+            r for r in d.rods if r.use != use]).fails}
+    assert top.name in fails("top")
+    assert {held.name, "Bars of the pile"} <= fails("pile")
+
+
+def test_a_cap_with_a_moment_works_as_if_all_piles_had_the_most():
+    b = cap([(-.5, 0), (.5, 0)], 400, (.30, .20), .60, .80, m=(30, 0))
+    most = 400 / 2 + 30 / .8
+    same = cap([(-.5, 0), (.5, 0)], 2 * most, (.30, .20), .60, .80)
+    got, want = (max(calc_footings._bands(x)[1].values()) for x in (b, same))
+    assert got == pytest.approx(want, rel=.01)
+
+
+def test_what_goes_sideways_into_the_piles_is_told():
+    b = cap([(-.5, 0), (.5, 0)], 400, (.30, .20), .60, .80)
+    b.posts = [post(400, (.30, .20), h=(20, 0))]
+    row, = named(calc_footings.design(b, calc_criteria.Criteria()
+                                      ).verdict.rows,
+                 "Push on the piles of the cap")
+    assert row.result == UNVERIFIED and row.value == pytest.approx(10)
+
+
+def test_the_ground_round_the_piles_is_said():
+    name = "Ground that settles round the piles, or leaves them free"
+    b = cap([(-.5, 0), (.5, 0)], 400, (.30, .20), .60, .80, kind="Bored")
+    said = calc_footings.design(b, calc_criteria.Criteria()).verdict.rows
+    assert named(said, name)[0].result == UNVERIFIED
+    b.soil["sound"] = True
+    said = calc_footings.design(b, calc_criteria.Criteria()).verdict.rows
+    assert not named(said, name)
+
+
+def test_bars_longer_than_those_sold_are_lapped():
+    line = [(0, 0, .5), (0, 0, 0), (30, 0, 0), (30, 0, .5)]
+    parts = calc_footings.lapped(line, 12.0, .60)
+    long = [float(np.linalg.norm(np.diff(np.array(p, float), axis=0),
+                                 axis=1).sum()) for p in parts]
+    assert len(parts) == 3 and max(long) <= 12.0 + 1e-6
+    assert sum(long) == pytest.approx(31 + 2 * .60)
+    for p, q in zip(parts, parts[1:]):
+        assert np.array(p)[-1][0] - np.array(q)[0][0] == pytest.approx(.60)
+    assert calc_footings.lapped(line[1:3], 40, .60) == [line[1:3]]
+
+
+def test_the_base_of_a_caisson():
+    b = base([post(1500, (.40, .40))], Point(0, 0).buffer(.40, 24), 8.0,
+             kind="caisson", soil={"pressure": 600})
+
+    def rows(height):
+        b.piles = [Pile(9, (0, 0), .80, True, 8.0, "Caisson", 2.0, (
+            -8.0, 0.0), {"diameter": 2.0, "height": height, "foot": .20})]
+        return calc_footings.design(b, calc_criteria.Criteria()).verdict.rows
+    lean = "Lean of the base of the caisson, degrees"
+    assert named(rows(.60), lean)[0].result == FAIL
+    assert named(rows(1.30), lean)[0].result == PASS
+    assert named(rows(2.0), "Height of the base of the caisson"
+                 )[0].result == FAIL
+
+
 def test_a_caisson():
     b = base([post(1500, (.40, .40))], Point(0, 0).buffer(.40, 24), 8.0,
              kind="caisson", soil={"pressure": 600})
@@ -453,3 +533,40 @@ def test_a_raft_with_no_spring_of_the_ground_says_so():
     g = raft_in(raft_house(((-1, -1), (11, -1), (11, 6), (-1, 6))))
     assert "Coefficient" in g.why or g.why
     assert not calc_footings.design(g.of, calc_criteria.Criteria()).rods
+
+
+@solved
+def test_what_no_foundation_takes_is_told():
+    """A strip under two of three columns: they are its load, and the third
+    one and what it brings down are told."""
+    def make(link, level):
+        out = {}
+        for k, x in enumerate((0, 4, 8)):
+            out[f"c{k}"] = link.run("column_create", position=(x, 0),
+                                    level=level[0], height=3)["id"]
+        out["b"] = link.run("beam_create", start=(0, 0), end=(8, 0),
+                            level=level[1], top_offset=0)["id"]
+        return {**out, "at": level[0]}
+    h = House(make, (0, 3))
+    h.run(form_code.make_footing("strip", {"width": 1.2, "thickness": .40}))
+    h.run(bim_link.BimCommand(lambda link, _s: link.run(
+        "strip_footing_create", level=h.ids["at"], start=(-.6, 0),
+        end=(4.6, 0), type=next(
+            t["id"] for t in link.types("foundation") if link.query(
+                "type_get", type=t["id"])["params"]["kind"] == "Strip"
+            and abs(link.query("type_get", type=t["id"])["params"][
+                "width"] - 1.2) < 1e-6))))
+    keep(h)
+    groups = [g for g in calc_design.read(h.scene).groups
+              if g.kind == "footings"]
+    strip = next(g for g in groups if g.of is not None)
+    names = h.now().names()
+    s, a, _late = calc_run.answer_of(h.scene)
+    feet = {f["piece"]: f["f"][:, 2].sum() for f in a.feet()}
+    on = strip.of.rare[:, :, 0].max(0)
+    assert on.max() > 0 and not strip.why
+    assert on.max() == pytest.approx(max(
+        feet[h.ids["c0"]], feet[h.ids["c1"]]), rel=.30)
+    (lost,) = [g for g in groups if g.of is None]
+    assert names[h.ids["c2"]] in lost.name and lost.why
+    assert lost.pieces == (h.ids["c2"],)

@@ -70,6 +70,8 @@ class Edge:
     storey: str = ""
     #: What holds it, as it is told; None: nothing does.
     on: str | None = None
+    #: The wall it leans on, whose foot takes it.
+    wall: int = 0
 
     @property
     def long(self) -> float:
@@ -296,6 +298,9 @@ def carry(make, on) -> None:
                        nature="use", sort=use.sort, action=f"use|{use.sort}")
         dead = on.case("dead", tr("Finishes and walls"))
         for e, (g, q) in zip(s.held, parts):
+            if e.wall:
+                _down_the_wall(make, on, e, ((dead, g), (case, q)))
+                continue
             if not e.storey:
                 continue
             st = next(st for st in make.storeys if st.key == e.storey)
@@ -309,6 +314,40 @@ def carry(make, on) -> None:
                     make.tell("stair-loose", tr(
                         "{name}: nothing under its edge at {storey} takes it",
                         name=s.name, storey=st.name), (s.id,), a, st.key)
+
+
+def _down_the_wall(make, on, e: Edge, loads) -> None:
+    """What an edge puts on a wall: on the plate of one of concrete, where it
+    is; of masonry it is of its foot, whatever is there."""
+    a, b = (np.asarray(v, float) for v in (e.a[:2], e.b[:2]))
+    shells = [w for w in make.shells if w.piece == e.wall]
+    if shells:
+        w = min(shells, key=lambda w: LineString([w.a, w.b]).distance(
+            Point((a + b) / 2)))
+        u = sorted(float(np.clip((p - w.a) @ w.way, 0, w.long))
+                   for p in (a, b))
+        z = min(max(float(e.a[2]), w.z[0]), w.z[1])
+        n = max(math.ceil((u[1] - u[0]) / .25), 1)
+        nodes = [make.node(*w.at(u[0] + (u[1] - u[0]) * k / n, z))
+                 for k in range(n + 1)]
+        for case, kn in loads:
+            for k, node in enumerate(nodes):
+                part = kn / n * (.5 if k in (0, n) else 1.0)
+                on.put(case, {"type": "node", "node": node, "f": [
+                    0, 0, -part, 0, 0, 0]})
+            on.count(w.storey, "walls" if case == "dead" else "use", kn)
+        return
+    long = math.dist(a, b)
+    st = next((st for st in make.storeys if st.key == e.storey), None)
+    if st is not None:                    # it stands on a beam or a slab
+        for case, kn in loads:
+            left = on.line(case, st, tuple(a), tuple(b), kn / long, kn / long)
+            gone = sum(v - u for u, v in left) / long
+            on.count(st.key, "walls" if case == "dead" else "use",
+                     kn * (1 - gone))
+        return
+    make.walls_take.append((e.wall, tuple(map(float, a)), tuple(map(
+        float, b)), {case: kn / long for case, kn in loads}))
 
 
 def _hold(make, s: StairPiece, e: Edge) -> None:
@@ -347,7 +386,7 @@ def _hold(make, s: StairPiece, e: Edge) -> None:
             # Down the wall, to what it stands on or is tied to.
             st = min((x for x in make.storeys if x.flat and x.z <= height
                       + HIGH), key=lambda x: abs(x.z - low), default=None)
-            e.on = make.names.get(w.id, tr("a wall"))
+            e.on, e.wall = make.names.get(w.id, tr("a wall")), w.id
             e.storey = st.key if st is not None and abs(st.z - low) < .30 \
                 and st.z > make.lowest + .10 else ""
             return
@@ -427,6 +466,8 @@ class Stair:
     #: way): m}``, and the shear.
     m: dict = field(default_factory=dict)
     shear: float = 0.0
+    #: The steel they ask for with the pull of the folds, m² a metre.
+    steel: dict = field(default_factory=dict)
     #: Of the frequent one, along, by face; and the sag of what stays.
     often: dict = field(default_factory=dict)
     sag: float = 0.0
@@ -462,6 +503,7 @@ def _analysed(g: Stair, criteria) -> None:
     others only do not go down. One about a centre has to be held at both
     ends, or it would turn over its chord."""
     from core.calc_engine import Calc
+    from core.calc_walls import steel_for
     p = g.piece
     nodes, supports, seen = [], [], {}
     for e in p.held:
@@ -518,9 +560,15 @@ def _analysed(g: Stair, criteria) -> None:
         for face, sign in (("low", 1), ("high", -1)):
             bent = np.maximum(sign * f[:, m] + np.abs(f[:, 2]), 0.0)
             pull = np.maximum(f[:, n] + np.abs(f[:, 7]), 0.0)
-            # The pull of the folds goes to both faces.
-            g.m[face, name] = float((bent + pull * (
-                g.d - g.h / 2)).max(initial=0.0))
+            g.m[face, name] = float(bent.max(initial=0.0))
+            d = g.d - (.008 if name == "across" else 0.0)
+            g.steel[face, name] = float(steel_for(
+                g.concrete, g.h, d, pull, bent).max(initial=0.0))
+            # What the concrete has to take when it bends and is pulled.
+            _a, more, _x = cs.flexure(g.concrete, code.fyd("CA-50"), bent,
+                                      1.0, d)
+            if float(np.max(more, initial=0.0)) > 0:
+                g.steel[face, name] = math.inf
             g.often[face, name] = float((sign * (
                 dead + p1 * use)[:, m]).max(initial=0.0))
     q = np.hypot(f[:, 3], f[:, 4])
@@ -540,13 +588,6 @@ def _analysed(g: Stair, criteria) -> None:
 def _have(rods, use: str) -> float:
     return sum(code.area(r.d) / r.apart * code.YIELD[r.steel] / code.YIELD[
         "CA-50"] for r in rods if r.use == use and r.apart)
-
-
-def need(g: Stair, face: str, way: str) -> float:
-    d = g.d - (.008 if way == "across" else 0.0)
-    got, pressed, _x = cs.flexure(g.concrete, code.fyd("CA-50"), g.m[
-        face, way], 1.0, d)
-    return math.inf if pressed > 0 else float(got)
 
 
 def least_of(g: Stair) -> dict:
@@ -570,7 +611,7 @@ def verify(g: Stair, rods):
              "top_across": "Top bars across the stair"}
     plain = .25 * g.concrete.fctd * g.h ** 2 / 6
     for (face, way), use in USES.items():
-        ask = need(g, face, way)
+        ask = g.steel[face, way]
         if face == "high" and g.m[face, way] <= plain:
             continue
         have = _have(rods, use)
@@ -644,7 +685,7 @@ def design(g: Stair, criteria):
     for _try in range(4):
         rods, left, along = [], [], 0.0
         for (face, way), use in USES.items():
-            want = need(g, face, way) * (more if use == "along" else 1.0)
+            want = g.steel[face, way] * (more if use == "along" else 1.0)
             if face == "high" and g.m[face, way] <= plain:
                 continue
             if not math.isfinite(want):

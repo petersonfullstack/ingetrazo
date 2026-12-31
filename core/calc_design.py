@@ -244,6 +244,9 @@ def _groups(s, answer, members, criteria, scene, link) -> list[Group]:
                 st, name), run in runs.items() if st == g.storey}
     groups += [Group("footings", b.name, "", tuple(dict.fromkeys((
         *b.pieces, *(p.piece for p in b.piles)))), b, b.why) for b in bases]
+    groups += [Group("footings", tr("No foundation") + " · " + name, "", (n,),
+                     None, tr("no foundation takes what it brings down"))
+               for n, name in calc_footings.unborne(s, answer, bases)]
     groups += [Group("walls", w.name, "", w.pieces, w, w.why)
                for w in calc_walls.walls_of(s, answer, criteria)]
     groups += [Group("stairs", g.name, "", g.pieces, g, g.why)
@@ -661,7 +664,8 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
             rows += calc_slab_bars.placed(
                 g.of.floor, d, types, criteria["stock"]) if getattr(
                     g.of, "kind", "") == "raft" and not g.of.why \
-                else calc_footings.placed(g.of, d, types)
+                else calc_footings.placed(g.of, d, types,
+                                          criteria["stock"])
         if rows or gone:
             laps = [(row.pop("lap", None), row.pop(
                 "most", criteria["stock"])) for row in rows]

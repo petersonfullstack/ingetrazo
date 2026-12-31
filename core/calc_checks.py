@@ -79,6 +79,26 @@ def compared(name: str, clause: str, value: float, limit: float,
                  least, unit, **more)
 
 
+class Judged:
+    """What a piece with its bars was found to be: its ``rows`` of checks."""
+
+    rows: list
+
+    @property
+    def checks(self) -> list:
+        return self.rows
+
+    @property
+    def fails(self) -> list:
+        return [c for c in self.checks if c.result == FAIL]
+
+    @property
+    def worst(self) -> Check | None:
+        """The one that is used the most."""
+        return max((c for c in self.checks if c.used is not None),
+                   key=lambda c: c.used, default=None)
+
+
 @dataclass(frozen=True)
 class Report:
     """What was verified of a piece."""

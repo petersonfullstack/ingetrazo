@@ -335,14 +335,6 @@ def strut_most(concrete: Concrete, piles: int) -> tuple:
     return LASTS * top * concrete.fcd, LASTS * foot * concrete.fcd
 
 
-def ceb_shear(concrete: Concrete, width: float, d: float,
-              off: float) -> float:
-    """The most shear at d/2 from the column of a cap (CEB-70), the farthest
-    pile ``off`` from there."""
-    return .25 / concrete.gamma * max(1 - off / (5 * d), 0.0) * width * d \
-        * math.sqrt(concrete.grade / 10) * 1e4
-
-
 # ---- the pile -----------------------------------------------------------------------------------
 
 def pile_takes(wide: float, grade: float, gamma: float, steel: float = 0.0,

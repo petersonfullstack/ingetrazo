@@ -21,7 +21,7 @@ from core import concrete_strength as cs
 from core import nbr6118 as code
 from core.bim_members import Beam
 from core.calc_answer import MY, MZ, N, T, VZ, Answer
-from core.calc_checks import (FAIL, PASS, UNVERIFIED, Check, compared)
+from core.calc_checks import FAIL, PASS, UNVERIFIED, Check, Judged, compared
 from core.i18n import tr
 from core.units import localized
 
@@ -1172,7 +1172,7 @@ def stirrups_at(run: Run, hoops) -> tuple:
 # ---- the verification --------------------------------------------------------------------------
 
 @dataclass
-class Verdict:
+class Verdict(Judged):
     """What was found of a line: ``rows`` of ``(where, check)``, and the
     curves the window draws."""
 
@@ -1189,16 +1189,6 @@ class Verdict:
     @property
     def checks(self) -> list:
         return [c for _x, c in self.rows]
-
-    @property
-    def fails(self) -> list:
-        return [c for c in self.checks if c.result == FAIL]
-
-    @property
-    def worst(self) -> Check | None:
-        """The one that is used the most."""
-        return max((c for c in self.checks if c.used is not None),
-                   key=lambda c: c.used, default=None)
 
 
 def _used(need: float, have: float) -> float:

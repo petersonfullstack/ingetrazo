@@ -352,7 +352,7 @@ def _extras(f, turn, need, base: Sheet, bars) -> list | None:
 def _under_cantilever(floor, f, bars, region) -> list | None:
     """The bars under a cantilever that hold its weight if it breaks (20.6),
     along it, and a light mesh the other way."""
-    side = _root(floor, f)
+    side = slabs.root_of(floor, f)
     if side is None:
         return None
     turn = math.degrees(math.atan2(*side.way[::-1])) + 90
@@ -371,12 +371,6 @@ def _under_cantilever(floor, f, bars, region) -> list | None:
                                             + 1e-6), (turn + 90) % 180,
                          region, f.cover[0] + d + d2 / 2, f.piece, "mesh",
                          panel=f.name)]
-
-
-def _root(floor: Floor, f: Field):
-    """The longest side a cantilever is held by."""
-    own = [s for s in floor.sides if f.name in (s.left, s.right)]
-    return max(own, key=lambda s: s.long, default=None)
 
 
 # ---- the top ------------------------------------------------------------------------------------
@@ -472,6 +466,12 @@ def _top(floor: Floor, criteria, first=None) -> tuple:
         out.append(Sheet("high", steel, d, apart, turn, region, deep,
                          host.piece, use, leg, name))
         s2, d2, apart2 = HOLD
+        if hangs:                         # those of a cantilever count
+            hung = next(f for f in plates if f.hangs)
+            want = max(code.SECONDARY_LEAST, code.SECONDARY_PART * code.area(
+                d) / apart * _strong(steel), .5 * slabs.least_of(hung)["top"])
+            s2, d2, apart2 = pick(bars, want * 1.002, host.h,
+                                  code.SECONDARY_APART)[0]
         out.append(Sheet("high", s2, d2, apart2, (turn + 90) % 180, region,
                          deep + d / 2 + d2 / 2, host.piece, "hold", 0.0,
                          name))
@@ -528,7 +528,8 @@ def _over_columns(floor: Floor, criteria) -> tuple:
     out, left = [], []
     bars = sorted({*criteria.bars("slab_top"), *criteria.bars(
         "slab_bottom")}, key=lambda b: b[1])
-    for post in floor.posts:
+    posts = [p for p in floor.posts if not p.born]
+    for post in posts:
         f = floor.field(post.panel)
         c = np.array(post.plan.centroid.coords[0])
         edge = f.cover[1]
@@ -543,7 +544,7 @@ def _over_columns(floor: Floor, criteria) -> tuple:
             deep = edge + .010 * (k + .5)
             need = _need(f, turn, True, f.h - deep)
             far = .5 * min((post.plan.centroid.distance(o.plan.centroid)
-                            for o in floor.posts if o is not post),
+                            for o in posts if o is not post),
                            default=2 * f.spans[0])
             mine = (np.abs(u) < far) & (np.abs(v) < far) & (need > 1e-7)
             band = half[1] + 1.5 * f.h
@@ -669,6 +670,10 @@ def _ringed(floor: Floor, sheets) -> tuple:
     for post in floor.posts:
         f = floor.field(post.panel)
         d = f.h - max(f.cover) - .010
+        if post.born and not any(
+                c.result == slabs.FAIL
+                for c in slabs.punched(floor, post, on).rows):
+            continue                      # the concrete alone takes it
         apart = math.floor(slab_strength.RING * d / .01) * .01
         found = None
         for steel, t in (("CA-60", .005), ("CA-50", .0063), ("CA-50", .008),

@@ -22,8 +22,9 @@ from core import concrete_strength as cs
 from core import nbr6118 as code
 from core import slab_strength as slab
 from core.calc_beams import _used
-from core.calc_checks import FAIL, PASS, Check, compared
+from core.calc_checks import FAIL, PASS, Check, Judged, compared
 from core.calc_footings import Design, Rods
+from core.calc_shells import holding
 from core.calc_slab_bars import pick
 from core.calc_slabs import Mat
 from core.i18n import tr
@@ -103,9 +104,16 @@ class Wall:
     footing: float = 0.0
     under: bool = False
     over: bool = False
-    free: bool = False
+    #: Between what heights from its foot it leans, and whether each stretch
+    #: is free at its top: ``(from, to, free)``.
+    spans: list = field(default_factory=list)
     piles: tuple = ()
     why: str = ""
+
+    @property
+    def free(self) -> bool:
+        """Whether nothing holds its top."""
+        return bool(self.spans) and self.spans[-1][2]
 
     @property
     def t(self) -> float:
@@ -150,8 +158,13 @@ def walls_of(s, a, criteria) -> list[Wall]:
                     any(w.z[1] <= low + .05 and w.z[0] < low - .1
                         for w in beside),
                     any(w.z[0] >= first.z[1] - .05 for w in beside))
-        wall.free = not wall.over and not any(
-            abs(st.z - first.z[1]) < .05 for st in s.storeys if st.slabs)
+        held = [z - low for z in holding(s, first) if z > low + .30]
+        if wall.over:
+            held.append(first.z[1] - low)
+        levels = [0.0, *sorted({round(z, 3) for z in held})]
+        wall.spans = [(a_, b_, False) for a_, b_ in zip(levels, levels[1:])]
+        if first.z[1] - low > levels[-1] + .10:
+            wall.spans.append((levels[-1], first.z[1] - low, True))
         for w in mine:
             wall.parts.append(_part(s, a, rows[w.id], w, found,
                                     margin * gamma))
@@ -204,20 +217,26 @@ def steel_for(concrete, t: float, d: float, n, m) -> np.ndarray:
 
 def leans(w: Wall, p: Part) -> tuple:
     """What the length of a wall adds to its upright bending: its slenderness
-    and the moment at each point by combination (15.8.3.3.2). Held at the
-    foot and at the head, or at the foot alone."""
-    long = p.high * (2.0 if w.free else 1.0)
-    slender = 3.46 * long / w.t
+    and the moment at each point by combination (15.8.3.3.2): between the
+    slabs that hold it, and over the last of them when its top is free."""
     press = np.maximum(-p.f[:, :, 6], 0.0)
     least = press * (.015 + .03 * w.t)
-    if slender <= 35:
-        return slender, 0 * press, least
     curve = np.minimum(.005 / (w.t * (press / (w.t * w.concrete.fcd) + .5)),
                        .005 / w.t)
-    share = p.at[:, 1] / p.high
-    shape = 1 - np.sin(share * math.pi / 2) if w.free else np.sin(
-        share * math.pi)
-    return slender, press * long ** 2 / 10 * curve * shape, least
+    worst, more = 0.0, np.zeros_like(press)
+    for low, high, free in w.spans:
+        long = (high - low) * (2.0 if free else 1.0)
+        slender = 3.46 * long / w.t
+        worst = max(worst, slender)
+        if slender <= 35:
+            continue
+        share = (p.at[:, 1] - low) / (high - low)
+        here = (share >= -1e-6) & (share <= 1 + 1e-6)
+        shape = 1 - np.sin(share * math.pi / 2) if free else np.sin(
+            share * math.pi)
+        more = np.maximum(more, np.where(
+            here, press * long ** 2 / 10 * curve * shape, 0.0))
+    return worst, more, least
 
 
 def asked(w: Wall, p: Part) -> dict:
@@ -244,16 +263,15 @@ def asked(w: Wall, p: Part) -> dict:
 
 
 def _shared(p: Part, need: np.ndarray, way: str) -> np.ndarray:
-    """What the bars of a strip share: the peak at one point is that of the
-    analysis, not of the wall."""
+    """What the bars of a strip share, of values by point or by combination
+    and point: the peak at one point is that of the analysis, not of the
+    wall."""
     across = 0 if way == "up" else 1
-    along = 1 - across
     off = np.abs(p.at[:, None] - p.at[None])
-    near = (off[:, :, across] <= SHARE) & (off[:, :, along] < .10)
-    near &= p.inner[None]
+    near = (off[:, :, across] <= SHARE) & (off[:, :, 1 - across] < .10) \
+        & p.inner[None]
     many = near.sum(1)
-    return np.where(many > 0, (near * need[None]).sum(1) / np.maximum(
-        many, 1), need)
+    return np.where(many > 0, need @ near.T / np.maximum(many, 1), need)
 
 
 def least_of(w: Wall, p: Part) -> dict:
@@ -319,24 +337,11 @@ def _have(w: Wall, some, at) -> np.ndarray:
 # ---- the checks ----------------------------------------------------------------------------------
 
 @dataclass
-class Verdict:
+class Verdict(Judged):
     wall: Wall
     rows: list
     #: ``{part: {(face, way): used at each point}}``, for the maps.
     maps: dict = field(default_factory=dict)
-
-    @property
-    def checks(self) -> list:
-        return self.rows
-
-    @property
-    def fails(self) -> list:
-        return [c for c in self.rows if c.result == FAIL]
-
-    @property
-    def worst(self) -> Check | None:
-        return max((c for c in self.rows if c.used is not None),
-                   key=lambda c: c.used, default=None)
 
 
 def _n(value: float, places: int = 1) -> str:
@@ -408,9 +413,9 @@ def _pressed(w: Wall, p: Part, steel: dict, keep) -> None:
     if p.f[:, :, 6].min() < -.05 * w.t * w.concrete.fcd:
         keep(compared("How slender the wall is", "15.8.1", slender, SLENDER,
                       False, "", used=slender / SLENDER))
-    n = -p.f[:, :, 6]
+    n = _shared(p, -p.f[:, :, 6], "up")
     m = np.maximum(np.abs(p.f[:, :, 1]) + more, least + more)
-    m = np.where(p.inner, m, 0.0)
+    m = np.where(p.inner, _shared(p, m, "up"), 0.0)
     c, j = np.unravel_index((np.maximum(n, 0) * p.inner).argmax(), n.shape)
     spots = {(int(c), int(j)), tuple(int(v) for v in np.unravel_index(
         (m * (n > 0)).argmax(), n.shape))}
@@ -434,6 +439,29 @@ def _pressed(w: Wall, p: Part, steel: dict, keep) -> None:
                        "{n} kN and {m} kNm at {place}, {combination}",
                        n=_n(n[c, j], 0), m=_n(m[c, j]), place=_place(
                            p.at[j]), combination=p.names[c])))
+    # Where it bends more than it is pressed it is a slab: as deep as one may
+    # be pressed (14.6.4.3).
+    fy, worst = code.fyd("CA-50"), None
+    for way, k, i, deep in (("up", 1, 6, .008), ("along", 0, 5, .020)):
+        slab_ = p.inner & (-p.f[:, :, i] < .1 * w.t * w.concrete.fcd)
+        d = w.t - max(w.covers) - deep
+        bent = np.abs(p.f[:, :, k]) + np.abs(p.f[:, :, 2])
+        if way == "up":
+            bent = np.maximum(bent + more, least + more)
+        bent = np.where(slab_, _shared(p, np.where(p.inner, bent - np.minimum(
+            p.f[:, :, i], 0) * (d - w.t / 2), 0.0), way), 0.0)
+        c, j = np.unravel_index(bent.argmax(), bent.shape)
+        got = float(cs.flexure(w.concrete, fy, bent[c, j], 1.0, d,
+                               most=1.0)[2])
+        if bent[c, j] > 0 and (worst is None or got > worst[0]):
+            worst = got, way, c, j
+    if worst is not None:
+        got, way, c, j = worst
+        keep(compared("How deep the wall is pressed where it bends (x/d)",
+                      "14.6.4.3", got, cs.DEEPEST, False, "", slack=1e-6,
+                      used=got / cs.DEEPEST, note=tr(
+                          "{place}, {combination}", place=_place(p.at[j]),
+                          combination=p.names[c])))
     t = np.where(p.inner, np.abs(p.f[:, :, 7]), 0.0) / w.t
     c, j = np.unravel_index(t.argmax(), t.shape)
     most = .27 * (1 - w.concrete.grade / 250) * w.concrete.fcd
@@ -576,7 +604,7 @@ def _meshes(w: Wall, p: Part, kinds, more: float, left: list) -> list:
             if up and not w.under and w.footing:
                 out += _run(w, p, "up", off, steel, d, apart, lap, "starter",
                             (0, lap))
-            under = d + (.0 if up else 0.0)
+            under = d
     return out
 
 

@@ -9,7 +9,7 @@ import math
 import numpy as np
 import pytest
 
-from core import (calc_criteria, calc_design, calc_model, calc_shells,
+from core import (bim_link, calc_criteria, calc_design, calc_model, calc_shells,
                   calc_strips, calc_walls, form_code)
 from core import nbr6118 as code
 from core.calc_checks import FAIL, PASS, UNVERIFIED
@@ -69,6 +69,15 @@ def test_a_basement_stands_and_carries_all_of_it():
     walls = 20 * 3 * .20 * 25 - .90 * 2.05 * .20 * 25
     assert back["own"] == pytest.approx(walls + 24 * 3.0)
     assert "earth" in {c.id for c in s.cases}
+
+
+def test_a_door_in_a_concrete_wall_is_a_hole():
+    h = basement(door=False)
+    h.run(bim_link.BimCommand(lambda link, _s: link.run(
+        "door_create", wall=h.ids["w0"], point=(3, 0))))
+    (u, z), = next(w for w in h.now().shells
+                   if w.piece == h.ids["w0"]).holes
+    assert u[1] - u[0] == pytest.approx(.80) and z[1] == pytest.approx(-.90)
 
 
 def test_what_the_earth_pushes():
@@ -176,6 +185,83 @@ def test_a_wall_free_at_its_top_and_with_water():
     assert want["left", "up"][0].max() > 2 * want["right", "up"][0].max()
 
 
+@solved
+def test_a_wall_leans_between_the_slabs_that_hold_it():
+    """Of two storeys and 6 m: slender as one of 3 m; and what its strip
+    shares is the same in its bars and in its section."""
+    def make(link, level):
+        kind = next(t["id"] for t in link.project["types"]
+                    if t["name"] == "Concrete wall 20 cm")
+        ring = ((0, 0), (5, 0), (5, 4), (0, 4))
+        out = {f"w{j}": link.run("wall_create", start=p, end=ring[(j + 1) % 4],
+                                 level=level[0], height=6.0, type=kind)["id"]
+               for j, p in enumerate(ring)}
+        for at in level[1:]:
+            link.run("floor_create", boundary=ring, level=at,
+                     structural=True, **solid(link, .12))
+        return out
+    h = House(make, (0, 3, 6))
+    assert "no-foundation" in {p.code for p in h.now().problems}
+    for k in range(4):
+        h.run(calc_model.keep_held(h.scene, "walls", h.ids[f"w{k}"],
+                                   none=True))
+    keep(h)
+    walls = [g.of for g in calc_design.read(h.scene).groups
+             if g.kind == "walls"]
+    for w in walls:
+        assert not w.free
+        assert [(round(a, 2), round(b, 2)) for a, b, _f in w.spans] == [
+            (0, 3), (3, 6)]
+        assert calc_walls.leans(w, w.parts[0])[0] == pytest.approx(
+            3.46 * 3 / .20)
+
+
+def bare(moment=0.0, along=0.0, n=0.0, t=.20, long=4.0, high=3.0):
+    """A stretch of wall with the same forces all over."""
+    shell = calc_shells.Shell("w1.1", 1, (0, 0), (long, 0), (0.0, high), t,
+                              C25)
+    at = np.array([(x, z) for x in np.arange(0, long + .01, .25)
+                   for z in np.arange(0, high + .01, .25)])
+    f = np.zeros((1, len(at), 8))
+    f[:, :, 1], f[:, :, 0], f[:, :, 6] = moment, along, -n
+    part = calc_walls.Part(shell, at, np.ones(len(at), bool), f, ["N1"],
+                           f / 1.4)
+    return calc_walls.Wall("W", (1,), [part], C25, (.03, .03), 3e-4, .019,
+                           spans=[(0.0, high, False)])
+
+
+def test_no_gap_between_bars_whose_distance_was_rounded():
+    """Bars at 3.94 m / 27: 145.9 mm for 145.926."""
+    w = bare(moment=30)
+    rods = calc_walls._run(w, w.parts[0], "up", .06, "CA-50", .010, .1465,
+                           .45, "up", None)
+    have = calc_walls.mats(w, rods, w.parts[0])["left", "up"]
+    u = np.linspace(.05, 3.95, 4001)
+    got = calc_walls._have(w, have, np.column_stack([u, np.full(4001, 1.5)]))
+    assert got.min() > .9 * got.max()
+
+
+def test_a_wall_too_thin_for_what_bends_it():
+    """Level as well as upright: pressed deeper than a slab may be."""
+    name = "How deep the wall is pressed where it bends (x/d)"
+    for bent in ({"moment": 1.0}, {"along": 1.0}):
+        for times, want in ((40, PASS), (130, FAIL)):
+            w = bare(**{k: v * times for k, v in bent.items()})
+            row = next(c for c in calc_walls.verify(w, []).rows
+                       if c.name == name)
+            assert row.result == want, (bent, times, row)
+
+
+def test_the_water_may_be_at_the_very_surface():
+    h = basement(door=False)
+    h.run(calc_criteria.keep_values(h.scene, "soil", water=0.0))
+    assert calc_criteria.soil(h.scene)["water"] == 0.0
+    pushes = h.now().shells[0].against[0]["loads"]
+    assert [round(p["top"], 6) for p in pushes] == [0, 0]
+    h.run(calc_criteria.keep_values(h.scene, "soil", water=None))
+    assert "water" not in calc_criteria.soil(h.scene)
+
+
 # ---- the strip -------------------------------------------------------------------------------
 
 def strip(n, width, h, wall=.20, m=0.0, push=0.0, grade=20, **soil):
@@ -225,3 +311,22 @@ def test_a_strip_pushed_aside():
     m, _v = calc_strips.moment(b)
     assert m == pytest.approx(1.4 * (100 * 1.4 / 8 + 7.5), rel=1e-3)
     assert math.isinf(calc_strips.moment(strip(20, 1.0, .5, m=15))[0])
+
+
+def test_masonry_beside_the_axis_turns_the_strip():
+    """10 kN/m, 15 cm to the left of a strip: 1.5 kNm on a metre."""
+    from types import SimpleNamespace
+    from shapely.geometry import LineString, box
+
+    def combos(kind, *_more):
+        return [SimpleNamespace(id="N1", main="")], np.ones((1, 1))
+    a = SimpleNamespace(order=["own"], combos=combos)
+    more = {"windy": np.array([False]), "concrete": C25, "cover": .04,
+            "soil": {}, "buried": 0.0}
+    b = calc_strips.strip_of(
+        1, {"shape": {"Strip": {"start": (0, 0), "end": (5, 0)}}},
+        {"width": 1.0}, box(0, -.5, 5, .5), (-.4, 0.0), [],
+        [(LineString([(0, .15), (5, .15)]), 0.0, 10.0)], [], a, more, 1.0)
+    assert not b.why
+    assert b.rare[0, 0, :2] == pytest.approx((10, 1.5))
+    assert b.ultimate[0, 0, :2] == pytest.approx((14, 2.1))
