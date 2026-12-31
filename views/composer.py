@@ -43,7 +43,8 @@ from core.composition import (COMMON_SCALES, CUSTOM_PAPER, CUSTOM_PAPER_MAX_MM,
                               CotaRadialItem,
                               EditItemCommand, EtiquetaItem, expand_fields, local_field_names, set_field_context, FlechaNorte, FormaItem, LlamadaItem, NivelItem,
                               ImagenItem, IndiceLaminas, Leyenda, MarcoVista,
-                              PerfilTerreno, RemoveItemCommand, TablaBim,
+                              DesenhoItem, PerfilTerreno,
+                              RemoveItemCommand, TablaBim,
                               TextoItem, apply_frame_camera, cota_line_deg,
                               IMPERIAL_SCALES, format_scale, parse_scale,
                               readable_deg, snap_mm)
@@ -3235,6 +3236,15 @@ def cajetin_outline(c: Cajetin):
                          getattr(c, "radius_mm", 0.0))
 
 
+def paint_drawing_mm(painter: QPainter, m: DesenhoItem, comp) -> None:
+    """A drawing of the structure, or the lists of the sheet it is on."""
+    from core import calc_sheets
+    from views import draft_paint
+    painter.save()
+    draft_paint.paint(painter, calc_sheets.strokes(comp, m))
+    painter.restore()
+
+
 def paint_cajetin_mm(painter: QPainter, c: Cajetin) -> None:
     """The title block in its design: the outline shape (square / rounded /
     chamfered, optionally doubled), then the rows as a labelled grid, a
@@ -3265,6 +3275,11 @@ def paint_cajetin_mm(painter: QPainter, c: Cajetin) -> None:
         expanded.append([label, v])
     campos = expanded
 
+    if layout == "structure":
+        from core import calc_sheets
+        from views import draft_paint
+        draft_paint.paint(painter, calc_sheets.title_block(campos, w, h))
+        return
     painter.save()
     painter.setPen(Qt.NoPen)
     painter.setBrush(QBrush(QColor(255, 255, 255)))
@@ -4371,6 +4386,17 @@ class IndiceCanvasItem(_SheetItem):
             painter.drawRect(QRectF(0, 0, w, h))
         else:
             paint_indice_mm(painter, self.model, rows, page, pages)
+        self._paint_selection(painter)
+
+
+class DrawingCanvasItem(_SheetItem):
+    """A drawing of the structure, or the lists of its sheet: moved whole,
+    never stretched — it has a scale."""
+
+    RESIZABLE = False
+
+    def paint(self, painter, option, widget=None) -> None:
+        paint_drawing_mm(painter, self.model, self.composer.comp)
         self._paint_selection(painter)
 
 
@@ -10404,7 +10430,8 @@ class ComposerWindow(QMainWindow):
         form.addRow(tr("Label column"), self.caj_label_mm)
         self.caj_layout = QComboBox()
         for label, key in ((tr("Grid"), "grid"), (tr("Header band"), "banded"),
-                           (tr("Minimal"), "minimal")):
+                           (tr("Minimal"), "minimal"),
+                           (tr("Structure"), "structure")):
             self.caj_layout.addItem(label, key)
         self.caj_layout.currentIndexChanged.connect(self._on_cajetin_props)
         form.addRow(tr("Layout"), self.caj_layout)
@@ -10614,6 +10641,15 @@ class ComposerWindow(QMainWindow):
         if any(s is self.comp for s in sheets):
             self.history = self._history_for_another_sheet()
         QTimer.singleShot(0, self._after_outside_sheet_edit)
+
+    def document_changed(self) -> None:
+        """Sheets were made, taken away or drawn again by a window of the
+        model: what is shown is of the document as it is."""
+        comps = self._scene().compositions
+        if comps and self.comp not in comps:
+            self.comp = comps[0]
+            self.history = self._history_for_another_sheet()
+        self._after_outside_sheet_edit()
 
     def _after_outside_sheet_edit(self) -> None:
         if self.comp not in self._scene().compositions:
@@ -11152,6 +11188,8 @@ class ComposerWindow(QMainWindow):
             self.canvas.addItem(IndiceCanvasItem(self, ix))
         for tb in getattr(self.comp, "bim_tables", []) or []:
             self.canvas.addItem(BimTableCanvasItem(self, tb))
+        for dr in getattr(self.comp, "drawings", []) or []:
+            self.canvas.addItem(DrawingCanvasItem(self, dr))
         for fo in self.comp.shapes:
             self.canvas.addItem(FormaCanvasItem(self, fo))
         for ct in self.comp.cotas:
@@ -15628,6 +15666,8 @@ class ComposerWindow(QMainWindow):
             return model.title or tr("Sheet index")
         if isinstance(model, TablaBim):
             return model.title or tr("BIM table")
+        if isinstance(model, DesenhoItem):
+            return model.title or tr("Lists of the steel")
         if isinstance(model, FormaItem):
             return {"linea": tr("Line"), "flecha": tr("Arrow"),
                     "terreno": tr("Ground line"),
@@ -18199,6 +18239,8 @@ class ComposerWindow(QMainWindow):
                     painter, m, *self.bim_table_rows(m),
                     pictures=self.bim_pictures(
                         m, "held" if small is not None else "now"))
+            elif isinstance(m, DesenhoItem):
+                paint_drawing_mm(painter, m, comp)
             elif isinstance(m, FormaItem):
                 paint_forma_mm(painter, m)
             elif isinstance(m, CotaItem):

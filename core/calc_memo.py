@@ -82,6 +82,31 @@ def _foot() -> str:
         "it."))
 
 
+def body(html: str) -> str:
+    """What is within a page, to go in another."""
+    return html.split("<body>", 1)[-1].rsplit("</body>", 1)[0]
+
+
+def of(whole, g) -> str:
+    """The report of a group of pieces, whatever it is."""
+    from core import calc_slab_bars
+    found = whole.look(g)
+    raft = getattr(g.of, "kind", "") == "raft" and not g.why
+    if found.verdict is not None and (g.kind == "slabs" or raft):
+        floor = g.of.floor if raft else g.of
+        return slab(g.name, floor, found.verdict, calc_slab_bars.sheets_in(
+            floor, whole.sets))
+    if g.kind not in ("beams", "columns", "slabs") and g.of is not None \
+            and not raft:
+        return piece(g.name, g.of, found.verdict)
+    if g.kind == "beams" and found.verdict is not None:
+        return beam(found.verdict, whole.storeys.get(g.storey, ""))
+    if found.lifts:
+        return column(g.name, found.lifts, whole.storeys)
+    why = g.why or (found.all[0].note if found.all else "")
+    return page(f"<h2>{escape(g.name)}</h2>{_p(escape(why))}")
+
+
 def page(body: str) -> str:
     return f"<html><head>{STYLE}</head><body>{body}</body></html>"
 
@@ -476,7 +501,7 @@ def _stair(g) -> list:
 def saved(html: str, path: str) -> None:
     """The report on paper: a PDF of A4 sheets."""
     from PySide6.QtCore import QMarginsF
-    from PySide6.QtGui import (QPageLayout, QPageSize, QPdfWriter,
+    from PySide6.QtGui import (QFont, QPageLayout, QPageSize, QPdfWriter,
                                QTextDocument)
     writer = QPdfWriter(path)
     writer.setPageLayout(QPageLayout(
@@ -484,7 +509,7 @@ def saved(html: str, path: str) -> None:
             15, 15, 15, 15), QPageLayout.Millimeter))
     writer.setResolution(96)
     text = QTextDocument()
-    text.setDefaultFont(text.defaultFont())
+    text.setDefaultFont(QFont("Arial", 9))
     text.setHtml(html)
     text.setPageSize(writer.pageLayout().paintRectPixels(96).size().toSizeF()
                      if hasattr(writer.pageLayout().paintRectPixels(

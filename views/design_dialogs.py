@@ -19,8 +19,8 @@ from PySide6.QtWidgets import (QFileDialog, QHeaderView, QLabel, QMessageBox,
                                QTextBrowser, QVBoxLayout, QWidget)
 
 from core import (calc_adjust, calc_beam_bars, calc_beams, calc_criteria,
-                  calc_design, calc_lifts, calc_memo, calc_slab_bars,
-                  rebar_code)
+                  calc_design, calc_lifts, calc_memo, calc_report, calc_run,
+                  calc_slab_bars, rebar_code)
 from core import nbr6118 as code
 from core.calc_beam_bars import Bars
 from core.calc_checks import FAIL, FORCE, PASS, RESULTS, UNVERIFIED
@@ -1493,6 +1493,8 @@ class MemoDialog(WholeDialog):
     def __init__(self, window) -> None:
         self._key: tuple | None = None
         self._html = ""
+        #: Of the report of the whole, the parts in it.
+        self._parts = set(calc_report.PARTS) - {"pieces"}
         super().__init__(window, tr("Calculation Report"), (980, 820))
 
     def of(self, key) -> None:
@@ -1504,38 +1506,38 @@ class MemoDialog(WholeDialog):
         self._html = ""
         if self.whole is None or not self.whole.groups:
             return
-        g = next((g for g in self.whole.groups if g.key == self._key),
-                 self.whole.groups[0])
-        self._key = g.key
-        found = self.whole.look(g)
-        raft = getattr(g.of, "kind", "") == "raft" and not g.why
-        if g.kind == "slabs" and found.verdict is not None or raft:
-            floor = g.of.floor if raft else g.of
-            self._html = calc_memo.slab(
-                g.name, floor, found.verdict, calc_slab_bars.sheets_in(
-                    floor, self.whole.sets)) \
-                if found.verdict is not None else calc_memo.page(
-                    f"<h2>{g.name}</h2><p>{tr('no bars yet')}</p>")
-        elif g.kind not in ("beams", "columns") and g.of is not None:
-            self._html = calc_memo.piece(g.name, g.of, found.verdict)
-        elif found.verdict is not None:
-            self._html = calc_memo.beam(found.verdict, self.whole.storeys.get(
-                g.storey, ""))
-        elif found.lifts:
-            self._html = calc_memo.column(g.name, found.lifts,
-                                          self.whole.storeys)
-        else:
-            why = g.why or (found.all[0].note if found.all else "")
-            self._html = calc_memo.page(f"<h2>{g.name}</h2><p>{why}</p>")
+        g = next((g for g in self.whole.groups if g.key == self._key), None)
+        if g is not None:
+            self._html = calc_memo.of(self.whole, g)
+            return
+        self._key = None                  # the whole structure
+        s, answer, _late = calc_run.answer_of(self._scene)
+        self._html = calc_report.report(self.whole, s, answer, self._parts)
+
+    def _part(self, key: str, on) -> None:
+        (self._parts.add if on else self._parts.discard)(key)
+        self.later()
 
     def fill(self, box) -> None:
         if not self.there(box):
             return
         names = self.whole.storeys
-        box.addWidget(self.row(tr("Piece"), self.choice(self._key, [
-            (g.key, g.name + (f" · {names.get(g.storey)}" if g.kind == "beams"
-                              else "")) for g in self.whole.groups], self.of,
-            tr("Piece")), None, self.button(tr("Save as PDF…"), self._save)))
+        those = [(None, tr("The whole structure"))] + [
+            (g.key, g.name + (f" · {names.get(g.storey)}"
+                              if g.kind == "beams" else ""))
+            for g in self.whole.groups]
+        box.addWidget(self.row(tr("Report of"), self.choice(
+            self._key, those, self.of, tr("Report of")), None, self.button(
+                tr("Save as PDF…"), self._save)))
+        if self._key is None:
+            box.addWidget(self.row(*(self.check(
+                k in self._parts, lambda on, k=k: self._part(k, on), tr(
+                    words)) for k, words in list(calc_report.PARTS.items())[
+                        :4]), None))
+            box.addWidget(self.row(*(self.check(
+                k in self._parts, lambda on, k=k: self._part(k, on), tr(
+                    words)) for k, words in list(calc_report.PARTS.items())[
+                        4:]), None))
         text = QTextBrowser()
         text.setHtml(self._html)
         text.setAccessibleName(tr("Calculation Report"))
@@ -1543,6 +1545,7 @@ class MemoDialog(WholeDialog):
 
     def _save(self) -> None:
         path, _kind = QFileDialog.getSaveFileName(
-            self, tr("Save as PDF…"), f"{self._key[1]}.pdf", "PDF (*.pdf)")
+            self, tr("Save as PDF…"), (self._key[1] if self._key else tr(
+                "Report of the Structure")) + ".pdf", "PDF (*.pdf)")
         if path:
             calc_memo.saved(self._html, path)

@@ -455,6 +455,8 @@ TABS = (
         ("Documents", (
             ("do:calc_report", "calc-report",
              "Calculation Report", BIG),
+            ("do:structure_sheets", "sheet", "Sheets of the Structure",
+             BIG),
             ("do:analytical_model", "analytical",
              "Analytical Model", BIG),)))),
     ("services", "Services", (

@@ -132,6 +132,10 @@ CALC = {
                         "and the bars that serve each."),
     "standard_bars": ("standard-bars", "Standard Bars", "The sizes of bars "
                       "the work keeps to, with what each set costs."),
+    "structure_sheets": ("sheet", "Sheets of the Structure", "The formwork, "
+                         "beams, columns, slabs, foundations, walls and "
+                         "stairs drawn on sheets with their bars, lists and "
+                         "title block, as PDF, DXF or DWG."),
     "calc_report": ("calc-report", "Calculation Report", "Each formula of "
                     "NBR 6118 with its numbers and its clause, piece by "
                     "piece."),
@@ -290,8 +294,8 @@ class BimActions:
     def calculation(self, key: str) -> None:
         if self._link() is not None:
             from views import (adjust_dialog, calc_dialogs, design_dialogs,
-                               load_dialogs,
-                               result_dialogs, slab_dialogs, wind_dialog)
+                               load_dialogs, result_dialogs, slab_dialogs,
+                               structure_sheets, wind_dialog)
             calc_dialogs.opened(self._window, {
                 "criteria": calc_dialogs.CriteriaDialog,
                 "check_rebar": calc_dialogs.CheckDialog,
@@ -308,6 +312,7 @@ class BimActions:
                 "piece_bars": slab_dialogs.PiecesDialog,
                 "standard_bars": design_dialogs.StandardDialog,
                 "calc_report": design_dialogs.MemoDialog,
+                "structure_sheets": structure_sheets.SheetsDialog,
                 "first_sizes": load_dialogs.PresizeDialog,
                 "adjust": adjust_dialog.AdjustDialog,
                 "copy_storeys": load_dialogs.StoreysDialog}[key])

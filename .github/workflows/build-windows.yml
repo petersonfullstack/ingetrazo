@@ -117,7 +117,7 @@ jobs:
           echo "$SHA  $RUNNER_TEMP/ldwg.zip" | sha256sum -c -
           mkdir -p vendor/libredwg/bin
           # Python, not unzip: the windows-latest image no longer has it.
-          python - "$RUNNER_TEMP/ldwg.zip" dwg2dxf.exe libredwg-0.dll libiconv-2.dll <<'PY'
+          python - "$RUNNER_TEMP/ldwg.zip" dwg2dxf.exe dxf2dwg.exe libredwg-0.dll libiconv-2.dll <<'PY'
           import pathlib, sys, zipfile
           out = pathlib.Path("vendor/libredwg/bin")
           with zipfile.ZipFile(sys.argv[1]) as z:
@@ -149,7 +149,7 @@ jobs:
           # aquí — y también --check.
           test ! -e dist/ingetrazo/_internal/openskp/_scaffold
           # El conversor DWG y sus DLL (#101).
-          for f in dwg2dxf.exe libredwg-0.dll libiconv-2.dll; do
+          for f in dwg2dxf.exe dxf2dwg.exe libredwg-0.dll libiconv-2.dll; do
             test -f "dist/ingetrazo/_internal/vendor/libredwg/bin/$f"
           done
           # …y sin la segunda copia de las DLL en la raíz (31 MB de sobra).

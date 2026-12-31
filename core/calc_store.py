@@ -32,7 +32,7 @@ SUMMARY = "calc/results.json"
 NUMBERS = "calc/results.npz"
 
 SECTIONS = ("criteria", "uses", "loads", "restraints", "soil", "bars",
-            "locks", "prices", "typical", "wind", "sway", "armed")
+            "locks", "prices", "typical", "wind", "sway", "armed", "sheets")
 
 
 class LaterVersion(RuntimeError):

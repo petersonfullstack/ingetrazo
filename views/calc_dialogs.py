@@ -344,6 +344,12 @@ class CriteriaDialog(CalcDialog):
 
         def of(key, k=1.0):
             return lambda v: self.change(design={key: v / k})
+        name = tr("Class of consequence")
+        self.line(table, name, self.choice(c["consequence"], [
+            (0, tr("Choose…")), *((k, tr(words)) for k, words in
+                                  calc_criteria.CLASSES.items())],
+            lambda v: self.change(consequence=v), name),
+            f"{yours} · NBR 6118, Em. 1, {tr('Table')} 5.1")
         name = tr("Shear of the beams")
         self.line(table, name, self.choice(d["model"], [
             (1, tr("model I, struts at 45°")), (2, tr("model II"))],

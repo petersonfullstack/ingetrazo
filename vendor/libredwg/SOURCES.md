@@ -11,7 +11,9 @@ El código fuente está en el upstream de LibreDWG (https://github.com/LibreDWG/
 Para reconstruirlo: `./configure --disable-shared --disable-bindings && make`
 y tomar `programs/dwg2dxf`.
 
-`dxf2dwg` (export a DWG) no se incluye: la app aún no lo usa.
+`dxf2dwg` (export a DWG de las láminas de la estructura, `formats/draft_dxf.py`)
+viene en Windows, del mismo zip oficial; en las demás plataformas aún no se
+incluye y la app ofrece el DXF.
 
 ## Por plataforma (#101, 2026-09-28)
 

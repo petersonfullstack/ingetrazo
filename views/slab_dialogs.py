@@ -12,10 +12,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QHeaderView, QLabel, QMessageBox, QSplitter,
                                QTableWidgetItem, QVBoxLayout, QWidget)
-from shapely.geometry import MultiPoint
 
-from core import (calc_design, calc_footings, calc_raft, calc_slab_bars,
-                  calc_slabs)
+from core import (calc_design, calc_drawings, calc_footings, calc_raft,
+                  calc_slab_bars, calc_slabs)
 from core.calc_checks import FAIL, PASS
 from core.calc_design import Plan
 from core.i18n import tr
@@ -546,7 +545,7 @@ class PiecesDialog(_Held):
         if g.kind == "walls":
             self._wall(box, views, g.of, rods)
         else:
-            rings, way, sides = _shape(g)
+            rings, way, sides = calc_drawings.outlines(g)
             side = np.array((-way[1], way[0]))
             for title, flat, shown in (
                     (tr("From above"), lambda p: p[:, :2], rings),
@@ -672,55 +671,3 @@ class PiecesDialog(_Held):
         rods.pop(self._chosen)
         self._chosen = -1
         self._set(rods)
-
-
-def _shape(g) -> tuple:
-    """The outlines of a piece from above, the way it is seen along, and its
-    outlines from that side and across."""
-    b = g.of
-    if g.kind == "stairs":
-        plates = [np.asarray(p.ring, float) for p in b.piece.plates]
-        way = b.piece.plates[0].way
-        out = np.array((-way[1], way[0]))
-        sides = []
-        for axis in (way, out):
-            rows = []
-            for r in plates:
-                n = np.cross(r[1] - r[0], r[2] - r[1])
-                n = n / (np.linalg.norm(n) or 1) * b.h / 2
-                both = np.concatenate([r + n, (r - n)[::-1]])
-                flat = np.column_stack([both[:, :2] @ axis, both[:, 2]])
-                hull = MultiPoint(flat).convex_hull
-                if hull.geom_type == "Polygon":
-                    rows.append(np.array(hull.exterior.coords))
-            sides.append(rows)
-        return [r[:, :2] for r in plates], way, sides
-    if getattr(b, "kind", "") == "strip":
-        way, half = b.left, b.width / 2
-        a, e = np.array(b.a), np.array(b.b)
-        ring = np.array([a - way * half, e - way * half, e + way * half,
-                         a + way * half])
-        rings = [ring]
-    else:
-        ring = np.array(b.plan.exterior.coords)
-        way = calc_footings.ways_of(b)[0] if b.posts else np.array((1.0, 0))
-        rings = [ring, *(np.array(p.plan.exterior.coords) for p in b.posts),
-                 *(np.array(calc_footings.Point(p.at).buffer(
-                     p.size / 2).exterior.coords) for p in b.piles)]
-    out, sides = np.array((-way[1], way[0])), []
-    for axis in (way, out):
-        u = ring @ axis
-        rows = [np.array([(u.min(), b.z[0]), (u.max(), b.z[0]), (
-            u.max(), b.z[1]), (u.min(), b.z[1])])]
-        for p in b.posts:
-            v = np.array(p.plan.exterior.coords) @ axis
-            rows.append(np.array([(v.min(), b.z[1]), (v.max(), b.z[1]), (
-                v.max(), b.z[1] + .8), (v.min(), b.z[1] + .8)]))
-        for p in b.piles:
-            c = float(np.array(p.at) @ axis)
-            low = max(p.z[0], b.z[0] - 1.5)
-            rows.append(np.array([(c - p.size / 2, low), (c + p.size / 2,
-                                                          low), (
-                c + p.size / 2, p.z[1]), (c - p.size / 2, p.z[1])]))
-        sides.append(rows)
-    return rings, way, sides

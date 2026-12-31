@@ -43,6 +43,13 @@ STEELS = {"MR250": (250, 400), "AR350": (350, 450), "A36": (250, 400),
 #: What stiffens a beam in torsion, as a part of its whole stiffness
 #: (14.6.6.2): 15 %, or none at the ultimate limit state.
 TORSION = (0.15, 0.0)
+#: The classes of consequence of a construction (NBR 6118:2023, Amendment 1,
+#: Table 5.1); 0: not said yet.
+CLASSES = {1: "CC1: a house of up to two storeys, a farm building",
+           2: "CC2: flats and offices of up to five storeys, earth held up to "
+              "2.5 m",
+           3: "CC3: over five storeys, basements, schools, hospitals, halls, "
+              "industry, canopies"}
 #: How the work goes up, for what weighs all along (NBR 6118, 11.4.1.4): each
 #: floor laid level on columns that have shortened already, with all that is
 #: permanent or with its own weight alone; or the whole at once.
@@ -72,7 +79,7 @@ SUGGESTED = {
                             ["CA-50", .016]],
         "foundation_stirrup": [["CA-60", .005], ["CA-50", .0063]]},
     "hook": 135, "stock": 12.0, "waste": .10, "blinding": .05,
-    "target": 1.0, "torsion": .15, "built": "floors", "steel": "MR250", "pieces": {},
+    "target": 1.0, "consequence": 0, "torsion": .15, "built": "floors", "steel": "MR250", "pieces": {},
     # What the engineer multiplies the forces by, over the code.
     "margin": {"beam": 1.0, "column": 1.0, "slab": 1.0, "foundation": 1.0},
     # The bars the work is to keep to, by kind of piece: the ``first`` one,

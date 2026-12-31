@@ -1302,6 +1302,40 @@ class FormaItem:
 
 
 @dataclass(eq=False)
+class DesenhoItem:
+    """A drawing of the structure (core/calc_sheets.py), one block that goes
+    whole to another place or sheet; or, with ``role`` ``lists``, the lists of
+    the steel, the concrete and the notes of the sheet it is on, read from the
+    drawings there each time it is painted."""
+
+    x_mm: float = 20.0
+    y_mm: float = 20.0
+    w_mm: float = 100.0
+    h_mm: float = 60.0
+    role: str = "drawing"         # drawing | lists
+    title: str = ""
+    scale: str = ""
+    #: Strokes of :mod:`core.drafting`, mm of paper under the title.
+    marks: list = field(default_factory=list)
+    #: The bars in it, and its concrete and formwork.
+    steel: list = field(default_factory=list)
+    amounts: list = field(default_factory=list)
+    #: What it is of, to be made again: its key, its pieces, and what they
+    #: were like then.
+    key: list = field(default_factory=list)
+    pieces: list = field(default_factory=list)
+    sign: str = ""
+    #: A warning across it.
+    stamp: str = ""
+    notes: list = field(default_factory=list)
+    z: float = 0.0
+    locked: bool = False
+    group_id: str = ""
+    list_name: str = ""
+    hidden: bool = False
+
+
+@dataclass(eq=False)
 class EtiquetaItem:
     """A label with a leader (the classic sheet label / leader text): a
     text block on the page and a leader line to the point it names, with
@@ -1948,6 +1982,8 @@ class Composicion:
     indices: list = field(default_factory=list)
     #: BIM results tables: schedules read from the model (issue #1718).
     bim_tables: list = field(default_factory=list)
+    #: Drawings of the structure, and the lists of their steel.
+    drawings: list = field(default_factory=list)
     cajetin: Optional[Cajetin] = None
     #: Sheet border drawn on the margin rectangle: width, colour, rounded
     #: corners and line type (single | double | dashed).
@@ -2022,7 +2058,7 @@ class Composicion:
                + list(self.etiquetas)
                + list(self.perfiles) + list(self.niveles)
                + list(self.llamadas) + list(self.indices)
-               + list(self.bim_tables))
+               + list(self.bim_tables) + list(self.drawings))
         if self.cajetin is not None:
             out.append(self.cajetin)
         return out
@@ -2070,7 +2106,8 @@ class Composicion:
                          ("niveles", self.niveles),
                          ("llamadas", self.llamadas),
                          ("indices", self.indices),
-                         ("bim_tables", self.bim_tables)):
+                         ("bim_tables", self.bim_tables),
+                         ("drawings", self.drawings)):
             if lst:
                 d[key] = [asdict(it) for it in lst]
         if self.cajetin is not None:
@@ -2120,6 +2157,7 @@ class Composicion:
         c.llamadas = _items(LlamadaItem, d.get("llamadas"))
         c.indices = _items(IndiceLaminas, d.get("indices"))
         c.bim_tables = _items(TablaBim, d.get("bim_tables"))
+        c.drawings = _items(DesenhoItem, d.get("drawings"))
         c.cotas = _items(CotaItem, d.get("cotas"))
         if isinstance(d.get("cajetin"), dict):
             c.cajetin = _build(Cajetin, d["cajetin"])
@@ -2541,6 +2579,8 @@ class AddItemCommand(ComposerCommand):
             return self.comp.indices
         if isinstance(self.item, TablaBim):
             return self.comp.bim_tables
+        if isinstance(self.item, DesenhoItem):
+            return self.comp.drawings
         return None
 
     def do(self) -> None:
@@ -2597,6 +2637,8 @@ class RemoveItemCommand(ComposerCommand):
             return self.comp.indices
         if isinstance(self.item, TablaBim):
             return self.comp.bim_tables
+        if isinstance(self.item, DesenhoItem):
+            return self.comp.drawings
         return None
 
     def do(self) -> None:
