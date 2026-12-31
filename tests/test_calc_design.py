@@ -83,7 +83,7 @@ def bad(found) -> list:
 def test_every_beam_and_column_has_bars_that_pass(built):
     w = built.whole
     assert not built.plan.left and not built.plan.kept
-    assert len(w.groups) == 12 + 6
+    assert len(w.groups) == 12 + 6 + 2
     assert set(w.made.values()) == {CALCULATED}
     for g in w.groups:
         found = w.look(g)
@@ -158,7 +158,7 @@ def test_the_report_is_kept_as_a_pdf(built, tmp_path):
 @pytest.fixture
 def house():
     app = QApplication.instance() or QApplication([])
-    h = House(lambda link, level: room(link, level, **solid(link, .10)),
+    h = House(lambda link, level: room(link, level, **solid(link, .12)),
               (0, 3))
     h.app = app
     h.window = _Views(h.scene, h.history)
@@ -319,7 +319,7 @@ def test_a_sloping_beam_has_its_bars_along_its_slope():
 def test_the_window_designs_all(house):
     d = design_dialogs.DesignDialog(house.window)
     d.show()
-    assert d._table.rowCount() == 8
+    assert d._table.rowCount() == 9
     d.begin(None)
     _wait(house, lambda: d._work is None, 60)
     d.refresh()
@@ -516,3 +516,54 @@ def test_the_lap_is_that_of_the_storey_it_goes_into(built):
                if c.name == "Laps of the main bars")
     assert lap.result == PASS
     assert part == 0 or lap.value >= lap.limit - 1e-3
+
+
+def test_laps_where_the_column_above_is_smaller():
+    """25 × 60 under 19 × 30, pushed by the wind: what goes up is lapped as
+    far as the bars above are pulled; and one lift given other bars by itself
+    keeps it so."""
+    from core import calc_lifts, calc_wind
+
+    def make(link, level):
+        base = link.types("column")[0]["id"]
+        kinds = []
+        for name, w, d in (("low", .25, .60), ("high", .19, .30)):
+            t = link.run("type_duplicate", type=base, name=name)["id"]
+            link.run("type_set", type=t, params={"section": {
+                "Rectangular": {"width": w, "depth": d}}})
+            kinds.append(t)
+        beam = link.types("beam")[0]["id"]
+        link.run("type_set", type=beam, params={"width": .19, "height": .50})
+        for k in range(4):
+            for x in (0, 5):
+                for y in (0, 5):
+                    link.run("column_create", position=(x, y), type=kinds[
+                        k // 2], level=level[k], height=3)
+            for a, b in (((0, 0), (5, 0)), ((0, 5), (5, 5)), ((0, 0), (0, 5)),
+                         ((5, 0), (5, 5))):
+                link.run("beam_create", start=a, end=b, level=level[k + 1],
+                         top_offset=0)
+            link.run("floor_create", boundary=((0, 0), (5, 0), (5, 5),
+                                               (0, 5)), level=level[k + 1],
+                     structural=True, **solid(link, .12))
+    h = House(make, (0, 3, 6, 9, 12))
+    h.run(calc_wind.keep(h.scene, "wind", speed=45))
+    keep(h)
+    w = calc_design.read(h.scene)
+    groups = [g for g in w.groups if g.kind == "columns"]
+    h.run(calc_design.put(h.scene, w, Arming(w, groups).work()))
+
+    def laps(w) -> list:
+        mine = {n for g in w.groups if g.kind == "columns" for n in g.pieces}
+        return [c for r in rebar_check.check(h.link, w.criteria, None,
+                                             w.checks())
+                if r.piece in mine for c in r.checks
+                if c.name == "Laps of the main bars"]
+    w = calc_design.read(h.scene)
+    assert laps(w) and all(c.result == PASS for c in laps(w))
+    g = next(g for g in w.groups if g.kind == "columns")
+    low = g.of[0]
+    arm_ = calc_lifts.options(low, w.criteria)[0]
+    h.run(calc_design.put(h.scene, w, Plan(columns=[(g, [(low, arm_)])]),
+                          True))
+    assert all(c.result == PASS for c in laps(calc_design.read(h.scene)))

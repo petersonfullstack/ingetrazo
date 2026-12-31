@@ -239,6 +239,57 @@ class Cut:
         return np.where(alone >= 1, alone, np.maximum(np.minimum(
             bent, 10.0), alone))
 
+    def pulled_with(self, n, mx, my) -> np.ndarray:
+        """How much of its strength the bar pulled the most has, 0 to 1, by
+        the equilibrium of the section with the bars there are."""
+        n, mx, my = (np.atleast_1d(np.asarray(v, float)) for v in (n, mx,
+                                                                   my))
+        x, y, a = self.fibres.T
+        u, v, b = self.bars.T
+        # The strain and its two slopes, thousandths; a little stiffness
+        # left keeps the step from running away.
+        p = np.column_stack([n / (self.presses or 1.0), np.sign(mx) * 2.0,
+                             np.sign(my) * 2.0])
+        want = np.column_stack([n, mx, my])
+        size = np.maximum(np.abs(want).max(1), 1.0)
+
+        def forces(p):
+            e = (p[:, :1] + p[:, 1:2] * x + p[:, 2:] * y) * 1e-3
+            s = _stress(self.concrete, e)
+            k = np.clip(e / PEAK, 0, 1)
+            soft = STRESS * self.concrete.eta * self.concrete.fcd * 2 * (
+                1 - k) / PEAK * (e > 0) + 1e3
+            g = (p[:, :1] + p[:, 1:2] * u + p[:, 2:] * v) * 1e-3
+            t = np.clip(E_S * g, -self.fy, self.fy)
+            hard = np.where(np.abs(E_S * g) < self.fy, E_S, E_S * 1e-3)
+            arms, bars = np.stack([np.ones_like(x), x, y]), np.stack(
+                [np.ones_like(u), u, v])
+            got = (s * a) @ arms.T + (t * b) @ bars.T
+            slope = 1e-3 * (np.einsum("ck,ik,jk->cij", soft * a, arms, arms)
+                            + np.einsum("ck,ik,jk->cij", hard * b, bars,
+                                        bars))
+            return got, slope, g
+        got, slope, g = forces(p)
+        off = np.abs(want - got).max(1)
+        for _turn in range(80):
+            if (off < 1e-3 * size).all():
+                break
+            step = np.linalg.solve(slope, (want - got)[..., None])[..., 0]
+            part = np.ones(len(p))
+            for _half in range(7):
+                now = p + step * part[:, None]
+                tried = forces(now)
+                worse = np.abs(want - tried[0]).max(1) > off
+                if not worse.any():
+                    break
+                part[worse] /= 2
+            p = now
+            got, slope, g = tried
+            off = np.abs(want - got).max(1)
+        out = np.clip(-E_S * g.min(1) / self.fy, 0, 1)
+        # One that does not balance is past what it takes: all of it.
+        return np.where(off < .01 * size, out, 1.0)
+
     def takes(self, n: float, way: tuple) -> float:
         """The moment it resists that way (a pair, along x and y)."""
         return self._far(self.contour(n), *way)

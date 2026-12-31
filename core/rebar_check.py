@@ -612,7 +612,8 @@ def _beam(m: Beam, sets, criteria: Criteria, beyond,
                         code.BEAM_MOST * gross, False, "cm²", slack=1e-6))
     d = m.height - (np.average([b.z for b in low]) if low else .05)
     out += _side_by_side(m, low, high, criteria)
-    out += _beam_stirrups(m, lines, stirrups, float(d), concrete)
+    out += _beam_stirrups(m, lines, stirrups, float(d), concrete, any(
+        layout_of(s) == "Girders" for s in sets))
     out += _skin(m, sets, lines, float(d))
     out += _beam_cover(m, sets, criteria)
     for bars, name in ((low, "bottom"), (high, "top")):
@@ -684,9 +685,13 @@ def _neighbours(layer) -> list[tuple]:
     return out
 
 
-def _beam_stirrups(m: Beam, lines, stirrups, d, concrete) -> list:
+def _beam_stirrups(m: Beam, lines, stirrups, d, concrete,
+                   girders: bool = False) -> list:
     if not stirrups:
-        return [Check("Stirrups", "18.3.3.2", FAIL, note=tr("no stirrups"))]
+        return [Check("Stirrups", "18.3.3.2", FAIL, note=tr(
+            "no stirrups"))] if not girders else [Check(
+                "Lattice girders in place of stirrups", "18.3.3.3.2", FORCE,
+                unit="")]
     out, stations = [], {}
     legs_apart = []
     for s in stirrups:

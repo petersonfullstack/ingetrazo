@@ -408,16 +408,28 @@ def typical_column(link, m: Column, criteria: Criteria,
     return made
 
 
+def _lap(lb: float, diameter: float, pull: float) -> float:
+    """The lap of bars of a column pulled with that part of what they take."""
+    pressed = code.compression_lap(lb, diameter)
+    return max(pressed, code.tension_lap(lb, diameter, 1.0, used=pull)) \
+        if pull else pressed
+
+
 def starters(link, criteria: Criteria, members: Members,
-             columns: list[Column], ask: bool = True) -> int:
+             columns: list[Column], ask: bool = True,
+             pulls: dict | None = None) -> int:
     """How the bars of the ``columns`` go on into the one above. Those that
     fit in it run a lap up, longer where they stand aside of its own; for
     those that do not, starter bars of the one above come down into them,
     which stop the cover short of their top. Without ``ask`` only what is
-    already so is put right: the starter bars there are, and the laps. How
-    many sets changed."""
+    already so is put right: the starter bars there are, and the laps.
+    ``pulls``: how much of what they take the bars of a column are pulled
+    with at its foot, by its number. How many sets changed."""
     sets = _by_host(link)
     changes, more, gone = [], [], []
+
+    def high_pull(above) -> float:
+        return max((pulls or {}).get(h.id, 0.0) for h in above)
 
     def parted(m: Column) -> tuple:
         """Its main bars, and its starter ones."""
@@ -448,11 +460,12 @@ def starters(link, criteria: Criteria, members: Members,
                             for b in lines]
             lb = code.basic_anchorage(criteria.concrete(
                 m.group, m.id), own.grade, own.diameter, True)
-            want = up(code.compression_lap(lb, own.diameter)
+            want = up(_lap(lb, own.diameter, high_pull(above))
                       + max(far, default=0.0))
             splice = own.set.get("splice") or {
                 "max_length": criteria["stock"], "lap": 0.0}
-            if max(far, default=0.0) and splice["lap"] < want - 1e-3:
+            if (max(far, default=0.0) or high_pull(above)) and splice[
+                    "lap"] < want - 1e-3:
                 params["splice"] = {**splice, "lap": want}
             changes.append((own, params))
             continue
@@ -474,7 +487,7 @@ def starters(link, criteria: Criteria, members: Members,
             given = {
                 "host": high.id, "layout": "perimeter", "type": theirs.type,
                 "cover": theirs.set["cover"], "from": -up(deep),
-                "to": up(code.compression_lap(lap, theirs.diameter)),
+                "to": up(_lap(lap, theirs.diameter, high_pull([high]))),
                 **({"faces": faces} if faces else {"count": len(
                     theirs.bars)})}
             if any(_serves(d, given, theirs) for d in down):

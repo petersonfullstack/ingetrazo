@@ -204,12 +204,15 @@ class CalculateDialog(ModelDialog):
             QTimer.singleShot(400, self, self.later)
         for g in whole.groups:
             found = whole.known(g)
-            worst = found and found.worst
-            if worst is not None:
-                good = FAIL not in {c.result for c in found.all}
-                self._worth.update(dict.fromkeys(g.pieces, (
-                    PASS if good else FAIL, tr("{used} %, {what}", used=round(
-                        found.used * 100), what=worst.title().lower()))))
+            for n in g.pieces if found else ():
+                own = [c for c in found.checks.get(n, ())
+                       if c.used is not None]
+                if own:
+                    worst = max(own, key=lambda c: c.used)
+                    good = all(c.result != FAIL for c in found.checks[n])
+                    self._worth[n] = (PASS if good else FAIL, tr(
+                        "{used} %, {what}", used=round(worst.used * 100),
+                        what=worst.title().lower()))
 
     def _leave(self) -> None:
         self._poll.stop()

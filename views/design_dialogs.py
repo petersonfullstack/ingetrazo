@@ -96,9 +96,16 @@ class Working(threading.Thread):
     def __init__(self, work, key=None) -> None:
         super().__init__(daemon=True)
         self.key, self._work, self.got = key, work, None
+        #: What went wrong, when something did.
+        self.wrong = ""
 
     def run(self) -> None:
-        self.got = self._work()
+        try:
+            self.got = self._work()
+        except Exception as why:          # noqa: BLE001 — told to the user
+            import logging
+            logging.getLogger(__name__).exception("the work stopped")
+            self.wrong = f"{type(why).__name__}: {why}"
 
     def tell(self, window, then) -> None:
         """Start, and call ``then`` with what it found while the window is
@@ -294,9 +301,12 @@ class DesignDialog(WholeDialog):
             result = f.result
             waits = sum(c.result == UNVERIFIED for c in f.all)
             text = tr(RESULTS[result])
-            if result == UNVERIFIED and worst is not None:
+            # Some piece of it was not held against the forces at all.
+            whole = worst is not None and all(
+                _measured(f.checks.get(n, ())) for n in g.pieces)
+            if result == UNVERIFIED and whole:
                 text = tr("It passes, {n} to verify", n=waits)
-            ink = COLORS[PASS if result == UNVERIFIED and worst is not None
+            ink = COLORS[PASS if result == UNVERIFIED and whole
                          else result]
             for c, words in enumerate((
                     g.name, names.get(g.storey, "") if g.kind == "beams"
@@ -973,8 +983,8 @@ class BeamDialog(WholeDialog):
         else:
             d.loops = []
             d.lattice = calc_beam_bars.Lattice(
-                name, count, round(run.spans[0].low + .03, 3), round(
-                    run.spans[-1].high - .03, 3))
+                name, count, *calc_beam_bars.reach_of(run))
+            calc_beam_bars.clear_chords(run, d)
         self._changed()
 
     def _add_loops(self) -> None:
@@ -1005,9 +1015,11 @@ class BeamDialog(WholeDialog):
                 return
             self._three = three or {}
             if not three:
-                self.wrong.setText(calc_beam_bars.refused(g.of))
+                self.wrong.setText(work.wrong or calc_beam_bars.refused(
+                    g.of))
             self.later()
-        self._working.tell(self, then)
+        work = self._working
+        work.tell(self, then)
 
     def _take(self, found) -> None:
         self._keep()
@@ -1259,8 +1271,10 @@ class ColumnsDialog(WholeDialog):
 
     def _served(self, key, arms) -> None:
         if self._working is not None and self._working.key == key:
+            if self._working.wrong:
+                self.wrong.setText(self._working.wrong)
             self._working = None
-            self._arms = {key: arms}
+            self._arms = {key: arms or []}
             self.later()
 
     def _serving(self, lifts) -> list:

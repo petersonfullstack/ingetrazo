@@ -1,0 +1,252 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The slabs of a storey held against the forces and given their bars
+(core/calc_slabs.py, core/calc_slab_bars.py): the ones of P. S. Bastos,
+*Lajes de Concreto* (Unesp Bauru, 2023), and small floors by hand."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+import shapely
+from shapely.geometry import box
+
+from core import (bim_members, calc_criteria, calc_run, calc_slab_bars,
+                  calc_slabs)
+from core import nbr6118 as code
+from core.calc_checks import FAIL, PASS
+from core.calc_slabs import Field, Floor, Mat
+from core.nbr6118 import Concrete
+from tests.test_calc_beams import solved
+from tests.test_calc_model import House, solid
+from tests.test_steel_code import real
+
+CM2 = 1e-4
+HOW = {**calc_criteria.SUGGESTED["design"], "loaded": 1.0}
+
+
+def plate(lx, ly, h, m, *, grade=25, cover=.02, hangs=False, step=.5):
+    """A panel under the moments ``m(x, y) -> (mx, my, mxy)``, design."""
+    xs, ys = (np.arange(0, v + 1e-9, step) for v in (lx, ly))
+    at = np.array([(x, y) for x in xs for y in ys])
+    area = box(0, 0, lx, ly)
+    got = np.array([m(x, y) for x, y in at], float).T[:, None, :]
+    f = Field("L1", "l1", 1, area, area, h, Concrete(grade), (cover, cover),
+              0.0, at=at, inner=np.ones(len(at), bool), spot=at, m=got,
+              q=np.zeros((1, len(at))), names=["N1"], spans=(min(lx, ly),
+                                                             max(lx, ly)),
+              hangs=hangs, uses=("home.living",))
+    zero = np.zeros((1, len(at)))
+    f.service = {k: (zero, got / 1.4, ["S1"]) for k in (
+        "quasi", "frequent", "rare")}
+    f.use_down = f.own_down = zero[0]
+    return Floor("s", "s", [f], [], [], [], (1,), area, [], dict(HOW), 1,
+                 {1: (0.0, h)})
+
+
+def mesh(floor, steel, d, apart, turn, top=False, inner=0.0):
+    f = floor.fields[0]
+    deep = f.cover[0] + d / 2 + inner
+    s = calc_slab_bars.Sheet("high" if top else "low", steel, d, apart,
+                             turn, f.area, deep, 1, "mesh")
+    return calc_slab_bars.mats(floor, [s])[0]
+
+
+def named(rows, name):
+    return next(c for c in rows if c.name == name)
+
+
+@pytest.mark.parametrize("h, d, m, want", [
+    # 3.17.5: L2 over L1, L3, the cantilever L1 and the span of L2.
+    (.12, .10, 1.4 * 14.25, 4.99), (.13, .11, 1.4 * 16.63, 5.30),
+    (.12, .10, 1.4 * 1.35 * 13.14, 6.21), (.12, .095, 1.4 * 5.84, 2.07)])
+def test_the_steel_of_the_building_of_the_book(h, d, m, want):
+    f = plate(4, 4, h, lambda x, y: (0, 0, 0)).fields[0]
+    a, _p, x = calc_slabs.steel_for(f, m, d)
+    assert float(a) / CM2 == pytest.approx(want, rel=.025)
+    # What that steel takes is that moment.
+    assert float(calc_slabs.moment_of(f, float(a), d, "CA-50")) == \
+        pytest.approx(m, rel=1e-3)
+    assert float(x) < .45
+
+
+def test_the_growth_of_a_cantilever():
+    assert calc_slabs.least_by_edge(.12) == pytest.approx(1.35)
+    assert calc_slabs.least_by_edge(.10) == pytest.approx(1.45)
+    assert calc_slabs.least_by_edge(.19) == pytest.approx(1.00)
+
+
+def test_the_least_steel_of_the_table():
+    f = plate(4, 5, .10, lambda x, y: (0, 0, 0)).fields[0]
+    both = calc_slabs.least_of(f)
+    assert both["main"] / CM2 == pytest.approx(.67 * 1.5)
+    assert both["top"] / CM2 == pytest.approx(1.5)
+    one = calc_slabs.least_of(plate(3, 7, .10, lambda x, y: (0, 0, 0))
+                              .fields[0])
+    assert one["main"] / CM2 == pytest.approx(1.5)
+    assert one["other"] / CM2 == pytest.approx(.9)
+
+
+def test_bars_take_the_moment_each_way():
+    """10 kNm one way and 4 the other, with 3 of twist, by bars along the
+    axes: no way is left short, and less steel is told."""
+    floor = plate(4, 4, .12, lambda x, y: (10, 4, 3) if min(
+        x, y, 4 - x, 4 - y) > .6 else (0, 0, 0))
+    f = floor.fields[0]
+    asked = [float(calc_slabs.steel_for(f, m, d)[0]) for m, d in (
+        (13, .0975), (7, .0925))]
+    rows = {}
+    for part in (1.0, .85):
+        mats = [mesh(floor, "CA-50", .005, code.area(.005) / (a * part), t,
+                     inner=i) for a, t, i in zip(asked, (0, 90), (0, .005))]
+        rows[part] = named(calc_slabs.verify(floor, mats).rows["L1"],
+                           "Bottom steel")
+    assert rows[1.0].result == PASS and rows[1.0].used > .97
+    assert rows[.85].result == FAIL
+
+
+def test_a_bar_grows_from_its_end():
+    floor = plate(6, 2, .12, lambda x, y: (0, 0, 0))
+    m = mesh(floor, "CA-50", .010, .10, 0)
+    hold = calc_slabs.hold_of(floor.fields[0], m)
+    at = np.array([(0, 1), (hold / 2, 1), (hold, 1), (3, 1)], float)
+    assert m.over(at, hold) == pytest.approx((0, .5, 1, 1), abs=1e-6)
+    bent = Mat(**{**vars(m), "legs": (.08, .08)})
+    assert bent.over(at, hold) == pytest.approx((.3, .8, 1, 1), abs=1e-6)
+
+
+def test_the_sag_of_the_book():
+    """L2 of 3.17.6.1: 0.36 cm at once, 0.85 in time, and not cracked."""
+    floor = plate(5.86, 6.06, .12, lambda x, y: (1.4 * 5.84, 1.4 * 5.32, 0))
+    f = floor.fields[0]
+    f.service["quasi"] = np.full((1, len(f.at)), .0036), \
+        f.service["quasi"][1], ["Q1"]
+    mats = [mesh(floor, "CA-50", .0063, .14, t) for t in (0, 90)]
+    got = calc_slabs.verify(floor, mats)
+    assert got.sags["L1"]["now"] == pytest.approx(.0036)
+    assert got.sags["L1"]["whole"] == pytest.approx(.0085, abs=2e-4)
+    assert got.sags["L1"]["limit"] == pytest.approx(.0234, abs=1e-4)
+
+
+def test_a_cracked_slab_sags_more():
+    floor = plate(4, 4, .10, lambda x, y: (1.4 * 12, 1.4 * 12, 0))
+    f = floor.fields[0]
+    mats = [mesh(floor, "CA-50", .010, .15, t) for t in (0, 90)]
+    times = calc_slabs._softer(f, mats, (0, .10), f.service["rare"][1], f.at)
+    assert 2 < times < 8
+
+
+def test_a_mesh_is_picked_from_the_bars_of_the_work():
+    got = calc_slab_bars.pick([("CA-60", .005), ("CA-50", .0063), (
+        "CA-50", .0125)], 1.5e-4, .08)
+    assert all(d <= .08 / 8 + 1e-9 for _s, d, _a in got)
+    for steel, d, apart in got:
+        assert apart <= min(.16, .20) + 1e-9
+        assert code.area(d) / apart * code.YIELD[steel] / 500e3 >= 1.5e-4
+
+
+# ---- floors of the model --------------------------------------------------------------------------------
+
+def beams(link, level, xs, ys, *, width=.20, height=.50):
+    kind = link.types("beam")[0]["id"]
+    link.run("type_set", type=kind, params={"width": width,
+                                            "height": height})
+    for x in xs:
+        for y in ys:
+            link.run("column_create", position=(x, y), level=level[0],
+                     height=3)
+    for y in ys:
+        link.run("beam_create", start=(xs[0], y), end=(xs[-1], y),
+                 level=level[1], top_offset=0)
+    for x in xs:
+        link.run("beam_create", start=(x, ys[0]), end=(x, ys[-1]),
+                 level=level[1], top_offset=0)
+
+
+def floor_of(make):
+    from tests.test_calc_run import keep
+    h = House(make, (0, 3))
+    keep(h)
+    s, a, _late = calc_run.answer_of(h.scene)
+    c = calc_criteria.of(h.scene)
+    members = bim_members.read(h.link)
+    st = next(st for st in s.storeys if st.slabs)
+    return calc_slabs.floor_of(s, a, st, members, c), c, h
+
+
+def porch(link, level):
+    beams(link, level, (0, 5, 11), (0, 4, 9))
+    link.run("floor_create", boundary=((-1.5, 0), (11, 0), (11, 9), (0, 9),
+                                       (0, 4), (-1.5, 4)), level=level[1],
+             structural=True, **solid(link, .12))
+
+
+def on_columns(link, level, h=.20):
+    for t in link.types("column"):
+        link.run("type_set", type=t["id"], params={"section": {
+            "Rectangular": {"width": .40, "depth": .30}}})
+    for x in (.2, 4.5, 8.8):
+        for y in (.15, 4.5, 8.85):
+            link.run("column_create", position=(x, y), level=level[0],
+                     height=3)
+    link.run("floor_create", boundary=((0, 0), (9, 0), (9, 9), (0, 9)),
+             level=level[1], structural=True, **solid(link, h))
+
+
+@real
+@solved
+def test_a_floor_on_beams_is_given_bars_that_pass():
+    floor, c, _h = floor_of(porch)
+    assert [f.name for f in floor.fields if f.hangs] == ["L103"]
+    hung = floor.field("L103")
+    assert hung.more == pytest.approx(1.35)
+    assert hung.spans[0] == pytest.approx(1.40)
+    # Six stretches at the edges, five between two panels, the root.
+    assert sum(not (s.left and s.right) for s in floor.sides) == 7
+    d = calc_slab_bars.design(floor, c)
+    assert not d.left and not d.verdict.fails
+    # As much steel as such a floor has.
+    assert 3 < d.kg / floor.whole.area < 7
+    uses = {s.use for s in d.sheets}
+    assert {"mesh", "support", "edge", "hold", "keep"} <= uses
+    # The bars over a support go a quarter of the span into each panel.
+    over = next(s for s in d.sheets if s.use == "support"
+                and s.panel == "L101 | L102")
+    x0, _y0, x1, _y1 = over.region.bounds
+    assert x0 <= 5 - 1.25 and x1 >= 5 + 1.25
+
+
+@real
+@solved
+def test_a_slab_on_columns_has_its_bars_against_punching():
+    floor, c, _h = floor_of(on_columns)
+    assert len(floor.posts) == 9
+    load = 81 * 1.4 * (.20 * 25 + 1.5)
+    most = max(sum(p.f[k] for p in floor.posts)
+               for k in range(len(floor.posts[0].f)))
+    assert most == pytest.approx(load, rel=1e-3)
+    # At an edge the moment pushes the inner side of the column.
+    side = next(p for p in floor.posts if p.plan.centroid.distance(
+        shapely.Point(.2, 4.5)) < .1)
+    assert side.m[:, 0].max() > 10
+    d = calc_slab_bars.design(floor, c)
+    # Too thin is not a matter of bars.
+    assert {q.name for q in d.verdict.fails} <= {
+        "Sag after the walls are up (l/500 and 10 mm)",
+        "Sag in time (l/250)"}
+    assert len(d.rings) == 9
+    middle = next(p for p in floor.posts if p.plan.centroid.distance(
+        shapely.Point(4.5, 4.5)) < .1)
+    rows = next(q for q in d.verdict.punches if q.post is middle).rows
+    half = named(rows, "Punching: bars that take half of the force")
+    depth = .20 - max(floor.fields[0].cover) - .010
+    ring = d.rings[middle.name]
+    assert half.limit == pytest.approx(.5 * middle.f.max() / (
+        1.5 * depth / ring.apart * 296.25e3), rel=.01)
+    # Without them it does not pass, whatever the concrete takes.
+    bare = calc_slabs.punched(floor, middle, calc_slab_bars.mats(
+        floor, d.sheets))
+    assert named(bare.rows, "Punching: bars at the columns").result == FAIL
+    thin, _c, _h = floor_of(lambda link, level: on_columns(link, level, .14))
+    rows = calc_slabs.verify(thin, []).rows["L101"]
+    assert named(rows, "Thickness of the slab").result == FAIL

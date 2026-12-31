@@ -188,7 +188,9 @@ def test_how_much_its_lap_hands_on():
     part = calc_lifts.pulled(bent, bars, "CA-50")
     need = cs.flexure(Concrete(25), code.fyd("CA-50"), 50, .20,
                       .20 + bars[:, 1].max(), n=-50, arm=bars[:, 1].max())[0]
-    assert part == pytest.approx(float(need) / (2 * code.area(.016)))
+    # The parabola of the concrete leaves a shorter arm than its rectangle.
+    whole = float(need) / (2 * code.area(.016))
+    assert whole < part < 1.08 * whole
 
 
 def test_the_corner_bar_is_pulled_by_both_ways():

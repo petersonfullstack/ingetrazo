@@ -10,7 +10,7 @@ model: nothing is offered that does not pass there, or it says what fails."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -232,6 +232,38 @@ def rods_of(run: Run, bars, t: float) -> list[Rod]:
     return out
 
 
+def reach_of(run: Run) -> tuple:
+    """Where girders begin and end: a whole number of steps, centred between
+    the first support and the last."""
+    a, b = run.spans[0].low, run.spans[-1].high
+    many = int((b - a - .02) / PITCH + 1e-6)
+    middle = (a + b) / 2
+    return round(middle - many * PITCH / 2, 4), round(
+        middle + many * PITCH / 2, 4)
+
+
+def clear_chords(run: Run, d: Design) -> None:
+    """The bars moved aside of the chords of the girders, as far from one
+    another as the width lets them."""
+    chords = [v + s * CHORDS / 2 for v in lattice_across(run, d.lattice)
+              for s in (-1, 1)]
+    for b in d.bars:
+        if b.face == "sides" or b.layer:
+            continue
+        there = list(chords if b.face == "low" else lattice_across(
+            run, d.lattice))
+        room = float(run.width[run.at((b.a + b.b) / 2)]) / 2 - run.cover \
+            - b.d / 2
+        places = np.linspace(-room, room, max(int(room / .0025), 3))
+        out: list = []
+        for _k in range(b.count):         # each where it is the clearest
+            off = np.min([np.abs(places - v) for v in there], 0)
+            best = float(places[int(off.argmax())])
+            out.append(round(best, 4))
+            there.append(best)
+        b.across = tuple(sorted(out))
+
+
 def lattice_across(run: Run, lattice: Lattice) -> list:
     """Where the girders stand across the beam."""
     w = float(run.width[run.at((lattice.a + lattice.b) / 2)])
@@ -279,8 +311,27 @@ def judge(run: Run, d: Design) -> Verdict:
         got.rows.append((x, compared(
             "The girder reaches the top of the beam", "", gap, NEAR_TOP,
             False)))
+        got.rows += _beside_chords(run, d, x)
     d.verdict = got
     return got
+
+
+def _beside_chords(run: Run, d: Design, x: float) -> list:
+    """The clear distance between the bars and the chords of the girders."""
+    chords = lattice_rods(run, d.lattice)
+    worst = None
+    for r in rods_of(run, d.bars, d.t):
+        if r.side:
+            continue
+        for q in chords:
+            if abs(q.z - r.z) > (q.d + r.d) / 2 + .005:
+                continue
+            clear = abs(q.v - r.v) - (q.d + r.d) / 2
+            want = code.clear_between(max(q.d, r.d), run.aggregate)
+            if worst is None or clear - want < worst[0] - worst[1]:
+                worst = clear, want
+    return [] if worst is None else [(x, compared(
+        "Clear distance between bars", "18.3.2.2", *worst))]
 
 
 def hoops_of(run: Run, loops) -> list[Hoop]:
@@ -292,7 +343,7 @@ def hoops_of(run: Run, loops) -> list[Hoop]:
             x = s.a + over / 2 + j * s.spacing
             w = float(run.width[run.at(x)])
             out.append(Hoop(x, s.d, s.steel, s.legs, (
-                w - 2 * run.cover - s.d) / (s.legs - 1)))
+                w - 2 * run.cover - s.d) / (s.legs - 1), hook=run.hook))
     return sorted(out, key=lambda h: h.x)
 
 
@@ -309,6 +360,8 @@ def _tip(run: Run, end: int, d: float, top: bool, steel: str) -> tuple:
     leg = min(max(code.hook_leg(steel, d), .10), most)
     if hold is None or hold.kind == "other":
         edge = span.high if end else span.low
+        if top and hold is None and beams.tip_load(run, span) is not None:
+            leg = _up(min(beams.LONG_LEG * d, most))
         return edge - way * (run.cover + d / 2), leg if top else 0.0
     far = (hold.within or (hold.low, hold.high))[1 if end else 0]
     if top and hold.kind == "column":
@@ -503,12 +556,13 @@ def _reinforced(run: Run, want, base, hoop, steel, d, d_base, top: bool,
     need = want.high_far if top else want.low_far
     have = beams.worth(run, rods_of(run, base, t), not top)
     out: list = []
+    past = beams.at_ends(run)
     if top:
         zones = beams.zones(run)
     else:
         zones = [(s.a, s.b) for s in run.spans]
     for p, q in zones:
-        where = (run.x >= p - 1e-9) & (run.x <= q + 1e-9)
+        where = (run.x >= p - 1e-9) & (run.x <= q + 1e-9) & ~past
         if not where.any() or need[where].max() <= beams.NOTHING or (
                 need - have)[where].max() <= 1e-7:
             continue
@@ -523,7 +577,7 @@ def _reinforced(run: Run, want, base, hoop, steel, d, d_base, top: bool,
             edge = float(run.x[-1 if end else 0])
             span = run.spans[-1 if end else 0]
             near = q if end else p
-            if abs(near - edge) < 1e-6:
+            if near >= edge - 1e-6 if end else near <= edge + 1e-6:
                 x, leg = _tip(run, end, d, top, steel)
                 face = (span.high if end else span.low)
                 reach.append((x, leg, face))
@@ -566,13 +620,28 @@ def _held_down(run: Run, want, bars, t) -> list:
         span = run.spans[-1 if end else 0]
         if (span.right if end else span.left) is None:
             continue
-        j = run.at(span.high if end else span.low)
+        # The first place out of the support.
+        j = int(np.flatnonzero((run.x >= span.low - 1e-9) & (
+            run.x <= span.high + 1e-9))[-1 if end else 0])
         edge = float(run.x[-1 if end else 0])
         ours = sorted((b for b in bars if b.face == "high" and not b.base
                        and b.legs[end] and abs((b.b if end else b.a) - edge)
                        < .5), key=lambda b: b.layer)
         if not ours:
-            continue
+            base = next((b for b in bars if b.face == "high" and b.base
+                         and b.legs[end]), None)
+            if base is None or beams.worth(run, rods_of(run, bars, t), False)[
+                    j] >= want.high_far[j] * .999:
+                continue
+            # One beside those that are there, as far as it is needed.
+            far = max(.25 * (span.high - span.low), .60)
+            a, b = (span.high - far, base.b) if end else (
+                base.a, span.low + far)
+            ours = [Bars("high", base.steel, base.d, 1, round(a, 3), round(
+                b, 3), (0.0, base.legs[1]) if end else (base.legs[0], 0.0),
+                0, spots(run, float(run.width[j]), t, base.d, 1, True),
+                False)]
+            bars.append(ours[0])
         width = float(run.width[j])
         thick = max(b.d for b in bars if b.face == "high" and b.layer == 0)
         for _k in range(12):
@@ -587,8 +656,42 @@ def _held_down(run: Run, want, bars, t) -> list:
                     b.across = spots(run, width, t, b.d, b.count,
                                      inner=b.layer == 0)
                     break
-            else:
+            else:                         # no room left: a layer under them
+                last = ours[-1]
+                if last.layer >= 2 or per_layer(run, width, t, last.d,
+                                                True) < 2:
+                    break
+                ours.append(replace(last, layer=last.layer + 1, count=2,
+                                    across=spots(run, width, t, last.d, 2)))
+                bars.append(ours[-1])
+    return bars
+
+
+def _at_tips(run: Run, want, bars, steel, t) -> list:
+    """More top bars at the tip of a cantilever that carries something there,
+    while those that get to it do not hold it."""
+    for span in run.spans:
+        if span.held:
+            continue
+        end = span.right is None
+        width = float(run.width[run.at(span.middle)])
+        for _k in range(12):
+            rows: list = []
+            beams._tips(run, rows, want, rods_of(run, bars, t), steel)
+            if not any(c.result == beams.FAIL for _x, c in rows):
                 break
+            own = [b for b in bars if b.face == "high" and not b.layer
+                   and b.a < span.middle < b.b and b.legs[end]]
+            if not own:
+                break
+            base = min(own, key=lambda b: b.base)
+            room = per_layer(run, width, t, max(b.d for b in own), True) - (
+                0 if base.base else 2)
+            if base.count >= room:
+                break
+            base.count += 1
+            base.across = spots(run, width, t, base.d, base.count,
+                                inner=not base.base)
     return bars
 
 
@@ -656,6 +759,14 @@ def _legs(run: Run, want, t: float, span) -> int:
             + 1e-6:
         legs += 2
     return legs
+
+
+def _first_off(hold, s: float) -> float:
+    """How far from a face the first stirrup stands: over a beam that holds
+    the line they go on, no farther apart than beside it."""
+    if hold is not None and hold.kind == "beam":
+        return min(max((s - (hold.high - hold.low)) / 2, .01), .05)
+    return min(.05, s / 2)
 
 
 def _largest(run: Run, span) -> int:
@@ -739,8 +850,8 @@ def stirrups(run: Run, want, steel: str, t: float) -> list | None:
             zones.append([p, q, s])
         # The first stands 5 cm from the face, and each stretch begins one
         # distance after the last.
-        a = span.low + min(.05, zones[0][2] / 2)
-        end = span.high - min(.05, zones[-1][2] / 2)
+        a = span.low + _first_off(span.left, zones[0][2])
+        end = span.high - _first_off(span.right, zones[-1][2])
         for j, (p, q, s) in enumerate(zones):
             stop = end if j == len(zones) - 1 else q
             if stop - a < 0:
@@ -855,6 +966,7 @@ def _compose(run: Run, criteria, hoop, low, high, hanger) -> Design | None:
                                    b.face == "high"):
                 return None
     bars = _held_down(run, want, _anchored(run, want, bars, steel, e1, t), t)
+    bars = _at_tips(run, want, bars, steel, t)
     bars = _joined(bars)
     sides = _side_bars(run, want, criteria, t)
     if sides is None:

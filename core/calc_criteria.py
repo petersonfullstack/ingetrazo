@@ -74,7 +74,7 @@ SUGGESTED = {
     "hook": 135, "stock": 12.0, "waste": .10, "blinding": .05,
     "target": 1.0, "torsion": .15, "built": "floors", "steel": "MR250", "pieces": {},
     # What the engineer multiplies the forces by, over the code.
-    "margin": {"beam": 1.0, "column": 1.0},
+    "margin": {"beam": 1.0, "column": 1.0, "slab": 1.0, "foundation": 1.0},
     # The bars the work is to keep to, by kind of piece: the ``first`` one,
     # how many ``sizes`` at most, and which proposal to ``choose``.
     "standard": {},

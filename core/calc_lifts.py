@@ -369,11 +369,11 @@ def _worst(cut: cs.Cut, all_: list) -> tuple:
 
 
 def verify(lift: Lift, bars: np.ndarray, steel: str, hoops: tuple,
-           starters: float | None = None) -> list[Check]:
+           starters: float | None = None, laps: bool = True) -> list[Check]:
     """The bars held against the lift: ``bars`` rows of ``x, y, area``;
     ``hoops`` ``(steel, diameter, the most between them, legs each way)``;
-    ``starters`` the steel that comes up at its foot when it is not its
-    own."""
+    ``starters`` the steel that comes up at its foot when it is not its own;
+    without ``laps`` nothing is said of what pulls them."""
     out: list = []
     if lift.slender > calc_columns.MOST:
         out.append(compared("Slenderness", "15.8.1", lift.slender,
@@ -412,7 +412,7 @@ def verify(lift: Lift, bars: np.ndarray, steel: str, hoops: tuple,
         u = _worst(cut_of(lift, less, steel), [all_[0]])[0]
         out.append(compared("Starter bars against the forces at the foot",
                             "17.2.2", u, 1.0, False, "", slack=2e-3, used=u))
-    pull = pulled(lift, bars, steel)
+    pull = pulled(lift, bars, steel) if laps else 0.0
     if pull:
         out.append(Check("Pull on the laps of the main bars", "9.5.2.2",
                          PASS, pull, unit="%", note=tr(
@@ -449,29 +449,15 @@ def _faces(lift, bars, way: int) -> tuple:
 
 def pulled(lift: Lift, bars, steel: str) -> float:
     """How much of what its bars take they are pulled with at the foot: what
-    their lap there has to hand on (9.5.2.2); 0 when nothing pulls them. The
-    bar of a corner is pulled by both ways, never more than the part of its
-    strength the section uses."""
-    fy = code.fyd(steel)
-    ways, off = [], np.zeros(len(lift.n))
-    m = np.abs(lift.ends[:, 0])
-    for way in (0, 1):
-        b, h = lift.size[1 - way], lift.size[way]
-        a, d = _faces(lift, bars, way)
-        ways.append([cs.flexure(
-            lift.concrete, fy, m[:, way], b, d, d2=h - d, n=-n,
-            arm=d - h / 2)[0] / a for n in (lift.n, 0 * lift.n)])
-        off += m[:, way] / (h / (8 if lift.member.round else 6))
-    # Pressed enough, no face is pulled at all.
-    tension = off > np.maximum(lift.n, 0)
-    if not tension.any():
+    their lap there has to hand on (9.5.2.2); 0 when nothing pulls them."""
+    ends = lift.ends[:, 0]
+    off = sum(np.abs(ends[:, way]) / (lift.size[way] / (
+        8 if lift.member.round else 6)) for way in (0, 1))
+    some = off > np.maximum(lift.n, 0) + 1e-9
+    if not some.any():
         return 0.0
-    # The axial force counts once, the way the moment is the most.
-    both = np.where(ways[0][1] >= ways[1][1], ways[0][0] + ways[1][1],
-                    ways[0][1] + ways[1][0])
-    used = cut_of(lift, bars, steel).used_all(lift.n, *lift.ends[:, 0].T)
-    return min(float(np.where(tension, np.minimum(both, used), 0).max()),
-               1.0)
+    return float(cut_of(lift, bars, steel).pulled_with(
+        lift.n[some], *ends[some].T).max())
 
 
 def _shear(lift, out, bars, hoops) -> None:
@@ -675,7 +661,7 @@ def options(lift: Lift, criteria, prices: dict | None = None) -> list[Arm]:
             if used > 1.002:
                 continue
             for hoop in hoops:
-                got = verify(lift, bars, steel, hoop)
+                got = verify(lift, bars, steel, hoop, laps=False)
                 if not any(c.result == FAIL for c in got):
                     arm.hold, arm.spacing = hoop[:2], hoop[2]
                     arm.used = used

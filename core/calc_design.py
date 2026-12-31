@@ -15,8 +15,11 @@ import queue
 import threading
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from core import (bim_members, calc_beam_bars, calc_beams, calc_criteria,
-                  calc_lifts, calc_run, calc_store, rebar_code)
+                  calc_lifts, calc_run, calc_slab_bars, calc_slabs, calc_store,
+                  rebar_code)
 from core.bim_bars import bar_sets
 from core.bim_link import BimCommand
 from core.calc_beams import Unfit
@@ -144,8 +147,9 @@ def signs(link, hosts) -> dict:
     return {str(n): sign(rows) for n, rows in out.items()}
 
 
-def _groups(s, answer, members, criteria, scene) -> list[Group]:
-    """The lines of beams and the stacks of columns, with their forces."""
+def _groups(s, answer, members, criteria, scene, link) -> list[Group]:
+    """The lines of beams, the stacks of columns and the slabs of each
+    storey, with their forces."""
     groups = []
     for line in s.lines:
         if line.storey == "bars" and s.bars[line.bars[0]].section.steel:
@@ -166,6 +170,19 @@ def _groups(s, answer, members, criteria, scene) -> list[Group]:
         groups.append(Group("columns", stack.name, rows[0].storey if rows
                             else "", tuple(stack.pieces), rows or None,
                             why if not rows else ""))
+    ribs = {r["id"]: np.reshape(r["ribs"], (-1, 2, 2)) for r in
+            link.query("slab_list")["slabs"]} if s.panels else {}
+    for st in s.storeys:
+        floor = calc_slabs.floor_of(s, answer, st, members, criteria)
+        if floor is None:
+            continue
+        calc_slabs.refuse(floor)
+        for f in floor.fields:
+            axes = ribs.get(f.piece)
+            if f.joists and axes is not None and len(axes):
+                f.ribs = calc_slab_bars.within(f, axes)
+        groups.append(Group("slabs", tr("Slabs") + f" · {st.name}", st.key,
+                            floor.pieces, floor))
     return groups
 
 
@@ -191,7 +208,7 @@ def read(scene) -> Whole | None:
         return kept
     members = bim_members.read(link)
     groups = kept.groups if kept is not None and kept.now[2] == of \
-        else _groups(s, answer, members, criteria, scene)
+        else _groups(s, answer, members, criteria, scene, link)
     sets: dict = {}
     for row in bar_sets(link):
         if row.host is not None:
@@ -267,6 +284,16 @@ def verify(whole: Whole, g: Group) -> Found:
         else:
             verdict = calc_beams.verify(g.of, rods, hoops)
         return Found(g, calc_beams.by_piece(verdict), verdict)
+    if g.kind == "slabs":
+        on, rings = calc_slab_bars.read_back(g.of, known)
+        if not on:
+            return Found(g, {n: [_none(tr("no bars yet"))] for n
+                             in g.pieces})
+        verdict = calc_slabs.verify(g.of, on, rings)
+        checks = {n: [] for n in g.pieces}
+        for f in g.of.fields:
+            checks[f.piece] += verdict.rows[f.name]
+        return Found(g, checks, verdict)
     checks, rows = {}, []
     for lift in g.of:
         got = calc_lifts.bars_in(lift, known[lift.piece])
@@ -295,12 +322,18 @@ def joined(report: Report, found: list) -> Report:
             note=note)))
     names = {(c.name, c.clause) for c in found}
     kept = [c for c in report.checks if c.result != FORCE
-            and (c.name, c.clause) not in names]
+            and (c.name, c.clause) not in names
+            and c.name not in ANSWERED]
     late = [_settled(c, found) for c in report.checks if c.result == FORCE]
     return Report(report.piece, report.kind, report.name, (*found, *kept, *(
         c for c in late if c is not None)))
 
 
+#: What the detailing asks of a slab by itself, which its forces answer panel
+#: by panel.
+ANSWERED = ("Least bottom steel of the slab", "Least top steel of the slab",
+            "Distance between the bars of the mesh",
+            "Thickness by the use of the slab", "Thickness of the slab")
 #: As :mod:`core.rebar_check` names it.
 STRENGTH = "Strength (bending, axial force and shear)"
 
@@ -333,6 +366,7 @@ class Plan:
 
     beams: list = field(default_factory=list)
     columns: list = field(default_factory=list)
+    slabs: list = field(default_factory=list)
     #: ``(name, why)`` of what got none, and the groups left as they are.
     left: list = field(default_factory=list)
     kept: list = field(default_factory=list)
@@ -340,12 +374,12 @@ class Plan:
     @property
     def short(self) -> list:
         """The names of the lines whose best bars still do not pass."""
-        return [g.name for g, d in self.beams
+        return [g.name for g, d in (*self.beams, *self.slabs)
                 if d.verdict is None or d.verdict.fails]
 
     @property
     def kg(self) -> float:
-        return sum(d.kg for _g, d in self.beams) + sum(
+        return sum(d.kg for _g, d in (*self.beams, *self.slabs)) + sum(
             a.kg for _g, rows in self.columns for _k, a in rows)
 
 
@@ -418,6 +452,13 @@ class Arming(threading.Thread):
                 else:
                     done.append((g.of, got))
                     plan.beams.append((g, got))
+            elif g.kind == "slabs":
+                got = calc_slab_bars.design(g.of, c, prices)
+                if got is None:
+                    plan.left.append((g, tr("no bars of the work serve its "
+                                            "slabs")))
+                else:
+                    plan.slabs.append((g, got))
             else:
                 got = calc_lifts.stacked(g.of, c, prices)
                 rows = [(k, a) for k, a in zip(g.of, got) if a is not None]
@@ -456,7 +497,8 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
     from core.storeys import _Step
     criteria = whole.criteria
     hosts = [n for g, _d in plan.beams for n in g.pieces] + [
-        k.piece for _g, rows in plan.columns for k, _a in rows]
+        k.piece for _g, rows in plan.columns for k, _a in rows] + [
+        n for g, _d in plan.slabs for n in g.pieces]
 
     def work(link, _scene):
         types: dict = {}
@@ -473,19 +515,43 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
             for size in d.lattice.sizes[1:] if d.lattice else ():
                 kind("CA-60", size)
             rows += calc_beam_bars.placed(g.of, d, types)
+        for g, d in plan.slabs:
+            for s in (*d.sheets, *d.drawn):
+                kind(s.steel, s.d)
+            rows += calc_slab_bars.placed(g.of, d, types, criteria["stock"])
         if rows or gone:
-            link.run("rebar_place", sets=rows, remove=gone)
+            laps = [row.pop("lap", None) for row in rows]
+            made = link.run("rebar_place", sets=rows, remove=gone)["ids"]
+            for n, lap in zip(made, laps):
+                if lap:
+                    link.run("elements_set", ids=[n], params={"splice": {
+                        "lap": lap, "max_length": criteria["stock"]}})
         members, columns = whole.members, []
-        for _g, some in plan.columns:
-            for k, (lift, arm) in enumerate(some):
-                _column(link, lift, arm, criteria, some[k + 1]
-                        if k + 1 < len(some) else None)
+        pulls = {}
+        for g, some in plan.columns:
+            new = {lift.piece: arm for lift, arm in some}
+            for lift, arm in some:
+                _column(link, lift, arm, criteria)
                 columns.append(lift.member)
+            for lift in g.of:             # those that stay, by their bars
+                if lift.piece in new:
+                    arm = new[lift.piece]
+                    bars, steel = calc_lifts.stands(lift, arm), arm.steel
+                else:
+                    got = calc_lifts.bars_in(lift, whole.sets.get(
+                        lift.piece, ()))
+                    if got is None:
+                        continue
+                    bars, steel = got[:2]
+                pulls[lift.piece] = calc_lifts.pulled(lift, bars, steel)
+            # The ones under them lap into them.
+            columns += [low.member for low, high in zip(g.of, g.of[1:])
+                        if high.piece in new and low.piece not in new]
         if columns:
             ids = {m.id for m in columns}
             rebar_code.starters(link, criteria, members, [
                 m for m in members.of("column") if m.id in ids or any(
-                    o.id in ids for o in members.over(m))])
+                    o.id in ids for o in members.over(m))], pulls=pulls)
         rebar_code.lap_stirrups(link, [
             m for g, _d in plan.beams for m in (
                 members.all[n] for n in g.pieces)])
@@ -502,22 +568,11 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
     return _Step(BimCommand(work), after)
 
 
-def _column(link, lift, arm, criteria, above=None) -> None:
-    """The bars of a lift: its main ones, lapped into the one ``above``
-    (lift and bars) as far as they are pulled at the foot of it, the stirrups
-    and the ties."""
-    from core import nbr6118 as code
-    m, d = lift.member, arm.d
-    made = rebar_code.typical_column(link, m, criteria, (
-        (arm.steel, d, arm.count), arm.hold, arm.spacing))
-    part = calc_lifts.pulled(above[0], calc_lifts.stands(*above), above[
-        1].steel) if above else 0.0
-    if part:
-        lb = code.basic_anchorage(lift.concrete, arm.steel, d, True)
-        lap = rebar_code.up(max(code.compression_lap(lb, d),
-                                code.tension_lap(lb, d, 1.0, used=part)))
-        link.run("elements_set", ids=[made[0]], params={"splice": {
-            "lap": lap, "max_length": criteria["stock"]}})
+def _column(link, lift, arm, criteria) -> None:
+    """The bars of a lift: its main ones, the stirrups and the ties. How far
+    they lap into the next one is of :func:`core.rebar_code.starters`."""
+    rebar_code.typical_column(link, lift.member, criteria, (
+        (arm.steel, arm.d, arm.count), arm.hold, arm.spacing))
 
 
 def lock(scene, pieces, on: bool):

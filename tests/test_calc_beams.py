@@ -417,7 +417,10 @@ def test_a_force_beside_the_face_counts_by_how_far_it_is():
     near = calc_beams._near_supports(k, d)[0, k.at(.16)]
     whole = abs(k.v[0, k.at(.16)])
     even = abs(k.v[0, k.at(.15 + .275)])
-    assert near == pytest.approx(even + 280 * .35 / 1.1, rel=.02)
+    # What goes to the other support is already off past the force.
+    far = .35 / 6
+    assert near == pytest.approx(even + 280 * (far + (1 - far) * .35 / 1.1),
+                                 rel=.02)
     assert near < whole
 
 
@@ -573,3 +576,68 @@ def test_one_size_all_over_is_not_always_cheaper():
     assert more == pytest.approx(1.2, abs=.05)
     assert more / least.kg == pytest.approx(.28, abs=.01)
     assert least.hours - plain.hours == pytest.approx(.03, abs=.01)
+
+
+def test_the_beam_over_a_garage_of_the_book():
+    """25 × 65 of C45 (Vigas, 21.6 and 21.7): the steel over its support, the
+    least of it and the moment that cracks it."""
+    c = Concrete(45)
+    a, _p, x = cs.flexure(c, code.fyd("CA-50"), 276.91, .25, .61)
+    assert float(a) / CM2 == pytest.approx(11.08, rel=.02)
+    assert float(x) < cs.DEEPEST
+    assert code.least_ratio(c) * .25 * .65 / CM2 == pytest.approx(3.15,
+                                                                  abs=.02)
+    assert cs.cracking(c, .25 * .65 ** 3 / 12, .325, "rect", for_sag=True) \
+        == pytest.approx(100.34, rel=3e-3)
+
+
+@real
+@solved
+def test_a_beam_at_the_foot_of_the_columns_is_held_by_them():
+    def ground(link, level):
+        kind = link.types("beam")[0]["id"]
+        link.run("type_set", type=kind, params={"width": .19, "height": .40})
+        for x in (0, 5, 10):
+            for y in (0, 4):
+                link.run("column_create", position=(x, y), level=level[0],
+                         height=3)
+        for lv in level[:2]:
+            for y in (0, 4):
+                link.run("beam_create", start=(0, y), end=(10, y), level=lv,
+                         top_offset=0)
+            for x in (0, 5, 10):
+                link.run("beam_create", start=(x, 0), end=(x, 4), level=lv,
+                         top_offset=0)
+        link.run("floor_create", boundary=((0, 0), (10, 0), (10, 4),
+                                           (0, 4)), level=level[1],
+                 structural=True, **solid(link, .10))
+    runs, _c = lines_of(ground)
+    foot = [r for r in runs.values() if isinstance(r, Run)
+            and r.steady is None and r.length > 9]
+    assert len(foot) == 2
+    assert all([round(h.x) for h in r.holds] == [0, 5, 10] for r in foot)
+
+
+@real
+@solved
+def test_a_load_at_the_tip_is_held_there():
+    runs, c = lines_of(porch)
+    k = runs["V101"]
+    got = calc_beam_bars.design(k, c)
+    tip = next(q for q in got.verdict.checks
+               if q.name == "Top steel held at the tip")
+    assert tip.result == PASS and tip.limit > 0
+    alone, _c = lines_of(lambda link, level: porch(link, level, tip=.40))
+    assert "22.5.1" in alone["V101"] or isinstance(alone["V101"], Run)
+
+
+def test_the_flange_over_a_support_is_as_wide_as_what_it_pulls():
+    k = run((6,), 25, (-40, -40), flange=(.99, .10))
+    k.braced[:] = True
+    wide = calc_beams._over_supports(k)
+    x = k.x[k.m[0] < 0]
+    far = 2 * x[x < 3].max()
+    assert wide[k.at(.2)] == pytest.approx(.19 + .2 * far, abs=.02)
+    assert wide[k.at(.2)] < .99
+    least = calc_beams._least(k, "CA-50", False, .55)
+    assert least[k.at(.2)] > code.least_ratio(k.concrete) * .19 * .60

@@ -17,7 +17,8 @@ RESULTS = {FAIL: "Does not pass", FORCE: "Needs the forces",
 #: The units values are shown in: the factor from metres and the places.
 UNITS = {"cm": (100.0, 1), "mm": (1000.0, 1), "cm²": (1e4, 2),
          "cm²/m": (1e4, 2), "%": (100.0, 3), "": (1.0, 2), "n": (1.0, 0),
-         "MPa": (1e-3, 0), "Hz": (1.0, 1), "kN": (1.0, 1)}
+         "MPa": (1e-3, 2), "Hz": (1.0, 1), "kN": (1.0, 1),
+         "kN/m": (1.0, 1)}
 
 
 @dataclass(frozen=True)

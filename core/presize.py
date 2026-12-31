@@ -168,8 +168,9 @@ def slabs(s: Structure, scene, criteria) -> list[Size]:
 def _on_columns(s: Structure, under: bool = False) -> set:
     """The nodes a column holds, by itself or through a stub; with
     ``under``, not those a column only stands on."""
+    ground = {r["node"] for r in s.model["supports"]}
     out = {n for b in s.bars.values() if b.kind == "column"
-           for n in ((b.j,) if under else (b.i, b.j))}
+           for n in (b.i, b.j) if not under or n == b.j or n in ground}
     stubs = [(m["i"], m["j"]) for m in s.model["members"]
              if m["kind"] == "stub"]
     return out | {i for i, j in stubs if j in out} | {
