@@ -12,6 +12,7 @@ import numpy as np
 import shapely
 from shapely.geometry import LineString, Polygon
 
+from core import nbr6118 as code
 from core import nbr6120
 from core.i18n import tr
 
@@ -238,6 +239,45 @@ def _any(row: dict, box, *, concrete=None) -> Section:
                    fck=concrete.fck if concrete else 0.0)
 
 
+def mixed_of(criteria, piece: int, profile):
+    """The composite section the user gave a column of steel, None when it
+    works alone (:class:`core.composite_strength.Mixed`)."""
+    said = criteria.own(piece).get("mixed")
+    if not said or profile is None:
+        return None
+    from core import calc_criteria
+    from core.composite_strength import Mixed
+    concrete = code.Concrete(int(said.get("fck", 30)), criteria.gamma(),
+                             criteria["rock"])
+    kind = said["kind"]
+    wide, high = said.get("box") or (0.0, 0.0)
+    if kind != "cased":
+        wide, high = profile.b, profile.d
+    bars, many = [], int(said.get("bars") or 0)
+    if many and kind != "filled":
+        d, off = said.get("d", .0125), said.get("off", .045)
+        u, v = wide / 2 - off, high / 2 - off - (
+            profile.tf if kind == "between" else 0.0)
+        places = [(x, y) for x in (-u, u) for y in (-v, v)]
+        if many >= 8 and kind == "cased":
+            places += [(0.0, -v), (0.0, v), (-u, 0.0), (u, 0.0)]
+        bars = [(x, y, math.pi * d * d / 4) for x, y in places]
+    fy = calc_criteria.STEELS[criteria.own(piece).get(
+        "steel", criteria["steel"])][0]
+    return Mixed(profile, kind, concrete.fck, concrete.ecs,
+                 fy * 1000.0, (wide, high), tuple(bars))
+
+
+def _together(plain: Section, c, box) -> Section:
+    """The section of a composite column for the analysis: its stiffness in
+    steel, bending 20 % less (NBR 8800, M.3.4)."""
+    return Section(
+        STEEL_E, STEEL_G, c.shortens / STEEL_E, .8 * c.bends() / STEEL_E,
+        .8 * c.bends(True) / STEEL_E, plain.j, plain.shear,
+        plain.weight + (c.ac + c.a_s) * nbr6120.CONCRETE, tuple(
+            c.size if c.kind == "cased" else box), True)
+
+
 def arc(a, b, bulge: float, step: float = math.radians(10)) -> list:
     """The points of an axis from ``a`` to ``b``: two of a straight one."""
     a, b = complex(*a), complex(*b)
@@ -300,6 +340,15 @@ class _Reader:
             self._types[n] = self.link.query("type_get", type=n)["params"]
         return self._types[n]
 
+    def profile(self, kind: dict):
+        """The profile of a type of steel; None of one with no rules here."""
+        from core import steel_strength
+        try:
+            return steel_strength.profile(self.link.query(
+                "profile_get", profile=kind["profile"]))
+        except (KeyError, steel_strength.Unfit):
+            return None
+
     def material(self, name) -> str:
         """The class of a material."""
         if name not in self._materials:
@@ -349,6 +398,10 @@ class _Reader:
         elif (own := self.section(n)) is not None and (
                 concrete or self.kinds[row["type"]]["sort"] == "Steel"):
             section = _any(own, box, concrete=made)
+            mixed = mixed_of(self.criteria, n, self.profile(kind)) \
+                if not concrete else None
+            if mixed is not None:
+                section = _together(section, mixed, box)
         else:
             self.out.left.append((n, tr("neither of concrete nor of steel")))
             return

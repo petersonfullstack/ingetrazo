@@ -11,8 +11,8 @@ from PySide6.QtWidgets import (QHBoxLayout, QHeaderView, QLabel, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
-from core import (calc_criteria, calc_design, calc_store, rebar_check,
-                  rebar_code)
+from core import (calc_criteria, calc_design, calc_memo, calc_store,
+                  rebar_check, rebar_code)
 from core import nbr6118 as code
 from core.bim_bars import bar_sets
 from core.bim_members import GROUP
@@ -96,8 +96,9 @@ class CriteriaDialog(CalcDialog):
         super().__init__(window, tr("Project Criteria"), (1060, 780), [
             (tr("Concrete"), "concrete"), (tr("Steel and bars"), "bars"),
             (tr("Cover"), "cover"), (tr("Coefficients"), "coefficients"),
-            (tr("Beams and columns"), "design"), (tr("Foundation soil"),
-                                                  "soil"),
+            (tr("Beams and columns"), "design"), (tr("Steel structure"),
+                                                  "metal"),
+            (tr("Foundation soil"), "soil"),
             (tr("Prices"), "prices")])
 
     def read(self) -> None:
@@ -250,11 +251,6 @@ class CriteriaDialog(CalcDialog):
         self.line(rows, tr("Steel lost in cutting"), self.number(
             c["waste"] * 100, lambda v: self.change(waste=v / 100), 0.0,
             30.0, " %", 1, tr("Steel lost in cutting")), yours)
-        self.line(rows, tr("Structural steel"), self.choice(
-            c["steel"], [(k, f"{k} · fy {fy} MPa") for k, (fy, _fu)
-                         in calc_criteria.STEELS.items()],
-            lambda k: self.change(steel=k), tr("Structural steel")),
-            f"{yours} · NBR 8800")
 
     def cover(self, box) -> None:
         c = self.criteria
@@ -400,6 +396,59 @@ class CriteriaDialog(CalcDialog):
                     margin={k: v}), 1, 2, "", 2, name), tr(
                         "Margin of the engineer; 1 is the code"))
 
+    def metal(self, box) -> None:
+        c, m = self.criteria, self.criteria["metal"]
+        self.head(box)
+        table = self.grid(box, [tr("Of the steel structure"), tr("Value"), tr(
+            "Whose")], (0, 2))
+        yours, given = tr("Your choice"), "NBR 8800, "
+        for text, value, where in (
+                (tr("Steel, when it yields, γa1"), number_text(1.10), "4.9.2"),
+                (tr("Steel, when it breaks, γa2"), number_text(1.35),
+                 "4.9.2")):
+            self.line(table, text, value, given + where)
+        name = tr("Steel of the profiles")
+        self.line(table, name, self.choice(c["steel"], [
+            (k, f"{k} · fy {fy}, fu {fu} MPa")
+            for k, (fy, fu) in calc_criteria.STEELS.items()],
+            lambda v: self.change(steel=v), name),
+            f"{yours} · {given}{tr('Annex')} A")
+        name = tr("The slab is fixed to the beams and holds them sideways")
+        self.line(table, name, self.check(
+            m["slab_holds"], lambda on: self.change(metal={
+                "slab_holds": on}), "", name),
+            tr("With connectors, or the flange within the concrete"))
+        name = tr("Look at how the floors move under who walks")
+        self.line(table, name, self.check(
+            m["walk"], lambda on: self.change(metal={"walk": on}), "", name),
+            f"{yours} · {given}{tr('Annex')} I")
+        if m["walk"]:
+            name = tr("What ceilings and partitions damp")
+            self.line(table, name, self.number(
+                m["damps"] * 100, lambda v: self.change(metal={
+                    "damps": v / 100}), 0, 6, " %", 1, name, tr("none")),
+                tr("Ceilings and ducts 1 %, partitions up to the ceiling 2 "
+                   "to 5 %") + f" · {given}{tr('Table')} I.2")
+        self.hint(box, tr("Of the slabs on a steel deck, from the table of "
+                          "the maker (NBR 8800, Annex N). Without the "
+                          "constants of its tests, whether the sheet slides "
+                          "is not verified."))
+        deck = m["deck"]
+        table = self.grid(box, [tr("Steel deck"), tr("Value"), ""], (0, 2))
+        for key, text, k, most, unit, places, none in (
+                ("fy", tr("Steel of the sheet, fy"), 1, 600, " MPa", 0, ""),
+                ("area", tr("Its area on a metre"), 1e4, 50, " cm²/m", 2,
+                 tr("by its shape")),
+                ("m", tr("m, of its tests"), 1, 1000, " MPa", 3,
+                 tr("not given")),
+                ("k", tr("k, of its tests"), 1, 10, " MPa", 4,
+                 tr("not given")),
+                ("gamma", tr("Their coefficient"), 1, 2, "", 2, "")):
+            self.line(table, text, self.number(
+                deck[key] * k, lambda v, key=key, k=k: self.change(metal={
+                    "deck": {**deck, key: v / k}}), 0, most, unit, places,
+                text, none), "")
+
     def soil(self, box) -> None:
         known = calc_criteria.soil(self._scene)
         self.hint(box, tr("From the report of the soundings, by its engineer. "
@@ -462,6 +511,7 @@ class CriteriaDialog(CalcDialog):
                 ("steel", tr("Steel, cut and bent"), " /kg"),
                 ("concrete", tr("Concrete, in place"), " /m³"),
                 ("formwork", tr("Formwork"), " /m²"),
+                ("profile", tr("Steel profiles, in place"), " /kg"),
                 ("labour", tr("Steel fixer"), " /h")):
             self.line(table, text, self.number(
                 known.get(key, 0.0), lambda v, key=key: self.apply(
@@ -657,7 +707,7 @@ class CheckDialog(CalcDialog):
         for c in (1, 5):                  # the room there is, by halves
             head.setSectionResizeMode(c, QHeaderView.Stretch)
         for k, c in enumerate(checks):
-            clause = c.clause.replace("Table", tr("Table")) or tr(
+            clause = calc_memo.clause_text(c.clause) or tr(
                 "of the program")
             for col, text in enumerate((
                     tr(RESULTS[c.result]), c.title(), c.shown(c.value),

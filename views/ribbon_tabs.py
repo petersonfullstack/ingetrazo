@@ -450,6 +450,8 @@ TABS = (
              "Bars of the Beam", BIG),
             ("do:piece_bars", "footing",
              "Foundations, Walls and Stairs", BIG),
+            ("do:steel_bars", "profiles",
+             "Bars of Steel", BIG),
             ("do:standard_bars", "standard-bars",
              "Standard Bars", BIG))),
         ("Documents", (

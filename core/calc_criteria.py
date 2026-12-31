@@ -39,7 +39,9 @@ USES = {
 STIRRUPS = ("beam_stirrup", "column_stirrup", "foundation_stirrup")
 #: Structural steels (NBR 8800:2024, Annex A), by name: fy and fu, MPa.
 STEELS = {"MR250": (250, 400), "AR350": (350, 450), "A36": (250, 400),
-          "A572 Gr 50": (345, 450)}
+          "A572 Gr 50": (345, 450), "A992": (345, 450),
+          "A500 Gr B": (290, 400), "NBR 8261 Gr B": (290, 400),
+          "NBR 8261 Gr C": (317, 427)}
 #: What stiffens a beam in torsion, as a part of its whole stiffness
 #: (14.6.6.2): 15 %, or none at the ultimate limit state.
 TORSION = (0.15, 0.0)
@@ -93,12 +95,21 @@ SUGGESTED = {
     # the load comes on, months (17.3.2.1.2); whether the beams carry walls
     # (Table 13.3); how the second order of a column is found (15.8.3.3); and
     # the part of the steel of a beam the engineer accepts it without.
+    # Of the steel structure (NBR 8800): whether the slabs are fixed to the
+    # beams under them, with connectors or the flange in the concrete, and so
+    # hold it from going sideways; whether who walks on the floor is looked
+    # at and what ceilings and partitions damp there (Table I.2); and what the
+    # maker gives of the steel deck: fy (MPa), the effective
+    # area (m²/m, 0 for the one of its shape), the constants of its tests
+    # (MPa) and their coefficient.
+    "metal": {"slab_holds": False, "walk": True, "damps": 0.0, "deck": {
+        "fy": 280.0, "area": 0.0, "m": 0.0, "k": 0.0, "gamma": 1.25}},
     "design": {"model": 1, "angle": 45.0, "near": True, "flange": True,
                "redistribute": 1.0, "no_torsion": 0.0, "loaded": 1.0,
                "walls": True, "second": "curvature", "short": 0.0}}
 SOIL = ("pressure", "depth", "spring", "pile", "pull", "friction", "weight",
         "angle", "water", "sound")
-PRICES = ("steel", "concrete", "formwork", "labour")
+PRICES = ("steel", "concrete", "formwork", "labour", "profile")
 
 
 class Refused(ValueError):
@@ -118,8 +129,8 @@ class Criteria:
     def __getitem__(self, key: str):
         kept = self.data.get(key, SUGGESTED[key])
         # What came later than a document has its usual value there.
-        return {**SUGGESTED[key], **kept} if key in ("margin", "design") \
-            else kept
+        return {**SUGGESTED[key], **kept} if key in (
+            "margin", "design", "metal") else kept
 
     def own(self, piece) -> dict:
         """What the piece (the engine's number) has of its own."""
@@ -219,6 +230,16 @@ def refusal(criteria: Criteria) -> str | None:
                   "taken off (NBR 6118, 14.6.4.3)")
     if not 0 <= d["short"] <= .05 + 1e-9:
         return tr("The steel of a beam may be short by 5 % at the most")
+    if criteria["steel"] not in STEELS or any(
+            own.get("steel", "MR250") not in STEELS
+            for own in criteria["pieces"].values()):
+        return tr("The steel of the profiles is not one of the list")
+    for own in criteria["pieces"].values():
+        mixed = own.get("mixed")
+        if mixed and (mixed.get("kind") not in ("cased", "between", "filled")
+                      or not 20 <= mixed.get("fck", 30) <= 50):
+            return tr("The concrete of a composite column goes from C20 to "
+                      "C50 (NBR 8800, M.1)")
     if any(k < 1 for k in criteria["margin"].values()):
         return tr("The margin of the engineer is never under 1")
     for use, (_group, name) in USES.items():
@@ -244,7 +265,7 @@ def _merged(kept: dict, change: dict) -> dict:
     out = copy.deepcopy(kept)
     for key, value in change.items():
         if key in ("grade", "cover", "bars", "margin", "design",
-                   "standard"):
+                   "standard", "metal"):
             out[key] = {**out.get(key, {}), **value}
         else:
             out[key] = copy.deepcopy(value)

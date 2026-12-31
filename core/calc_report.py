@@ -13,9 +13,9 @@ from html import escape
 import numpy as np
 
 from core import calc_drawings, calc_memo, calc_sway, combinations
-from core.calc_checks import FAIL, UNVERIFIED
+from core.calc_checks import FAIL, UNVERIFIED, code_of
 from core.calc_criteria import class_name
-from core.calc_memo import _p, _table, num
+from core.calc_memo import _p, _table, clause_text, num
 from core.i18n import tr
 
 #: The parts of the report, in their order.
@@ -29,7 +29,7 @@ PARTS = {"summary": "Summary", "loads": "Loads and combinations",
 MANY, FEW = 5, 2
 KINDS = {"beams": "Beams", "columns": "Structural columns", "slabs": "Slabs",
          "footings": "Foundations", "walls": "Concrete walls",
-         "stairs": "Stairs"}
+         "stairs": "Stairs", "steel": "Steel structure"}
 
 
 # ---- the class of consequence ----------------------------------------------------------------------------
@@ -134,8 +134,9 @@ def assessment(k: int) -> str:
 
 def amounts(whole) -> list[dict]:
     """The concrete, the formwork and the steel by storey and kind:
-    ``{storey, kind, volume, forms, kg}``."""
-    got: dict = defaultdict(lambda: [0.0, 0.0, 0.0])
+    ``{storey, kind, volume, forms, kg, profile}``, the last the kilos of
+    the bars of steel."""
+    got: dict = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0])
     for g in whole.groups:
         if g.of is None:
             continue
@@ -148,9 +149,10 @@ def amounts(whole) -> list[dict]:
             row = got[storey, g.kind]
             for i, v in enumerate((volume, forms, kg)):
                 row[i] += v
+            row[3] += g.of.kg if g.kind == "steel" else 0.0
     order = {k: i for i, k in enumerate(whole.storeys)}
-    return [{"storey": st, "kind": kind, "volume": v, "forms": f, "kg": kg}
-            for (st, kind), (v, f, kg) in sorted(got.items(), key=lambda r: (
+    return [{"storey": st, "kind": kind, "volume": v, "forms": f, "kg": kg,
+             "profile": p} for (st, kind), (v, f, kg, p) in sorted(got.items(), key=lambda r: (
                 order.get(r[0][0], -1), list(KINDS).index(r[0][1])))]
 
 
@@ -158,19 +160,23 @@ def _amounts(whole) -> str:
     rows = amounts(whole)
     body, last = [], None
     whole_ = np.zeros(3)
+    beside = sum(r["profile"] for r in rows)
     for r in rows:
         name = whole.storeys.get(r["storey"], "") or tr("Foundation")
         body.append((f"<b>{escape(name)}</b>" if name != last else "", tr(
             KINDS[r["kind"]]), num(r["volume"]), num(r["forms"], 1), num(
                 r["kg"], 0), num(r["kg"] / r["volume"], 0)
-            if r["volume"] else "—"))
+            if r["volume"] else "—", *((num(r["profile"], 0),)
+                                       if beside else ())))
         last = name
         whole_ += (r["volume"], r["forms"], r["kg"])
     body.append((f"<b>{tr('The whole')}</b>", "", *(
         f"<b>{num(v, k)}</b>" for v, k in zip(whole_, (2, 1, 0))), "<b>" + (
-            num(whole_[2] / whole_[0], 0) if whole_[0] else "—") + "</b>"))
+            num(whole_[2] / whole_[0], 0) if whole_[0] else "—") + "</b>",
+        *((f"<b>{num(beside, 0)}</b>",) if beside else ())))
     return _table(body, (tr("Storey"), "", tr("Concrete (m³)"), tr(
-        "Formwork (m²)"), tr("Steel (kg)"), "kg/m³")) + _p(tr(
+        "Formwork (m²)"), tr("Steel (kg)"), "kg/m³", *((tr(
+            "Profiles (kg)"),) if beside else ()))) + _p(tr(
             "Beams and columns by their own height, slabs between them; steel "
             "without what is lost in cutting. Formwork: only what touches no "
             "other concrete of beams and slabs.")) + _left_out(whole)
@@ -181,8 +187,9 @@ def _left_out(whole) -> str:
     them."""
     out = [g.name + (f" ({g.why})" if g.why else "")
            for g in whole.groups if g.of is None]
-    bare = [g.name for g in whole.groups if g.of is not None and not any(
-        whole.sets.get(n) for n in g.pieces)]
+    bare = [g.name for g in whole.groups if g.of is not None
+            and g.kind != "steel" and not any(
+                whole.sets.get(n) for n in g.pieces)]
     return (_p(f"<b>{tr('Not counted, for they were not worked out')}:</b> "
                + escape("; ".join(out))) if out else "") + (
                    _p(f"<b>{tr('Without bars yet: their steel is not here')}"
@@ -204,12 +211,15 @@ def _summary(whole, s, _a) -> str:
     rows = amounts(whole)
     volume, forms, kg = (sum(r[key] for r in rows)
                          for key in ("volume", "forms", "kg"))
+    profiles = sum(r["profile"] for r in rows)
+    metal = [g.of for g in whole.groups if g.kind == "steel"]
     area = sum(p.area.area for p in s.panels)
     over = sum(r["volume"] for r in rows if r["kind"] in (
         "beams", "columns", "slabs"))
     out = [_table([
         (f"<b>{tr('Codes')}</b>", "NBR 6118:2023 + Em. 1:2026, NBR 6120:2019, "
-         "NBR 6122:2022, NBR 6123:2023, NBR 8681:2003, NBR 7480"),
+         "NBR 6122:2022, NBR 6123:2023, NBR 8681:2003, NBR 7480"
+         + (", NBR 8800:2024" if metal else "")),
         (f"<b>{tr('Class of consequence')}</b>", f"<b>CC{k}</b>" + (
             f" — {escape(note)}" if note else "")),
         (f"<b>{tr('Assessment of the design')}</b>", assessment(k)),
@@ -219,6 +229,9 @@ def _summary(whole, s, _a) -> str:
             f"{tr(words)} C{c.concrete(kind).grade}" for kind, words in (
                 ("foundation", "foundations"), ("column", "columns"),
                 ("beam", "beams"), ("slab", "slabs")))),
+        *([(f"<b>{tr('Steel of the profiles')}</b>", ", ".join(sorted({
+            f"fy = {num(m.fy / 1000, 0)} MPa" for m in metal})))]
+          if metal else ()),
         (f"<b>{tr('Cover')}</b>", ", ".join(
             f"{tr(words)} {num(c.cover(kind) * 100, 1)} cm"
             for kind, words in (("foundation", "foundations"), (
@@ -231,7 +244,10 @@ def _summary(whole, s, _a) -> str:
          f"{num(kg, 0)} kg" + (f"; {num(kg / volume, 0)} kg/m³; "
                                f"{num(over / area * 100, 1)} cm "
                                + tr("of concrete on a metre of slab")
-                               if volume and area else "")),
+                               if volume and area else "") + (
+             f"; {num(profiles, 0)} kg " + tr("of profiles") + (
+                 f", {num(profiles / area, 1)} kg/m²" if area else "")
+             if profiles else "")),
         (f"<b>{tr('Fire')}</b>", tr("not verified")),
     ])]
     out.append(_table([(tr(KINDS[k_]), n, bad or "—", open_ or "—")
@@ -262,11 +278,14 @@ def _loads(_whole, s, _a) -> str:
                                      num(v, 1) for v in c.psis())
          if c.nature in ("use", "wind", "heat") else "—") for c in s.cases], (
              tr("Case"), "", "ψ0 / ψ1 / ψ2")))
-    for kind, name in (("normal", tr("Ultimate")), ("quasi", tr(
+    metal = any(b.section.steel for b in s.bars.values())
+    for kind, name in (("normal", tr("Ultimate")), *((("steel", tr(
+            "Ultimate, of the steel")),) if metal else ()), ("quasi", tr(
             "Service, almost permanent")), ("frequent", tr(
                 "Service, frequent")), ("rare", tr("Service, rare"))):
-        found = combinations.ultimate(s.cases, "concrete", lighter=True) \
-            if kind == "normal" else combinations.service(s.cases, kind)
+        found = combinations.ultimate(
+            s.cases, "steel" if kind == "steel" else "concrete",
+            lighter=True) if kind in ("normal", "steel") else combinations.service(s.cases, kind)
         out.append(f"<h4>{name}</h4>" + _table([(
             escape(c.id), escape(c.text(s.cases)), escape(c.clause.replace(
                 "Table", tr("Table")))) for c in found[:60]], (
@@ -290,6 +309,8 @@ def _stability(_whole, s, a) -> str:
         for case, r in w["cases"].items()], (
             tr("Case"), "α", "γz", tr("Pushed over by") + " (kNm)", tr(
                 "Its second order") + " (kNm)", tr("What was done")))]
+    if w.get("steel"):
+        out.append(_p(calc_sway.of_steel(w["steel"])))
     if w["period"]:
         out.append(_p(tr("It swings in {t} s (NBR 6123, 9).", t=num(
             w["period"]))))
@@ -398,6 +419,24 @@ def _forces(whole, _s, _a) -> str:
         out += ["<h4>" + tr("Slabs") + "</h4>", _table(rows, (
             "", tr("Storey"), "mxd+", "mxd−", "myd+", "myd−", "vd")), _p(tr(
                 "On a metre, between the faces of what holds them."))]
+    rows = []
+    for g in whole.groups:
+        if g.kind != "steel":
+            continue
+        m = g.of
+        f = np.tensordot(m.answer.combos("ultimate", True, m.of.column)[1],
+                         m.of.v[:, :, :6], 1) * m.margin
+        rows.append((escape(m.name), escape(whole.storeys.get(
+            m.storey, "")), escape(" · ".join(dict.fromkeys(
+                p.profile.name if p.profile else "—" for p in m.parts))),
+            num(m.long), num(float(f[:, :, 0].max()), 1), num(float(
+                f[:, :, 0].min()), 1), *(num(float(np.abs(f[:, :, k]).max(
+                )), 1) for k in (1, 4, 5)), f"{100 * whole.look(g).used:.0f} "
+            "%"))
+    if rows:
+        out += ["<h4>" + tr("Steel structure") + "</h4>", _table(rows, (
+            "", tr("Storey"), tr("Profile"), "m", tr("Nd, pulled"), tr(
+                "Nd, pressed"), "Vd", "Mxd", "Myd", tr("Used")))]
     out.append(_p(tr("kN and kNm, of design.")))
     return "".join(out)
 
@@ -406,19 +445,19 @@ def _open(whole, s, _a) -> str:
     out = []
     for result, title in ((FAIL, tr("Does not pass")), (UNVERIFIED, tr(
             "Not verified"))):
-        rows, seen = [], set()
+        rows, seen, those = [], set(), []
         for g in whole.groups:
             for c in whole.look(g).all:
                 key = g.name, c.name, c.note
                 if c.result != result or key in seen:
                     continue
                 seen.add(key)
+                those.append(c)
                 rows.append((escape(g.name), escape(c.title()), c.shown(
                     c.value) if c.value is not None else "", c.limit_text()
-                    if c.limit is not None else "", escape(c.clause.replace(
-                        "Table", tr("Table"))), escape(c.note)))
+                    if c.limit is not None else "", escape(clause_text(c.clause)), escape(c.note)))
         out.append(f"<h4>{title}</h4>" + (_table(rows, (
-            "", tr("Verified"), tr("Value"), tr("Limit"), "NBR 6118", tr(
+            "", tr("Verified"), tr("Value"), tr("Limit"), code_of(those), tr(
                 "Note"))) if rows else _p(tr("nothing"))))
     told = [p.text for p in s.problems]
     if told:

@@ -8,10 +8,10 @@ from html import escape
 
 import numpy as np
 
-from core import calc_lifts
+from core import calc_lifts, calc_steel
 from core import concrete_strength as cs
 from core import nbr6118 as code
-from core.calc_checks import (FAIL, FORCE, PASS, RESULTS, UNVERIFIED)
+from core.calc_checks import (FAIL, FORCE, PASS, RESULTS, UNVERIFIED, code_of)
 from core.i18n import tr
 from core.units import localized
 
@@ -27,6 +27,11 @@ STYLE = ("<style>h2 {font-size: 15pt; margin: 0 0 2px 0;} "
 def num(value: float, places: int = 2) -> str:
     text = f"{value:.{places}f}"
     return localized(text if float(text) else f"{0:.{places}f}")
+
+
+def clause_text(clause: str) -> str:
+    """A clause in the user's language."""
+    return clause.replace("Table", tr("Table")).replace("Annex", tr("Annex"))
 
 
 def _p(text: str) -> str:
@@ -50,17 +55,17 @@ def _formula(name: str, clause: str, formula: str, numbers: str,
 
 
 def _checks(checks) -> str:
-    rows = []
+    checks, rows = list(checks), []
     for c in checks:
         used = "" if c.used is None else f"{min(c.used, 9.99) * 100:.0f} %"
         rows.append((
             f'<span style="color: {INK[c.result]}"><b>'
             f"{escape(tr(RESULTS[c.result]))}</b></span>", escape(c.title()),
             escape(c.shown(c.value)), escape(c.limit_text()), used, escape(
-                c.clause.replace("Table", tr("Table"))), escape(c.note) + (
-                    f"<br><i>{escape(c.how)}</i>" if c.how else "")))
+                clause_text(c.clause)), "<br>".join(filter(None, (
+                    escape(c.note), c.how and f"<i>{escape(c.how)}</i>")))))
     return _table(rows, (tr("Result"), tr("Verified"), tr("Value"), tr(
-        "Limit"), tr("Used"), "NBR 6118", tr("Note")))
+        "Limit"), tr("Used"), code_of(checks), tr("Note")))
 
 
 def _materials(c: code.Concrete, cover: float, exposure: int | None) -> str:
@@ -76,8 +81,9 @@ def _materials(c: code.Concrete, cover: float, exposure: int | None) -> str:
     return _table(rows)
 
 
-def _foot() -> str:
-    return "<h3>" + tr("What is not in it") + "</h3>" + _p(tr(
+def _foot(more=()) -> str:
+    return "<h3>" + tr("What is not in it") + "</h3>" + "".join(
+        _p(escape(t)) for t in more) + _p(tr(
         "Fire is not verified. An engineer checks this report and signs "
         "it."))
 
@@ -96,6 +102,8 @@ def of(whole, g) -> str:
         floor = g.of.floor if raft else g.of
         return slab(g.name, floor, found.verdict, calc_slab_bars.sheets_in(
             floor, whole.sets))
+    if g.kind == "steel" and found.verdict is not None:
+        return steel(found.verdict, whole.storeys.get(g.storey, ""))
     if g.kind not in ("beams", "columns", "slabs") and g.of is not None \
             and not raft:
         return piece(g.name, g.of, found.verdict)
@@ -435,6 +443,66 @@ def piece(name: str, of, verdict) -> str:
         out.append(_p(escape(of.why)))
     out += ["<h3>" + tr("What was verified") + "</h3>", _checks(sorted(
         verdict.checks if verdict is not None else (), key=_order)), _foot()]
+    return page("".join(out))
+
+
+def steel(verdict, storey: str = "") -> str:
+    """The report of a bar of steel: its profiles, where it is held, the most
+    it takes, and each check of it and of its joints with its numbers."""
+    m = verdict.member
+    out = [f"<h2>{escape(m.name)}" + (f" · {escape(storey)}" if storey
+                                      else "") + "</h2>"]
+    rows = []
+    for p in {p.piece: p for p in m.parts}.values():
+        q = p.profile
+        if q is None:
+            rows.append((escape(str(p.piece)), escape(p.why), *[""] * 8))
+            continue
+        rows.append((f"<b>{escape(q.name)}</b>" + (
+            " " + tr("in concrete C{g}", g=round(p.mixed.fck / code.MPA))
+            if p.mixed is not None else ""), num(p.b - p.a), num(q.mass, 1),
+            *(num(v * k, n) for v, k, n in (
+                (q.a, 1e4, 1), (q.ix, 1e8, 0), (q.iy, 1e8, 0), (q.zx, 1e6, 0),
+                (q.zy, 1e6, 0), (q.j, 1e8, 1), (q.cw, 1e12, 0)))))
+    out.append(_table(rows, (tr("Profile"), "L (m)", "kg/m", "A (cm²)",
+                             "Ix (cm⁴)", "Iy (cm⁴)", "Zx (cm³)", "Zy (cm³)",
+                             "J (cm⁴)", "Cw (cm⁶)")))
+
+    start = float(min(m.of.x[0], *m.strong, *m.weak))
+
+    def held(at) -> str:
+        return " · ".join(num(x - start) for x in at) or "—"
+    found, rows = m.answer.combos("ultimate", True, m.of.column)
+    f = np.tensordot(rows, m.of.v[:, :, :6], 1) * m.margin
+    said = [(tr("Steel"), f"fy = {num(m.fy / code.MPA, 0)} MPa; fu = "
+             f"{num(m.fu / code.MPA, 0)} MPa; γa1 = 1,10; γa2 = 1,35"),
+            (tr("Held, bent about its strong axis, at"), held(m.strong)
+             + " m"),
+            (tr("Held, bent about its weak axis and against turning, at"),
+             held(m.weak) + " m"), (tr("Weight"), f"{num(m.kg, 0)} kg")]
+    if m.stiff != 1.0:
+        said.append((tr("Its stiffness in the analysis"),
+                     f"{num(100 * m.stiff, 0)} %"))
+    for key, name, k in (("N", "N", 0), ("Vz", "V", 1), ("My", "Mx", 4), (
+            "Mz", "My", 5)):
+        v = f[:, :, k]
+        i, j = np.unravel_index(np.abs(v).argmax(), v.shape)
+        if abs(v[i, j]) > .05:
+            said.append((tr("The most {name}, of design", name=f"{name}d"),
+                         f"{num(float(v[i, j]), 1)} "
+                         f"{'kNm' if k > 3 else 'kN'}; {found[i].id}, x = "
+                         f"{num(float(m.of.x[j]) - start)} m"))
+    out.append(_table([(f"<b>{a}</b>", b) for a, b in said]))
+    joined = {id(c) for _j, own in verdict.joints for c in own}
+    out += ["<h3>" + tr("What was verified") + "</h3>", _checks(sorted((
+        c for _n, c in verdict.rows if id(c) not in joined), key=_order))]
+    for j, own in verdict.joints:
+        out += [f"<h3>{tr('Joint')} {escape(j.mark)} · {escape(j.title)}"
+                "</h3>", _checks(sorted(own, key=_order))]
+    if not verdict.joints:
+        out.append(_p(tr("No joint is drawn at its ends: they are not "
+                         "verified.")))
+    out.append(_foot(calc_steel.left_out(m)))
     return page("".join(out))
 
 

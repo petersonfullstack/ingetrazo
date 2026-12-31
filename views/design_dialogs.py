@@ -23,7 +23,8 @@ from core import (calc_adjust, calc_beam_bars, calc_beams, calc_criteria,
                   calc_slab_bars, rebar_code)
 from core import nbr6118 as code
 from core.calc_beam_bars import Bars
-from core.calc_checks import FAIL, FORCE, PASS, RESULTS, UNVERIFIED
+from core.calc_checks import (FAIL, FORCE, PASS, RESULTS, UNVERIFIED,
+                              code_of)
 from core.calc_design import BARE, BY_HAND, Plan
 from core.i18n import tr
 from core.units import localized
@@ -74,16 +75,16 @@ def checks_table(dialog, box, checks) -> QTableWidget:
     rows = sorted(checks, key=lambda c: (order.index(c.result),
                                          -(c.used or 0)))
     table = dialog.grid(box, [tr("Result"), tr("Verified"), tr("Value"), tr(
-        "Limit"), tr("Used"), "NBR 6118", tr("Note")], (1, 6))
+        "Limit"), tr("Used"), code_of(checks), tr("Note")], (1, 6))
     table.verticalHeader().setDefaultSectionSize(25)
     table.setRowCount(len(rows))
     for k, c in enumerate(rows):
-        clause = c.clause.replace("Table", tr("Table")) or tr(
+        clause = calc_memo.clause_text(c.clause) or tr(
             "of the program")
         for col, text in enumerate((
                 tr(RESULTS[c.result]), c.title(), c.shown(c.value),
                 c.limit_text(), "" if c.used is None else percent(c.used),
-                clause, c.note)):
+                clause, c.note or c.how)):
             item = QTableWidgetItem(text)
             item.setToolTip(text)
             if col == 0:
@@ -212,7 +213,7 @@ class DesignDialog(WholeDialog):
         aim = goal()
         for g, found in self._rows:
             more = calc_adjust.spare(found, aim) if g.kind in (
-                "beams", "columns", "slabs") else ()
+                "beams", "columns", "slabs", "steel") else ()
             for n in g.pieces:
                 own = [c.result for c in found.checks.get(n, ())]
                 bare = self.whole.made.get(n) == BARE
@@ -236,7 +237,8 @@ class DesignDialog(WholeDialog):
         box.addWidget(self.row(
             go, self.button(tr("Design this one"), lambda: self.begin(
                 [one]), tr("Also when its bars were made by hand"),
-                one is not None and one.of is not None and not going),
+                one is not None and one.of is not None and one.kind
+                != "steel" and not going),
             self.button(tr("Its bars…"), lambda: self._open(one), tr(
                 "The window of that kind of piece, with its bars"),
                 one is not None and not going),
@@ -249,6 +251,7 @@ class DesignDialog(WholeDialog):
                 "beams", tr("Beams")), ("columns", tr("Structural columns")),
                 ("slabs", tr("Slabs")), ("footings", tr("Foundations")), (
                     "walls", tr("Concrete walls")), ("stairs", tr("Stairs")),
+                ("steel", tr("Steel structure")),
                 (FAIL, tr("Those that do not pass"))], self._filter,
                 tr("Show"))))
         self._head = QLabel()
@@ -297,7 +300,7 @@ class DesignDialog(WholeDialog):
     def _list(self, box) -> None:
         rows = self._shown()
         table = self._table = self.grid(box, [
-            tr("Piece"), tr("Storey"), tr("Bars"), tr("Used"), tr(
+            tr("Piece"), tr("Storey"), tr("Bars or profile"), tr("Used"), tr(
                 "What rules"), tr("Result"), ""], (2, 4))
         table.verticalHeader().setDefaultSectionSize(25)
         table.setRowCount(len(rows))
@@ -318,8 +321,8 @@ class DesignDialog(WholeDialog):
             ink = COLORS[PASS if result == UNVERIFIED and whole
                          else result]
             for c, words in enumerate((
-                    g.name, names.get(g.storey, "") if g.kind == "beams"
-                    else "", self._words(g, f), percent(worst.used)
+                    g.name, names.get(g.storey, "") if g.kind in (
+                        "beams", "steel") else "", self._words(g, f), percent(worst.used)
                     if worst else "", worst.title() if worst else g.why or (
                         f.all[0].note if f.all else ""), text, made)):
                 item = QTableWidgetItem(words)
@@ -342,6 +345,9 @@ class DesignDialog(WholeDialog):
                 return tr("no bars yet")
             return calc_beam_bars.words(calc_beam_bars.read_back(
                 g.of, self.whole.sets))
+        if g.kind == "steel":
+            return " → ".join(dict.fromkeys(
+                p.profile.name if p.profile else "—" for p in g.of.parts))
         if g.kind == "slabs":
             own = {n: self.whole.sets.get(n, ()) for n in g.pieces}
             return calc_slab_bars.words(f.verdict, calc_slab_bars.read_back(
@@ -362,7 +368,8 @@ class DesignDialog(WholeDialog):
 
     def _clicked(self, g) -> None:
         self.picked = g.pieces[0]
-        if g.kind in ("beams", "slabs"):
+        if g.kind in ("beams", "slabs") or g.kind == "steel" \
+                and g.storey in self.whole.storeys:
             self._storey = g.storey
         self.show_piece(self.picked)
         self.later()
@@ -370,8 +377,10 @@ class DesignDialog(WholeDialog):
     def _open(self, g) -> None:
         if g is None:
             return
-        from views import slab_dialogs
-        if g.kind == "beams":
+        from views import slab_dialogs, steel_bar_dialogs
+        if g.kind == "steel":
+            opened(self._window, steel_bar_dialogs.SteelBarDialog).go(g.key)
+        elif g.kind == "beams":
             opened(self._window, BeamDialog).go(g.key)
         elif g.kind == "columns":
             opened(self._window, ColumnsDialog).go(g.name)

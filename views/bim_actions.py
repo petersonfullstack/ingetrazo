@@ -127,6 +127,9 @@ CALC = {
     "beam_bars": ("beam-bars", "Bars of the Beam", "A beam with its bars, the "
                   "steel asked for against the steel there is: change them and "
                   "see at once whether it passes."),
+    "steel_bars": ("profiles", "Bars of Steel", "Each beam, column and bar of "
+                   "steel by NBR 8800: how much of it is used all along, its "
+                   "joints, and the lightest profile that passes."),
     "column_schedule": ("column-schedule", "Column Schedule and Bars",
                         "The columns storey by storey, those alike together, "
                         "and the bars that serve each."),
@@ -295,7 +298,8 @@ class BimActions:
         if self._link() is not None:
             from views import (adjust_dialog, calc_dialogs, design_dialogs,
                                load_dialogs, result_dialogs, slab_dialogs,
-                               structure_sheets, wind_dialog)
+                               steel_bar_dialogs, structure_sheets,
+                               wind_dialog)
             calc_dialogs.opened(self._window, {
                 "criteria": calc_dialogs.CriteriaDialog,
                 "check_rebar": calc_dialogs.CheckDialog,
@@ -310,6 +314,7 @@ class BimActions:
                 "column_schedule": design_dialogs.ColumnsDialog,
                 "slab_maps": slab_dialogs.SlabsDialog,
                 "piece_bars": slab_dialogs.PiecesDialog,
+                "steel_bars": steel_bar_dialogs.SteelBarDialog,
                 "standard_bars": design_dialogs.StandardDialog,
                 "calc_report": design_dialogs.MemoDialog,
                 "structure_sheets": structure_sheets.SheetsDialog,
@@ -329,8 +334,15 @@ class BimActions:
         first of them opened."""
         if self._link() is None:
             return
-        command = bim_link.BimCommand(lambda link, _s: link.run(
-            "steel_drawings_create"))
+        from core import calc_design, calc_joints
+        whole = calc_design.read(self._window.viewport.scene)
+        said = calc_joints.found_of(whole, False) if whole is not None else []
+
+        def work(link, _scene):
+            if said:                      # what the calculation found of them
+                link.run("connections_checked", joints=said)
+            return link.run("steel_drawings_create")
+        command = bim_link.BimCommand(work)
         if not self._window.run_bim(command):
             return
         made = command.result or {}

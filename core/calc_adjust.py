@@ -9,7 +9,10 @@ together, so that there is not a size for each.
 How much of a section is used is what its concrete is asked for — struts,
 neutral axis, sag, punching, the ground —, as the bars are chosen to fit.
 Below the goal of the user a smaller one is tried; what keeps it from going
-further is told."""
+further is told.
+
+A bar of steel gets the lightest profile of its series that passes, found with
+the forces there are (:mod:`core.calc_lightest`) and calculated again."""
 from __future__ import annotations
 
 import queue
@@ -20,7 +23,8 @@ from pathlib import Path
 
 import numpy as np
 
-from core import calc_design, calc_model, calc_run, nbr6118, presize
+from core import (calc_design, calc_lightest, calc_model, calc_run, nbr6118,
+                  presize)
 from core import concrete_strength as cs
 from core.calc_checks import FAIL, PASS
 from core.i18n import tr
@@ -59,12 +63,24 @@ class Case:
     stops: str = ""
     #: m³ of concrete and m² of formwork for each size: by height or side.
     long: float = 0.0
+    #: Of steel, whose size is what a metre weighs: the profiles of its series
+    #: by that, and those known not to do.
+    table: dict = field(default_factory=dict)
+    tried: set = field(default_factory=set)
+    #: Whether a profile of it can keep the floor steady under who walks.
+    walk: bool = True
 
     @property
     def key(self) -> tuple:
         return self.kind, self.pieces
 
+    def called(self, size: tuple) -> str:
+        """The profile of a size."""
+        return next((n for n, z in self.table.items() if z == size), "")
+
     def concrete(self, size: tuple) -> float:
+        if self.kind == "steel":
+            return 0.0
         if self.kind in ("beam", "column"):
             if self.round:
                 return 3.14159 * size[0] ** 2 / 4 * self.long
@@ -74,6 +90,8 @@ class Case:
         return size[0] * size[1] * size[2] * self.long
 
     def formwork(self, size: tuple) -> float:
+        if self.kind == "steel":
+            return 0.0
         if self.kind == "beam":
             return (size[0] + 2 * size[1]) * self.long
         if self.kind == "column":
@@ -89,7 +107,8 @@ class Outcome:
     """What the search comes to."""
 
     cases: list
-    #: ``{"concrete": m³, "formwork": m², "steel": kg}`` before and after.
+    #: ``{"concrete": m³, "formwork": m², "steel": kg, "profile": kg}``
+    #: before and after.
     before: dict
     after: dict
     rounds: int
@@ -102,15 +121,18 @@ class Outcome:
     def sizes(self) -> list:
         """What :func:`core.presize.apply` takes."""
         return [presize.Size(c.kind, c.name, c.pieces, c.now, c.size, c.stops,
-                             c.round) for c in self.cases
+                             c.round, (c.called(c.now), c.called(c.size)))
+                for c in self.cases
                 if c.size != c.now]
 
 
 def money(of: dict, prices: dict) -> float | None:
     """What some amounts cost; None while a price is missing."""
-    if not all(prices.get(k) for k in ("steel", "concrete", "formwork")):
+    asked = [k for k in ("steel", "concrete", "formwork", "profile")
+             if k != "profile" or of.get(k)]
+    if not all(prices.get(k) for k in asked):
         return None
-    return sum(of[k] * prices[k] for k in ("steel", "concrete", "formwork"))
+    return sum(of[k] * prices[k] for k in asked)
 
 
 def copied(scene):
@@ -136,13 +158,14 @@ def cases_of(whole, s, locked=frozenset()) -> list[Case]:
     rows = link.project["elements"]
     out: dict = {}
 
-    def put(kind, key, name, pieces, size, long, round_=False) -> None:
+    def put(kind, key, name, pieces, size, long, round_=False,
+            table=None) -> None:
         if any(n in locked for n in pieces):
             return
         c = out.get((kind, *key))
         if c is None:
             out[kind, *key] = Case(kind, name, tuple(pieces), size, size,
-                                   round_, long=long)
+                                   round_, long=long, table=table or {})
         else:
             c.pieces = tuple(dict.fromkeys((*c.pieces, *pieces)))
             c.long += long
@@ -169,6 +192,20 @@ def cases_of(whole, s, locked=frozenset()) -> list[Case]:
         if p.slab.system is None:
             put("slab", (rows[str(p.piece)]["type"], p.storey), p.name, (
                 p.piece,), (round(float(p.slab.thickness), 4),), p.area.area)
+    for g in whole.groups:
+        if g.kind != "steel":
+            continue
+        for part in g.of.parts:
+            if part.profile is None or part.mixed is not None:
+                continue
+            kind = rows[str(part.piece)]["type"]
+            table = {n: (round(p.mass, 3) + k * 1e-6,) for k, (n, p) in
+                     enumerate(calc_lightest.series_of(
+                         link, part.profile.name)[1].items())}
+            size = table.get(part.profile.name)
+            if size is not None:
+                put("steel", (kind, g.storey), g.name, (part.piece,), size,
+                    part.b - part.a, table=table)
     for g in whole.groups:
         b = g.of
         if g.kind != "footings" or b is None or getattr(
@@ -198,6 +235,8 @@ def usage(whole, plan) -> dict:
         old = out.get(n, (0.0, "", False))
         out[n] = (max(used, old[0]), rules if used > old[0] else old[1],
                   old[2] or fails)
+    for n, got in of_steel(whole).items():
+        put(n, *got)
     left = {g.key: why for g, why in plan.left}
     for g in whole.groups:
         if g.key in left and g.of is not None:
@@ -233,6 +272,16 @@ def usage(whole, plan) -> dict:
     return out
 
 
+def of_steel(whole) -> dict:
+    """What :func:`usage` says of the pieces of steel."""
+    out: dict = {}
+    for g in whole.groups:
+        if g.kind == "steel":
+            rows = calc_lightest.checks(g.of)
+            out.update({n: calc_lightest.used(rows, {n}) for n in g.pieces})
+    return out
+
+
 def _bent(run) -> float:
     """How deep the concrete of a line of beams is pressed where it bends the
     most, of the deepest it may be (14.6.4.3)."""
@@ -248,6 +297,10 @@ def _bent(run) -> float:
 def spare(found, goal: float = GOAL) -> set:
     """The pieces of a group that pass with more section than they need: what
     their concrete is asked for is under the goal, and a smaller one may be."""
+    if found.group.kind == "steel":
+        rows = calc_lightest.checks(found.group.of)
+        return {n for n in found.group.pieces if 0 < (
+            u := calc_lightest.used(rows, {n}))[0] < goal and not u[2]}
     if not _reducible(found.group):
         return set()
     used: dict = {}
@@ -396,7 +449,7 @@ class Adjusting(threading.Thread):
     on, made by who calls it, on the thread of the window."""
 
     def __init__(self, twin, history, goal: float = GOAL,
-                 kinds=("beam", "column", "slab", "footing")) -> None:
+                 kinds=("beam", "column", "slab", "footing", "steel")) -> None:
         super().__init__(daemon=True)
         self.twin, self.history = twin, history
         self.goal, self.kinds = goal, kinds
@@ -418,8 +471,8 @@ class Adjusting(threading.Thread):
             from core.bim_link import close
             close(self.twin)
 
-    def _solved(self):
-        """The twin calculated and designed as it is now."""
+    def _solved(self, bars: bool = True):
+        """The twin calculated and, with ``bars``, designed as it is now."""
         from core.calc_store import SetResultsCommand
         s = calc_model.now(self.twin)
         if s is None or not s.ready:
@@ -435,6 +488,8 @@ class Adjusting(threading.Thread):
         self.history.execute(SetResultsCommand(last[1]))
         whole = calc_design.read(self.twin)
         whole.link = self.twin.bim
+        if not bars:
+            return s, whole, None
         # Those made by hand are worked out too: it is the size that is
         # asked. The locked ones stay with the bars they have.
         plan = calc_design.Arming(whole, whole.groups, True).work()
@@ -447,6 +502,7 @@ class Adjusting(threading.Thread):
         already: set = set()              # what did not pass at first
         moved: list = []                  # what was made smaller just now
         cut = False
+        self._picks: dict = {}
         for turn in range(ROUNDS):
             if self._off.is_set():
                 return None
@@ -462,6 +518,7 @@ class Adjusting(threading.Thread):
                 already = others
             others -= already
             totals = self._totals(cases, plan)
+            self._pick(whole, cases)      # before what each is is told
             if before is None:
                 before = totals
                 for c in cases:
@@ -473,6 +530,7 @@ class Adjusting(threading.Thread):
                 # goes back, and none of them is tried that small again.
                 names = self._names(whole, others)
                 for c, old in moved:
+                    c.tried.add(c.called(c.size))
                     c.floor, c.stops = c.size, tr(
                         "smaller, {names} would not pass", names=names)
                 steps = [(c, old) for c, old in moved]
@@ -492,9 +550,14 @@ class Adjusting(threading.Thread):
             if not steps or turn == ROUNDS - 1:
                 cut = bool(steps)
                 break
-            moved = [(c, c.size) for c, new in steps if sum(new) < sum(
-                c.size) - 1e-6]
-            self._resize(steps)
+            steel = [r for r in steps if r[0].kind == "steel"]
+            moved = [(c, c.size) for c, new in steel or steps]
+            if not steel:
+                self._resize(steps)
+            elif not self._profiles(cases, steel, turn):
+                return None
+            moved = [(c, old) for c, old in moved if sum(c.size) < sum(
+                old) - 1e-6]
         short = [c.name for c in cases if (c.used or 0) > 1.0 + 1e-6]
         if others:
             short.append(self._names(whole, others))
@@ -506,16 +569,79 @@ class Adjusting(threading.Thread):
                         "smaller, {names} would not pass", names=", ".join(
                             short))
             after, short = good[1], []
+        for c in cases:
+            if not c.walk:
+                c.stops = tr("no profile keeps the floor steady under who "
+                             "walks: a heavier slab would")
         return Outcome(cases, before, after, turn + 1, short, cut)
+
+    def _profiles(self, cases, steps, turn: int) -> bool:
+        """The steel by itself till it settles: the bars of the concrete, that
+        take long, wait. False when it was stopped."""
+        mine = [c for c in cases if c.kind == "steel"]
+        for _k in range(ROUNDS):
+            self._resize(steps)
+            if self._off.is_set():
+                return False
+            _s, whole, _plan = self._solved(False)
+            _read(mine, of_steel(whole))
+            self._pick(whole, mine)
+            steps = [(c, new) for c in mine if (
+                new := self._next(c)) is not None]
+            if not steps:
+                break
+            self.events.put(("round", turn + 1, [
+                (c.name, c.size, new) for c, new in steps]))
+        return True
 
     def _resize(self, steps) -> None:
         sizes = [presize.Size(c.kind, c.name, c.pieces, c.size, new, "",
-                              c.round) for c, new in steps]
+                              c.round, (c.called(c.size), c.called(new)))
+                 for c, new in steps]
         if not self.history.execute(presize.apply(sizes)):
             raise RuntimeError(self.history.last_rejected
                                or self.history.last_error)
         for c, new in steps:
             c.size = new
+
+    def _pick(self, whole, cases) -> None:
+        """The profile each of steel goes to: a lighter one while it passes, a
+        heavier one when it does not; once it did not, no lighter."""
+        self._picks = {}
+        steel = [c for c in cases if c.kind == "steel"
+                 and c.used is not None]
+        members = [g.of for g in whole.groups if g.kind == "steel"]
+        taken = {c.called(c.size) for c in steel}
+        for c in sorted(steel, key=lambda c: -c.size[0]):
+            c.walk = calc_lightest.steadies(whole.link, c.called(c.size),
+                                            c.pieces, members)
+            if not c.walk:
+                rows = [r for m in members if set(m.pieces) & set(c.pieces)
+                        for r in calc_lightest.checks(m)]
+                c.used, c.rules, _f = calc_lightest.used(
+                    rows, set(c.pieces), False)
+            fails = c.used > 1.0 + 1e-6
+            if fails:
+                c.tried.add(c.called(c.size))
+            elif c.stops:
+                continue
+            new = calc_lightest.lightest(
+                whole.link, c.called(c.size), set(c.pieces), members,
+                c.tried, taken, c.size[0] if fails else 0.0, c.walk)
+            if new is None or not fails and c.table[new] >= c.size:
+                self._why(c, whole.link, members)
+                continue
+            self._picks[c.key] = c.table[new]
+            taken.add(new)
+
+    @staticmethod
+    def _why(c: Case, link, members) -> None:
+        """What keeps a profile from being lighter, when it is the floor."""
+        if c.walk and not c.stops and (c.used or 0) < GOAL:
+            less = calc_lightest.lightest(link, c.called(c.size), set(
+                c.pieces), members, c.tried, walk=False)
+            if less is not None and c.table[less] < c.size:
+                c.rules = tr("how the floor moves under who walks")
 
     @staticmethod
     def _names(whole, pieces) -> str:
@@ -526,7 +652,8 @@ class Adjusting(threading.Thread):
     def _next(self, c: Case) -> tuple | None:
         """The step of a kind: one that no longer passes goes back, and is not
         tried that small again."""
-        new = stepped(c, self.goal)
+        new = stepped(c, self.goal) if c.kind != "steel" \
+            else self._picks.get(c.key)
         if new is not None and (c.used or 0) > 1.0 + 1e-6 and sum(
                 c.size) < sum(c.now) - 1e-6:
             c.floor = c.size
@@ -537,4 +664,6 @@ class Adjusting(threading.Thread):
     def _totals(cases, plan) -> dict:
         return {"concrete": sum(c.concrete(c.size) for c in cases),
                 "formwork": sum(c.formwork(c.size) for c in cases),
-                "steel": float(plan.kg)}
+                "steel": float(plan.kg),
+                "profile": sum(c.size[0] * c.long for c in cases
+                               if c.kind == "steel")}

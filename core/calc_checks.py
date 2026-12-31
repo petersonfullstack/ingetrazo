@@ -18,7 +18,7 @@ RESULTS = {FAIL: "Does not pass", FORCE: "Needs the forces",
 UNITS = {"cm": (100.0, 1), "mm": (1000.0, 1), "cm²": (1e4, 2),
          "cm²/m": (1e4, 2), "%": (100.0, 3), "": (1.0, 2), "n": (1.0, 0),
          "MPa": (1e-3, 2), "Hz": (1.0, 1), "kN": (1.0, 1),
-         "kN/m": (1.0, 1), "kN/m²": (1.0, 0), "kNm": (1.0, 1)}
+         "kN/m": (1.0, 1), "m/s²": (1.0, 3), "kN/m²": (1.0, 0), "kNm": (1.0, 1)}
 
 
 @dataclass(frozen=True)
@@ -63,6 +63,15 @@ class Check:
 
     def title(self) -> str:
         return tr(self.name)
+
+
+def code_of(checks) -> str:
+    """The head of the column of clauses: a clause that names no code is of
+    NBR 6118."""
+    said = [c.clause for c in checks if c.clause]
+    return tr("Clause") if said and all("NBR" in s for s in said) \
+        else "NBR 6118" if not any("NBR" in s for s in said) \
+        else tr("Clause (of NBR 6118 when it names none)")
 
 
 #: Lengths this near one another are the same.

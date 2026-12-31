@@ -2647,6 +2647,8 @@ def bulk(whole, g) -> tuple:
     """The class of the concrete of a group, its m³ and its m² of formwork.
     Beams go from column to column with all their height and slabs lie between
     them, so nothing counts twice."""
+    if g.kind == "steel":
+        return 0, 0.0, 0.0
     if g.kind == "beams":
         run = g.of
         clear = sum(max(s.high - s.low, 0.0) for s in run.spans)

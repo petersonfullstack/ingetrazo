@@ -21,8 +21,8 @@ import numpy as np
 
 from core import (bim_members, calc_beam_bars, calc_beams, calc_criteria,
                   calc_footings, calc_lifts, calc_raft, calc_run,
-                  calc_slab_bars, calc_slabs, calc_stairs, calc_store, calc_walls,
-                  rebar_code)
+                  calc_slab_bars, calc_slabs, calc_stairs, calc_steel,
+                  calc_store, calc_walls, rebar_code)
 from core.bim_bars import bar_sets
 from core.bim_link import BimCommand
 from core.calc_beams import Unfit
@@ -208,8 +208,8 @@ def _groups(s, answer, members, criteria, scene, link) -> list[Group]:
                                    calc_criteria.soil(scene))
     straps = {t[0] for b in bases for t in b.straps}
     for line in s.lines:
-        if line.storey == "bars" and s.bars[line.bars[0]].section.steel:
-            continue                      # trusses and frames of steel
+        if s.bars[line.bars[0]].section.steel:
+            continue                      # of its own rules, below
         if set(line.pieces) <= straps:
             continue                      # of the footings they tie
         g = Group("beams", line.name, line.storey, tuple(line.pieces), None)
@@ -218,23 +218,30 @@ def _groups(s, answer, members, criteria, scene, link) -> list[Group]:
         except Unfit as why:
             g.why = str(why)
         groups.append(g)
+    steel = calc_steel.members_of(s, answer, link, criteria, scene)
+    calc_steel.joints_of(s, answer, link, steel, criteria, bases)
+    iron = {n for m in steel for n in m.pieces}
     lifts, left = calc_lifts.lifts(s, answer, members, criteria, scene)
     by: dict = {}
     for k in lifts:
         by.setdefault(k.name, []).append(k)
     for stack in s.stacks:
         rows = by.get(stack.name, [])
-        why = next((left[n] for n in stack.pieces if n in left), "")
+        pieces = tuple(n for n in stack.pieces if n not in iron)
+        if not pieces:
+            continue
+        why = next((left[n] for n in pieces if n in left), "")
         groups.append(Group("columns", stack.name, rows[0].storey if rows
-                            else "", tuple(stack.pieces), rows or None,
+                            else "", pieces, rows or None,
                             why if not rows else ""))
+    groups += [Group("steel", m.name, m.storey, m.pieces, m) for m in steel]
     ribs = {r["id"]: np.reshape(r["ribs"], (-1, 2, 2)) for r in
             link.query("slab_list")["slabs"]} if s.panels else {}
     for st in s.storeys:
         floor = calc_slabs.floor_of(s, answer, st, members, criteria)
         if floor is None:
             continue
-        calc_slabs.refuse(floor)
+        calc_slabs.refuse(floor, criteria)
         for f in floor.fields:
             axes = ribs.get(f.piece)
             if f.joists and axes is not None and len(axes):
@@ -274,7 +281,7 @@ def read(scene) -> Whole | None:
     of = (scene.calc_results.mark, calc_run.factors(s), json.dumps(
         [data.get("criteria"), data.get("restraints"), data.get("soil"),
          link.project["revision"] if any(r["category"] in (
-             "foundation", "pile") for r in link.project["elements"].values())
+             "foundation", "pile", "connection") for r in link.project["elements"].values())
          else 0], sort_keys=True))
     now = (link.project["revision"], link.phase, of, json.dumps(
         [data.get(k) for k in ("armed", "locks", "prices")],
@@ -294,8 +301,9 @@ def read(scene) -> Whole | None:
     made = {}
     for g in groups:
         for n in g.pieces:
-            made[n] = BARE if n not in sets else CALCULATED if armed.get(
-                str(n)) == marks[n] else BY_HAND
+            made[n] = CALCULATED if g.kind == "steel" else BARE if n \
+                not in sets else CALCULATED if armed.get(
+                    str(n)) == marks[n] else BY_HAND
     link.design = Whole(
         groups, sets, criteria, calc_criteria.prices(scene), frozenset(
             int(n) for n in calc_store.section(scene, "locks") or {}), made,
@@ -367,6 +375,9 @@ def verify(whole: Whole, g: Group) -> Found:
     """The bars the model has in a group."""
     if g.of is None:
         return Found(g, {n: [_none(g.why)] for n in g.pieces})
+    if g.kind == "steel":
+        verdict = calc_steel.verify(g.of)
+        return Found(g, verdict.by_piece(), verdict)
     known = {n: [s for s in whole.sets.get(n, ()) if known_steel(s)]
              for n in g.pieces}
     if g.kind == "beams":
@@ -390,7 +401,7 @@ def verify(whole: Whole, g: Group) -> Found:
         return Found(g, calc_beams.by_piece(verdict), verdict)
     if g.kind == "slabs":
         on, rings = calc_slab_bars.read_back(g.of, known)
-        if not on:
+        if not on and not any(f.deck for f in g.of.fields):
             return Found(g, {n: [_none(tr("no bars yet"))] for n
                              in g.pieces})
         verdict = calc_slabs.verify(g.of, on, rings)
@@ -583,6 +594,9 @@ class Arming(threading.Thread):
         for g in order:
             if self._stop_.is_set():
                 return None
+            if g.kind == "steel":         # its profile is of the adjustment
+                self.events.put(("piece", g, None))
+                continue
             if g.of is None:
                 plan.left.append((g, g.why))
                 continue

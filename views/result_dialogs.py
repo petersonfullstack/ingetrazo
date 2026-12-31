@@ -123,6 +123,10 @@ def judged(s, w: dict | None) -> list[tuple]:
             AMBER if over else GREEN))
     elif worst:
         out.append((calc_sway.words("steel"), AMBER))
+    if w.get("steel"):
+        out.append((calc_sway.of_steel(w["steel"]), GREEN if w["steel"][
+            "class"] == "small" else AMBER if w["steel"]["class"]
+            == "medium" else RED))
     if any(r.get("few") for r in w["cases"].values()):
         text = tr("P-Δ took what cracks as softer by NBR 6118, 15.7.3, "
                   "which is of four storeys up: stiffen it, or look at "

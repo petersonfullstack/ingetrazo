@@ -442,6 +442,8 @@ def test_the_report_in_its_window(house):
     arm(house)
     d = design_dialogs.MemoDialog(house.window)
     d.show()
+    assert "NBR 6118, Table 11.3" in d._html
+    d.of(next(g.key for g in d.whole.groups if g.kind == "beams"))
     assert "17.2.2" in d._html
     d.of(next(g.key for g in d.whole.groups if g.kind == "columns"))
     assert "11.3.3.4.3" in d._html

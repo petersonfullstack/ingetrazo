@@ -16,7 +16,7 @@ from views.design_dialogs import percent
 from views.load_dialogs import AMBER, GREEN, RED, ModelDialog
 
 KINDS = {"beam": "Beams", "column": "Structural columns", "slab": "Slabs",
-         "footing": "Foundations"}
+         "footing": "Foundations", "steel": "Steel structure"}
 
 
 GOAL_KEY = "calc/goal"
@@ -108,13 +108,19 @@ class AdjustDialog(ModelDialog):
                 then if size.changes else tr("as it is"), used, last,
                 " · ".join(dict.fromkeys(t for t in (c.stops, c.rules)
                                          if t)))
+        if any(z.kind == "steel" for z in found.sizes):
+            self.hint(box, tr("With other profiles, make the joints anew: "
+                              "their plates are not of the search."))
         chosen = self._chosen()
         prices = calc_criteria.prices(self._scene)
         parts = []
         for key, name, unit, places in (
                 ("concrete", tr("concrete"), "m³", 2),
                 ("formwork", tr("formwork"), "m²", 1),
-                ("steel", tr("steel"), "kg", 0)):
+                ("steel", tr("steel"), "kg", 0),
+                ("profile", tr("profiles"), "kg", 0)):
+            if key == "profile" and not found.before[key]:
+                continue
             a, b = found.before[key], found.after[key]
             parts.append(f"{name}: {number_text(a, places)} → "
                          f"<b>{number_text(b, places)}</b> {unit}")

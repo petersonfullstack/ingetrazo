@@ -331,7 +331,8 @@ class Run(threading.Thread):
             if ways else whole, whole, parts["cases"]["periods"],
             parts["turns"]["sets"] if "turns" in parts else [])
         for case in ways:
-            if out["cases"][case.id]["how"] not in ("first", "pdelta"):
+            if out["cases"][case.id]["how"] not in ("first", "pdelta",
+                                                    "steel"):
                 cases.take(case.id, soft, case.id,
                            out["factors"][case.id])
         late = [c for c in ways if out["factors"][c.id] is None]
@@ -341,17 +342,44 @@ class Run(threading.Thread):
             if few:
                 out["light"] = calc_sway.light(s, cases.bars, late[0], few)
             self._second(calc, late, soft, cases, out)
+        steel = [c for c in ways if out["cases"][c.id]["how"] == "steel"]
+        if steel:
+            out["steel"] = self._steel(calc, steel, cases, out)
         return out
 
-    def _second(self, calc, late, soft, cases, out) -> None:
-        """P-Δ: each case with the weight that goes with it, less the weight
-        alone in the first order; what is left over the factor of the case is
-        the case, its second order in it."""
-        model, sets, lone, of = self.s.model, [], {}, {}
+    def _steel(self, calc, ways, cases, out) -> dict:
+        """P-Δ of a structure of steel (NBR 8800, 4.10.7): how much more it
+        goes sideways tells its class; past the first of them its stiffness
+        is 80 % of its own, and in the last one what it is out of plumb goes
+        along with the wind too."""
+        leans, model, beside = {c.id for c in ways}, self.s.model, {}
+        got = self._pdelta(calc, ways, out, "steel", model)
+        ratio = calc_sway.grown(self.s, ways, got, cases)
+        kind = calc_sway.moves(ratio)
+        if kind != "small":
+            model = {**model, "members": [{
+                **m, **{k: m[k] * calc_sway.SOFTER for k in ("e", "g")}}
+                if m["kind"] == "steel" else m for m in model["members"]]}
+            if kind == "large":
+                beside = {c.id: tilt for c in ways if c.nature == "wind"
+                          for tilt in (f"tilt|{c.way[0]}",) if tilt in leans}
+            got = self._pdelta(calc, ways, out, "steel", model, beside)
+        both, first, of = got
+        for c in ways:
+            cases.take(c.id, both, c.id, 1 / 1.4, first, of[c.id])
+        return {"ratio": ratio, "class": kind, "leans": bool(beside),
+                "stiff": 1.0 if kind == "small" else calc_sway.SOFTER}
+
+    def _pdelta(self, calc, late, out, code: str = "concrete", model=None,
+                beside: dict | None = None) -> tuple:
+        """Each case with the weight that goes with it in the second order,
+        the weight alone in both, and which weight goes with each."""
+        model, sets, lone, of = model or self.s.model, [], {}, {}
+        beside = {**self.s.wind.beside, **(beside or {})}
         for c in late:
-            down, _n = calc_sway.heaviest(self.s, c)
+            down, _n = calc_sway.heaviest(self.s, c, code)
             sets.append({"id": c.id, "factors": {**down, **dict.fromkeys(
-                filter(None, (c.id, self.s.wind.beside.get(c.id))), 1.4)}})
+                filter(None, (c.id, beside.get(c.id))), 1.4)}})
             of[c.id] = lone.setdefault(tuple(sorted(down.items())), {
                 "id": f"0{len(lone)}", "factors": down})["id"]
         lone = list(lone.values())
@@ -371,7 +399,13 @@ class Run(threading.Thread):
                 "{gz}). It is too slender sideways: larger columns or beams, "
                 "or walls.", case=c.name, gz="∞" if gz is None
                 else localized(f"{gz:.2f}"))) from why
-        both, first = (_Rows(calc, a) for a in got["analyses"])
+        return *(_Rows(calc, a) for a in got["analyses"]), of
+
+    def _second(self, calc, late, soft, cases, out) -> None:
+        """P-Δ: each case with the weight that goes with it, less the weight
+        alone in the first order; what is left over the factor of the case is
+        the case, its second order in it."""
+        both, first, of = self._pdelta(calc, late, out)
         for c in late:
             cases.take(c.id, both, c.id, 1 / 1.4, first, of[c.id])
             row = out["cases"][c.id]

@@ -374,8 +374,9 @@ class JointsDialog(EngineDialog):
                               "8800:2024 lets them."))
             label.setStyleSheet(f"color: {COLORS['pass']}")
             box.addWidget(label)
-        self.hint(box, tr("The strength of the connection is not checked: "
-                          "its drawings say so."))
+        self.hint(box, tr("Its strength is verified with the calculation, "
+                          "in Bars of Steel; till then its drawings say that "
+                          "it is not."))
 
 
 def _other_profile(params: dict, steel: dict) -> bool:

@@ -33,7 +33,7 @@ class Size:
     kind: str
     name: str
     pieces: tuple
-    #: Sizes in metres: of a slab its thickness, of a beam or a column its
+    #: Sizes in metres (of steel, below): of a slab its thickness, of a beam or a column its
     #: width and height (of a round one its diameter), of a footing width,
     #: length and height.
     now: tuple
@@ -41,6 +41,8 @@ class Size:
     #: How it was found, in the user's language.
     why: str = ""
     round: bool = False
+    #: Of steel, whose sizes are kg a metre: the profiles.
+    names: tuple = ()
 
     @property
     def changes(self) -> bool:
@@ -53,7 +55,8 @@ class Size:
             return "ø " * self.round + " x ".join(localized(
                 f"{v * 100:.1f}".rstrip("0").rstrip(".")) for v in size) \
                 + " cm" if size else "—"
-        return said(self.now), said(self.then)
+        return self.names if self.kind == "steel" else (
+            said(self.now), said(self.then))
 
 
 def up(value: float, step: float = .05) -> float:
@@ -440,6 +443,26 @@ def _sized(link, category: str, like: int, then: tuple) -> int:
     return made
 
 
+def _profiled(link, category: str, like: int, name: str) -> int:
+    """The type of a bar of steel with a profile of the series it is of, made
+    from ``like`` when there is none."""
+    was = link.query("type_get", type=like)["params"]
+    row = link.query("profile_get", profile=was["profile"])
+    link.run("profile_import", series=row["catalog"]["series"],
+             designations=[name])
+    found = next((t["id"] for t in link.types(category) if link.query(
+        "type_get", type=t["id"])["params"].get("profile") == name), None)
+    if found is not None:
+        return found
+    names = {t["name"] for t in link.types(category)}
+    free = next(n for k in range(1, 1000) if (
+        n := name if k == 1 else f"{name} ({k})") not in names)
+    made = link.run("type_duplicate", type=like, name=free)["id"]
+    link.run("type_set", type=made, params={"profile": link.query(
+        "profile_get", profile=name)["id"]})
+    return made
+
+
 def apply(sizes, ties=None) -> BimCommand:
     """The sizes put in the model, in one step; with ``ties``, what
     :func:`tie_columns` takes, the beams along the ground too."""
@@ -452,7 +475,10 @@ def apply(sizes, ties=None) -> BimCommand:
             ids = [n for n in s.pieces if str(n) in rows]
             if not ids or not s.changes:
                 continue
-            if s.kind == "slab":
+            if s.kind == "steel":
+                kind = _profiled(link, rows[str(ids[0])]["category"],
+                                 rows[str(ids[0])]["type"], s.names[1])
+            elif s.kind == "slab":
                 kind = _solid(link, rows[str(ids[0])]["type"], s.then[0])
             elif s.kind in ("beam", "column"):
                 kind = _sized(link, s.kind, rows[str(ids[0])]["type"], s.then)

@@ -17,6 +17,7 @@ from core.calc_answer import N
 from core.calc_columns import lifts_of
 from core.calc_wind import PLAIN, SIDEWAYS, SLOW
 from core.i18n import tr
+from core.units import localized
 
 #: Up to here the nodes are held fixed, and up to here 0.95·γz is good.
 FIXED, MOST = 1.10, 1.30
@@ -24,6 +25,10 @@ FIXED, MOST = 1.10, 1.30
 FREQUENT = .30
 #: The drift allowed: of the top over the height, of a storey over its own.
 LIMITS = {"concrete": (1700, 850), "steel": (400, 500), "shed": (300, None)}
+#: How much more a structure of steel goes sideways in the second order: up to
+#: here little, and up to here not much (NBR 8800, 4.10.4); and what is left
+#: of its stiffness past the first (4.10.7.1.2).
+LITTLE, MUCH, SOFTER = 1.10, 1.40, .80
 #: From how many storeys up γz and the stiffness of 15.7.3 are good.
 STOREYS = 4
 
@@ -281,9 +286,36 @@ def light(s, rows, case, blocks) -> list[str]:
                 or of.get(s.where.get(b.id)) not in blocks:
             continue
         n = -sum(k * float(rows[b.id][i][0, 1 + N]) for i, k in down.items())
-        if n < .1 * b.section.a * b.section.fck * 1000 / 1.4:
+        if n < .1 * b.section.a * b.section.fck / 1.4:
             out.append(name)
     return out
+
+
+def grown(s, ways, got, cases) -> float:
+    """How much more a storey of a structure of steel goes sideways in the
+    second order, the worst of them all (NBR 8800, 4.10.4.8): what the push
+    adds to the weight there over what it does in the first order."""
+    both, _first, of = got
+    after = Moved(s, both.sets, both.order)
+    before = Moved(s, cases.sets, cases.order)
+    worst = 1.0
+    for case in ways:
+        way = way_of(s, case)
+        for b in (b for lifts in lifts_of(s).values() for b in lifts):
+            high = s.nodes[b.j][2] - s.foot
+            first = 1.4 * float(before.node(case.id, b.j)[:2] @ way)
+            if high < .50 or first < high * 1e-5:
+                continue
+            second = float((after.node(case.id, b.j) - after.node(
+                of[case.id], b.j))[:2] @ way)
+            worst = max(worst, second / first)
+    return worst
+
+
+def moves(ratio: float) -> str:
+    """The class of 4.10.4 of NBR 8800."""
+    return "small" if ratio <= LITTLE + 1e-6 else "medium" if ratio <= MUCH \
+        else "large"
 
 
 def drift(s, moved: Moved, case) -> list[dict]:
@@ -393,6 +425,18 @@ def words(how: str) -> str:
         "first": tr("Nodes held fixed: first order, of the whole section"),
         "gz": tr("Pushed sideways by 0.95·γz (15.7.2)"),
         "pdelta": tr("Worked out with P-Δ"),
-        "steel": tr("Of steel, in the first order and without the force of "
-                    "being out of plumb beside the wind (NBR 8800, 4.10.7): "
-                    "not whole till its design")}[how]
+        "steel": tr("Of steel: worked out with P-Δ (NBR 8800, 4.10.7)")}[how]
+
+
+def of_steel(got: dict) -> str:
+    """How a structure of steel moves sideways, said (NBR 8800, 4.10.4)."""
+    return tr("The second order takes the steel {r} times as far: ",
+              r=localized(f"{got['ratio']:.2f}")) + tr(CLASSES[got["class"]])
+
+
+#: The classes of a structure of steel, said.
+CLASSES = {"small": "It moves little sideways",
+           "medium": "It moves sideways: worked out with 80 % of its "
+                     "stiffness",
+           "large": "It moves much sideways: worked out with 80 % of its "
+                    "stiffness, and out of plumb with the wind as well"}

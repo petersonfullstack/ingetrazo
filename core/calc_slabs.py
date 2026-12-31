@@ -122,6 +122,9 @@ class Field:
     load: float = 0.0
     walled: bool = False
     why: str = ""
+    #: Of a slab on a steel deck, what its maker gives of it
+    #: (:class:`core.composite_strength.Deck`).
+    deck: object = None
 
     @cached_property
     def shifted(self) -> tuple:
@@ -446,9 +449,7 @@ def _forces(a, k, f: Field, found, margin, use_only, own_only,
     # the beams and the columns, which are held against it by themselves.
     share = np.zeros((len(on), len(on)))
     if held.any():
-        far = np.hypot(*(f.at[:, None] - f.at[None, held]).transpose(2, 0, 1))
-        weight = 1 / np.maximum(far, 1e-4) ** 2
-        share[:, held] = weight / weight.sum(1, keepdims=True)
+        share[:, held] = _borne_by(f, held)
 
     def under(rows):
         u = rows @ down
@@ -459,6 +460,38 @@ def _forces(a, k, f: Field, found, margin, use_only, own_only,
             rows, got[:, :, :3], 1).transpose(2, 0, 1), [c.id for c in cs_]
     f.use_down = under(use_only[None])[0]
     f.own_down = under(own_only[None])[0]
+
+
+def _borne_by(f: Field, held) -> np.ndarray:
+    """How much each point of what holds a plate counts for where the plate
+    would be without bending, by point: the two it lies between the way they
+    are nearer one another; about a column, all by how near they are."""
+    off = f.at[None, held] - f.at[:, None]
+    far = np.hypot(*off.transpose(2, 0, 1))
+    out = 1 / np.maximum(far, 1e-4) ** 2
+    out /= out.sum(1, keepdims=True)
+    apart = np.where(far.min(1) < 1e-3, 0.0, np.inf)
+    a = math.radians(f.turn)
+    ways = np.array([(math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))])
+    for way in ways:
+        u = off @ way
+        v = np.abs(off @ np.array((-way[1], way[0])))
+        near = v <= .15 + .25 * np.abs(u)
+        ends = []
+        for sign in (1, -1):
+            cost = np.where(near & (sign * u > 1e-6), sign * u + 6 * v,
+                            np.inf)
+            k = cost.argmin(1)
+            ends.append((k, cost[np.arange(len(k)), k]))
+        (k, one), (n, other) = ends
+        wide = one + other
+        row = np.flatnonzero(wide < apart - 1e-6)
+        apart[row] = wide[row]
+        p, q = u[row, k[row]], -u[row, n[row]]
+        out[row] = 0.0
+        out[row, k[row]] = q / (p + q)
+        out[row, n[row]] += p / (p + q)
+    return out
 
 
 def _joists(a, p, found, margin, own_only, use_only) -> list[Joist]:
@@ -885,8 +918,9 @@ def verify(floor: Floor, mats, rings: dict | None = None) -> Verdict:
     for f in floor.fields:
         rows = out.rows[f.name]
         if f.why:
-            rows.append(Check("Strength of the piece", "", UNVERIFIED,
-                              unit="", note=f.why))
+            rows += decked(f) if f.deck is not None else [Check(
+                "Strength of the piece", "", UNVERIFIED, unit="",
+                note=f.why)]
             continue
         if f.joists:
             _joist_rows(floor, f, mats, rows, out)
@@ -1130,7 +1164,9 @@ def _both(turn: float) -> tuple:
 
 def _softer(f: Field, mats, z, m, at) -> float:
     """How many times more a plate bends once cracked, where it bends the
-    most: each way by its moment there (17.3.2.1.1, 19.3.1)."""
+    most: each way by its moment there (17.3.2.1.1, 19.3.1), over a strip
+    half its span wide, as at the corner of a column it says nothing of the
+    plate."""
     gross = f.h ** 3 / 12
     if f.system:
         _a, i, _w = ribbed(f.system, f.h, 1.0)
@@ -1140,6 +1176,10 @@ def _softer(f: Field, mats, z, m, at) -> float:
     for way in _both(f.turn):
         turn = math.degrees(math.atan2(way[1], way[0]))
         mw = across(m, np.array([turn]))[0]
+        off = at[:, None] - at[None]
+        near = (np.abs(off @ way) <= .10) & (np.abs(off @ np.array(
+            (-way[1], way[0]))) <= f.spans[0] / 4 + 1e-6)
+        mw = mw @ (near / near.sum(1, keepdims=True)).T
         c, j = np.unravel_index(np.abs(mw).argmax(), mw.shape)
         v = float(mw[c, j])
         top = v < 0
@@ -1611,9 +1651,89 @@ def _middle(rib, web) -> float:
     return (flange * (h - t / 2) + stem * (h - t) / 2) / (flange + stem)
 
 
-def refuse(floor: Floor) -> None:
+def decked(f: Field) -> list[Check]:
+    """A slab on a steel deck (NBR 8800:2024, Annex N), each span by itself:
+    what it takes bent, the slide of the sheet, its shear, and how far it goes
+    down by the use."""
+    d, code_ = f.deck, "NBR 8800, "
+    best: dict = {}
+
+    def tell(name, clause, asked, takes, unit, how, note="") -> None:
+        used = asked / takes if takes > 0 else 99.0
+        had = best.get(name)
+        if had is None or used > had.used:
+            best[name] = Check(name, code_ + clause, PASS if used <= 1.0005
+                               else FAIL, takes, asked, True, unit, note,
+                               used=min(used, 99.0), how=how)
+    lively = max((nbr6120.USES[u].q for u in f.uses), default=0.0)
+    for j in f.joists:
+        long = float(j.x[-1] - j.x[0])
+        if long < .30:
+            continue
+        # Each span on its two ends alone: its moments over the line between
+        # those at them, and what each end holds.
+        t = (j.x - j.x[0]) / long
+        m = np.abs(j.m - j.m[:, :1] * (1 - t) - j.m[:, -1:] * t).max(1)
+        v = np.abs(j.v - np.trapezoid(j.v, j.x)[:, None] / long).max(1)
+        m, v = (np.maximum(w, 0.0) * f.more / j.wide for w in (m, v))
+        k = int(m.argmax())
+        said = tr("{m} kNm and {v} kN on a metre, {l} m from end to end",
+                  m=localized(f"{m[k]:.2f}"), v=localized(f"{v[k]:.2f}"),
+                  l=localized(f"{long:.2f}"))
+        tell("Bent, with its deck", "N.3.1.1", float(m[k]), d.moment(), "kNm",
+             said)
+        if d.m > 0:                       # Ls = M/V (N.3.1.2.2 c)
+            slips = np.array([float(b) / d.slides(max(4 * float(a) / float(
+                b), .01)) if b > 1e-6 else 0.0 for a, b in zip(m, v)])
+            i = int(slips.argmax())
+            tell("Sheet that slides under the concrete", "N.3.1.2",
+                 float(v[i]), d.slides(max(4 * float(m[i]) / max(float(v[
+                     i]), 1e-6), .01)), "kN", said)
+        tell("Shear of the slab", "N.3.1.3", float(v.max()), d.shear(), "kN",
+             said, tr("without the sheet, which is of NBR 14762"))
+        sag = 5 * lively * long ** 4 / (384 * f.concrete.ecs * d.inertia(
+            f.concrete.ecs))
+        limit = long / 350
+        had = best.get("Goes down by the use")
+        if had is None or sag / limit > had.used:
+            best["Goes down by the use"] = Check(
+                "Goes down by the use", code_ + "N.3.2.2", PASS if sag
+                <= limit * 1.0005 else FAIL, sag, limit, False, "mm",
+                used=sag / limit)
+    out = list(best.values())
+    if d.m <= 0:
+        out.append(Check(
+            "Sheet that slides under the concrete", code_ + "N.3.1.2",
+            UNVERIFIED, unit="", note=tr(
+                "say in Criteria › Steel structure what the maker gives of "
+                "the deck: the constants m and k of its tests")))
+    out.append(Check("Load in a point of the deck", code_ + "N.3.1.4",
+                     UNVERIFIED, unit="", note=tr(
+                         "what a post or a machine puts through it is not "
+                         "looked at")))
+    out.append(Check("Mesh over the deck", code_ + "N.3.2.1.2", UNVERIFIED,
+                     None, .001 * d.over, True, "cm²/m", tr(
+                         "against shrinkage, near the top: draw it")))
+    out.append(Check("Sheet while the concrete is fresh", code_ + "N.2",
+                     UNVERIFIED, unit="", note=tr(
+                         "of NBR 14762: by the table of its maker, for the "
+                         "spans without props")))
+    return out
+
+
+def refuse(floor: Floor, criteria=None) -> None:
     """The panels the rules here do not serve, with why."""
     for f in floor.fields:
         kind = (f.system or {}).get("kind")
+        if kind == "SteelDeck" and criteria is not None:
+            of, said = f.system, criteria["metal"]["deck"]
+            f.why = tr("its bars are the sheet of its deck")
+            from core.composite_strength import Deck
+            f.deck = Deck(of["fill"], of["topping"], of["spacing"], of["rib"],
+                          of.get("rib_top") or of["rib"], of.get("sheet")
+                          or .0008, f.concrete.fck,
+                          said["fy"] * 1000, said["area"], said["m"] * 1000,
+                          said["k"] * 1000, said["gamma"])
+            continue
         if kind in ("HollowCore", "SteelDeck", "Hollow", "Deck"):
             f.why = tr("its strength comes from the table of its maker")
