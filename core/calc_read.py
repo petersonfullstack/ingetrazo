@@ -186,8 +186,9 @@ class Read:
     beams: list = field(default_factory=list)
     slabs: list = field(default_factory=list)
     walls: list = field(default_factory=list)
-    #: The walls of concrete.
+    #: The walls of concrete, and the stairs of it cast in place.
     shells: list = field(default_factory=list)
+    stairs: list = field(default_factory=list)
     rooms: list = field(default_factory=list)
     roofs: list = field(default_factory=list)
     ground: list = field(default_factory=list)
@@ -552,10 +553,18 @@ def read(link, criteria, walls: dict, slabs: dict | None = None) -> Read:
                     reader.kinds[row["type"]]["sort"] or ""))
         elif kind in ("railing", "ceiling") and i in link.shown:
             out.aside.setdefault(kind, []).append(n)
-        elif kind in ("stair", "ramp") and i in link.shown:
+        elif kind == "stair" and i in link.shown:
+            from core import calc_stairs
+            got = calc_stairs.read(link, n, row, reader.type(row["type"]),
+                                   criteria)
+            if isinstance(got, str):
+                out.left.append((n, got))
+            else:
+                out.stairs.append(got)
+        elif kind == "ramp" and i in link.shown:
             out.left.append((n, tr(
-                "a stair comes with the slabs; till then put its load on the "
-                "beam by hand")))
+                "a ramp: draw it as a slab that slopes to have it "
+                "calculated")))
     shells = {w.id: w for w in out.shells}
     for key, row in link.project["elements"].items() if shells else ():
         if row["category"] in ("door", "window", "wallopening") \

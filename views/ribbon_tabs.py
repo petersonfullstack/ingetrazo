@@ -305,6 +305,8 @@ TABS = (
              "Slab", BIG),
             ("tool:bim_grid", "grid",
              "Grid Line", BIG),
+            ("tool:bim_concrete_stair", "stair",
+             "Concrete Stair", BIG),
             (LIST, "floor", "Slabs", (
                 "do:slab_kinds",
                 "do:slab_turn",

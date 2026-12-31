@@ -180,6 +180,9 @@ WORDS = {
     "steel_stair": ("stair", "Steel Stair", "Click where the stair starts "
                     "and then where it goes: it climbs to the next "
                     "level."),
+    "concrete_stair": ("stair", "Concrete Stair", "Click where the stair "
+                       "starts and then where it goes: flights and landings "
+                       "on a slab, which the calculation reads."),
     "niche": ("niche", "Niche", "Click the point of a wall where the niche "
               "goes."),
     "stair": ("stair", "Stair", "Click where the stair starts and then where "
@@ -265,6 +268,11 @@ _STAIR_SHAPE = Option("shape", "Shape", "choice", "straight_landing", (
     ("l_shaped", "L-shaped"), ("u_shaped", "U-shaped"),
     ("three_flight", "Three flights")))
 
+_STAIR_ANY = Option("shape", "Shape", "choice", "straight", (
+    ("straight", "Straight"), ("straight_landing", "Straight with landing"),
+    ("l_shaped", "L-shaped"), ("u_shaped", "U-shaped"),
+    ("three_flight", "Three flights"), ("spiral", "Spiral")))
+
 PLACES = {
     # ---- Steel
     "platform": Place("line", "steel_platform_create", "", ("corners",), (
@@ -296,15 +304,16 @@ PLACES = {
         _STAIR_SHAPE, _TURN, _DECK, _DECK_WEIGHT,
         Option("rails", "Guardrail", "check", True)), rises=True,
         typed=False),
+    "concrete_stair": Place("way", "stair_create", "stair", ("start",), (
+        _STAIR_ANY, _TURN, Option("width", "Width", "length", 1.20),
+        Option("waist", "Slab", "length", .12),
+        Option("inner_radius", "Inner radius (spiral)", "length", 1.0),
+        Option("winders", "Turning steps (L-shaped)", "count", 0)),
+        rises=True, typed=False),
     # ---- Architecture
     "niche": Place("host", "niche_create", "niche", ("point",), host="wall"),
     "stair": Place("way", "stair_create", "stair", ("start",), (
-        Option("shape", "Shape", "choice", "straight", (
-            ("straight", "Straight"),
-            ("straight_landing", "Straight with landing"),
-            ("l_shaped", "L-shaped"), ("u_shaped", "U-shaped"),
-            ("three_flight", "Three flights"), ("spiral", "Spiral"))),
-        _TURN), rises=True),
+        _STAIR_ANY, _TURN), rises=True),
     "ramp": Place("way", "ramp_create", "ramp", ("start",), (
         Option("shape", "Shape", "choice", "straight", (
             ("straight", "Straight"), ("l_shaped", "L-shaped"),
@@ -491,6 +500,13 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
         steel = {k: given.pop(k, None) for k in ("deck", "deck_weight",
                                                  "rails")} if (
             what is PLACES["steel_stair"]) else {}
+        cast = {k: given.pop(k, None) for k in ("width", "waist")} if (
+            what is PLACES["concrete_stair"]) else {}
+        if cast:                          # each shape takes only its own
+            if given.get("shape") != "spiral":
+                given.pop("inner_radius", None)
+            if given.get("shape") != "l_shaped" or not given.get("winders"):
+                given.pop("winders", None)
         if what.drawn:
             given["parent" if what.command == "callout_create"
                   else "view"] = view
@@ -537,6 +553,8 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
             given["rotation"] = angle
         if steel:
             given["type"] = steel_stair_type(link, steel)
+        if cast:
+            given["type"] = concrete_stair_type(link, scene, **cast)
         made = link.run(what.command, **given)
         if steel or what is PLACES["ladder"]:
             step.notes = _access_notes(link, what.command, given, made)
@@ -569,6 +587,24 @@ def steel_stair_type(link, steel: dict) -> int:
     grating = {"grating": float(steel.get("deck_weight") or GRATING_WEIGHT)
                } if steel.get("deck") == "grating" else {}
     return link.run("steel_stair_type_create", **grating)["type"]
+
+
+def concrete_stair_type(link, scene, width: float, waist: float) -> int:
+    """The type of a stair cast in place of that width, on a slab that
+    thick."""
+    types = [t["id"] for t in link.types("stair")]
+    rows = {n: bim_types.read(link, n)["params"] for n in types}
+    for n, p in rows.items():
+        if p["build"]["construction"] == "CastInPlace" and abs(
+                p["build"]["waist"] - waist) < 1e-4 and abs(
+                    p["width"] - width) < 1e-4:
+            return n
+    like = next(n for n, p in rows.items() if p["material"] == "Concrete")
+    return bim_types.make(
+        link, scene, like, f"{tr('Concrete Stair')} {width * 100:.0f} x "
+        f"{waist * 100:.0f} cm", width=width, build={
+            **rows[like]["build"], "construction": "CastInPlace",
+            "waist": waist})
 
 
 def _access_notes(link, name: str, given: dict, made) -> list[str]:

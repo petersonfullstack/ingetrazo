@@ -1859,7 +1859,7 @@ def keep_held(scene, where: str, key, **change):
     ``ground``, or only the ``weight`` of), whether their ``edges`` are
     ``hinged`` and whether their joists ``cantilever`` (None: as the program
     has it)."""
-    if where not in ("beams", "columns", "slabs", "walls"):
+    if where not in ("beams", "columns", "slabs", "walls", "stairs"):
         raise KeyError(where)
     kept = dict(calc_store.section(scene, "restraints") or {})
     own = {**((kept.get(where) or {}).get(str(key)) or {}), **change}

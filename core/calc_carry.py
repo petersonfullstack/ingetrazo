@@ -12,7 +12,7 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
-from core import calc_loads, calc_wind, nbr6120
+from core import calc_loads, calc_stairs, calc_wind, nbr6120
 from core.calc_model import (REACH, TABLE, TELLS, _along, _lines, _off,
                              _parts, _strip, ribbed)
 from core.combinations import Case
@@ -271,6 +271,7 @@ class Carry:
         self.covers()
         self.vehicles(zones)
         self.walls()
+        calc_stairs.carry(self.make, self)
         self.roofs()
         self.by_hand()
         self.sideways = calc_wind.Sideways(self, self.make.wind,

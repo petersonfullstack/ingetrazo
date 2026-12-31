@@ -134,7 +134,7 @@ def test_a_basement_gets_its_bars():
         found = whole.look(g)
         assert found.result in (PASS, UNVERIFIED), (g.name, [
             c for c in found.all if c.result == FAIL])
-    uses = {r.use for g, d in plan.walls for r in d.rods}
+    uses = {r.use for g, d in plan.others for r in d.rods}
     assert {"up", "along", "starter", "tie", "hole"} <= uses
     # A thinner strip cannot hold the foot of the wall.
     strip = next(g for g in whole.groups if g.kind == "footings")
