@@ -60,6 +60,27 @@ def state(scene, s: Structure | None) -> str:
     return calc_store.state(scene, mark_of(s))
 
 
+def answer_of(scene) -> tuple:
+    """What the document's results can be read with: the structure they are
+    of, the :class:`Answer`, and whether they are out of date; None twice when
+    there are none, or their structure is no longer known."""
+    link = scene.bim
+    going = link and link.working
+    results = going[0] if going else scene.calc_results
+    if results is None or link is None:
+        return None, None, False
+    now = calc_model.now(scene)
+    late = now is None or mark_of(now) != results.mark
+    if not late and not going:
+        link.worked = (results.mark, now)
+    mark, s = (results.mark, going[1]) if going else link.worked
+    if mark != results.mark or s is None:
+        return None, None, late
+    if getattr(s, "_answer", (None,))[0] is not results:
+        s._answer = (results, Answer(s, results))
+    return s, s._answer[1], late
+
+
 def signs(s: Structure) -> dict:
     """What each piece is and carries, in short: another one when it, what
     holds it or what is on it changed."""

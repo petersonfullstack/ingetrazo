@@ -281,9 +281,30 @@ def change(scene, criteria: Criteria):
     steps = [calc_criteria.keep(scene, criteria)]
     if before is not None and scene.bim is not None \
             and scene.bim.has_project:
-        steps.append(BimCommand(lambda link, _s: follow(
-            link, before, criteria)))
+        steps.append(_following(scene, before, criteria))
     return CompoundCommand(steps)
+
+
+def _following(scene, before: Criteria, after: Criteria):
+    """The step that has the bars follow the criteria; those of the
+    calculation are still its own after it."""
+    from core import calc_design, calc_store
+    from core.storeys import _Step
+    armed = calc_store.section(scene, "armed") or {}
+
+    def work(link, _scene):
+        now = calc_design.signs(link, [
+            int(n) for n in armed if n in link.project["elements"]])
+        own = [n for n, mark in now.items() if armed.get(n) == mark]
+        follow(link, before, after)
+        return own
+
+    def then(scene, own):
+        now = calc_design.signs(scene.bim, [int(n) for n in own])
+        return calc_store.set_sections(scene, armed={
+            **armed, **now}) if any(armed[n] != m for n, m in now.items()) \
+            else None
+    return _Step(BimCommand(work), then)
 
 
 # ---- the typical reinforcement ------------------------------------------------------
@@ -369,8 +390,11 @@ def column_bars(m: Column, criteria: Criteria) -> tuple:
         code.column_stirrups(side, d, steel))
 
 
-def typical_column(link, m: Column, criteria: Criteria) -> list[int]:
-    (steel, d, count), (held, t), apart = column_bars(m, criteria)
+def typical_column(link, m: Column, criteria: Criteria,
+                   bars: tuple | None = None) -> list[int]:
+    """The typical bars of a column, or those ``bars``, told as
+    :func:`column_bars` does."""
+    (steel, d, count), (held, t), apart = bars or column_bars(m, criteria)
     given = {"count": count[0]} if m.round else {
         "faces": [count[0], count[1], count[0], count[1]]}
     made = [_create(link, m, "perimeter", steel, d, criteria,

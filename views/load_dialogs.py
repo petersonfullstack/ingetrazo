@@ -4,6 +4,8 @@ how they combine, how it was read from the drawing and what is wrong with it,
 its first sizes, and storeys copied or tied to one another."""
 from __future__ import annotations
 
+import copy
+
 import math
 
 from PySide6.QtCore import QItemSelectionModel
@@ -879,7 +881,9 @@ class StructureDialog(ModelDialog):
         side = QVBoxLayout(table)
         side.setContentsMargins(0, 0, 6, 0)
         rows = self.grid(side, [tr("Beam"), tr("Section"), tr("Spans"), tr(
-            "At the start"), tr("At the end")], (0,))
+            "At the start"), tr("At the end"), tr("On a wall")], (0,))
+        walls = [(None, tr("no")), ("turns", tr("yes, free to turn")),
+                 ("fixed", tr("yes, and it does not turn"))]
         held = [(None, tr("held")), ("half", tr("half held")),
                 ("hinged", tr("free to turn"))]
         kept = calc_store.section(self._scene, "restraints") or {}
@@ -897,13 +901,35 @@ class StructureDialog(ModelDialog):
                 self.apply(calc_model.keep_held(
                     self._scene, "beams", piece, **{str(end): v})), tr(
                         "How it is held")) for piece, end in line.ends]
+            on = (kept.get("beams") or {}).get(str(line.pieces[0])) or {}
+            ends.append(self.choice(on.get("wall"), walls, lambda v,
+                                    some=tuple(line.pieces): self._on_wall(
+                                        some, v), tr("On a wall")))
             self.line(rows, line.name, f"{number_text(section.size[0] * 100, 0)}"
                       f" x {number_text(section.size[1] * 100, 0)}",
                       " · ".join(number_text(v, 2) for v in spans) + " m",
                       *ends)
         self.hint(side, tr("An end free to turn puts no twist in the beam that "
-                           "carries it."))
+                           "carries it. A beam on a wall lies on it all "
+                           "along: it hands its load down where it comes, and "
+                           "the wall itself is not verified."))
         self.halves(box, table, self.plan(), (640, 520))
+
+    def _on_wall(self, pieces, how) -> None:
+        """All the beams of a line on a wall, or none of them."""
+        steps = [calc_model.keep_held(self._scene, "beams", n, wall=how)
+                 for n in pieces]
+        if len(steps) == 1:
+            self.apply(steps[0])
+            return
+        kept = copy.deepcopy(calc_store.section(
+            self._scene, "restraints") or {})
+        for n in pieces:
+            own = kept.setdefault("beams", {}).setdefault(str(n), {})
+            own.pop("wall", None)
+            if how:
+                own["wall"] = how
+        self.apply(calc_store.set_sections(self._scene, restraints=kept))
 
     def _number(self) -> None:
         self.do(calc_model.write_names(self.structure))

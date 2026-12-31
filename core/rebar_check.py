@@ -542,7 +542,8 @@ def _column_laps(m: Column, places, below, criteria) -> list:
                         most=localized(f"{pulled * 100:.0f} cm")),
                 fix=fix))
             if out[-1].result == PASS:
-                out[-1] = Check(**{**out[-1].__dict__, "result": FORCE})
+                out[-1] = Check(**{**out[-1].__dict__, "result": FORCE,
+                                   "wants": pulled})
         else:
             out.append(compared("Laps of the main bars", "9.5.2.2", length,
                                 pulled))
@@ -775,7 +776,7 @@ def _beam_cover(m: Beam, sets, criteria) -> list:
         for bar in _lines(m, [s for s in sets if _is_main(s)]):
             tip, way = (bar.end, 1) if end else (bar.start, -1)
             near, face, inside = support.faces(bar.v) if support else (
-                None, m.length if end else 0.0, True)
+                None, m.long if end else 0.0, True)
             if m.meets[end] or support and (
                     support.kind == "other" or support.next or not inside or (near - tip) * way > 0):
                 continue
@@ -805,7 +806,7 @@ def beam_laps(m: Beam, sets) -> list[tuple[float, float, Line, float]]:
     out = []
     for face in (True, False):
         places = _places([b for b in lines if (b.z < m.height / 2) == face])
-        laps = _laps(places)
+        laps = _true_laps(m, places)
         share = code.lapped_share([(a, b) for a, b, _ in laps], len(places))
         out += [(a, b, bar, share) for a, b, bar in laps]
     return out
@@ -831,9 +832,20 @@ def _lap_steel(m: Beam, a, b, bar, share, places) -> list:
                      fix="lap_steel")]
 
 
+def _true_laps(m: Beam, places) -> list:
+    """The laps of the bars of a beam: not the bottom ones of two spans that
+    a design ends a little past the middle of the support between them, each
+    held there by itself (18.3.2.4.1)."""
+    return [lap for lap in _laps(places) if not (
+        lap[2].placed and lap[2].z < m.height / 2
+        and lap[1] - lap[0] < 15 * lap[2].diameter and any(
+            s.near - .01 <= lap[0] and lap[1] <= s.far + .01
+            for s in m.inner))]
+
+
 def _beam_laps(m: Beam, bars, name, stirrups, concrete) -> list:
     places = _places(bars)
-    laps = _laps(places)
+    laps = _true_laps(m, places)
     if not laps:
         return []
     share = code.lapped_share([(a, b) for a, b, _ in laps], len(places))
@@ -1410,10 +1422,13 @@ def _mark(s: BarSet) -> int:
         b.points.tobytes() for b in s.bars)))
 
 
-def check(link, criteria: Criteria, kept: dict | None = None) -> list[Report]:
+def check(link, criteria: Criteria, kept: dict | None = None,
+          forces: dict | None = None) -> list[Report]:
     """Every piece of concrete of the project against the rules, the worst
     first. What was found before is taken from ``kept``, and left there, for
-    the pieces that are as they were with all that touches them."""
+    the pieces that are as they were with all that touches them. ``forces``
+    are the checks of :func:`core.calc_design.verify`, by piece: with them
+    what waited for the forces is answered."""
     members = bim_members.read(link)
     sets: dict = {}
     for s in bar_sets(link):
@@ -1438,6 +1453,9 @@ def check(link, criteria: Criteria, kept: dict | None = None) -> list[Report]:
         found = was[1] if was and was[0] == key else report(
             m, sets.get(n, []), criteria, members, main)
         now[n] = (key, found)
+        if forces and n in forces:
+            from core.calc_design import joined
+            found = joined(found, forces[n])
         out.append(found)
     if kept is not None:
         kept.clear()

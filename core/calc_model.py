@@ -188,6 +188,8 @@ class Structure:
     plates: list = field(default_factory=list)
     #: ``{bar or panel: the plate it is of}``.
     where: dict = field(default_factory=dict)
+    #: The nodes of the beams that lie on a wall all along.
+    propped: frozenset = frozenset()
 
     @property
     def ready(self) -> bool:
@@ -307,6 +309,10 @@ class _Stretch:
         return p.real, p.imag
 
 
+#: How far apart a beam on a wall is held, m.
+PROP = .50
+
+
 class _Make:
     def __init__(self, read, scene, kept: dict, hand: dict,
                  held: dict) -> None:
@@ -318,6 +324,9 @@ class _Make:
         self.members: list = []
         self.bars: dict[str, Bar] = {}
         self.supports: dict = {}
+        #: The nodes of the beams that lie on a wall all along, and whether
+        #: it keeps them from turning.
+        self.propped: dict = {}
         self.floors: list = []
         self.plates: list[Plate] = []
         self.where: dict = {}
@@ -674,7 +683,28 @@ class _Make:
             made[s.beam.id] += self._cut(st, s)
         for b in st.beams:
             self._hold(b, made[b.id])
+            how = self._wall(b.id)
+            if how:
+                self.propped.update({n: how for bar in made[b.id]
+                                     for n in (bar.i, bar.j)})
         self._line(st, made)
+
+    def _wall(self, beam: int) -> str | None:
+        """Whether a wall holds the beam all along: ``turns`` or
+        ``fixed``."""
+        return (self.held["beams"].get(str(beam)) or {}).get("wall")
+
+    def prop(self) -> None:
+        """The walls under those beams: they do not go down, nor turn where
+        the wall holds them fixed; with no floor to tie them they stay where
+        they are."""
+        tied = {n for f in self.floors if len(f["nodes"]) > 1
+                for n in f["nodes"]}
+        for n, how in self.propped.items():
+            if n not in self.supports:
+                free = n in tied
+                self.supports[n] = [not free, not free, True, how == "fixed",
+                                    how == "fixed", not free]
 
     def _up(self, st: Storey, p) -> str:
         return self.node(*p, st.height(*p))
@@ -770,6 +800,14 @@ class _Make:
                 joints[-1] = (joints[-1][0], node, max(joints[-1][2], half))
             else:
                 joints.append((u, node, half))
+        if self._wall(s.beam.id):
+            # On a wall it is held every half a metre.
+            many = max(int(math.ceil(s.length / PROP)), 1)
+            for k in range(many + 1):
+                u = s.length * k / many
+                if all(abs(u - w) > PROP / 3 for w, _n, _h in joints):
+                    joints.append((u, self._up(st, s.at(u)), 0.0))
+            joints.sort(key=lambda j: j[0])
         if not joints or joints[0][0] - joints[0][2] > REACH:
             joints.insert(0, (0.0, self._up(st, s.a), 0.0))
             self._short(st, s, 0.0)
@@ -1560,6 +1598,7 @@ def build(link, scene, criteria) -> Structure:
     make.in_space()
     make.floating()
     make.rigid_floors()
+    make.prop()
     for n, why in read.left:
         make.tell("left", tr("[{n}] is not in the calculation: {why}", n=n,
                              why=why), [n], weight=TELLS if (
@@ -1589,7 +1628,7 @@ def build(link, scene, criteria) -> Structure:
         make.lines, make.panels, make.stacks, make.bars, make.nodes,
         make.problems, carry.table(), tuple(make.on_ground), read,
         carry.hits, carry.sideways.report, make.sway, make.plates,
-        make.where)
+        make.where, frozenset(make.propped))
 
 
 def now(scene) -> Structure | None:
@@ -1777,7 +1816,8 @@ def split_slabs(s: Structure, scene):
 
 def keep_held(scene, where: str, key, **change):
     """The step that keeps how a piece is held: of ``beams`` the ends ``0``
-    and ``1`` (``half`` or ``hinged``), of ``columns`` the ``base`` (``fixed``
+    and ``1`` (``half`` or ``hinged``) and the ``wall`` they lie on all along
+    (``turns`` or ``fixed``), of ``columns`` the ``base`` (``fixed``
     or ``pinned``), how much their ``foot`` and their ``top`` are held (0 to
     1) and their buckling lengths over their heights (``length``, across the
     width and the depth), of ``slabs`` what they go in ``as`` (``slab``, on the

@@ -21,6 +21,7 @@ from core import combinations, presize
 from core.calc_columns import lifts_of
 from core.calc_model import Structure
 from core.calc_wind import PLAIN
+from core.i18n import tr
 
 #: The columns of what is kept of a bar at each place.
 FORCES = ("N", "Vy", "Vz", "T", "My", "Mz", "ux", "uy", "uz")
@@ -392,12 +393,41 @@ class Answer:
         out = []
         for k, r in enumerate(self.s.model["supports"]):
             b = of.get(r["node"])
+            if b is None and r["node"] in self.s.propped:
+                continue                  # a wall, under a whole beam
             out.append({"node": r["node"], "piece": b.piece if b else 0,
                         "name": names.get(b.piece, "") if b else r["node"],
                         "steel": bool(b and b.section.steel),
                         "at": self.s.nodes[r["node"]],
                         "f": self.supports[:, k] * TAKEN})
+        at = {r["node"]: k for k, r in enumerate(
+            self.s.model["supports"])}
+        for line in self.s.lines:
+            if line.nodes and set(line.nodes) <= self.s.propped:
+                out.append({
+                    "node": line.nodes[0], "piece": 0, "name":
+                    f"{line.name} ({tr('wall')})", "steel": False,
+                    "at": self.s.nodes[line.nodes[0]], "f": self.supports[
+                        :, [at[n] for n in dict.fromkeys(line.nodes)]].sum(1)
+                    * TAKEN})
         return sorted(out, key=lambda f: rank.get(f["piece"], len(rank)))
+
+    def on_walls(self, kind: str = "rare") -> dict:
+        """What the walls take under the beams that lie on them, kN/m down:
+        ``{line: (the least, the most)}`` along each."""
+        found, rows = self.combos(kind)
+        at = {r["node"]: k for k, r in enumerate(self.s.model["supports"])}
+        out = {}
+        for line in self.s.lines:
+            if len(line.nodes) < 2 or not set(line.nodes) <= self.s.propped:
+                continue
+            gaps = [math.dist(self.s.nodes[p], self.s.nodes[q])
+                    for p, q in zip(line.nodes, line.nodes[1:])]
+            part = [(a + b) / 2 for a, b in zip([0, *gaps], [*gaps, 0])]
+            q = np.array([rows @ self.supports[:, at[n], 2] / w
+                          for n, w in zip(line.nodes, part)])
+            out[line.name] = float(q.min()), float(q.max())
+        return out
 
     def foot(self, foot: dict, kind: str) -> dict:
         """The most and the least a foundation takes, with what goes along,

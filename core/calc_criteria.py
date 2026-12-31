@@ -72,7 +72,22 @@ SUGGESTED = {
                             ["CA-50", .016]],
         "foundation_stirrup": [["CA-60", .005], ["CA-50", .0063]]},
     "hook": 135, "stock": 12.0, "waste": .10, "blinding": .05,
-    "target": 1.0, "torsion": .15, "built": "floors", "steel": "MR250", "pieces": {}}
+    "target": 1.0, "torsion": .15, "built": "floors", "steel": "MR250", "pieces": {},
+    # What the engineer multiplies the forces by, over the code.
+    "margin": {"beam": 1.0, "column": 1.0},
+    # The bars the work is to keep to, by kind of piece: the ``first`` one,
+    # how many ``sizes`` at most, and which proposal to ``choose``.
+    "standard": {},
+    # How beams and columns are designed: the model of shear and the angle of
+    # its struts (17.4.2); the shear near a column taken half a depth from its
+    # face (17.4.1.2.1); the slab as the flange of a beam (14.6.2.2); the part
+    # of the moments over inner supports that is kept (14.6.4.3); the torsion
+    # that is left out, as a part of what the struts take; the age at which
+    # the load comes on, months (17.3.2.1.2); whether the beams carry walls
+    # (Table 13.3); and how the second order of a column is found (15.8.3.3).
+    "design": {"model": 1, "angle": 45.0, "near": True, "flange": True,
+               "redistribute": 1.0, "no_torsion": 0.0, "loaded": 1.0,
+               "walls": True, "second": "curvature"}}
 SOIL = ("pressure", "depth", "spring")
 PRICES = ("steel", "concrete", "formwork", "labour")
 
@@ -92,7 +107,10 @@ class Criteria:
     data: dict = field(default_factory=lambda: copy.deepcopy(SUGGESTED))
 
     def __getitem__(self, key: str):
-        return self.data.get(key, SUGGESTED[key])
+        kept = self.data.get(key, SUGGESTED[key])
+        # What came later than a document has its usual value there.
+        return {**SUGGESTED[key], **kept} if key in ("margin", "design") \
+            else kept
 
     def own(self, piece) -> dict:
         """What the piece (the engine's number) has of its own."""
@@ -184,6 +202,14 @@ def refusal(criteria: Criteria) -> str | None:
             return tr("{where}: gravel of {size} is over 1.2 times the cover "
                       "of {cover} (NBR 6118, 7.4.7.6)", where=where,
                       size=_mm(criteria["aggregate"]), cover=_cm(nominal))
+    d = criteria["design"]
+    if d["model"] not in (1, 2) or not 30 <= d["angle"] <= 45:
+        return tr("The struts turn from 30° to 45° (NBR 6118, 17.4.2.3)")
+    if not .75 - 1e-9 <= d["redistribute"] <= 1:
+        return tr("No more than 25 % of the moment over a support may be "
+                  "taken off (NBR 6118, 14.6.4.3)")
+    if any(k < 1 for k in criteria["margin"].values()):
+        return tr("The margin of the engineer is never under 1")
     for use, (_group, name) in USES.items():
         bars = criteria.bars(use)
         if not bars:
@@ -206,7 +232,8 @@ def refusal(criteria: Criteria) -> str | None:
 def _merged(kept: dict, change: dict) -> dict:
     out = copy.deepcopy(kept)
     for key, value in change.items():
-        if key in ("grade", "cover", "bars"):
+        if key in ("grade", "cover", "bars", "margin", "design",
+                   "standard"):
             out[key] = {**out.get(key, {}), **value}
         else:
             out[key] = copy.deepcopy(value)

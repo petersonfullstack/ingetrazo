@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import json
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QHBoxLayout, QHeaderView, QLabel, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
-from core import calc_criteria, calc_store, rebar_check, rebar_code
+from core import (calc_criteria, calc_design, calc_store, rebar_check,
+                  rebar_code)
 from core import nbr6118 as code
 from core.bim_bars import bar_sets
 from core.bim_members import GROUP
@@ -95,7 +96,9 @@ class CriteriaDialog(CalcDialog):
         super().__init__(window, tr("Project Criteria"), (1060, 780), [
             (tr("Concrete"), "concrete"), (tr("Steel and bars"), "bars"),
             (tr("Cover"), "cover"), (tr("Coefficients"), "coefficients"),
-            (tr("Foundation soil"), "soil"), (tr("Prices"), "prices")])
+            (tr("Beams and columns"), "design"), (tr("Foundation soil"),
+                                                  "soil"),
+            (tr("Prices"), "prices")])
 
     def read(self) -> None:
         kept = calc_criteria.of(self._scene)
@@ -332,6 +335,58 @@ class CriteriaDialog(CalcDialog):
                 (f"C{of[0]}", number_text(of[1], 1)) if of else (
                     tr("not in this class"), "—")))
 
+    def design(self, box) -> None:
+        c, d = self.criteria, self.criteria["design"]
+        self.head(box)
+        table = self.grid(box, [tr("How it is designed"), tr("Value"), tr(
+            "Whose")], (0, 2))
+        yours, given = tr("Your choice"), "NBR 6118, "
+
+        def of(key, k=1.0):
+            return lambda v: self.change(design={key: v / k})
+        name = tr("Shear of the beams")
+        self.line(table, name, self.choice(d["model"], [
+            (1, tr("model I, struts at 45°")), (2, tr("model II"))],
+            of("model"), name), f"{yours} · {given}17.4.2.2, 17.4.2.3")
+        if d["model"] == 2:
+            name = tr("Angle of the struts")
+            self.line(table, name, self.number(
+                d["angle"], of("angle"), 30, 45, "°", 0, name),
+                f"{yours} · {given}17.4.2.3")
+        for key, name, clause in (
+                ("near", tr("Shear near the columns taken d/2 from their "
+                            "face"), "17.4.1.2.1"),
+                ("flange", tr("The slab works with the beam, as its flange"),
+                 "14.6.2.2"),
+                ("walls", tr("The beams carry walls: l/500 and 10 mm"),
+                 f"{tr('Table')} 13.3")):
+            self.line(table, name, self.check(d[key], of(key), "", name),
+                      f"{yours} · {given}{clause}")
+        name = tr("Part of the moments over the supports that is kept")
+        self.line(table, name, self.number(
+            d["redistribute"] * 100, of("redistribute", 100), 75, 100, " %", 0,
+            name), f"{yours} · {given}14.6.4.3")
+        name = tr("Torsion left out, of what the struts take")
+        self.line(table, name, self.number(
+            d["no_torsion"] * 100, of("no_torsion", 100), 0, 15, " %", 0, name,
+            tr("none")), f"{yours} · {given}17.5.1.2")
+        name = tr("Age at which the loads come on, months")
+        self.line(table, name, self.number(
+            d["loaded"], of("loaded"), .5, 70, "", 1, name),
+            f"{yours} · {given}17.3.2.1.2")
+        name = tr("Second order of the columns")
+        self.line(table, name, self.choice(d["second"], [
+            ("curvature", tr("approximate curvature")),
+            ("stiffness", tr("approximate stiffness κ"))], of("second"), name),
+            f"{yours} · {given}15.8.3.3")
+        for kind, name in (("beam", tr("Forces of the beams multiplied by")),
+                           ("column", tr("Forces of the columns multiplied "
+                                         "by"))):
+            self.line(table, name, self.number(
+                c["margin"][kind], lambda v, k=kind: self.change(
+                    margin={k: v}), 1, 2, "", 2, name), tr(
+                        "Margin of the engineer; 1 is the code"))
+
     def soil(self, box) -> None:
         known = calc_criteria.soil(self._scene)
         self.hint(box, tr("From the report of the soundings, by its engineer. "
@@ -394,12 +449,19 @@ class CheckDialog(CalcDialog):
     # ---- what is shown ---------------------------------------------------------------
     def read(self) -> None:
         self.criteria = calc_criteria.of(self._scene)
+        kept = self._scene.calc_results
         state = (self.link.project["revision"], self.link.phase, json.dumps(
-            self._scene.plugin_data.get(calc_store.KEY), sort_keys=True))
+            self._scene.plugin_data.get(calc_store.KEY), sort_keys=True),
+            kept and kept.mark)
         if state != self._for:
             self._for = state
+            whole = calc_design.read(self._scene)
+            if whole is not None and whole.looking() is not None:
+                self._for = None          # read again when they are known
+                QTimer.singleShot(400, self, self.later)
             self._reports = [] if self.criteria is None else \
-                rebar_check.check(self.link, self.criteria, self._kept)
+                rebar_check.check(self.link, self.criteria, self._kept,
+                                  whole and whole.checks(False))
             self._mark()
         there = {r.piece for r in self._reports}
         chosen = tuple(n for n in self.selected() if n in there)

@@ -7781,5 +7781,15 @@
  "Works the structure out under its loads, step by step and piece by piece.": "Calcula la estructura bajo sus cargas, paso a paso y pieza por pieza.",
  "Moments, shears, axial forces, reactions and movements, by case, combination or envelope.": "Momentos, cortantes, axiles, reacciones y desplazamientos, por caso, combinación o envolvente.",
  "Wind and Stability": "Viento y estabilidad",
- "The wind by NBR 6123 on each floor and on sheds, being out of plumb, the second order, temperature, shrinkage and supports that move.": "El viento de la NBR 6123 en cada piso y en naves, el desplome, el segundo orden, la temperatura, la retracción y el asiento de los apoyos."
+ "The wind by NBR 6123 on each floor and on sheds, being out of plumb, the second order, temperature, shrinkage and supports that move.": "El viento de la NBR 6123 en cada piso y en naves, el desplome, el segundo orden, la temperatura, la retracción y el asiento de los apoyos.",
+ "Design Beams and Columns": "Dimensionar vigas y pilares",
+ "Gives every beam and column its bars by the forces, and shows how each stands.": "Arma todas las vigas y pilares según los esfuerzos y muestra cómo está cada uno.",
+ "Bars of the Beam": "Armadura de la viga",
+ "A beam with its bars, the steel asked for against the steel there is: change them and see at once whether it passes.": "La viga con sus barras, el acero necesario frente al colocado: cámbielas y vea al momento si cumple.",
+ "Column Schedule and Bars": "Cuadro de pilares",
+ "The columns storey by storey, those alike together, and the bars that serve each.": "Los pilares planta por planta, los iguales juntos, y las armaduras que sirven para cada uno.",
+ "Standard Bars": "Acero estandarizado",
+ "The sizes of bars the work keeps to, with what each set costs.": "Los diámetros que usa la obra, con el costo de cada conjunto.",
+ "Calculation Report": "Memoria de cálculo",
+ "Each formula of NBR 6118 with its numbers and its clause, piece by piece.": "Cada fórmula de la NBR 6118 con sus números y su apartado, pieza por pieza."
 }

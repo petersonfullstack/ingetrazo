@@ -148,14 +148,29 @@ class Beam(Member):
     #: The beams it crosses, both going on: which one carries the other is
     #: not told by how they are drawn.
     crossed: tuple = ()
+    #: How much it climbs on a metre in plan.
+    rise: float = 0.0
+
+    @property
+    def long(self) -> float:
+        """Its length along its slope; ``length`` is in plan."""
+        return self.length * math.hypot(1.0, self.rise)
 
     def local(self, points) -> np.ndarray:
         """``points`` (model) along the axis, to its left and up from the
-        bottom."""
+        bottom: of one that slopes, along its slope and square to it."""
         out = np.array(points, dtype=float).reshape(-1, 3) - self.at
         a, b = self.along
-        return np.stack([out[:, 0] * a + out[:, 1] * b,
-                         out[:, 1] * a - out[:, 0] * b, out[:, 2]], 1)
+        u, z = out[:, 0] * a + out[:, 1] * b, out[:, 2]
+        if self.rise:
+            size = math.hypot(1.0, self.rise)
+            u, z = (u + z * self.rise) / size, (z - u * self.rise) / size
+        return np.stack([u, out[:, 1] * a - out[:, 0] * b, z], 1)
+
+    def plan_of(self, u: float, z: float) -> float:
+        """How far along in plan, from its start, a point of :meth:`local`
+        is: what the engine places bars by."""
+        return (u - z * self.rise) / math.hypot(1.0, self.rise)
 
     @property
     def clear(self) -> tuple:
@@ -163,7 +178,7 @@ class Beam(Member):
         supports."""
         first, last = self.supports
         return (first.near if first else 0.0,
-                last.near if last else self.length)
+                last.near if last else self.long)
 
     @property
     def spans(self) -> list[Span]:
@@ -369,15 +384,19 @@ class _Reader:
             why = tr("a curved beam")
         elif known.get("depths"):
             why = tr("a beam that changes of depth")
-        elif known.get("end_offset") is not None and abs(
-                known["end_offset"] - known["top_offset"]) > 1e-6:
-            why = tr("a sloping beam")
         side = {"Left": -1, "Right": 1}.get(known.get("lateral"), 0) * w / 2
         up = {"Top": -h, "Bottom": 0.0}.get(known.get("vertical"), -h / 2)
+        end = known.get("end_offset")
+        rise = (end - known["top_offset"]) / (length or 1.0) \
+            if end is not None else 0.0
+        if abs(rise) < 1e-6:
+            rise = 0.0
+        up *= math.hypot(1.0, rise)
         at = a + side * np.array((-along[1], along[0]))
         return Beam(kind="beam", at=np.array(
             (*at, z + known["top_offset"] + up)), along=along,
-            length=length, width=w, height=h, why=why, **named)
+            length=length, width=w, height=h, rise=rise, why=why,
+            **named)
 
 
 @dataclass(frozen=True)
@@ -453,12 +472,14 @@ _ORDER = ("column", "other", "foundation", "beam", "wall")
 
 def _held(beam: Beam, places: _Places) -> Beam:
     """``beam`` with what carries its ends, and what it goes over."""
-    low, high = beam.at[2], beam.at[2] + beam.height
-
-    def level(m) -> bool:
-        base, top = m.z if hasattr(m, "z") else (
-            m.at[2], m.at[2] + m.height)
-        return base < high - 1e-6 and top > low - _TOUCH
+    def level(m, u: float) -> bool:
+        """Whether ``m`` stands as high as the beam does at ``u``."""
+        low = beam.at[2] + beam.rise * u
+        there = m.at[2] + m.rise * _flat(m, [(
+            *(beam.at[:2] + beam.along * u), 0.0)])[0, 0] \
+            if m.kind == "beam" else 0.0
+        base, top = m.z if hasattr(m, "z") else (there, there + m.height)
+        return base < low + beam.height - 1e-6 and top > low - _TOUCH
 
     def support(m, u: float, end: int):
         """``m`` at the end (0 or 1) of the beam at ``u``."""
@@ -475,7 +496,7 @@ def _held(beam: Beam, places: _Places) -> Beam:
         there = beam.at[:2] + beam.along * u
         best = None
         for m in places.near(there, _REACH):
-            if m.id == beam.id or not level(m) or (
+            if m.id == beam.id or not level(m, u) or (
                     m.kind == "beam" and not _runs_on(m, beam, u)):
                 continue
             if best is None or _ORDER.index(m.kind) < _ORDER.index(
@@ -498,12 +519,13 @@ def _held(beam: Beam, places: _Places) -> Beam:
     inner, crossed = [], []
     middle = beam.at[:2] + beam.along * beam.length / 2
     for m in places.near(middle, beam.length / 2 + _REACH):
-        if m.id == beam.id or m.id in taken or not level(m):
+        if m.id == beam.id or m.id in taken:
             continue
         outline = _outline(beam, m)
         cut = _crossed(outline, (0.0, 0.0), (1.0, 0.0))
         if cut is None or cut[0] < _REACH or cut[1] > beam.length - _REACH \
-                or cut[1] - cut[0] > beam.length / 2:
+                or cut[1] - cut[0] > beam.length / 2 \
+                or not level(m, (cut[0] + cut[1]) / 2):
             continue
         if m.kind == "beam":
             if _runs_on(m, beam, (cut[0] + cut[1]) / 2):
@@ -518,6 +540,9 @@ def _held(beam: Beam, places: _Places) -> Beam:
     for s in inner:                       # a wall over its own footing
         if not apart or s.near > apart[-1].far + _REACH:
             apart.append(s)
+    if beam.rise:
+        ends = [s and _climbing(s, beam.rise) for s in ends]
+        apart = [_climbing(s, beam.rise) for s in apart]
     return replace(beam, supports=tuple(ends), inner=tuple(apart),
                    meets=tuple(meets), crossed=tuple(
                        m.id for m in crossed if not any(
@@ -527,6 +552,21 @@ def _held(beam: Beam, places: _Places) -> Beam:
                        )))
 
 
+def _climbing(s: Support, rise: float) -> Support:
+    """What holds a beam that slopes, along its slope."""
+    size = math.hypot(1.0, rise)
+    return replace(s, near=s.near * size, far=s.far * size, outline=tuple(
+        (u * size, v) for u, v in s.outline))
+
+
+def _flat(beam: Beam, points) -> np.ndarray:
+    """``points`` along a beam and to its left, in plan."""
+    out = np.array(points, dtype=float).reshape(-1, 3)[:, :2] - beam.at[:2]
+    a, b = beam.along
+    return np.stack([out[:, 0] * a + out[:, 1] * b,
+                     out[:, 1] * a - out[:, 0] * b], 1)
+
+
 def _outline(beam: Beam, m) -> np.ndarray:
     """The plan of ``m`` along ``beam`` and to its left."""
     plan = m.plan()
@@ -534,14 +574,13 @@ def _outline(beam: Beam, m) -> np.ndarray:
         turn = np.arange(64) * math.tau / 64
         plan = m.at + m.size[0] / 2 * np.stack([np.cos(turn),
                                                 np.sin(turn)], 1)
-    return beam.local(np.column_stack([plan, np.zeros(len(plan))]))[:, :2]
+    return _flat(beam, np.column_stack([plan, np.zeros(len(plan))]))
 
 
 def _runs_on(main: Beam, beam: Beam, u: float) -> bool:
     """Whether ``main`` runs on both ways past the end of ``beam`` at
     ``u``."""
-    point = np.array((*(beam.at[:2] + beam.along * u), main.at[2]))
-    t, v, _z = main.local(point)[0]
+    t, v = _flat(main, [(*(beam.at[:2] + beam.along * u), 0.0)])[0]
     half = main.width / 2
     return half < t < main.length - half and abs(v) <= half + .02 and abs(
         float(main.along @ beam.along)) < .985
@@ -549,11 +588,14 @@ def _runs_on(main: Beam, beam: Beam, u: float) -> bool:
 
 def _in_line(beam: Beam, other: Beam, u: float, deep: float) -> bool:
     """Whether ``other`` carries on from the end of ``beam`` at ``u``."""
-    if abs(float(beam.along @ other.along)) < .985 or (
-            other.at[2] > beam.at[2] + beam.height
-            or beam.at[2] > other.at[2] + other.height):
+    if abs(float(beam.along @ other.along)) < .985:
         return False
-    ends = beam.local([(*(other.at[:2] + other.along * t), 0.0)
+    low = beam.at[2] + beam.rise * u
+    there = other.at[2] + other.rise * _flat(other, [(
+        *(beam.at[:2] + beam.along * u), 0.0)])[0, 0]
+    if there > low + beam.height or low > there + other.height:
+        return False
+    ends = _flat(beam, [(*(other.at[:2] + other.along * t), 0.0)
                        for t in (0.0, other.length)])
     near, away = sorted(ends[:, 0], key=lambda t: abs(t - u))
     past = away - u

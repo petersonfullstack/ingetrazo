@@ -427,16 +427,26 @@ TABS = (
             ("do:check_structure", "check-structure",
              "Check the Structure", BIG),
             ("do:calculate", "calculate",
-             "Calculate", BIG))),
+             "Calculate", BIG),
+            ("do:design", "design",
+             "Design Beams and Columns", BIG))),
         ("Results", (
             ("do:forces", "diagrams",
              "Forces and Diagrams", BIG),
+            ("do:column_schedule", "column-schedule",
+             "Column Schedule and Bars", BIG),
             ("do:check_rebar", "macro-check",
              "Check Reinforcement", BIG))),
         ("Adjust", (
             ("do:first_sizes", "presize",
-             "First Sizes", BIG),)),
+             "First Sizes", BIG),
+            ("do:beam_bars", "beam-bars",
+             "Bars of the Beam", BIG),
+            ("do:standard_bars", "standard-bars",
+             "Standard Bars", BIG))),
         ("Documents", (
+            ("do:calc_report", "calc-report",
+             "Calculation Report", BIG),
             ("do:analytical_model", "analytical",
              "Analytical Model", BIG),)))),
     ("services", "Services", (

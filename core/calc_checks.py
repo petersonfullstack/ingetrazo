@@ -17,7 +17,7 @@ RESULTS = {FAIL: "Does not pass", FORCE: "Needs the forces",
 #: The units values are shown in: the factor from metres and the places.
 UNITS = {"cm": (100.0, 1), "mm": (1000.0, 1), "cm²": (1e4, 2),
          "cm²/m": (1e4, 2), "%": (100.0, 3), "": (1.0, 2), "n": (1.0, 0),
-         "MPa": (1e-3, 0)}
+         "MPa": (1e-3, 0), "Hz": (1.0, 1), "kN": (1.0, 1)}
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,12 @@ class Check:
     #: What puts it right by itself (a key of :mod:`core.rebar_code`), when
     #: there is a single way to.
     fix: str = ""
+    #: How much of the piece it uses, 1.0 being all of it: of those that hang
+    #: on the forces.
+    used: float | None = None
+    #: The limit there would be with the bars pulled for all they take, of
+    #: those that wait for the forces.
+    wants: float = 0.0
 
     def shown(self, value: float | None) -> str:
         if value is None:

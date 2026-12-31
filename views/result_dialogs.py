@@ -14,10 +14,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHeaderView,
                                QLabel, QProgressBar, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
-from core import (calc_answer, calc_columns, calc_criteria, calc_model,
-                  calc_run, calc_sway)
+from core import (calc_answer, calc_columns, calc_criteria, calc_design,
+                  calc_model, calc_run, calc_sway)
 from core.calc_answer import MY, MZ, N, VY, VZ, Answer
+from core.calc_checks import FAIL, PASS
 from core.calc_model import STOPS
+from core.calc_run import answer_of
 from core.calc_store import SetResultsCommand
 from core.calc_wind import PLAIN
 from core.i18n import tr
@@ -29,8 +31,9 @@ from views.load_dialogs import AMBER, GREEN, RED, ModelDialog
 
 #: How a piece stands: its words, its colour, and whether it is hatched.
 STANDS = {"wait": ("Waiting", "#c3c8cf", False),
-          calc_run.READY: ("Forces ready, strength not verified", "#7d8794",
-                           False),
+          calc_run.READY: ("Forces ready", "#7d8794", False),
+          PASS: ("It passes", GREEN, False), FAIL: ("Does not pass", RED,
+                                                    False),
           calc_run.STALE: ("Out of date", AMBER, True)}
 #: What the greatest of the forces are called in the list, and their units.
 WORST = {"bottom": ("M+", "kNm"), "top": ("M−", "kNm"), "shear": ("V", "kN"),
@@ -60,27 +63,6 @@ def worst_text(row: dict) -> str:
     whose = {w for _v, w in row["worst"].values()}
     return " · ".join(parts) + (f" · {whose.pop()}" if len(whose) == 1
                                 else "")
-
-
-def answer_of(scene) -> tuple:
-    """What the document's results can be read with: the structure they are
-    of, the :class:`Answer`, and whether they are out of date; None twice when
-    there are none, or their structure is no longer known."""
-    link = scene.bim
-    going = link and link.working
-    results = going[0] if going else scene.calc_results
-    if results is None or link is None:
-        return None, None, False
-    now = calc_model.now(scene)
-    late = now is None or calc_run.mark_of(now) != results.mark
-    if not late and not going:
-        link.worked = (results.mark, now)
-    mark, s = (results.mark, going[1]) if going else link.worked
-    if mark != results.mark or s is None:
-        return None, None, late
-    if getattr(s, "_answer", (None,))[0] is not results:
-        s._answer = (results, Answer(s, results))
-    return s, s._answer[1], late
 
 
 def swatch(color: str, hatched: bool = False) -> QIcon:
@@ -197,7 +179,7 @@ class CalculateDialog(ModelDialog):
         super().read()
         kept = self._scene.calc_results
         self.state = calc_run.state(self._scene, self.structure)
-        self._changed = set()
+        self._changed, self._worth = set(), {}
         if kept is not None and self.structure is not None:
             _s, answer, late = answer_of(self._scene)
             self._rows = kept.summary["pieces"] if late or answer is None \
@@ -207,7 +189,27 @@ class CalculateDialog(ModelDialog):
                 self._changed = calc_run.changed(self.structure, kept)
         else:
             self._rows, self._part = [], {}
+        self._judge()
         self._tones()
+
+    def _judge(self) -> None:
+        """What the bars there are are worth, by piece: whether each passes
+        and what rules it."""
+        self._worth = {}
+        whole = calc_design.read(self._scene) if self.run is None \
+            and self.state == "current" else None
+        if whole is None:
+            return
+        if whole.looking() is not None:
+            QTimer.singleShot(400, self, self.later)
+        for g in whole.groups:
+            found = whole.known(g)
+            worst = found and found.worst
+            if worst is not None:
+                good = FAIL not in {c.result for c in found.all}
+                self._worth.update(dict.fromkeys(g.pieces, (
+                    PASS if good else FAIL, tr("{used} %, {what}", used=round(
+                        found.used * 100), what=worst.title().lower()))))
 
     def _leave(self) -> None:
         self._poll.stop()
@@ -232,6 +234,7 @@ class CalculateDialog(ModelDialog):
             return
         for b in s.bars.values():
             key = how if b.piece in done else "wait"
+            key = self._worth.get(b.piece, (key,))[0]
             self._tone[b.piece] = STANDS[key][1:]
         for p in s.panels:
             key = how if p.piece in done else "wait"
@@ -354,7 +357,12 @@ class CalculateDialog(ModelDialog):
                                      else calc_run.READY]
         words = tr("It changed") if late and set(row["pieces"]) & \
             self._changed else tr(words)
-        short = words if late else tr("Not verified")
+        short = words if late else tr("no bars yet") if row["kind"] \
+            != "slabs" else tr("Not verified")
+        said = self._worth.get(row["pieces"][0])
+        if said is not None:
+            short, ink = said[1], STANDS[said[0]][1]
+            words = f"{tr(STANDS[said[0]][0])}: {short}"
         for c, text in enumerate((row["name"], self._names.get(
                 row["storey"], "—"), worst_text(row), short)):
             item = QTableWidgetItem(text)
@@ -424,8 +432,8 @@ class CalculateDialog(ModelDialog):
                     "sums"].items() if i in weighs) for k in (0, 1))
                 text, ink = tr(
                     "Up to date, worked out in {when}: {put} kN of weights, "
-                    "{back} kN at the supports. The strength of the pieces is "
-                    "not verified yet.", when=_when(kept),
+                    "{back} kN at the supports. The bars come next: Calculation "
+                    "› Design Beams and Columns.", when=_when(kept),
                     put=number_text(put, 1), back=number_text(back, 1)), GREEN
                 bad = [t for t, i in judged(self.structure, kept.summary.get(
                     "sway")) if i != GREEN]

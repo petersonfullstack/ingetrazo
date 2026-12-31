@@ -112,6 +112,19 @@ CALC = {
     "first_sizes": ("presize", "First Sizes", "Slabs, beams, columns and "
                     "footings by their spans and the area they carry, before "
                     "the calculation."),
+    "design": ("design", "Design Beams and Columns", "Gives every beam and "
+               "column its bars by the forces, and shows how each stands."),
+    "beam_bars": ("beam-bars", "Bars of the Beam", "A beam with its bars, the "
+                  "steel asked for against the steel there is: change them and "
+                  "see at once whether it passes."),
+    "column_schedule": ("column-schedule", "Column Schedule and Bars",
+                        "The columns storey by storey, those alike together, "
+                        "and the bars that serve each."),
+    "standard_bars": ("standard-bars", "Standard Bars", "The sizes of bars "
+                      "the work keeps to, with what each set costs."),
+    "calc_report": ("calc-report", "Calculation Report", "Each formula of "
+                    "NBR 6118 with its numbers and its clause, piece by "
+                    "piece."),
     "copy_storeys": ("copy-storey", "Copy or Tie Storeys", "A storey copied "
                      "to others, or typical storeys that change together.")}
 
@@ -266,8 +279,8 @@ class BimActions:
 
     def calculation(self, key: str) -> None:
         if self._link() is not None:
-            from views import (calc_dialogs, load_dialogs, result_dialogs,
-                               wind_dialog)
+            from views import (calc_dialogs, design_dialogs, load_dialogs,
+                               result_dialogs, wind_dialog)
             calc_dialogs.opened(self._window, {
                 "criteria": calc_dialogs.CriteriaDialog,
                 "check_rebar": calc_dialogs.CheckDialog,
@@ -277,6 +290,11 @@ class BimActions:
                 "check_structure": load_dialogs.StructureDialog,
                 "calculate": result_dialogs.CalculateDialog,
                 "forces": result_dialogs.ResultsDialog,
+                "design": design_dialogs.DesignDialog,
+                "beam_bars": design_dialogs.BeamDialog,
+                "column_schedule": design_dialogs.ColumnsDialog,
+                "standard_bars": design_dialogs.StandardDialog,
+                "calc_report": design_dialogs.MemoDialog,
                 "first_sizes": load_dialogs.PresizeDialog,
                 "copy_storeys": load_dialogs.StoreysDialog}[key])
 
