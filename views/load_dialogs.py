@@ -377,44 +377,40 @@ class LoadsDialog(ModelDialog):
         walls = list({w.piece: w for w in s.shells}.values())
         if walls:
             table = self.grid(box, [
-                tr("Concrete wall"), tr("Against it"), tr(
-                    "Ground, height (m)"), tr("On the ground"), tr("Foot"),
-                tr("Water up to (m)")], (0, 1))
+                tr("Concrete wall"), tr("Earth"), tr("Ground, height (m)"),
+                tr("On the ground"), tr("Water inside"), tr(
+                    "Water up to (m)"), tr("Foot")], (0, 1, 4))
         for w in walls:
             own = (held.get("walls") or {}).get(str(w.piece)) or {}
-            now = next((f"{k}|{own[k]}" for k in ("earth", "liquid")
-                        if own.get(k)), "none" if own.get("none") else "")
-
-            def against(v, n=w.piece):
-                kind, _bar, side = v.partition("|")
-                self.apply(calc_model.keep_held(self._scene, "walls", n, **{
-                    "earth": None, "liquid": None, "none": None,
-                    kind: side or True}))
 
             def keep(n=w.piece, **change):
                 self.apply(calc_model.keep_held(self._scene, "walls", n,
                                                 **change))
-            earth, water = (now.startswith(k) for k in ("earth", "liquid"))
-            self.line(table, w.name, self.choice(now, [
-                ("none", tr("nothing")), ("earth|left", tr(
-                    "earth on the outer face")), ("earth|right", tr(
-                        "earth on the inner face")), ("liquid|left", tr(
-                            "water on the outer face")), ("liquid|right", tr(
-                                "water on the inner face"))], against,
-                f"{w.name} · {tr('Against it')}"),
+            earth, water = own.get("earth"), own.get("liquid")
+            sides = [("none", tr("none")), ("left", tr("on the outer face")),
+                     ("right", tr("on the inner face"))]
+            self.line(table, w.name, self.choice(
+                earth or ("none" if own.get("none") or water else ""), sides,
+                lambda v, n=w.piece: keep(
+                    n, earth=None if v == "none" else v,
+                    none=True if v == "none" else None),
+                f"{w.name} · {tr('Earth')}"),
                 self.number(own.get("ground", 0.0), lambda v, n=w.piece: keep(
                     n, ground=v), -50, 50, "", 2, f"{w.name} · "
                     f"{tr('Ground, height (m)')}") if earth else "—",
                 self.number(own.get("load", 0.0), lambda v, n=w.piece: keep(
                     n, load=v or None), 0, 200, " kN/m²", 1, f"{w.name} · "
                     f"{tr('On the ground')}") if earth else "—",
+                self.choice(water or "none", sides, lambda v, n=w.piece: keep(
+                    n, liquid=None if v == "none" else v),
+                    f"{w.name} · {tr('Water inside')}"),
+                self.number(own.get("level", w.z[1]), lambda v, n=w.piece:
+                            keep(n, level=v), -50, 50, "", 2, f"{w.name} · "
+                            f"{tr('Water up to (m)')}") if water else "—",
                 self.choice(own.get("base", "fixed"), [
                     ("fixed", tr("held")), ("pinned", tr("turns"))],
                     lambda v, n=w.piece: keep(n, base=v), f"{w.name} · "
-                    f"{tr('Foot')}"),
-                self.number(own.get("level", w.z[1]), lambda v, n=w.piece:
-                            keep(n, level=v), -50, 50, "", 2, f"{w.name} · "
-                            f"{tr('Water up to (m)')}") if water else "—")
+                    f"{tr('Foot')}"))
         if walls:
             self.hint(box, tr(
                 "The outer face is on the left of the wall as it was drawn. "
@@ -823,7 +819,8 @@ class StructureDialog(ModelDialog):
         self._keep = "middle"
         super().__init__(window, tr("Check the Structure"), (1300, 780), [
             (tr("What is wrong"), "problems"), (tr("Beams"), "beams"),
-            (tr("Slabs"), "slabs"), (tr("Structural columns"), "columns")])
+            (tr("Slabs"), "slabs"), (tr("Structural columns"), "columns"),
+            (tr("Interferences"), "clashes")])
         self.finished.connect(self._unmark)
 
     def read(self) -> None:
@@ -835,6 +832,56 @@ class StructureDialog(ModelDialog):
 
     def _unmark(self) -> None:
         self._scene.calc_failed = frozenset()
+
+    def clashes(self, box) -> None:
+        """What runs into the structure: pipes, doors, foundations, bars."""
+        if not self.ready(box):
+            return
+        from core import calc_clashes
+        from core.bim_bars import bar_sets
+        sets: dict = {}
+        for row in bar_sets(self.link):
+            if row.host is not None:
+                sets.setdefault(int(row.host), []).append(row)
+        found = calc_clashes.found(self.link, self.structure, self.criteria,
+                                   sets)
+        head = QLabel("<b>" + (tr("{n} things run into the structure.", n=len(
+            found)) if found else tr("Nothing runs into the structure."))
+            + "</b>")
+        head.setStyleSheet(f"color: {RED if found else GREEN}")
+        box.addWidget(head)
+        self.hint(box, tr(
+            "Pipes and conduits through beams, columns and slabs, doors "
+            "behind columns, foundations over one another or near at "
+            "different depths, and bars that do not fit at a joint. A click "
+            "shows it in the model."))
+        box.addWidget(self._told_table(found), 1)
+
+    def _told_table(self, shown) -> QTableWidget:
+        """What is told, a row for each; one picked is shown in the model."""
+        table = QTableWidget(len(shown), 2)
+        table.setHorizontalHeaderLabels([tr("Storey"), tr("What")])
+        table.verticalHeader().hide()
+        table.setShowGrid(False)
+        table.setWordWrap(True)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.setSelectionMode(QTableWidget.SingleSelection)
+        table.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        names = {st.key: st.name for st in self.structure.storeys}
+        for k, p in enumerate(shown):
+            for c, text in enumerate((names.get(p.storey, "—"), p.text)):
+                item = QTableWidgetItem(text)
+                item.setToolTip(text)
+                item.setForeground(QColor(RED if p.weight == STOPS
+                                          else AMBER))
+                table.setItem(k, c, item)
+        table.resizeRowsToContents()
+        table.itemSelectionChanged.connect(lambda: self._go(
+            shown[table.currentRow()]))
+        return table
 
     def problems(self, box) -> None:
         if not self.ready(box):
@@ -860,28 +907,7 @@ class StructureDialog(ModelDialog):
         those = {"all": keys, "one": keys[k:k + 1], "up": keys[k:]}[
             self._only]
         shown = [p for p in s.problems if p.storey in ("", *those)]
-        table = QTableWidget(len(shown), 2)
-        table.setHorizontalHeaderLabels([tr("Storey"), tr("What")])
-        table.verticalHeader().hide()
-        table.setShowGrid(False)
-        table.setWordWrap(True)
-        table.setEditTriggers(QTableWidget.NoEditTriggers)
-        table.setSelectionBehavior(QTableWidget.SelectRows)
-        table.setSelectionMode(QTableWidget.SingleSelection)
-        table.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeToContents)
-        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        names = {st.key: st.name for st in s.storeys}
-        for k, p in enumerate(shown):
-            for c, text in enumerate((names.get(p.storey, "—"), p.text)):
-                item = QTableWidgetItem(text)
-                item.setToolTip(text)
-                item.setForeground(QColor(RED if p.weight == STOPS
-                                          else AMBER))
-                table.setItem(k, c, item)
-        table.resizeRowsToContents()
-        table.itemSelectionChanged.connect(lambda: self._go(
-            shown[table.currentRow()]))
+        table = self._told_table(shown)
         left = QWidget()
         side = QVBoxLayout(left)
         side.setContentsMargins(0, 0, 6, 0)

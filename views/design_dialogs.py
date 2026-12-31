@@ -18,8 +18,9 @@ from PySide6.QtWidgets import (QFileDialog, QHeaderView, QLabel, QMessageBox,
                                QProgressBar, QTableWidget, QTableWidgetItem,
                                QTextBrowser, QVBoxLayout, QWidget)
 
-from core import (calc_beam_bars, calc_beams, calc_criteria, calc_design,
-                  calc_lifts, calc_memo, calc_slab_bars, rebar_code)
+from core import (calc_adjust, calc_beam_bars, calc_beams, calc_criteria,
+                  calc_design, calc_lifts, calc_memo, calc_slab_bars,
+                  rebar_code)
 from core import nbr6118 as code
 from core.calc_beam_bars import Bars
 from core.calc_checks import FAIL, FORCE, PASS, RESULTS, UNVERIFIED
@@ -33,8 +34,9 @@ from views.load_dialogs import AMBER, GREEN, RED, ModelDialog
 from views.result_dialogs import CalculateDialog, swatch
 
 #: The colour of a piece by how it stands, and whether it is hatched.
+SPARE = "spare"
 TONES = {PASS: (GREEN, False), FAIL: (RED, False), UNVERIFIED: (
-    "#7d8794", False), FORCE: ("#c3c8cf", False)}
+    "#7d8794", False), FORCE: ("#c3c8cf", False), SPARE: ("#3d7fc4", False)}
 CHOICES = {"best": "Recommended: steel and work", "plain": "Plainest: one size",
            "least": "The least kilograms"}
 
@@ -207,12 +209,15 @@ class DesignDialog(WholeDialog):
         self._rows = [(g, found) for g in self.whole.groups
                       if (found := self.whole.known(g)) is not None]
         for g, found in self._rows:
+            more = calc_adjust.spare(found) if g.kind in (
+                "beams", "columns", "slabs") else ()
             for n in g.pieces:
                 own = [c.result for c in found.checks.get(n, ())]
                 bare = self.whole.made.get(n) == BARE
                 key = FORCE if bare else FAIL if FAIL in own else PASS \
                     if _measured(found.checks.get(n, ())) else UNVERIFIED
-                self._tone[n] = TONES[key]
+                self._tone[n] = TONES[SPARE if key == PASS and n in more
+                                      else key]
 
     def fill(self, box) -> None:
         self._table = self._head = self._bar = None
@@ -260,8 +265,8 @@ class DesignDialog(WholeDialog):
         side = QVBoxLayout(right)
         side.setContentsMargins(6, 0, 0, 0)
         side.addWidget(self.row(tr("Storey"), self.storey_choice(), None, *(
-            w for key, words in ((PASS, tr("It passes")), (FAIL, tr(
-                "Does not pass")), (UNVERIFIED, tr("Not verified")), (
+            w for key, words in ((PASS, tr("It passes")), (SPARE, tr(
+                "More than it needs")), (FAIL, tr("Does not pass")), (UNVERIFIED, tr("Not verified")), (
                     FORCE, tr("No bars"))) for w in self._key(key, words))))
         plan = self.plan()
         plan.tones = self._tone

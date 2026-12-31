@@ -444,6 +444,8 @@ TABS = (
         ("Adjust", (
             ("do:first_sizes", "presize",
              "First Sizes", BIG),
+            ("do:adjust", "calculate",
+             "Adjust the Sections", BIG),
             ("do:beam_bars", "beam-bars",
              "Bars of the Beam", BIG),
             ("do:piece_bars", "footing",

@@ -115,6 +115,9 @@ CALC = {
     "design": ("design", "Design the Structure", "Gives every beam, column, "
                "slab, foundation, wall and stair its bars, by the forces of "
                "the calculation, and says what does not pass."),
+    "adjust": ("presize", "Adjust the Sections", "Tries each size a step "
+               "smaller, or larger where it does not pass, on a copy of the "
+               "project, and proposes what saves concrete, forms and steel."),
     "slab_maps": ("floor", "Slabs: Maps and Bars", "The slabs and the rafts "
                   "in colour — moments, shear, sag, the steel they ask for — "
                   "and their meshes, chosen and changed by you."),
@@ -286,7 +289,8 @@ class BimActions:
 
     def calculation(self, key: str) -> None:
         if self._link() is not None:
-            from views import (calc_dialogs, design_dialogs, load_dialogs,
+            from views import (adjust_dialog, calc_dialogs, design_dialogs,
+                               load_dialogs,
                                result_dialogs, slab_dialogs, wind_dialog)
             calc_dialogs.opened(self._window, {
                 "criteria": calc_dialogs.CriteriaDialog,
@@ -305,6 +309,7 @@ class BimActions:
                 "standard_bars": design_dialogs.StandardDialog,
                 "calc_report": design_dialogs.MemoDialog,
                 "first_sizes": load_dialogs.PresizeDialog,
+                "adjust": adjust_dialog.AdjustDialog,
                 "copy_storeys": load_dialogs.StoreysDialog}[key])
 
     def steel(self, key: str) -> None:

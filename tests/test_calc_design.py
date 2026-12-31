@@ -323,7 +323,9 @@ def test_the_window_designs_all(house):
     d.begin(None)
     _wait(house, lambda: d._work is None, 60)
     d.refresh()
-    assert {t[0] for t in d._tone.values()} == {design_dialogs.GREEN}
+    # All of it passes, some with more section than it needs.
+    assert set(d._tone.values()) <= {design_dialogs.TONES[k] for k in (
+        PASS, design_dialogs.SPARE)}
     assert "9" in d._head.text()
     d.begin([d.whole.groups[0]])
     d._cancel()

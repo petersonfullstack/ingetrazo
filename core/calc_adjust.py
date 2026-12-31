@@ -1,0 +1,473 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Sections that are neither short nor more than is needed: every kind of beam,
+column, slab and pad is tried a step smaller, or larger where it does not
+pass, on a copy of the document that is calculated and designed anew each
+time, till nothing changes. What it finds is proposed with what it saves;
+nothing is touched in the document. Pieces of one type and storey change
+together, so that there is not a size for each.
+
+How much of a section is used is what its concrete is asked for — struts,
+neutral axis, sag, punching, the ground —, as the bars are chosen to fit.
+Below the goal of the user a smaller one is tried; what keeps it from going
+further is told."""
+from __future__ import annotations
+
+import queue
+import tempfile
+import threading
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+import numpy as np
+
+from core import calc_design, calc_model, calc_run, nbr6118, presize
+from core import concrete_strength as cs
+from core.calc_checks import FAIL
+from core.i18n import tr
+
+#: The goal the program suggests: the code gives none.
+GOAL = .75
+#: How many times at the most the whole is calculated.
+ROUNDS = 10
+STEP = .05
+#: The least heights and sides it goes down to, m: of a beam, of a column
+#: (13.2.3, with no γn) and of a pad (NBR 6122, 7.7.1).
+LEAST = {"beam": .25, "column": .19, "footing": .60, "slab": .08}
+#: The least section of a column (13.2.3), m², and the part of it in bars that
+#: counts as all used: more of it does not lap well.
+LEAST_AREA, FULL = .036, .03
+#: The checks the bars answer, by their unit.
+OF_BARS = ("cm²", "cm²/m", "cm")
+
+
+@dataclass
+class Case:
+    """Pieces that have one size: of a type, on a storey."""
+
+    kind: str
+    name: str
+    pieces: tuple
+    now: tuple
+    size: tuple
+    round: bool = False
+    #: How much of it is used at first and in the end, and by which check.
+    first: float | None = None
+    used: float | None = None
+    rules: str = ""
+    #: A size known to be too small, and why.
+    floor: tuple | None = None
+    stops: str = ""
+    #: m³ of concrete and m² of formwork for each size: by height or side.
+    long: float = 0.0
+
+    @property
+    def key(self) -> tuple:
+        return self.kind, self.pieces
+
+    def concrete(self, size: tuple) -> float:
+        if self.kind in ("beam", "column"):
+            if self.round:
+                return 3.14159 * size[0] ** 2 / 4 * self.long
+            return size[0] * size[1] * self.long
+        if self.kind == "slab":
+            return size[0] * self.long
+        return size[0] * size[1] * size[2] * self.long
+
+    def formwork(self, size: tuple) -> float:
+        if self.kind == "beam":
+            return (size[0] + 2 * size[1]) * self.long
+        if self.kind == "column":
+            return (3.14159 * size[0] if self.round else 2 * sum(size)) \
+                * self.long
+        if self.kind == "footing":
+            return 2 * (size[0] + size[1]) * size[2] * self.long
+        return self.long
+
+
+@dataclass
+class Outcome:
+    """What the search comes to."""
+
+    cases: list
+    #: ``{"concrete": m³, "formwork": m², "steel": kg}`` before and after.
+    before: dict
+    after: dict
+    rounds: int
+    #: The names of what still does not pass.
+    short: list = field(default_factory=list)
+
+    @property
+    def sizes(self) -> list:
+        """What :func:`core.presize.apply` takes."""
+        return [presize.Size(c.kind, c.name, c.pieces, c.now, c.size, c.stops,
+                             c.round) for c in self.cases
+                if c.size != c.now]
+
+
+def money(of: dict, prices: dict) -> float | None:
+    """What some amounts cost; None while a price is missing."""
+    if not all(prices.get(k) for k in ("steel", "concrete", "formwork")):
+        return None
+    return sum(of[k] * prices[k] for k in ("steel", "concrete", "formwork"))
+
+
+def copied(scene):
+    """Another document like this one, and its history."""
+    from core.history import History
+    from core.scene import Scene
+    from formats.igz import load_into, save_scene
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "adjust.igz"
+        save_scene(scene, path)
+        twin = Scene()
+        load_into(twin, path)
+    twin.bim.ready()
+    return twin, History(twin)
+
+
+# ---- the sizes there are --------------------------------------------------------------------------
+
+def cases_of(whole, s, locked=frozenset()) -> list[Case]:
+    """The sections of the structure, those of one type and storey together;
+    not those with a locked piece."""
+    link = whole.link
+    rows = link.project["elements"]
+    out: dict = {}
+
+    def put(kind, key, name, pieces, size, long, round_=False) -> None:
+        if any(n in locked for n in pieces):
+            return
+        c = out.get((kind, *key))
+        if c is None:
+            out[kind, *key] = Case(kind, name, tuple(pieces), size, size,
+                                   round_, long=long)
+        else:
+            c.pieces = tuple(dict.fromkeys((*c.pieces, *pieces)))
+            c.long += long
+            if name not in c.name.split(", "):
+                c.name += ", " + name
+    names = s.names()
+    beams = {b.id: b for b in s.read.beams}
+    for line in s.lines:
+        for n in line.pieces:
+            b = beams.get(n)
+            if b is None or b.section.steel or not b.section.fck:
+                continue
+            put("beam", (rows[str(n)]["type"], line.storey), line.name, (n,),
+                tuple(round(v, 4) for v in b.section.size), sum(
+                    x.length for x in s.bars.values() if x.piece == n))
+    for col in s.read.columns:
+        if col.section.steel or not col.section.fck:
+            continue
+        size = tuple(round(v, 4) for v in col.section.size)
+        put("column", (rows[str(col.id)]["type"],), names.get(col.id, ""), (
+            col.id,), size[:1] if col.round else size, col.z[1] - col.z[0],
+            col.round)
+    for p in s.panels:
+        if p.slab.system is None:
+            put("slab", (rows[str(p.piece)]["type"], p.storey), p.name, (
+                p.piece,), (round(float(p.slab.thickness), 4),), p.area.area)
+    for g in whole.groups:
+        b = g.of
+        if g.kind != "footings" or b is None or getattr(
+                b, "kind", "") != "footing" or len(b.posts) != 1 or \
+                b.edge < b.h - 1e-6:
+            continue
+        shape = link.query("element_get", id=b.pieces[0])["params"]["shape"]
+        if "Pad" not in shape:
+            continue
+        t = link.query("type_get", type=rows[str(b.pieces[0])]["type"])[
+            "params"]
+        put("footing", (rows[str(b.pieces[0])]["type"],), g.name, (
+            b.posts[0].piece,), tuple(round(float(t[k]), 4) for k in (
+                "width", "length", "thickness")), 1.0)
+    return list(out.values())
+
+
+# ---- how much of them is used ---------------------------------------------------------------------
+
+def usage(whole, plan) -> dict:
+    """``{piece: (used, the check that rules, whether something fails)}`` of
+    the bars just worked out, bars left out of what is used."""
+    out: dict = {}
+
+    def put(n, used, rules, fails) -> None:
+        old = out.get(n, (0.0, "", False))
+        out[n] = (max(used, old[0]), rules if used > old[0] else old[1],
+                  old[2] or fails)
+    left = {g.key: why for g, why in plan.left}
+    for g in whole.groups:
+        if g.key in left and g.of is not None:
+            for n in _whose(g):
+                put(n, 2.0, str(left[g.key]), True)
+    for g, d in plan.beams:
+        for n in g.pieces:
+            put(n, _bent(g.of), tr("the concrete pressed as it bends"), False)
+    for g, d in (*plan.beams, *plan.footings):
+        v = d.verdict
+        if v is None or not hasattr(v, "checks"):
+            continue
+        for n in _whose(g):
+            for c in v.checks:
+                _count(put, n, c)
+    for g, rows in plan.columns:
+        for lift, arm in rows:
+            part = arm.area / (lift.area * FULL)
+            put(lift.piece, part, tr("steel in the section"), False)
+            slender = max((b.slender for b in lift.buckling), default=0.0)
+            put(lift.piece, slender / 90, tr("slenderness"), slender > 90)
+    for g, d in plan.slabs:
+        if d.verdict is None:
+            continue
+        for f in g.of.fields:
+            for c in d.verdict.rows[f.name]:
+                _count(put, f.piece, c)
+    return out
+
+
+def _bent(run) -> float:
+    """How deep the concrete of a line of beams is pressed where it bends the
+    most, of the deepest it may be (14.6.4.3)."""
+    worst = 0.0
+    for sign, flange in ((1, run.above), (-1, run.under)):
+        m = np.maximum(sign * run.m, 0.0).max(0)
+        _a, _p, x = cs.flexure(run.concrete, nbr6118.fyd("CA-50"), m,
+                               run.width, .9 * run.height, flange=flange)
+        worst = max(worst, float(np.max(x, initial=0.0)) / cs.DEEPEST)
+    return worst
+
+
+def spare(found) -> set:
+    """The pieces of a group that pass with more section than they need: what
+    their concrete is asked for is under :data:`GOAL`."""
+    used: dict = {}
+
+    def put(n, much, _rules, fails) -> None:
+        used[n] = max(used.get(n, 0.0), 9.0 if fails else much)
+    if found.lifts:
+        for lift, got, _rows in found.lifts:
+            if got is None:
+                return set()
+            put(lift.piece, float(got[0][:, 2].sum()) / (
+                lift.area * FULL), "", False)
+            put(lift.piece, max((b.slender for b in lift.buckling),
+                                default=0.0) / 90, "", False)
+    for n, rows in found.checks.items():
+        if found.group.kind == "beams":
+            put(n, _bent(found.group.of), "", False)
+        for c in rows:
+            if not found.lifts or c.result == FAIL:
+                _count(put, n, c)
+    return {n for n, much in used.items() if 0 < much < GOAL}
+
+
+def _count(put, n: int, c) -> None:
+    if c.used is None or c.result not in ("pass", "fail"):
+        return
+    if c.unit in OF_BARS and c.result != FAIL:
+        return
+    put(n, c.used, c.title(), c.result == FAIL)
+
+
+def _whose(g) -> list:
+    """The pieces whose size answers for a group: of a pad, its column."""
+    if g.kind == "footings":
+        return [-p.piece for p in getattr(g.of, "posts", ())]
+    return list(g.pieces)
+
+
+def _read(cases, used: dict) -> None:
+    for c in cases:
+        mine = [used[-n if c.kind == "footing" else n] for n in c.pieces
+                if (-n if c.kind == "footing" else n) in used]
+        if not mine:
+            c.used, c.rules = None, ""
+            continue
+        most = max(mine, key=lambda u: (u[2], u[0]))
+        c.used = max(most[0], 1.01) if most[2] else most[0]
+        c.rules = most[1]
+
+
+# ---- a step ---------------------------------------------------------------------------------------------
+
+def stepped(c: Case, goal: float) -> tuple | None:
+    """The next size to try, or None when it stays."""
+    if c.used is None:
+        return None
+    if c.used > 1.0 + 1e-6:
+        return _larger(c)
+    if c.used >= goal or c.stops:
+        return None
+    new = _smaller(c, goal)
+    if new is None:
+        c.stops = c.stops or tr("the least size of the code")
+        return None
+    if c.floor is not None and all(a <= b + 1e-6 for a, b in zip(
+            new, c.floor)):
+        return None
+    return new
+
+
+def _smaller(c: Case, goal: float) -> tuple | None:
+    many = 1 + (c.used < goal / 1.6) + (c.used < goal / 3)
+    if c.kind == "beam":
+        w, h = c.size
+        new = round(max(h - many * STEP, LEAST["beam"], w), 4)
+        return (w, new) if new < h - 1e-6 else None
+    if c.kind == "slab":
+        new = round(max(c.size[0] - many * .01, LEAST["slab"]), 4)
+        return (new,) if new < c.size[0] - 1e-6 else None
+    if c.kind == "column":
+        if c.round:
+            new = round(c.size[0] - STEP, 4)
+            return (new,) if 3.1416 * new ** 2 / 4 >= LEAST_AREA else None
+        k = int(np.argmax(c.size))
+        size = list(c.size)
+        many = min(many, 2)
+        size[k] = round(max(size[k] - many * STEP, LEAST["column"]), 4)
+        while size[0] * size[1] < LEAST_AREA - 1e-9:
+            size[k] = round(size[k] + STEP, 4)
+        return tuple(size) if size[k] < c.size[k] - 1e-6 else None
+    w, length, h = c.size
+    factor = max((c.used / goal) ** .5, .6)
+    new = tuple(round(max(presize.up(v * factor), LEAST["footing"]), 4)
+                for v in (w, length))
+    if new[0] > w - 1e-6 and new[1] > length - 1e-6:
+        return None
+    # As stiff as it was: a third of what it goes past the column.
+    shrunk = max(w - new[0], length - new[1])
+    return (*new, round(max(presize.up(h - shrunk / 3), .30), 4))
+
+
+def _larger(c: Case) -> tuple:
+    if c.kind == "beam":
+        return c.size[0], round(c.size[1] + STEP, 4)
+    if c.kind == "slab":
+        return (round(c.size[0] + .01, 4),)
+    if c.kind == "column":
+        if c.round:
+            return (round(c.size[0] + STEP, 4),)
+        k = int(np.argmax(c.size)) if max(c.size) < 3 * min(c.size) else int(
+            np.argmin(c.size))
+        return tuple(round(v + STEP * (i == k), 4) for i, v in enumerate(
+            c.size))
+    w, length, h = c.size
+    factor = min(max(c.used ** .5, 1.02), 1.5)
+    return (*(round(presize.up(v * factor), 4) for v in (w, length)), round(
+        presize.up(h + max(w, length) * (factor - 1) / 3), 4))
+
+
+# ---- all of it -------------------------------------------------------------------------------------------------
+
+class Adjusting(threading.Thread):
+    """The search, beside the program: ``events`` has ``("round", n,
+    changes)`` for each calculation and at last ``("done", outcome)``,
+    ``("stopped",)`` or ``("wrong", words)``. ``twin`` is the copy it works
+    on, made by who calls it, on the thread of the window."""
+
+    def __init__(self, twin, history, goal: float = GOAL,
+                 kinds=("beam", "column", "slab", "footing")) -> None:
+        super().__init__(daemon=True)
+        self.twin, self.history = twin, history
+        self.goal, self.kinds = goal, kinds
+        self.events: queue.Queue = queue.Queue()
+        self._off = threading.Event()
+
+    def stop(self) -> None:
+        self._off.set()
+
+    def run(self) -> None:
+        try:
+            got = self.work()
+            self.events.put(("stopped",) if got is None else ("done", got))
+        except Exception as why:          # noqa: BLE001 — told to the user
+            import logging
+            logging.getLogger(__name__).exception("the adjustment stopped")
+            self.events.put(("wrong", str(why) or type(why).__name__))
+        finally:
+            from core.bim_link import close
+            close(self.twin)
+
+    def _solved(self):
+        """The twin calculated and designed as it is now."""
+        from core.calc_store import SetResultsCommand
+        s = calc_model.now(self.twin)
+        if s is None or not s.ready:
+            raise RuntimeError(next((p.text for p in s.problems if p.weight
+                                     == calc_model.STOPS), "") if s else "")
+        run = calc_run.Run(s)
+        run.run()
+        last = None
+        while not run.events.empty():
+            last = run.events.get()
+        if last is None or last[0] != "done":
+            raise RuntimeError(last[1] if last and len(last) > 1 else "")
+        self.history.execute(SetResultsCommand(last[1]))
+        whole = calc_design.read(self.twin)
+        whole.link = self.twin.bim
+        # Those made by hand are worked out too: it is the size that is asked.
+        free = replace(whole, locked=frozenset())
+        plan = calc_design.Arming(free, whole.groups, True).work()
+        return s, whole, plan
+
+    def work(self) -> Outcome | None:
+        cases: list[Case] = []
+        before = after = None
+        good = None
+        for turn in range(ROUNDS):
+            if self._off.is_set():
+                return None
+            s, whole, plan = self._solved()
+            if not cases:
+                cases = [c for c in cases_of(whole, s, whole.locked)
+                         if c.kind in self.kinds]
+            _read(cases, usage(whole, plan))
+            totals = self._totals(cases, plan)
+            if before is None:
+                before = totals
+                for c in cases:
+                    c.first = c.used
+            after = totals
+            fails = [c for c in cases if (c.used or 0) > 1.0 + 1e-6]
+            if not fails:
+                good = [(c.size, c.used, c.rules) for c in cases], totals
+            steps = [(c, new) for c in cases if (
+                new := self._next(c)) is not None]
+            self.events.put(("round", turn + 1, [
+                (c.name, c.size, new) for c, new in steps]))
+            if not steps or turn == ROUNDS - 1:
+                break
+            sizes = [presize.Size(c.kind, c.name, c.pieces, c.size, new, "",
+                                  c.round) for c, new in steps]
+            if not self.history.execute(presize.apply(sizes)):
+                raise RuntimeError(self.history.last_rejected
+                                   or self.history.last_error)
+            sized = {c.key: new for c, new in steps}
+            for c in cases:
+                c.size = sized.get(c.key, c.size)
+        short = [c.name for c in cases if (c.used or 0) > 1.0 + 1e-6]
+        if short and good is not None:    # as it was when all of it passed
+            for c, (size, used, rules) in zip(cases, good[0]):
+                c.size, c.used, c.rules = size, used, rules
+                if c.used is not None and c.used < self.goal:
+                    c.stops = c.stops or tr(
+                        "smaller, {names} would not pass", names=", ".join(
+                            short))
+            after, short = good[1], []
+        return Outcome(cases, before, after, turn + 1, short)
+
+    def _next(self, c: Case) -> tuple | None:
+        """The step of a kind: one that no longer passes goes back, and is not
+        tried that small again."""
+        new = stepped(c, self.goal)
+        if new is not None and (c.used or 0) > 1.0 + 1e-6 and sum(
+                c.size) < sum(c.now) - 1e-6:
+            c.floor = c.size
+            c.stops = c.rules
+        return new
+
+    @staticmethod
+    def _totals(cases, plan) -> dict:
+        return {"concrete": sum(c.concrete(c.size) for c in cases),
+                "formwork": sum(c.formwork(c.size) for c in cases),
+                "steel": float(plan.kg)}
