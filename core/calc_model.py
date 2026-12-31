@@ -190,6 +190,8 @@ class Structure:
     where: dict = field(default_factory=dict)
     #: The nodes of the beams that lie on a wall all along.
     propped: frozenset = frozenset()
+    #: What each panel is used for: keys of :data:`core.nbr6120.USES`.
+    uses: dict = field(default_factory=dict)
 
     @property
     def ready(self) -> bool:
@@ -1628,7 +1630,7 @@ def build(link, scene, criteria) -> Structure:
         make.lines, make.panels, make.stacks, make.bars, make.nodes,
         make.problems, carry.table(), tuple(make.on_ground), read,
         carry.hits, carry.sideways.report, make.sway, make.plates,
-        make.where, frozenset(make.propped))
+        make.where, frozenset(make.propped), carry.over)
 
 
 def now(scene) -> Structure | None:

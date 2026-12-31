@@ -298,3 +298,278 @@ def test_a_lattice_girder_in_place_of_stirrups():
     v = calc_beam_bars.judge(run((4.0,), 8.0, (0.0, 0.0), b=.20, h=.50,
                                  grade=25, cover=.025), d)
     assert of(v, "The girder reaches the top of the beam").result == FAIL
+
+
+# ---- what a review found, each by a small structure --------------------------------------------
+
+def porch(link, level, *, tip=2.0, high=.50, widths=(.19,), grade=None,
+          post=None, turn=0.0) -> dict:
+    """A span of 6 m that goes on as a cantilever, under a slab; the beam in
+    as many pieces as there are ``widths``."""
+    kinds = {}
+    base = link.types("beam")[0]["id"]
+    for w in dict.fromkeys(widths):
+        kinds[w] = link.run("type_duplicate", type=base, name=f"V{w}")["id"]
+        link.run("type_set", type=kinds[w], params={
+            "width": w, "height": high})
+    out = {}
+    for y in (0, 4):
+        for x in (0, 6):
+            link.run("column_create", position=(x, y), level=level[0],
+                     height=3, rotation=turn)
+        cuts = np.linspace(0, 6 + tip, len(widths) + 1) if len(
+            widths) == 1 else (0, 2.5, 6 + tip)
+        out[y] = [link.run("beam_create", start=(a, y), end=(b, y),
+                           level=level[1], type=kinds[w], top_offset=0)["id"]
+                  for a, b, w in zip(cuts, cuts[1:], widths)]
+    for x in (0, 6, 6 + tip):
+        link.run("beam_create", start=(x, 0), end=(x, 4), level=level[1],
+                 type=kinds[widths[0]], top_offset=0)
+    link.run("floor_create", boundary=((0, 0), (6 + tip, 0), (6 + tip, 4),
+                                       (0, 4)), level=level[1],
+             structural=True, **solid(link, .10))
+    if post:
+        link.run("column_create", position=(post, 0), level=level[1],
+                 height=3)
+        link.run("column_create", position=(post, 4), level=level[1],
+                 height=3)
+        for y in (0, 4):
+            link.run("beam_create", start=(post, y), end=(post + 2, y),
+                     level=level[2], type=kinds[widths[0]], top_offset=0)
+    return out
+
+
+def lines_of(make, how=None, criteria=None, use="home.living"):
+    """The lines of beams of a structure, ready to be looked at."""
+    from core import calc_loads
+    from tests.test_calc_run import keep
+    h = House(make, (0, 3, 6))
+    if use != "home.living":
+        for k in (1, 2):
+            h.run(calc_loads.keep(h.scene, "storeys", f"n{k}", use=use))
+    a = keep(h)
+    s = a.s
+    c = criteria or calc_criteria.of(h.scene)
+    if how:
+        c = Criteria({**c.data, "design": {**c["design"], **how}})
+    members = bim_members.read(h.link)
+    out = {}
+    for line in s.lines:
+        try:
+            out[line.name] = calc_beams.run_of(s, a, line, members, c)
+        except calc_beams.Unfit as why:
+            out[line.name] = str(why)
+    return out, c
+
+
+@real
+@solved
+def test_a_cantilever_is_given_bars_that_pass_and_keeps_its_moment():
+    runs, c = lines_of(porch)
+    k = runs["V101"]
+    assert [s.held for s in k.spans] == [True, False]
+    got = calc_beam_bars.design(k, c)
+    assert not got.verdict.fails
+    root = k.m[:, k.at(6.0)].min()
+    less, _c = lines_of(porch, {"redistribute": .75})
+    # What hangs has no other way to go (14.6.4.3).
+    assert less["V101"].m[:, k.at(6.0)].min() == pytest.approx(root)
+    assert abs(less["V101"].m[:, -1]).max() < .5
+
+
+def test_what_is_brought_down_stays_out_of_the_service():
+    k = run((5, 5), 20, (0, -62.5, 0))
+    k.how["redistribute"] = .8
+    rare = k.service["rare"][0].copy()
+
+    class Still:
+        sway, cases = {}, []
+    top = k.m.min()
+    calc_beams._redistribute(k, Still())
+    assert k.m.min() == pytest.approx(.8 * top)
+    assert np.array_equal(k.service["rare"][0], rare)
+
+
+@real
+@solved
+def test_a_short_end_with_a_load_is_a_corbel():
+    runs, _c = lines_of(lambda link, level: porch(link, level, tip=.45))
+    assert "22.5.1" in runs["V101"]
+
+
+@real
+@solved
+def test_a_column_that_stands_on_a_beam_does_not_hold_it():
+    runs, c = lines_of(lambda link, level: porch(link, level, post=3.0))
+    k = runs["V101"]
+    assert [round(h.x, 2) for h in k.holds] == [0, 6]
+    (x, force), = [p for p in k.points if abs(p[0] - 3) < .1]
+    assert force.max() > 5
+    # The most moment is under it, and its bars go by.
+    assert abs(k.x[k.m.max(0).argmax()] - 3) < .6
+
+
+def test_a_force_beside_the_face_counts_by_how_far_it_is():
+    k = run((6,), 10, (0, 0), h=.60, points=((.35, 200),))
+    k.hung = []
+    k.points = [(.35, np.array([1.4 * 200]))]
+    d = np.full(len(k.x), .55)
+    near = calc_beams._near_supports(k, d)[0, k.at(.16)]
+    whole = abs(k.v[0, k.at(.16)])
+    even = abs(k.v[0, k.at(.15 + .275)])
+    assert near == pytest.approx(even + 280 * .35 / 1.1, rel=.02)
+    assert near < whole
+
+
+@real
+@solved
+def test_each_place_by_its_own_section_and_the_weakest_concrete():
+    def two(link, level):
+        return porch(link, level, widths=(.12, .25), high=.45)
+    runs, c = lines_of(two)
+    k = runs["V101"]
+    want = calc_beams.asked(k)
+    i = k.at(.40)
+    s = calc_beams.shear_of(k, .45 - .025 - .0125, .12)
+    alone = float(np.abs(k.v[:, i]).max() / s.strut)
+    assert want.struts[i] >= .9 * alone
+    ids = [q.member.id for q in k.stretches]
+    data = {**c.data, "pieces": {str(ids[0]): {"grade": 40}}}
+    mixed, _c = lines_of(two, criteria=Criteria(data))
+    assert mixed["V101"].concrete.grade == c.grade("beam", ids[1])
+
+
+def test_pulled_all_over_the_concrete_takes_no_shear():
+    k = run((4,), 43.75 / 1.4, (0, 0))
+    k.n[:] = 400
+    want = calc_beams.asked(k)
+    k.n[:] = 0
+    free = calc_beams.asked(k)
+    i = k.at(.5)
+    d = float(want.d_low[i])
+    v = float(calc_beams._near_supports(k, np.full(len(k.x), d))[0, i])
+    assert want.hoops[i] == pytest.approx(v / (.9 * d * 435e3), rel=.03)
+    assert free.hoops[i] == 0
+
+
+def test_a_sag_that_goes_up_is_held_to_the_same():
+    k = run((1.0, 8.0), 30, (0, -240, 0), h=.35)
+    bars = [Bars("low", "CA-50", .020, 4, 0, 9), Bars(
+        "high", "CA-50", .020, 4, 0, 9)]
+    got = calc_beam_bars.judge(k, calc_beam_bars.Design(bars, [Loops(
+        "CA-60", .005, 2, .10, .2, 8.8)]))
+    up = [c for x, c in got.rows if c.name == "Sag in time (l/250)"
+          and x < 1]
+    assert up and up[0].value > 0 and up[0].used > 0
+
+
+@real
+@solved
+def test_a_gym_has_to_be_steady():
+    runs, c = lines_of(porch, use="club.gym")
+    assert runs["V101"].steady == ("gym",)
+    rows = calc_beam_bars.design(runs["V101"], c).verdict.rows
+    assert [r.limit for _x, r in rows if r.clause == "23.3"][0] == \
+        pytest.approx(1.2 * 8)
+    homes, _c = lines_of(porch)
+    assert homes["V101"].steady == ()
+
+
+def test_hooks_that_open_do_not_take_torsion():
+    k = run((5,), 25, (0, 0), twist=6.0)
+    rods = calc_beam_bars.rods_of(k, [Bars("low", "CA-50", .016, 3, 0, 5),
+                                      Bars("high", "CA-50", .010, 2, 0, 5)],
+                                  .008)
+    hoops = calc_beam_bars.hoops_of(k, [Loops("CA-50", .008, 2, .10, .2,
+                                              4.8)])
+    assert not [c for c in calc_beams.verify(k, rods, hoops).checks
+                if c.name.startswith("Hooks")]
+    for h in hoops:
+        h.hook = 90.0
+    assert [c for c in calc_beams.verify(k, rods, hoops).checks
+            if c.name.startswith("Hooks") and c.result == FAIL]
+
+
+def test_without_its_flange_a_slab_still_holds_a_beam():
+    k = run((8,), 20, (0, 0), b=.12)
+    rows: list = []
+    calc_beams._slender(k, rows)
+    assert rows and rows[0][1].result == FAIL
+    k.braced = np.ones(len(k.x), bool)
+    rows = []
+    calc_beams._slender(k, rows)
+    assert not rows
+
+
+@real
+@solved
+def test_bars_stay_in_a_column_that_is_turned():
+    runs, c = lines_of(lambda link, level: porch(link, level, turn=30))
+    k = runs["V101"]
+    hold = k.holds[0]
+    assert hold.within[0] > hold.low + .02
+    got = calc_beam_bars.design(k, c)
+    first = min(b.a for b in got.bars if b.face == "low")
+    assert first >= hold.within[0] + k.cover - 1e-3
+
+
+def test_bars_alike_side_by_side_are_one():
+    k = run((4, 4, 3), 20, (0, -30, -30, 0))
+    got = calc_beam_bars.design(k, Criteria())
+    low = [b for b in got.bars if b.face == "low" and b.base]
+    assert len(low) == 1 and low[0].length <= 12.0 + 1e-6
+    assert not calc_beam_bars.short(got)
+
+
+def test_the_axial_force_opens_the_cracks():
+    k = run((5,), 12, (0, 0))
+    rods = calc_beam_bars.rods_of(k, [Bars("low", "CA-50", .010, 3, 0, 5),
+                                      Bars("high", "CA-50", .010, 2, 0, 5)],
+                                  .005)
+    rows: list = []
+    calc_beams._cracks(k, rows, rods)
+    before = max((c.value for _x, c in rows), default=0)
+    k.pull = {"frequent": np.full(k.m.shape, 120.0)}
+    rows = []
+    calc_beams._cracks(k, rows, rods)
+    assert max(c.value for _x, c in rows) > before
+
+
+def test_the_engineer_may_accept_a_little_less_steel():
+    k = run((5,), 40, (0, 0))
+    i = k.at(2.5)
+    whole = float(calc_beams.asked(k).low[i])
+    k.how["short"] = .03
+    want = calc_beams.asked(k)
+    assert float(want.low[i]) == pytest.approx(.97 * whole)
+    # Never under the least of the code.
+    light = run((5,), 4, (0, 0))
+    least = float(calc_beams.asked(light).low.max())
+    light.how["short"] = .03
+    assert float(calc_beams.asked(light).low.max()) == pytest.approx(least)
+
+
+@pytest.mark.parametrize("m, want", [(185.32, 7.13), (157.47, 6.06)])
+def test_the_second_beam_of_the_book(m, want):
+    """VS2, 14 × 70: the steel of its two spans and what cracks it (20.7 and
+    20.8.1)."""
+    c = Concrete(30, rock="basalt")
+    a, _p, x = cs.flexure(c, code.fyd("CA-50"), m, .14, .65)
+    assert float(a) / CM2 == pytest.approx(want, rel=.02)
+    assert float(x) < cs.DEEPEST
+    mr = cs.cracking(c, .14 * .70 ** 3 / 12, .35, "rect", for_sag=True)
+    assert mr == pytest.approx(49.74, rel=2e-3)
+
+
+def test_one_size_all_over_is_not_always_cheaper():
+    """V-206 of the class: 2 ø 10 from end to end weigh 1.2 kg (28 %) more
+    than 2 ø 8 and one more in the middle, and save 0.03 h."""
+    plain = calc_beam_bars.Design([Bars("low", "CA-50", .010, 2, 0, 4.45)],
+                                  [])
+    least = calc_beam_bars.Design([
+        Bars("low", "CA-50", .008, 2, 0, 4.45),
+        Bars("low", "CA-50", .008, 1, 1.23, 3.21, base=False)], [])
+    more = plain.kg - least.kg
+    assert more == pytest.approx(1.2, abs=.05)
+    assert more / least.kg == pytest.approx(.28, abs=.01)
+    assert least.hours - plain.hours == pytest.approx(.03, abs=.01)

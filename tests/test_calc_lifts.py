@@ -191,6 +191,31 @@ def test_how_much_its_lap_hands_on():
     assert part == pytest.approx(float(need) / (2 * code.area(.016)))
 
 
+def test_the_corner_bar_is_pulled_by_both_ways():
+    """30 × 30, 50 kN and 60 + 60 kNm: 71 % of the strength of the corner
+    bar by the whole section, against 58 % one way at a time."""
+    k = lift((.30, .30), 50, (60, 60), (0, 0), 3.0)
+    bars = calc_lifts.stands(k, Arm("CA-50", .025, (3, 3)))
+    both = calc_lifts.pulled(k, bars, "CA-50")
+    k.ends[:, 0, 1] = 0
+    one = calc_lifts.pulled(k, bars, "CA-50")
+    assert both > 1.15 * one
+    assert both <= 1.0
+
+
+def test_the_shear_is_verified_both_ways():
+    """19 × 60 with 160 kN across it: the stirrups do not hold it, whatever
+    goes along the other way."""
+    hoop = ("CA-60", .005, .15, (2, 2))
+    bars = calc_lifts.stands(lift((.19, .60), 300, (5, 5), (5, 5), 3.0),
+                             Arm("CA-50", .016, (2, 4)))
+    for along in (0, 200):
+        k = lift((.19, .60), 300, (5, 5), (5, 5), 3.0, shear=(160, along))
+        rows = calc_lifts.verify(k, bars, "CA-50", hoop)
+        assert named(rows, "Stirrups, shear").result == FAIL
+        assert named(rows, "Distance between stirrups, shear").result == FAIL
+
+
 @real
 @solved
 def test_the_columns_of_a_building():

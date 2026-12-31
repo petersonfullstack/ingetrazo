@@ -56,6 +56,8 @@ class Loaded:
     edge: float = 0.0
     push: float = 0.0
     rail: float = 0.0
+    #: The use itself (a key of :data:`core.nbr6120.USES`).
+    use: str = ""
 
 
 def uses(scene) -> dict:
@@ -105,7 +107,7 @@ def loaded(said: dict, laid: float = 0.0) -> Loaded | None:
         (worth(code.FLOORS, said["finish"]) if "finish" in said else laid)
         + worth(code.UNDER, said.get("under")), use.hit,
         code.EDGE if use.edge else 0.0, use.edge,
-        (said.get("rail") or 0.0) if use.edge else 0.0)
+        (said.get("rail") or 0.0) if use.edge else 0.0, said["use"])
 
 
 def _kn(value: float) -> str:

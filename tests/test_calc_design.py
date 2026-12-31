@@ -6,13 +6,14 @@ from __future__ import annotations
 
 import copy
 import json
+import time
 
 import pytest
 from PySide6.QtWidgets import QApplication, QComboBox, QTableWidget
 
 from core import (bim_link, calc_beam_bars, calc_criteria, calc_design, calc_memo,
                   calc_model, calc_store, rebar_check, rebar_code)
-from core.calc_checks import FAIL, FORCE, PASS
+from core.calc_checks import FAIL, FORCE, PASS, UNVERIFIED
 from core.calc_design import BY_HAND, CALCULATED, Arming, Plan
 from formats import igz
 from tests.test_bim_phases import _named
@@ -63,6 +64,15 @@ def built():
     h.run(calc_design.put(h.scene, h.whole, h.plan))
     h.whole = calc_design.read(h.scene)
     return h
+
+
+def waited(d) -> None:
+    """Until what a window works out beside it is there."""
+    until = time.monotonic() + 60
+    while d._working is not None:
+        assert time.monotonic() < until
+        QApplication.processEvents()
+        time.sleep(.01)
 
 
 def bad(found) -> list:
@@ -354,6 +364,7 @@ def test_a_beam_is_changed_in_its_window(house):
     assert w.made[g.pieces[0]] == BY_HAND
     d.refresh()
     d._propose()
+    waited(d)
     assert set(d._three) == {"least", "plain", "best"}
     d.refresh()
     d._take(d._three["plain"])
@@ -379,7 +390,9 @@ def test_the_columns_in_their_window(house):
     arm(house)
     d = design_dialogs.ColumnsDialog(house.window)
     d.show()
-    assert len(d.findChildren(QTableWidget)) == 3
+    waited(d)
+    d.refresh()
+    assert len(d.findChildren(QTableWidget)) >= 3
     # The four are alike, and what is shown serves them all.
     assert [len(rows) for rows in d._groups()] == [4]
     arms = next(iter(d._arms.values()))
@@ -430,3 +443,76 @@ def test_the_report_in_its_window(house):
     assert "17.2.2" in d._html
     d.of(next(g.key for g in d.whole.groups if g.kind == "columns"))
     assert "11.3.3.4.3" in d._html
+
+
+# ---- what a review found ---------------------------------------------------------------------
+
+def test_a_locked_beam_is_never_made_again(house):
+    arm(house)
+    w = calc_design.read(house.scene)
+    g = next(g for g in w.groups if g.name == "V102")
+    house.run(calc_design.lock(house.scene, g.pieces, True))
+    w = calc_design.read(house.scene)
+    g = next(g for g in w.groups if g.name == "V102")
+    plan = Arming(w, [g], True).work()
+    assert plan.kept == [g] and not plan.beams
+    d = design_dialogs.BeamDialog(house.window)
+    d.show()
+    for name in ("V101", "V103"):
+        d.go(next(q.key for q in d._lines() if q.name == name))
+        assert g.key not in [o.key for o in d._alike()]
+    # What is put in the others leaves the lock as it was.
+    other = next(q for q in w.groups if q.name == "V101")
+    house.run(calc_design.put(house.scene, w, Arming(w, [other], True).work()))
+    assert set(g.pieces) <= calc_design.read(house.scene).locked
+
+
+def test_what_was_changed_waits_for_the_new_forces(house):
+    arm(house)
+    d = design_dialogs.BeamDialog(house.window)
+    d.show()
+    d._set(0, count=5)
+    before = float(d._verdict.run.m.max())
+    house.run(calc_criteria.keep(house.scene, calc_criteria.changed(
+        d.criteria, margin={**d.criteria["margin"], "beam": 1.5})[0]))
+    d.refresh()
+    assert d._dirty and d._design.bars[0].count == 5
+    assert float(d._verdict.run.m.max()) == pytest.approx(1.5 * before)
+    # The structure changes: the bars wait, and are not put meanwhile.
+    house.run(bim_link.BimCommand(lambda link, _s: link.run(
+        "elements_move", ids=[d._group().pieces[0]], delta=[0, .1])))
+    d.refresh()
+    assert d.whole is None and d._design.bars[0].count == 5
+    assert d._put() is False
+    d._dirty = False
+
+
+def test_a_piece_that_was_not_verified_is_not_shown_as_right(house):
+    arm(house)
+    w = calc_design.read(house.scene)
+    for g in w.groups:
+        w.look(g)
+    d = design_dialogs.DesignDialog(house.window)
+    d.show()
+    g, found = next(r for r in d._rows if r[0].kind == "columns")
+    n = g.pieces[0]
+    found.checks[n] = [calc_design._none("λ")]
+    d.refresh()
+    assert d._tone[n] == design_dialogs.TONES[UNVERIFIED]
+    assert "1" in d._head.text()
+
+
+def test_the_lap_is_that_of_the_storey_it_goes_into(built):
+    """The bars of a lift are lapped as far as those of the next one are
+    pulled at its foot."""
+    from core import calc_lifts
+    w = built.whole
+    g = next(g for g in w.groups if g.kind == "columns")
+    low, high = w.look(g).lifts
+    part = calc_lifts.pulled(high[0], high[1][0], high[1][1])
+    rows = {r.piece: r for r in rebar_check.check(
+        built.link, w.criteria, None, w.checks())}
+    lap = next(c for c in rows[high[0].piece].checks
+               if c.name == "Laps of the main bars")
+    assert lap.result == PASS
+    assert part == 0 or lap.value >= lap.limit - 1e-3

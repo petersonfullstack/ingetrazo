@@ -553,10 +553,11 @@ def _column_laps(m: Column, places, below, criteria) -> list:
 # ---- beams ---------------------------------------------------------------------
 
 def _beam(m: Beam, sets, criteria: Criteria, beyond,
-          carries: bool = False) -> list[Check]:
+          carries: bool = False, through=()) -> list[Check]:
     """``beyond``: for each end, the main bars of the beams that carry on
     from it, in this one's own coordinates; ``carries``: whether other beams
-    rest on it."""
+    rest on it; ``through``: the bars of those that go by the middle of a
+    span of this one."""
     main = [s for s in sets if _is_main(s)]
     stirrups = [s for s in sets if _is_stirrup(s)]
     concrete = criteria.concrete(m.group, m.id)
@@ -572,14 +573,14 @@ def _beam(m: Beam, sets, criteria: Criteria, beyond,
                 "no support found at one end: a cantilever, or a piece that "
                 "is missing") if any(m.supports) else tr(
                 "no support found at its ends")))
-    if not main:
+    lines = [*_lines(m, main), *through]
+    if not lines:
         return out + [Check("Main bars", "17.3.5.2.1", FAIL, 0.0,
                             unit="cm²", note=tr("no main bars"))]
-    lines = _lines(m, main)
     low = [b for b in lines if b.z < m.height / 2]
     high = [b for b in lines if b.z >= m.height / 2]
     gross = m.width * m.height
-    least = code.least_ratio(concrete, main[0].grade) * gross
+    least = code.least_ratio(concrete, lines[0].steel) * gross
     under, over = _places(low), _places(high)
     over_all = _places(high + [b for bars in beyond for b in bars
                                if b.z >= m.height / 2])
@@ -646,7 +647,7 @@ def _side_by_side(m: Beam, low, high, criteria) -> list:
                 layers.append([g])
         for layer in layers:
             layer.sort(key=lambda g: g[0].v)
-            for a, b in zip(layer, layer[1:]):
+            for a, b in _neighbours(layer):
                 # Where one of the two is lapped it takes twice its room.
                 thick = max(a[0].diameter, b[0].diameter)
                 across.append(_room(
@@ -655,6 +656,8 @@ def _side_by_side(m: Beam, low, high, criteria) -> list:
                     code.clear_between(thick, criteria["aggregate"]),
                     "18.3.2.2", len(layers) == 1))
         for one, other in zip(layers, layers[1:]):
+            if not any(_together(a, b) for a in one for b in other):
+                continue
             thick = max(g[0].diameter for g in one + other)
             gap = min(g[0].z - g[0].diameter / 2 for g in other) - max(
                 g[0].z + g[0].diameter / 2 for g in one)
@@ -662,6 +665,23 @@ def _side_by_side(m: Beam, low, high, criteria) -> list:
                 "Clear distance between layers", "18.3.2.2", gap,
                 code.clear_between(thick, criteria["aggregate"], True)))
     return _worst(across) + _worst(over)
+
+
+def _together(a, b) -> bool:
+    """Whether some bars of two places go side by side along the beam."""
+    return any(min(p.end, q.end) - max(p.start, q.start) > .01
+               for p in a for q in b)
+
+
+def _neighbours(layer) -> list[tuple]:
+    """Of the places of a layer in order, each with the next one that goes
+    along with it."""
+    out = []
+    for k, a in enumerate(layer):
+        b = next((g for g in layer[k + 1:] if _together(a, g)), None)
+        if b is not None:
+            out.append((a, b))
+    return out
 
 
 def _beam_stirrups(m: Beam, lines, stirrups, d, concrete) -> list:
@@ -1400,12 +1420,30 @@ def report(m: Member, sets, criteria: Criteria, members: Members,
                     s.clear for s in m.spans) / m.height, unit="",
                 note=tr("clear span over height: the rules of a common beam "
                         "do not serve it")))
-        checks += _beam(m, sets, criteria, beyond, m.id in members.carried)
+        middles = [(s.start + s.end) / 2 for s in m.spans]
+        checks += _beam(m, sets, criteria, beyond, m.id in members.carried, [
+            b for b in _lines(m, [s for n in _chain(m, members)
+                                  for s in main.get(n, ())])
+            if any(b.start < u < b.end for u in middles)])
     else:
         checks += _slab(m, sets, criteria)
     if sets:
         checks += _stock(sets, criteria)
     return Report(m.id, m.kind, m.name, tuple(checks))
+
+
+def _chain(m: Beam, members: Members) -> list[int]:
+    """The other beams of the line of a beam: those that carry on from its
+    ends, and from theirs."""
+    seen, left = {m.id}, [m]
+    while left:
+        for support in left.pop().supports:
+            for n in support.next if support else ():
+                if n not in seen:
+                    seen.add(n)
+                    if isinstance(members.all.get(n), Beam):
+                        left.append(members.all[n])
+    return sorted(seen - {m.id})
 
 
 def _told(m: Member) -> tuple:
@@ -1445,7 +1483,7 @@ def check(link, criteria: Criteria, kept: dict | None = None,
             touch = [o.id for o in members.under(m)] + [
                 -o.id for o in members.over(m)]
         elif isinstance(m, Beam):
-            touch = [i for s in m.supports if s for i in s.next]
+            touch = _chain(m, members)
         key = (asked, _told(m), marks.get(n), tuple(touch),
                n in members.carried, tuple(
             (_told(members.all[abs(i)]), marks.get(abs(i))) for i in touch))

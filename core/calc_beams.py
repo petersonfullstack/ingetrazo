@@ -44,8 +44,11 @@ STEADY = {"office": 4.0, "gym": 8.0, "dance": 7.0, "seats": 3.5}
 LEAST_STEADY = 3.0
 
 
-#: The uses of the 6120 that are of each kind of it.
-STEADY_OF = {}
+#: The uses of NBR 6120 that are of each kind of it, by their last word.
+SWUNG = {"gym": ("gym", "sports", "court"), "dance": ("dance", "movable",
+                                                      "stage"),
+         "seats": ("fixed",), "office": ("office", "admin", "board",
+                                         "branch")}
 #: A steel this small is of the rounding, m².
 NOTHING = 5e-6
 #: What an end past the support may carry before it is a corbel, kN.
@@ -68,8 +71,11 @@ class Hold:
     high: float
     kind: str
     name: str
-    #: The number of the piece, and whether a column goes on below it.
+    #: The number of the piece.
     piece: int = 0
+    #: How far bars at the corners of the beam may go in it, each way: less
+    #: than its faces when it is turned.
+    within: tuple | None = None
 
 
 @dataclass
@@ -147,6 +153,8 @@ class Hoop:
     #: How they lean, degrees: upright, or the diagonals of a lattice girder,
     #: which do not close round the beam.
     lean: float = 90.0
+    #: The angle of the hooks that close them.
+    hook: float = 135.0
 
     @property
     def area(self) -> float:
@@ -226,6 +234,10 @@ class Run:
     #: Whether a wall holds it all along.
     wall: bool = False
 
+    def __post_init__(self) -> None:
+        if self.braced is None:
+            self.braced = self.above[1] > 0
+
     def stretch(self, x: float) -> Stretch:
         return min(self.stretches, key=lambda s: max(
             s.ends[0] - x, x - s.ends[1], 0.0))
@@ -248,7 +260,8 @@ class Run:
         rows = sorted(rows)
         out = replace(self, n=self.n[rows], v=self.v[rows], m=self.m[rows],
                       t=self.t[rows], side=self.side[rows],
-                      names=[self.names[k] for k in rows])
+                      names=[self.names[k] for k in rows],
+                      points=[(x, p[rows]) for x, p in self.points])
         return out
 
     @property
@@ -256,7 +269,7 @@ class Run:
         return float(self.x[-1])
 
 
-def _fine(a: Answer, line, of) -> tuple:
+def _fine(of) -> tuple:
     """Places near enough along the line, and of each: the bar it is of and
     how to read it from the places of the analysis."""
     out, start = [], 0
@@ -294,7 +307,7 @@ def _read(of, rows, cuts) -> np.ndarray:
     return np.concatenate(parts, 1)
 
 
-def _holds(s, line, of, members, spots) -> list[Hold]:
+def _holds(s, line, of, spots) -> list[Hold]:
     """What holds the line, with its faces along it."""
     stub: dict = {}
     for m in s.model["members"]:
@@ -316,9 +329,15 @@ def _holds(s, line, of, members, spots) -> list[Hold]:
         if found:
             c = columns[found[0].piece]
             cut = _through(c.outline(), here, way)
+            wide = next(s.bars[b].width for b in line.bars
+                        if node in (s.bars[b].i, s.bars[b].j))
+            beside = np.array((-way[1], way[0])) * max(wide / 2 - .03, .01)
+            sides = [_through(c.outline(), here + k * beside, way)
+                     for k in (-1, 1)]
             out.append(Hold(x, x + cut[0], x + cut[1], "other"
                             if found[0].section.steel else "column", name,
-                            c.id))
+                            c.id, (x + max(q[0] for q in sides),
+                                   x + min(q[1] for q in sides))))
             continue
         other = next((o for o in s.lines if o.name == name
                       and o.storey == line.storey and node in o.nodes), None)
@@ -347,7 +366,7 @@ def _through(outline, at, way) -> tuple:
     return min(along), max(along)
 
 
-def run_of(s, a: Answer, line, members, criteria, scene=None) -> Run:
+def run_of(s, a: Answer, line, members, criteria) -> Run:
     """The line ready to be looked at, or :class:`Unfit`."""
     of = a.line(line)
     if of.steel:
@@ -380,18 +399,18 @@ def run_of(s, a: Answer, line, members, criteria, scene=None) -> Run:
                                          m.length / m.long)
         at += long
     stretches = list(stretches.values())
-    cuts, x = _fine(a, line, of)
+    cuts, x = _fine(of)
     names, rows = a.combos("ultimate")
     f = _read(of, rows, cuts) * margin
     if set(line.nodes) <= s.propped:
-        return _on_wall(s, a, line, of, stretches, cuts, x, f, names,
+        return _on_wall(a, line, of, stretches, cuts, x, f, names,
                         concrete, criteria, pieces, margin)
-    holds = _holds(s, line, of, members, spots)
+    holds = _holds(s, line, of, spots)
     # The line may go on past its last node, up to where it is drawn.
     ends = (min(k.ends[0] for k in stretches), max(k.ends[1] for k in
                                                   stretches))
     spans = []
-    for p, q, both in of.spans:
+    for p, q, _both in of.spans:
         left, right = (min((h for h in holds), key=lambda h: abs(h.x - w),
                            default=None) for w in (p, q))
         left = left if left and abs(left.x - p) < .06 else None
@@ -423,7 +442,7 @@ def run_of(s, a: Answer, line, members, criteria, scene=None) -> Run:
     braced = above[1] > 0
     if not how["flange"]:
         above, under = ((width, 0 * x),) * 2
-    hung = _hung(s, a, line, of, names, rows, stretches, margin, members)
+    hung = _hung(s, line, of, names, rows, stretches, margin, members)
     service, pull = {}, {}
     for kind in ("quasi", "frequent", "rare"):
         found, k = a.combos(kind)
@@ -449,6 +468,11 @@ def run_of(s, a: Answer, line, members, criteria, scene=None) -> Run:
         steady=uses_over(s, line), points=_points(of, rows, margin))
     if margin > 1 + 1e-9:
         run.notes.append(told(margin))
+    if how["short"]:
+        run.notes.append(tr(
+            "the engineer accepts it with up to {k} % less steel than the "
+            "forces ask for; it is not a rule of the code", k=localized(
+                f"{how['short'] * 100:g}")))
     _redistribute(run, s)
     _round(run)
     return run
@@ -489,13 +513,16 @@ def uses_over(s, line) -> tuple | None:
             and p.area.intersection(near).area > .01]
     if not over:
         return None
-    return tuple(sorted({STEADY_OF[u] for p in over
-                         for u in _used_for(s, p) if u in STEADY_OF}))
+    return steady_uses(u for p in over for u in s.uses.get(p.id, ()))
 
 
-def _used_for(s, panel) -> set:
-    """The keys of the uses of a panel."""
-    return set(s.uses.get(panel.piece, ()))
+def steady_uses(uses) -> tuple:
+    """What some uses (keys of :data:`core.nbr6120.USES`) are for how a floor
+    swings."""
+    kinds = {next((kind for kind, words in SWUNG.items() if u.rpartition(
+        ".")[2] in words), "office" if u.startswith("office.") else "")
+        for u in uses}
+    return tuple(sorted(kinds - {""}))
 
 
 def _points(of, rows, margin) -> list:
@@ -513,7 +540,7 @@ def _points(of, rows, margin) -> list:
     return out
 
 
-def _on_wall(s, a, line, of, stretches, cuts, x, f, names, concrete,
+def _on_wall(a, line, of, stretches, cuts, x, f, names, concrete,
              criteria, pieces, margin) -> Run:
     """A beam that lies on a wall all along: it hands its load down where it
     comes, and has the bars the least of the code gives it."""
@@ -630,7 +657,7 @@ def _flanges(s, line, spans, spots, stretches, x, width) -> tuple:
     return (out[0], out[1]), (out[2], out[3])
 
 
-def _hung(s, a, line, of, names, rows, stretches, margin, members) -> list:
+def _hung(s, line, of, names, rows, stretches, margin, members) -> list:
     """The beams that rest on this one between its supports."""
     v = np.tensordot(rows, of.v[:, :, VZ], 1) * margin
     held = {round(w, 2) for w, _n in of.marks}
@@ -766,13 +793,18 @@ class Asked:
     lever: list
     d_low: np.ndarray
     d_high: np.ndarray
+    #: Where it is the least of the code that rules, and not the moment.
+    ruled_low: np.ndarray
+    ruled_high: np.ndarray
 
 
 def _least(run: Run, steel: str, low: bool, d) -> np.ndarray:
     """The least steel of a pulled face (17.3.5.2.1)."""
     out = code.least_ratio(run.concrete, steel) * run.width * run.height
-    # A flange that is pulled takes more to crack.
-    wide, thick = run.under if low else run.above
+    # A flange that is pulled takes more to crack. At the last supports, where
+    # a crack only hands the moment to the span, it is ρmin of the web, as in
+    # the building Bastos works out (Vigas, 19.7.1: 0.15 % of 19 × 60).
+    thick = (run.under if low else run.above)[1]
     pulled = thick > 0
     other = (run.above if low else run.under)
     if pulled.any() or (other[1] > 0).any():
@@ -783,6 +815,9 @@ def _least(run: Run, steel: str, low: bool, d) -> np.ndarray:
         a, _p, _x = cs.flexure(run.concrete, code.fyd(steel), want,
                                run.width, d, flange=flange)
         tee = (thick > 0) | (other[1] > 0)
+        if not low:
+            tee &= (run.x > run.spans[0].middle) & (
+                run.x < run.spans[-1].middle)
         out = np.where(tee, np.maximum(a, .0015 * run.width * run.height),
                        out)
     return out
@@ -801,6 +836,18 @@ def _gross(run: Run) -> tuple:
     return sum(i + a * (c - y) ** 2 for a, c, i in parts), y
 
 
+def axis_most(run: Run) -> np.ndarray:
+    """The deepest neutral axis over d, by place: less by the supports whose
+    moments were brought down (14.6.4.3)."""
+    out = np.full(len(run.x), cs.DEEPEST)
+    if run.kept < 1 - 1e-9:
+        for h in run.holds:
+            here = (run.x > h.low - .5 * run.height) & (
+                run.x < h.high + .5 * run.height)
+            out = np.where(here, cs.neutral_most(run.kept), out)
+    return out
+
+
 def shear_of(run: Run, d: float, width: float, boost: float = 1.0
              ) -> cs.Shear:
     how = run.how
@@ -815,12 +862,7 @@ def asked(run: Run, rods=(), hoop: tuple = ("CA-60", .005),
     deep_low, deep_high = (_deep(run, rods, low) for low in (True, False))
     d_low, d_high = run.height - deep_low, run.height - deep_high
     held, _t = hoop
-    most = np.full(len(run.x), cs.DEEPEST)
-    if run.kept < 1 - 1e-9:
-        for h in run.holds:
-            here = (run.x > h.low - .5 * run.height) & (
-                run.x < h.high + .5 * run.height)
-            most = np.where(here, cs.neutral_most(run.kept), most)
+    most = axis_most(run)
     down, up = np.maximum(run.m, 0), np.maximum(-run.m, 0)
     n = run.n
     # A small pull or push is of the rounding of the rigid floor.
@@ -837,9 +879,10 @@ def asked(run: Run, rods=(), hoop: tuple = ("CA-60", .005),
     least_low = _least(run, steel, True, d_low)
     least_high = _least(run, steel, False, d_high)
     some = 1e-3 * run.width * run.height ** 2 * c.fctm
-    a1 = a1 * _raised(run, a1, least_low, run.m.max(0) > some, [
+    more_low = _raised(run, a1, least_low, run.m.max(0) > some, [
         (s.a, s.b) for s in run.spans])
-    a2 = a2 * _raised(run, a2, least_high, run.m.min(0) < -some, zones(run))
+    more_high = _raised(run, a2, least_high, run.m.min(0) < -some, zones(run))
+    a1, a2 = a1 * more_low, a2 * more_high
     low = np.where(pos, a1, p2)
     high = np.where(pos, p1, a2)
     d = np.minimum(d_low, d_high)
@@ -893,6 +936,7 @@ def asked(run: Run, rods=(), hoop: tuple = ("CA-60", .005),
                 far, over = max(far, got), max(over, got / dd)
         shift.append(far)
         lever.append(over)
+    sides[free_end(run)] = 0.0
     # Where the bending presses, it takes what the torsion pulls
     # (17.7.1.3).
     pressed = np.abs(run.m) / (.9 * d) / fy
@@ -900,13 +944,18 @@ def asked(run: Run, rods=(), hoop: tuple = ("CA-60", .005),
     high = high + np.where(pos, np.maximum(flat - pressed, 0), flat)
     of_low, of_high = low.argmax(0), high.argmax(0)
     low, high = low.max(0), high.max(0)
+    # What the engineer accepts without; never of the least of the code.
+    part = 1 - float(run.how["short"])
+    low = np.where(more_low > 1, low, low * part)
+    high = np.where(more_high > 1, high, high * part)
     return Asked(
         low, high, of_low, of_high, _along(run, low, shift),
         _along(run, high, shift), least_low, least_high, hoops, leg,
         of_hoops.astype(int), least_hoops, sides, struts,
         of_struts.astype(int), ratio, np.maximum(
             np.where(pos, x1, 0).max(0), np.where(pos, 0, x2).max(0)),
-        shift, lever, d_low, d_high)
+        shift, lever, d_low, d_high, more_low > 1 + 1e-6,
+        more_high > 1 + 1e-6)
 
 
 def zones(run: Run) -> list[tuple]:
@@ -1115,6 +1164,10 @@ def _used(need: float, have: float) -> float:
     return min(float(need) / max(float(have), 1e-12), 10.0)
 
 
+def _n(value: float, places: int = 1) -> str:
+    return localized(f"{value:.{places}f}")
+
+
 def _m(x: float) -> str:
     return localized(f"{x:.2f}") + " m"
 
@@ -1159,8 +1212,8 @@ def verify(run: Run, rods, hoops) -> Verdict:
         _shear(run, rows, want, have, leg, inside, span, hoops)
         if not run.wall:
             _ends(run, rows, want, rods, span, steel)
-        _sides(run, rows, want, rods, inside, span)
-    _hanging(run, rows, want, hoops, have)
+        _sides(run, rows, want, rods, inside)
+    _hanging(run, rows, want, hoops)
     if run.wall:
         _laid(run, rows, rods)
     else:
@@ -1292,11 +1345,18 @@ def _ends(run, rows, want, rods, span, steel) -> None:
         rows.append((h.x, compared(
             "Bottom steel held at the last support", "18.3.2.4.1", got, need,
             unit="cm²", slack=max(1e-7, .001 * need), used=_used(need, got),
-            note=note)))
+            note=note, how=(
+                f"Fsd = (al/d)·Vd + Nd = {_n(want.lever[k], 2)}·"
+                f"{_n(abs(run.v[c, i]))} + {_n(max(run.n[c, i], 0))} = "
+                f"{_n(pull[c])} kN; As = Fsd/fyd = {_n(need * 1e4, 2)} "
+                f"cm²"))))
 
 
-def _sides(run, rows, want, rods, inside, span) -> None:
+def _sides(run, rows, want, rods, inside) -> None:
     """The bars of the sides for torsion (17.5.1.6)."""
+    if run.wall:                          # its ends turn with the wall
+        inside = inside & (run.x > run.x[0] + run.height) & (
+            run.x < run.x[-1] - run.height)
     if not (want.sides[inside] > 1e-9).any():
         return
     have = worth(run, rods, True, side=True) / 2
@@ -1308,7 +1368,7 @@ def _sides(run, rows, want, rods, inside, span) -> None:
                 want.sides[j], have[j]))))
 
 
-def _hanging(run, rows, want, hoops, have) -> None:
+def _hanging(run, rows, want, hoops) -> None:
     """The stirrups that hang the beams that rest on this one (18.3.6)."""
     for g in run.hung:
         j = run.at(g.x)
@@ -1327,7 +1387,9 @@ def _hanging(run, rows, want, hoops, have) -> None:
                 need + hang, there), note=tr(
                     "{name} puts {force} kN on it, {combination}",
                     name=g.name, force=localized(f"{g.force:.1f}"),
-                    combination=g.combination))))
+                    combination=g.combination), how=(
+                        f"As = Asw + {_n(g.part, 2)}·Fd/fywd = "
+                        f"{_n(need * 1e4, 2)} + {_n(hang * 1e4, 2)} cm²"))))
         if g.under:
             rows.append((g.x, Check(
                 "A beam that hangs under this one", "18.3.6", UNVERIFIED,
@@ -1361,15 +1423,11 @@ def _slender(run, rows) -> None:
             used=want / b)))
 
 
-def _curves(run: Run, rods, m, tee_low: np.ndarray, gross, for_sag=True
-            ) -> np.ndarray:
-    """The stiffness of each place under the moments ``m`` of one
-    combination, by the parts of its span with one sign
+def _curves(run: Run, rods, m, n, gross) -> np.ndarray:
+    """The stiffness of each place under the moments ``m`` and the axial
+    forces ``n`` of one combination, by the parts of its span with one sign
     (17.3.2.1.1)."""
     out = np.zeros(len(run.x))
-    c = run.concrete
-    ratio = code.E_S / c.ecs
-    i_all, y_all = gross
     for span in run.spans:
         here = np.flatnonzero((run.x >= span.a - 1e-9)
                               & (run.x <= span.b + 1e-9))
@@ -1383,29 +1441,41 @@ def _curves(run: Run, rods, m, tee_low: np.ndarray, gross, for_sag=True
                 start = j
         for part in parts:
             peak = part[int(np.abs(m[part]).argmax())]
-            low = m[peak] >= 0
-            h, b = float(run.height[peak]), float(run.width[peak])
-            flange = run.above if low else run.under
-            pulled = run.under if low else run.above
-            tee = (float(flange[0][peak]), float(flange[1][peak]))
-            form = "rect" if not tee[1] and not pulled[1][peak] else (
-                "tee" if tee[1] else "foot")
-            i, y = float(i_all[peak]), float(y_all[peak])
-            cracks = cs.cracking(c, i, y if low else h - y, form,
-                                 for_sag=for_sag)
-            a, deep = _steel_at(run, rods, peak, low)
-            p, d2 = _steel_at(run, rods, peak, not low)
-            if a <= 0:
-                second = i * .1
-            else:
-                _x, second = cs.cracked(b, h - deep, a, ratio, pressed=p,
-                                        d2=d2, flange=tee if tee[1] else None)
-            rigid.append(cs.stiffness(c, float(m[peak]), cracks, i, second))
+            rigid.append(_stage(run, rods, peak, m, n, gross)[-1])
         # The span as one, by how long each part is (Figure 17.3).
         long = [run.x[p[-1]] - run.x[p[0]] + 1e-9 for p in parts]
         whole = sum(e * w for e, w in zip(rigid, long)) / sum(long)
         out[here] = whole
     return out
+
+
+def _stage(run, rods, peak: int, m, n, gross) -> tuple:
+    """Of a place: the moment that cracks it, its inertia whole and cracked,
+    and its equivalent stiffness."""
+    c, ratio = run.concrete, code.E_S / run.concrete.ecs
+    i_all, y_all = gross
+    low = m[peak] >= 0
+    h, b = float(run.height[peak]), float(run.width[peak])
+    flange = run.above if low else run.under
+    pulled = run.under if low else run.above
+    tee = (float(flange[0][peak]), float(flange[1][peak]))
+    form = "rect" if not tee[1] and not pulled[1][peak] else (
+        "tee" if tee[1] else "foot")
+    i, y = float(i_all[peak]), float(y_all[peak])
+    reach = y if low else h - y
+    # What pulls it along leaves less for the moment to crack.
+    pull = max(float(n[peak]), 0.0) / (b * h) * i / reach
+    cracks = max(cs.cracking(c, i, reach, form, for_sag=True)
+                 - pull, 0.0)
+    a, deep = _steel_at(run, rods, peak, low)
+    p, d2 = _steel_at(run, rods, peak, not low)
+    if a <= 0:
+        second = i * .1
+    else:
+        _x, second = cs.cracked(b, h - deep, a, ratio, pressed=p,
+                                d2=d2, flange=tee if tee[1] else None)
+    return cracks, i, second, cs.stiffness(c, float(m[peak]), cracks, i,
+                                           second)
 
 
 def _steel_at(run, rods, j: int, low: bool) -> tuple:
@@ -1453,10 +1523,8 @@ def _bend(run: Run, m, rigid) -> np.ndarray:
             out[idx] = (x - x[0]) * start - sag
         else:
             start = slopes.get((i + 1, 0), 0.0)
-            back = sag[-1] - sag - turn[-1] * (x[-1] - x)
             out[idx] = -(x[-1] - x) * start - (
                 (sag - sag[-1]) + turn[-1] * (x[-1] - x))
-            del back
     return out
 
 
@@ -1466,16 +1534,16 @@ def _sags(run, rows, rods) -> list:
     m, names = run.service["quasi"]
     out = []
     downs, whole = [], []
-    for row in m:
-        rigid = _curves(run, rods, row, None, gross)
+    for row, n in zip(m, run.pull.get("quasi", 0 * m)):
+        rigid = _curves(run, rods, row, n, gross)
         downs.append(_bend(run, row, rigid))
         whole.append(rigid)
     downs, whole = np.array(downs), np.array(whole)
-    rare, _n = run.service["rare"]
+    rare = run.service["rare"][0]
     felt = []
-    for total, use in zip(rare, run.use):
+    for total, use, n in zip(rare, run.use, run.pull.get("rare", 0 * rare)):
         # What the load of use adds, with the stiffness it leaves.
-        rigid = _curves(run, rods, total, None, gross)
+        rigid = _curves(run, rods, total, n, gross)
         felt.append(_bend(run, use, rigid))
     felt = np.array(felt)
     first = np.array([_bend(run, run.own[0], r) for r in whole])
@@ -1508,9 +1576,17 @@ def _sags(run, rows, rods) -> list:
                               lift=localized(f"{lift * 1000:.0f}"))
         if whole_ < 0:
             note += "; " + tr("it goes up")
+        peak = int(idx[np.abs(m[c][idx]).argmax()])
+        cracks, i1, i2, rigid = _stage(run, rods, peak, m[c], run.pull.get(
+            "quasi", 0 * m)[c], gross)
+        how = f"Ma = {_n(abs(m[c][peak]))} kNm; Mr = {_n(cracks)} kNm; " \
+            f"Ic = {i1 * 1e8:.0f} cm⁴; III = {i2 * 1e8:.0f} cm⁴; " \
+            f"(EI)eq = {rigid:.0f} kNm²; αf = {_n(grows, 2)}; " \
+            f"a = {_n(big * 1000)} mm"
         rows.append((span.middle, compared(
             "Sag in time (l/250)", "Table 13.3", big - lift, limit, False,
-            "mm", slack=1e-6, used=(big - lift) / limit, note=note)))
+            "mm", slack=1e-6, used=(big - lift) / limit, note=note,
+            how=how)))
         got = float(np.abs(felt[:, idx]).max())
         rows.append((span.middle, compared(
             "Sag of the load of use (l/350)", "Table 13.3", got, long / FELT,
@@ -1544,6 +1620,7 @@ def _steady(run, rows, span, now: float) -> None:
 def _cracks(run, rows, rods) -> None:
     """The widest cracks at the face each part is pulled (17.3.3)."""
     m, names = run.service["frequent"]
+    pull = np.maximum(run.pull.get("frequent", 0 * m), 0.0)
     c = run.concrete
     ratio = code.E_S / c.ecs
     i_all, y_all = _gross(run)
@@ -1552,10 +1629,14 @@ def _cracks(run, rows, rods) -> None:
         here = np.flatnonzero((run.x >= span.a - 1e-9)
                               & (run.x <= span.b + 1e-9))
         for low in (True, False):
-            size = m[:, here] if low else -m[:, here]
+            # What pulls it along counts as the moment that cracks as much.
+            size = (m[:, here] if low else -m[:, here]) + pull[
+                :, here] * run.height[here] / 6
             whose, j = np.unravel_index(size.argmax(), size.shape)
-            most = float(size[whose, j])
+            whole = float(size[whose, j])
             j = int(here[j])
+            n = float(pull[whose, j])
+            most = whole - n * float(run.height[j]) / 6
             h, b = float(run.height[j]), float(run.width[j])
             flange, pulled = ((run.above, run.under) if low
                               else (run.under, run.above))
@@ -1563,7 +1644,7 @@ def _cracks(run, rows, rods) -> None:
             y = float(y_all[j])
             form = "rect" if not tee[1] and not pulled[1][j] else (
                 "tee" if tee[1] else "foot")
-            if most <= cs.cracking(c, float(i_all[j]), y if low else h - y,
+            if whole <= cs.cracking(c, float(i_all[j]), y if low else h - y,
                                    form, for_sag=False):
                 continue
             there = [r for r in rods if not r.side and r.a <= run.x[j]
@@ -1575,16 +1656,26 @@ def _cracks(run, rows, rods) -> None:
             p, d2 = _steel_at(run, rods, j, not low)
             x, second = cs.cracked(b, h - deep, a, ratio, pressed=p, d2=d2,
                                    flange=tee if tee[1] else None)
-            # The stress is that of the middle of the steel.
-            stress = ratio * most * (h - deep - x) / second
+            # The stress is that of the middle of the steel; what pulls it
+            # along comes off the moment about it and adds up whole.
+            about = most - n * (h / 2 - deep)
+            stress = max(ratio * max(about, 0.0) * (h - deep - x) / second
+                         + n / a if about >= 0 else 0.0,
+                         (n / 2 + max(most, 0.0) / max(h - deep - d2, .05))
+                         / a if about < 0 else 0.0)
             around = _around(there, b, h, low, x)
-            wide = max(cs.crack(r.d, r.steel, stress, around, c)
-                       for r in there)
+            bar = max(there, key=lambda r: cs.crack(
+                r.d, r.steel, stress, around, c))
+            wide = cs.crack(bar.d, bar.steel, stress, around, c)
             rows.append((float(run.x[j]), compared(
                 name, "17.3.3.2", wide, limit, False, "mm", slack=1e-6,
                 used=wide / limit, note=tr(
                     "at {x}, {combination}", x=_m(run.x[j]),
-                    combination=names[whose]))))
+                    combination=names[whose]), how=(
+                        f"Ms = {_n(most)} kNm; σs = {_n(stress / 1000, 0)} "
+                        f"MPa; ρcr = {_n(around * 100, 2)} %; wk = "
+                        f"{_n(bar.d * 1000)}/(12,5·{_n(code.BOND[bar.steel], 2)}"
+                        f")·σs/Es·(≤ 3·σs/fctm; 4/ρcr + 45)"))))
 
 
 def _around(there, b: float, h: float, low: bool, x: float) -> float:
@@ -1672,7 +1763,10 @@ def bars_in(run: Run, sets: dict) -> tuple:
                         what == "Sides"))
             elif what == "Stirrups":
                 legs, apart = stirrup_legs(s.member, bars)
-                hoops += [Hoop(s.x(u), bars.diameter, bars.grade, n, apart)
+                hook = (bars.set["layout"]["Stirrups"].get("hooks")
+                        or {}).get("angle", 0.0)
+                hoops += [Hoop(s.x(u), bars.diameter, bars.grade, n, apart,
+                               hook=hook)
                           for u, n in legs.items()]
     return rods, sorted(hoops, key=lambda h: h.x)
 

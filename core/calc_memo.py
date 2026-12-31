@@ -4,7 +4,6 @@ rules, each formula of NBR 6118 with its numbers and its clause, and how it
 ended. As HTML of the few tags a text of Qt draws, which is also printed."""
 from __future__ import annotations
 
-import math
 from html import escape
 
 import numpy as np
@@ -58,7 +57,8 @@ def _checks(checks) -> str:
             f'<span style="color: {INK[c.result]}"><b>'
             f"{escape(tr(RESULTS[c.result]))}</b></span>", escape(c.title()),
             escape(c.shown(c.value)), escape(c.limit_text()), used, escape(
-                c.clause.replace("Table", tr("Table"))), escape(c.note)))
+                c.clause.replace("Table", tr("Table"))), escape(c.note) + (
+                    f"<br><i>{escape(c.how)}</i>" if c.how else "")))
     return _table(rows, (tr("Result"), tr("Verified"), tr("Value"), tr(
         "Limit"), tr("Used"), "NBR 6118", tr("Note")))
 
@@ -139,11 +139,14 @@ def _bending(run, want, j: int, k: int, low: bool, m: float, title: str,
              fy: float) -> list:
     c = run.concrete
     d = float((want.d_low if low else want.d_high)[j])
+    other = float(run.height[j] - (want.d_high if low else want.d_low)[j])
+    from core.calc_beams import axis_most
+    limit = float(axis_most(run)[j])
     b = float(run.width[j])
     wide, thick = (run.above if low else run.under)
     n = float(run.n[k, j])
     a, p, x = (float(v) for v in cs.flexure(
-        c, fy, m, b, d, d2=.04, flange=(float(wide[j]), float(thick[j])),
+        c, fy, m, b, d, d2=other, most=limit, flange=(float(wide[j]), float(thick[j])),
         n=n if abs(n) > .5 else 0.0, arm=d - float(run.height[j]) / 2))
     where = tr("at {x} m, {combination}", x=num(float(run.x[j])),
                combination=run.names[k])
@@ -161,8 +164,7 @@ def _bending(run, want, j: int, k: int, low: bool, m: float, title: str,
         tr("Neutral axis"), "17.2.2, 14.6.4.3",
         "x = 1,25·d·(1 − √(1 − 2·Md / (0,85·ηc·fcd·b·d²)))",
         f"b = {num(width * 100, 0)} cm, d = {num(d * 100, 1)} cm",
-        f"{num(deep * 100, 1)} cm; x/d = {num(x)} ≤ "
-        f"{num(cs.neutral_most(run.kept))}"))
+        f"{num(deep * 100, 1)} cm; x/d = {num(x)} ≤ {num(limit)}"))
     if p > 1e-7:
         rows.append(_formula(
             tr("Pressed steel"), "17.2.2", "A's = M2d / (σ'sd·(d − d'))",

@@ -338,12 +338,18 @@ class Plan:
     kept: list = field(default_factory=list)
 
     @property
+    def short(self) -> list:
+        """The names of the lines whose best bars still do not pass."""
+        return [g.name for g, d in self.beams
+                if d.verdict is None or d.verdict.fails]
+
+    @property
     def kg(self) -> float:
         return sum(d.kg for _g, d in self.beams) + sum(
             a.kg for _g, rows in self.columns for _k, a in rows)
 
 
-def _like(a, b) -> bool:
+def like(a, b) -> bool:
     """Whether two lines are of one form: the same spans, sections and
     supports."""
     if len(a.x) != len(b.x) or len(a.spans) != len(b.spans) or \
@@ -365,6 +371,7 @@ class Arming(threading.Thread):
     group, design)`` for each as it is done and at last ``("done", plan)``,
     ``("stopped",)`` or ``("wrong", words)``."""
 
+    #: ``again``: also those changed by hand. The locked ones never are.
     def __init__(self, whole: Whole, groups, again: bool = False) -> None:
         super().__init__(daemon=True)
         self.whole, self.groups, self.again = whole, list(groups), again
@@ -393,14 +400,14 @@ class Arming(threading.Thread):
         order = sorted((g for g in self.groups), key=lambda g: -(
             float(abs(g.of.m).max()) if g.kind == "beams" and g.of
             else 0.0))
-        used: dict = {}
         for g in order:
             if self._stop_.is_set():
                 return None
             if g.of is None:
                 plan.left.append((g, g.why))
                 continue
-            if whole.held(g) and not self.again:
+            if whole.locked & set(g.pieces) or (
+                    whole.held(g) and not self.again):
                 plan.kept.append(g)
                 self.events.put(("piece", g, None))
                 continue
@@ -412,7 +419,7 @@ class Arming(threading.Thread):
                     done.append((g.of, got))
                     plan.beams.append((g, got))
             else:
-                got = self._stack(g.of, c, prices, used)
+                got = calc_lifts.stacked(g.of, c, prices)
                 rows = [(k, a) for k, a in zip(g.of, got) if a is not None]
                 for k, a in zip(g.of, got):
                     if a is None:
@@ -429,21 +436,16 @@ class Arming(threading.Thread):
     @staticmethod
     def _beam(run, done, criteria, prices):
         for other, d in done:
-            if not _like(run, other):
+            if not like(run, other):
                 continue
             same = calc_beam_bars.Design(d.bars, d.loops)
-            calc_beam_bars._checked(run, same)
+            calc_beam_bars.judge(run, same)
             steel = [c.used for c in same.verdict.checks if c.used is not None
                      and c.unit in ("cm²", "cm²/m")]
             if not calc_beam_bars.short(same) and steel and max(
                     steel) >= 1 / ALIKE - .08:
                 return same
         return calc_beam_bars.design(run, criteria, prices)
-
-    @staticmethod
-    def _stack(rows, criteria, prices, used):
-        return calc_lifts.stacked(rows, criteria, prices)
-
 
 # ---- in the model ----------------------------------------------------------------------------------
 
@@ -475,8 +477,9 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
             link.run("rebar_place", sets=rows, remove=gone)
         members, columns = whole.members, []
         for _g, some in plan.columns:
-            for lift, arm in some:
-                _column(link, lift, arm, criteria)
+            for k, (lift, arm) in enumerate(some):
+                _column(link, lift, arm, criteria, some[k + 1]
+                        if k + 1 < len(some) else None)
                 columns.append(lift.member)
         if columns:
             ids = {m.id for m in columns}
@@ -495,22 +498,20 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
                 kept.pop(str(n), None)
         else:
             kept.update(signs(scene.bim, hosts))
-        locks = {n: v for n, v in (calc_store.section(
-            scene, "locks") or {}).items() if int(n) not in hosts}
-        return calc_store.set_sections(scene, armed=kept or None,
-                                       locks=locks or None)
+        return calc_store.set_sections(scene, armed=kept or None)
     return _Step(BimCommand(work), after)
 
 
-def _column(link, lift, arm, criteria) -> None:
-    """The bars of a lift: its main ones, lapped as far as they are pulled
-    there, the stirrups and the ties."""
+def _column(link, lift, arm, criteria, above=None) -> None:
+    """The bars of a lift: its main ones, lapped into the one ``above``
+    (lift and bars) as far as they are pulled at the foot of it, the stirrups
+    and the ties."""
     from core import nbr6118 as code
     m, d = lift.member, arm.d
     made = rebar_code.typical_column(link, m, criteria, (
         (arm.steel, d, arm.count), arm.hold, arm.spacing))
-    bars = calc_lifts.stands(lift, arm)
-    part = calc_lifts.pulled(lift, bars, arm.steel)
+    part = calc_lifts.pulled(above[0], calc_lifts.stands(*above), above[
+        1].steel) if above else 0.0
     if part:
         lb = code.basic_anchorage(lift.concrete, arm.steel, d, True)
         lap = rebar_code.up(max(code.compression_lap(lb, d),

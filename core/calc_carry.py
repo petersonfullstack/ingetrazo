@@ -44,6 +44,8 @@ class Carry:
         for p in make.panels:
             self.panels[p.storey].append(p)
         self.hits: tuple = ()
+        #: What each panel is used for.
+        self.over: dict = {}
 
     # ---- a load where it stands ------------------------------------------------------
     def put(self, case: str, load: dict) -> None:
@@ -421,6 +423,7 @@ class Carry:
             swings = any(on.q > 5.0 or on.q > .5 * (
                 on.q + on.finish + p.slab.weight) for p, _part, on in those)
             for p, part, on in those:
+                self.over.setdefault(p.id, set()).add(on.use)
                 if on.finish:
                     case = self.case("dead", tr("Finishes and walls"))
                     self.count(key, "finish", self.area(

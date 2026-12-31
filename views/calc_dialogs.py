@@ -370,6 +370,10 @@ class CriteriaDialog(CalcDialog):
         self.line(table, name, self.number(
             d["no_torsion"] * 100, of("no_torsion", 100), 0, 15, " %", 0, name,
             tr("none")), f"{yours} · {given}17.5.1.2")
+        name = tr("Steel of a beam accepted short")
+        self.line(table, name, self.number(
+            d["short"] * 100, of("short", 100), 0, 5, " %", 0, name,
+            tr("none")), f"{yours}")
         name = tr("Age at which the loads come on, months")
         self.line(table, name, self.number(
             d["loaded"], of("loaded"), .5, 70, "", 1, name),

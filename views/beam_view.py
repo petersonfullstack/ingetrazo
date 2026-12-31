@@ -270,12 +270,18 @@ class BeamView(QWidget):
         most = max(float(np.max(k)) for k in (
             want.low_far, want.high_far, v.low, v.high)) or 1e-6
         zero, unit = (top + end) / 2, (end - top) / 2 / most / 1.08
-        self._title(p, top, tr("Steel, cm²: asked for (filled) and placed "
-                               "(line)"), look)
-        for need, bare, have, ink, way in (
-                (want.high_far, want.high, v.high, HIGH, -1),
-                (want.low_far, want.low, v.low, LOW, 1)):
-            self._area(p, need, zero, way * unit, ink, 60)
+        self._title(p, top, tr("Steel, cm²: asked for (filled; paler, the "
+                               "least of the code) and placed (line)"),
+                    look)
+        for need, bare, have, ink, way, ruled in (
+                (want.high_far, want.high, v.high, HIGH, -1,
+                 want.ruled_high),
+                (want.low_far, want.low, v.low, LOW, 1, want.ruled_low)):
+            # Paler where it is the least of the code that rules.
+            self._area(p, np.where(ruled, 0, need), zero, way * unit, ink,
+                       70)
+            self._area(p, np.where(ruled, need, 0), zero, way * unit, ink,
+                       26)
             self._curve(p, bare, zero, way * unit, ink, .8, Qt.DotLine)
             self._curve(p, have, zero, way * unit, ink, 1.9)
             self._short(p, need, have, zero, way * unit)

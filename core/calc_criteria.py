@@ -84,10 +84,11 @@ SUGGESTED = {
     # of the moments over inner supports that is kept (14.6.4.3); the torsion
     # that is left out, as a part of what the struts take; the age at which
     # the load comes on, months (17.3.2.1.2); whether the beams carry walls
-    # (Table 13.3); and how the second order of a column is found (15.8.3.3).
+    # (Table 13.3); how the second order of a column is found (15.8.3.3); and
+    # the part of the steel of a beam the engineer accepts it without.
     "design": {"model": 1, "angle": 45.0, "near": True, "flange": True,
                "redistribute": 1.0, "no_torsion": 0.0, "loaded": 1.0,
-               "walls": True, "second": "curvature"}}
+               "walls": True, "second": "curvature", "short": 0.0}}
 SOIL = ("pressure", "depth", "spring")
 PRICES = ("steel", "concrete", "formwork", "labour")
 
@@ -208,6 +209,8 @@ def refusal(criteria: Criteria) -> str | None:
     if not .75 - 1e-9 <= d["redistribute"] <= 1:
         return tr("No more than 25 % of the moment over a support may be "
                   "taken off (NBR 6118, 14.6.4.3)")
+    if not 0 <= d["short"] <= .05 + 1e-9:
+        return tr("The steel of a beam may be short by 5 % at the most")
     if any(k < 1 for k in criteria["margin"].values()):
         return tr("The margin of the engineer is never under 1")
     for use, (_group, name) in USES.items():

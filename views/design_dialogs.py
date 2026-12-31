@@ -8,11 +8,11 @@ from __future__ import annotations
 import copy
 import math
 import queue
-import time
+import threading
 from dataclasses import replace
 
 import numpy as np
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QFileDialog, QHeaderView, QLabel, QMessageBox,
                                QProgressBar, QTableWidget, QTableWidgetItem,
@@ -35,7 +35,7 @@ from views.result_dialogs import CalculateDialog, swatch
 #: The colour of a piece by how it stands, and whether it is hatched.
 TONES = {PASS: (GREEN, False), FAIL: (RED, False), UNVERIFIED: (
     "#7d8794", False), FORCE: ("#c3c8cf", False)}
-CHOICES = {"best": "Best: steel and work", "plain": "Plainest: one size",
+CHOICES = {"best": "Recommended: steel and work", "plain": "Plainest: one size",
            "least": "The least kilograms"}
 
 
@@ -88,6 +88,29 @@ def checks_table(dialog, box, checks) -> QTableWidget:
                 item.setForeground(QColor(COLORS[c.result]))
             table.setItem(k, col, item)
     return fitted(table, (1, 6))
+
+
+class Working(threading.Thread):
+    """Something worked out beside the window, which hears of it."""
+
+    def __init__(self, work, key=None) -> None:
+        super().__init__(daemon=True)
+        self.key, self._work, self.got = key, work, None
+
+    def run(self) -> None:
+        self.got = self._work()
+
+    def tell(self, window, then) -> None:
+        """Start, and call ``then`` with what it found while the window is
+        there."""
+        self.start()
+
+        def look() -> None:
+            if self.is_alive():
+                QTimer.singleShot(60, window, look)
+            else:
+                then(self.got)
+        QTimer.singleShot(60, window, look)
 
 
 class WholeDialog(ModelDialog):
@@ -154,7 +177,7 @@ class DesignDialog(WholeDialog):
         self._kinds = "all"
         self._table = self._head = self._bar = None
         self._rows: list = []
-        self._again = self._busy = False
+        self._busy = False
         super().__init__(window, tr("Design Beams and Columns"), (1280, 800))
         self._poll = QTimer(self)
         self._poll.setInterval(80)
@@ -181,7 +204,7 @@ class DesignDialog(WholeDialog):
                 own = [c.result for c in found.checks.get(n, ())]
                 bare = self.whole.made.get(n) == BARE
                 key = FORCE if bare else FAIL if FAIL in own else PASS \
-                    if found.verdict or found.lifts else UNVERIFIED
+                    if _measured(found.checks.get(n, ())) else UNVERIFIED
                 self._tone[n] = TONES[key]
 
     def fill(self, box) -> None:
@@ -299,7 +322,7 @@ class DesignDialog(WholeDialog):
             if f.verdict is None:
                 return tr("no bars yet")
             return calc_beam_bars.words(calc_beam_bars.read_back(
-                g.of, self.whole.sets), g.of)
+                g.of, self.whole.sets))
         parts = []
         for _lift, got, _c in f.lifts:
             text = tr("none") if got is None else \
@@ -334,12 +357,17 @@ class DesignDialog(WholeDialog):
             bad = sum(f.result == FAIL for _g, f in self._rows)
             bare = sum(any(self.whole.made.get(n) == BARE for n in g.pieces)
                        for g, _f in self._rows)
+            loose = sum(not all(_measured(f.checks.get(n, ()))
+                                for n in g.pieces) for g, f in self._rows)
             if bare:
                 text, ink = tr("{n} of {m} have no bars yet.", n=bare,
                                m=len(self._rows)), AMBER
             elif bad:
                 text, ink = tr("{n} of {m} do not pass.", n=bad,
                                m=len(self._rows)), RED
+            elif loose:
+                text, ink = tr("{n} of {m} are not verified.", n=loose,
+                               m=len(self._rows)), AMBER
             else:
                 text, ink = tr("All the {m} that are calculated pass; fire is "
                                "not verified.", m=len(self._rows)), GREEN
@@ -354,10 +382,9 @@ class DesignDialog(WholeDialog):
             self.later()
             return
         self._said = ("", "")
-        again = groups is not None or self._again
         self._work = calc_design.Arming(
             self.whole, self.whole.groups if groups is None else groups,
-            again)
+            groups is not None)
         self._done, self._of = 0, len(self._work.groups)
         self._work.start()
         self._poll.start()
@@ -414,7 +441,16 @@ class DesignDialog(WholeDialog):
                             why="; ".join(dict.fromkeys(
                                 f"{g.name}: {why}" for g, why
                                 in plan.left[:3]))))
-        self._said = (". ".join(parts) + ".", AMBER if plan.left else GREEN)
+        if plan.short:
+            parts.append(tr("{names} still do not pass: they need another "
+                            "section", names=", ".join(plan.short)))
+        self._said = (". ".join(parts) + ".", RED if plan.short else AMBER
+                      if plan.left else GREEN)
+
+
+def _measured(checks) -> bool:
+    """Whether the forces were held against the piece at all."""
+    return any(c.used is not None for c in checks)
 
 
 def _same(bars, others) -> bool:
@@ -441,10 +477,13 @@ class BeamDialog(WholeDialog):
         #: The bars of the model when they were read, to know what changed.
         self._from = None
         self._dirty = False
+        #: The results the bars here were held against.
+        self._seen = None
         self._past: list = []
         self._chosen = -1
         self._what, self._which = "moment", None
         self._three: dict = {}
+        self._working: Working | None = None
         self._view = None
         self._cut = self._note = None
         self._table_box = None
@@ -453,8 +492,9 @@ class BeamDialog(WholeDialog):
     # ---- which one ----------------------------------------------------------------------------
     def read(self) -> None:
         super().read()
-        if self.whole is None:
-            self._design = None
+        if self.whole is None:            # what was changed waits
+            if not self._dirty:
+                self._design = None
             return
         groups = self._lines()
         if not groups:
@@ -473,6 +513,8 @@ class BeamDialog(WholeDialog):
             self._past, self._three, self._chosen = [], {}, -1
             self._design = calc_beam_bars.read_back(g.of, self.whole.sets)
             self._look()
+        elif self._dirty and self._seen != self.whole.now[2]:
+            self._look()                  # changed here, other forces
 
     def _lines(self) -> list:
         return [g for g in self.whole.groups if g.kind == "beams"
@@ -518,6 +560,7 @@ class BeamDialog(WholeDialog):
 
     def _look(self) -> None:
         """What the bars in the window are worth."""
+        self._seen = self.whole.now[2]
         self._verdict = calc_beam_bars.judge(self._group().of, self._design)
 
     # ---- the window -------------------------------------------------------------------------------
@@ -620,9 +663,10 @@ class BeamDialog(WholeDialog):
             calc_design.lock(self._scene, g.pieces, on)), tr(
                 "Keep these bars when all are designed")), None))
         row = self.row(tr("Proposals"), None, self.button(
-            tr("Work them out") if not self._three else tr("Again"),
-            self._propose, tr("The least steel, the plainest and the best, "
-                              "each held against the forces")))
+            tr("Working them out…") if self._working else tr("Work them out")
+            if not self._three else tr("Again"), self._propose, tr(
+                "The least steel, the plainest and the best, each held "
+                "against the forces"), self._working is None))
         box.addWidget(row)
         for key, words in CHOICES.items():
             found = self._three.get(key)
@@ -951,11 +995,19 @@ class BeamDialog(WholeDialog):
     # ---- proposals, copies and the model -----------------------------------------------------------
     def _propose(self) -> None:
         g = self._group()
-        self._three = calc_beam_bars.three(g.of, self.criteria,
-                                           self.whole.prices)
-        if not self._three:
-            self.wrong.setText(calc_beam_bars.refused(g.of))
+        self._working = Working(lambda: calc_beam_bars.three(
+            g.of, self.criteria, self.whole.prices))
         self.later()
+
+        def then(three) -> None:
+            self._working = None
+            if self._key != g.key:
+                return
+            self._three = three or {}
+            if not three:
+                self.wrong.setText(calc_beam_bars.refused(g.of))
+            self.later()
+        self._working.tell(self, then)
 
     def _take(self, found) -> None:
         self._keep()
@@ -966,13 +1018,14 @@ class BeamDialog(WholeDialog):
     def _alike(self) -> list:
         g = self._group()
         return [o for o in self._lines() if o is not g
-                and calc_design._like(g.of, o.of)]
+                and not self.whole.locked & set(o.pieces)
+                and calc_design.like(g.of, o.of)]
 
     def _copy(self, like) -> None:
         rows, bad = [], []
         for g in [self._group(), *like]:
             d = self._copied(self._design)
-            calc_beam_bars._checked(g.of, d)
+            calc_beam_bars.judge(g.of, d)
             rows.append((g, d))
             if calc_beam_bars.short(d):
                 bad.append(g.name)
@@ -983,6 +1036,10 @@ class BeamDialog(WholeDialog):
                 "It passes in all {n}", n=len(rows)))
 
     def _put(self) -> bool:
+        if self.whole is None:
+            self.wrong.setText(tr("Calculate again first: the structure "
+                                  "changed"))
+            return False
         if not self._design.loops and not self._design.lattice:
             self.wrong.setText(tr("It needs stirrups first"))
             return False
@@ -1001,6 +1058,7 @@ class ColumnsDialog(WholeDialog):
     def __init__(self, window) -> None:
         self._stack, self._lift = "", 0
         self._arms: dict = {}
+        self._working: Working | None = None
         super().__init__(window, tr("Column Schedule and Bars"), (1360, 820))
 
     def read(self) -> None:
@@ -1025,9 +1083,6 @@ class ColumnsDialog(WholeDialog):
     def go(self, name: str) -> None:
         self._stack, self._lift = name, 0
         self.refresh()
-
-    def pick(self, piece: int) -> None:
-        super().pick(piece)
 
     def fill(self, box) -> None:
         if not self.there(box):
@@ -1161,13 +1216,18 @@ class ColumnsDialog(WholeDialog):
         """Every arrangement that serves, for the ones alike at once."""
         lifts = [f.lifts[self._lift][0] for _g, f in some]
         key = (self.whole.now[2], tuple(k.piece for k in lifts))
-        if key not in self._arms:
-            self._arms = {key: self._serving(lifts)}
-        arms = self._arms[key]
+        arms = self._arms.get(key)
+        if arms is None and (self._working is None
+                             or self._working.key != key):
+            self._working = Working(lambda: self._serving(lifts), key)
+            self._working.tell(self, lambda got: self._served(key, got))
         box.addWidget(QLabel("<b>" + tr(
             "Arrangements that serve") + "</b> · " + (
                 f"{len(some)} × " if len(some) > 1 else "") + ", ".join(
                     g.name for g, _f in some)))
+        if arms is None:
+            self.hint(box, tr("Working them out…"))
+            return
         if not arms:
             self.hint(box, tr("None of the bars of the work serve it: it needs "
                               "a larger section or a stronger concrete."))
@@ -1196,6 +1256,12 @@ class ColumnsDialog(WholeDialog):
             table.horizontalHeader().setSectionResizeMode(
                 c, QHeaderView.Stretch if not c
                 else QHeaderView.ResizeToContents)
+
+    def _served(self, key, arms) -> None:
+        if self._working is not None and self._working.key == key:
+            self._working = None
+            self._arms = {key: arms}
+            self.later()
 
     def _serving(self, lifts) -> list:
         """What serves the most used of them and passes in the others."""
@@ -1233,7 +1299,6 @@ class StandardDialog(WholeDialog):
         #: ``(the bars, what they come to)`` of each set tried.
         self._tried: list = []
         self._left: list = []
-        self._began = 0.0
         super().__init__(window, tr("Standard Bars"), (980, 680))
         self._poll = QTimer(self)
         self._poll.setInterval(120)
@@ -1283,17 +1348,18 @@ class StandardDialog(WholeDialog):
         table.verticalHeader().setDefaultSectionSize(30)
         table.setRowCount(len(self._tried))
         money = bool(self.whole.prices.get("steel"))
+        # Without prices there is no telling which one is the cheapest.
         best = min((r["cost"] for _b, r in self._tried if not r["left"]),
-                   default=None)
+                   default=None) if money else None
         for k, (bars, r) in enumerate(self._tried):
             name = " + ".join(localized(f"{d * 1000:g}") for _s, d in bars)
             for c, text in enumerate((
                     f"ø {name}", number_text(r["kg"], 0), number_text(
                         r["hours"], 0), str(r["marks"]), number_text(
-                            r["cost"], 0) + ("" if money else " kg"), str(
+                            r["cost"], 0) if money else "—", str(
                                 r["left"]) if r["left"] else "")):
                 item = QTableWidgetItem(text)
-                if r["cost"] == best and not r["left"]:
+                if best is not None and r["cost"] == best and not r["left"]:
                     item.setForeground(QColor(GREEN))
                 table.setItem(k, c, item)
             table.setCellWidget(k, 6, self.button(tr("Take"), lambda b=bars:

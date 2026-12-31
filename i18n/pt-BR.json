@@ -9408,5 +9408,21 @@
  "yes, and it does not turn": "sim, sem girar",
  "An end free to turn puts no twist in the beam that carries it. A beam on a wall lies on it all along: it hands its load down where it comes, and the wall itself is not verified.": "Ponta livre para girar não joga torção na viga que a apoia. A viga sobre parede se apoia em toda a extensão: a carga desce onde chega, e a parede não é verificada.",
  "Up to date, worked out in {when}: {put} kN of weights, {back} kN at the supports. The bars come next: Calculation › Design Beams and Columns.": "Em dia, calculado em {when}: {put} kN de pesos, {back} kN nos apoios. Agora vêm as armaduras: Cálculo › Dimensionar Vigas e Pilares.",
- "The least kilograms": "Menos aço"
+ "The least kilograms": "Menos aço",
+ "the engineer accepts it with up to {k} % less steel than the forces ask for; it is not a rule of the code": "o engenheiro aceita até {k} % de aço a menos do que os esforços pedem; não é regra da norma",
+ "its end {free} cm past the support has no bars of its own": "a ponta que passa {free} cm do apoio não tem armadura própria",
+ "an end {free} cm out of its support, no longer than the beam is deep, with {v} kN: a corbel, which asks for struts and ties (22.5.1)": "ponta de {free} cm fora do apoio, menor que a altura da viga, com {v} kN: é um consolo, que pede bielas e tirantes (22.5.1)",
+ "Hooks of the stirrups under torsion": "Ganchos dos estribos com torção",
+ "it goes up": "para cima",
+ "torsion asks for hooks at 135°": "a torção pede ganchos a 135°",
+ "The steel of a beam may be short by 5 % at the most": "O aço da viga pode ficar no máximo 5 % abaixo",
+ "{names} still do not pass: they need another section": "{names} ainda não passam: precisam de outra seção",
+ "Calculate again first: the structure changed": "Calcule de novo antes: a estrutura mudou",
+ "Working them out…": "Calculando…",
+ "{n} of {m} are not verified.": "{n} de {m} não verificados.",
+ "Recommended: steel and work": "Recomendada: aço e mão de obra",
+ "Steel, cm²: asked for (filled; paler, the least of the code) and placed (line)": "Aço, cm²: necessário (cheio; mais claro, o mínimo da norma) e colocado (linha)",
+ "Steel of a beam accepted short": "Falta de aço aceita nas vigas",
+ "Cracks at the bottom": "Fissuras embaixo",
+ "Cracks at the top": "Fissuras em cima"
 }

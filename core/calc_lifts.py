@@ -417,7 +417,7 @@ def verify(lift: Lift, bars: np.ndarray, steel: str, hoops: tuple,
         out.append(Check("Pull on the laps of the main bars", "9.5.2.2",
                          PASS, pull, unit="%", note=tr(
                              "of what they take, at the foot")))
-    _shear(lift, out, bars, steel, hoops)
+    _shear(lift, out, bars, hoops)
     if lift.wall:
         _wall(lift, out, bars, steel, hoops)
     return out
@@ -449,62 +449,80 @@ def _faces(lift, bars, way: int) -> tuple:
 
 def pulled(lift: Lift, bars, steel: str) -> float:
     """How much of what its bars take they are pulled with at the foot: what
-    their lap there has to hand on (9.5.2.2); 0 when nothing pulls them."""
-    most = 0.0
+    their lap there has to hand on (9.5.2.2); 0 when nothing pulls them. The
+    bar of a corner is pulled by both ways, never more than the part of its
+    strength the section uses."""
     fy = code.fyd(steel)
+    ways, off = [], np.zeros(len(lift.n))
+    m = np.abs(lift.ends[:, 0])
     for way in (0, 1):
         b, h = lift.size[1 - way], lift.size[way]
         a, d = _faces(lift, bars, way)
-        need, _p, _x = cs.flexure(
-            lift.concrete, fy, np.abs(lift.ends[:, 0, way]), b, d, d2=h - d,
-            n=-lift.n, arm=d - h / 2)
-        # Pressed enough, the far face is not pulled at all.
-        kern = np.abs(lift.ends[:, 0, way]) > np.maximum(lift.n, 0) * h / 6
-        most = max(most, float(np.where(kern, need, 0).max()) / a)
-    return min(most, 1.0)
+        ways.append([cs.flexure(
+            lift.concrete, fy, m[:, way], b, d, d2=h - d, n=-n,
+            arm=d - h / 2)[0] / a for n in (lift.n, 0 * lift.n)])
+        off += m[:, way] / (h / (8 if lift.member.round else 6))
+    # Pressed enough, no face is pulled at all.
+    tension = off > np.maximum(lift.n, 0)
+    if not tension.any():
+        return 0.0
+    # The axial force counts once, the way the moment is the most.
+    both = np.where(ways[0][1] >= ways[1][1], ways[0][0] + ways[1][1],
+                    ways[0][1] + ways[1][0])
+    used = cut_of(lift, bars, steel).used_all(lift.n, *lift.ends[:, 0].T)
+    return min(float(np.where(tension, np.minimum(both, used), 0).max()),
+               1.0)
 
 
-def _shear(lift, out, bars, steel, hoops) -> None:
+def _shear(lift, out, bars, hoops) -> None:
     """The shear each way with the axial force (17.4.2.2), and what it asks
     of the stirrups (18.4.3)."""
     held, t, apart, legs = hoops
     c = lift.concrete
     round_ = lift.member.round
-    worst: tuple = (-1.0,)
     dead = np.maximum(lift.n, 0) / 1.4
+    rows: list = []
     for way in (0, 1):
         b, h = lift.size[1 - way] * (.9 if round_ else 1.0), lift.size[way]
         _a, d = _faces(lift, bars, way)
-        v = lift.shear[:, way]
+        every = lift.shear[:, way]
         more = np.where(lift.n >= 0, cs.boost(
             dead, np.abs(lift.ends[:, :, way]).max(1), lift.area,
             lift.area * h / (8 if round_ else 6)), 0.0)
         s = cs.Shear(c, b, d)
-        ratio = v / np.maximum(s.alone * more, 1e-9)
+        ratio = every / np.maximum(s.alone * more, 1e-9)
         k = int(ratio.argmax())
-        if ratio[k] > worst[0]:
-            worst = (float(ratio[k]), float(v.max() / s.strut), way, k,
-                     float(v[k]), cs.Shear(c, b, d, boost=float(more[k])), d)
-    ratio, strut, way, k, v, s, d = worst
-    out.append(compared(
-        "Pressed struts, shear", "17.4.2.2", strut, 1.0, False, "",
-        slack=1e-3, used=strut))
-    note = tr("{v} kN, {combination}; the concrete takes {vc} kN",
-              v=localized(f"{v:.1f}"), combination=lift.names[k],
-              vc=localized(f"{s.alone * s.boost:.1f}"))
-    if ratio <= 1:
-        out.append(compared("Shear the concrete takes by itself",
-                            "17.4.1.1.2", v, s.alone * s.boost, False, "kN",
-                            slack=1e-3, used=ratio, note=note))
-    else:
-        need = max(float(s.stirrups(v, held)), s.least(held))
+        v, alone = float(every[k]), float(s.alone * more[k])
+        strut = float(every.max() / s.strut)
+        rows.append(compared(
+            "Pressed struts, shear", "17.4.2.2", strut, 1.0, False, "",
+            slack=1e-3, used=strut))
+        note = tr("{v} kN, {combination}; the concrete takes {vc} kN",
+                  v=localized(f"{v:.1f}"), combination=lift.names[k],
+                  vc=localized(f"{alone:.1f}"))
+        how = localized(
+            f"Vc = 0,6·fctd·b·d·(1 + M0/Msd) = {s.alone:.1f}·{more[k]:.2f} = "
+            f"{alone:.1f} kN; VRd2 = {s.strut:.1f} kN; Vd = {v:.1f} kN")
+        if ratio[k] <= 1:
+            rows.append(compared(
+                "Shear the concrete takes by itself", "17.4.1.1.2", v, alone,
+                False, "kN", slack=1e-3, used=float(ratio[k]), note=note,
+                how=how))
+            continue
+        s = cs.Shear(c, b, d, boost=more)
+        need = max(float(s.stirrups(every, held).max()), s.least(held))
         have = legs[way] * code.area(t) / apart if apart else 0.0
-        out.append(compared(
+        rows.append(compared(
             "Stirrups, shear", "17.4.2.2", have, need, unit="cm²/m",
-            slack=1e-7, used=need / max(have, 1e-12), note=note))
-        out.append(compared(
+            slack=1e-7, used=need / max(have, 1e-12), note=note, how=how
+            + "; Asw/s = (Vd − Vc)/(0,9·d·fywd)"))
+        rows.append(compared(
             "Distance between stirrups, shear", "18.4.3", apart,
             code.beam_stirrups(d, strut > .67), False))
+    # Of the two ways, the worst of each.
+    for name in dict.fromkeys(q.name for q in rows):
+        out.append(max((q for q in rows if q.name == name), key=lambda q: (
+            q.result == FAIL, q.used or 0.0, -(q.limit or 0.0))))
     if not round_:
         tube = cs.Torsion.of(c, *lift.size, lift.cover + t + .006)
         twist = float(lift.twist.max()) / tube.strut
@@ -521,7 +539,7 @@ def _wall(lift, out, bars, steel, hoops) -> None:
     long, h = lift.size[way], lift.size[1 - way]
     clear = lift.buckling[1 - way].length
     slender = math.sqrt(12) * clear / h
-    held, t, apart, _legs = hoops
+    _held, t, apart, _legs = hoops
     if slender > 90:
         out.append(Check("Second order of the parts of the wall", "15.9.3",
                          UNVERIFIED, slender, 90.0, False, ""))
@@ -590,8 +608,6 @@ def stirrups_of(lift: Lift, criteria, d: float, steel: str,
     shear asks for them, ``(steel, diameter, distance, legs each way)``."""
     legs = (2, 2) if len(count) == 1 else (count[1], count[0])
     most = code.column_stirrups(min(lift.size), d, steel)
-    if len(count) == 1:
-        legs = (2, 2)
     out = []
     for held, t in criteria.bars("column_stirrup"):
         if t < max(.005, d / 4) - 1e-6:
@@ -599,8 +615,6 @@ def stirrups_of(lift: Lift, criteria, d: float, steel: str,
         for s in (.20, .15, .12, .10, .09, .08, .07, .06, .05):
             if s <= most + 1e-6:
                 out.append((held, t, s, legs))
-    if not out:
-        return []
     return out
 
 
