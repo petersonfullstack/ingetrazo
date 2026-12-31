@@ -170,6 +170,7 @@ def _shown(whole, kind: str, storey: str) -> list:
     names = s.names()
 
     def r(v):
+        v = v.tolist() if hasattr(v, "tolist") else v
         return [r(x) for x in v] if isinstance(v, (list, tuple)) else round(
             float(v), 3) + 0.0
     rows = []
@@ -442,7 +443,7 @@ def _HEADS() -> list:
 
 def _row(r) -> list:
     return [r, "", "", "", "", ""] if isinstance(r, str) else [
-        r["steel"] + (" *" if r.get("tag", "").startswith("TR") else ""),
+        r["tag"] if r.get("tag", "").startswith("TR ") else r["steel"],
         r["n"], num(r["d"]), r["count"], calc_drawings.cut_text(r),
         r["total"]]
 

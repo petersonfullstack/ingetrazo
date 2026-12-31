@@ -154,6 +154,12 @@ def test_bars_bent_another_way_have_another_number():
     assert (row["cut"], row["from"], row["to"], row["step"]) == (
         None, 100, 290, 10)
     assert calc_drawings.cut_text(row).split()[0] == "100"
+    # A hole cuts some of them: those have their own numbers.
+    even = calc_drawings._even([14, 31, 60, *range(300, 340, 4), 520, 608])
+    assert set(even.values()) == {(300, 336, 4)} and len(even) == 10
+    assert calc_sheets._row({"n": 1, "steel": "CA-60", "d": 5, "count": 2,
+                             "cut": 9, "total": 18, "tag": "TR 12645"})[
+                                 0] == "TR 12645"
 
 
 def test_columns_with_bars_on_other_faces_are_not_alike():
@@ -341,6 +347,15 @@ def test_the_formwork_is_cut_along_and_across(founded):
     assert any("h=12" in w for w in words)
     assert any(w.startswith("Pile cap") for w in words)
     assert along.title.endswith("A-A") and across.title.endswith("B-B")
+    # On a sheet with the plan of the foundation, and as it is while nothing
+    # moves.
+    comps = calc_sheets.laid(calc_sheets.drawings(
+        whole, s, ("cuts", "foundation", "footings"), "A1"), "A1", whole)
+    assert "foundation" in {d.key[0] for c in comps for d in c.drawings
+                            if d.key}
+    for c in comps:
+        for d in c.drawings:
+            assert not d.key or d.sign == calc_sheets.sign(whole, d)
     forms = next(d for k, _w, d in calc_sheets.drawings(
         whole, s, ("forms",), "A1") if "N1" in d.title)
     assert {"A", "B"} <= set(words_of(forms))

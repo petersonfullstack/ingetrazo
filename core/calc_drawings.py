@@ -87,6 +87,26 @@ def _shape(bar) -> tuple:
                                        sides[::-1]))
 
 
+def _even(cuts) -> dict:
+    """Of many lengths, cm, those that go from one to the next by even steps:
+    ``{length: (first, last, step)}``. One that is in no such row, for a hole
+    cuts it, has its own number."""
+    cuts, out, i = sorted(cuts), {}, 0
+    while i < len(cuts):
+        j = i + 1
+        first = cuts[j] - cuts[i] if j < len(cuts) else 0
+        while j + 1 < len(cuts) and abs(cuts[j + 1] - cuts[j] - first) <= 1:
+            j += 1
+        if j < len(cuts) and j - i >= 4:
+            step = round((cuts[j] - cuts[i]) / (j - i))
+            out.update(dict.fromkeys(cuts[i:j + 1], (cuts[i], cuts[j],
+                                                     step)))
+            i = j + 1
+        else:
+            i += 1
+    return out
+
+
 def cut_text(row: dict) -> str:
     """How long a bar is cut, cm; of those that vary, from which to which."""
     if row["cut"] is not None:
@@ -109,23 +129,21 @@ class Marks:
         are of, said with them."""
         bars = list(s.bars if bars is None else bars)
         shapes = [self._like(s, b, _shape(b)) for b in bars]
-        varies = len(set(shapes)) > MANY
-        cuts = sorted({round(b.length * 100) for b in bars})
-        steps = {b - a for a, b in zip(cuts, cuts[1:])}
+        runs = _even({round(b.length * 100) for b in bars}) \
+            if len(set(shapes)) > MANY else {}
         out: dict = {}
         for b, shape in zip(bars, shapes):
+            run = runs.get(round(b.length * 100))
             key = (s.grade, round(s.diameter * 1000, 1), b.closed, tag,
-                   ("varies", s.id, len(shape[0])) if varies else shape)
+                   ("varies", s.id, len(shape[0]), *run) if run else shape)
             n = self._known.get(key)
             if n is None:
                 n = self._known[key] = len(self.rows) + 1
                 self.rows.append({
                     "n": n, "steel": s.grade, "d": key[1], "count": 0,
-                    "cut": None if varies else round(b.length * 100),
-                    "total": 0, **({"tag": tag} if tag else {}), **({"from": cuts[0], "to": cuts[-1], "step": (
-                        round(sum(steps) / len(steps)) if steps and max(
-                            steps) - min(steps) <= 2 else 0)}
-                        if varies else {})})
+                    "cut": None if run else round(b.length * 100),
+                    "total": 0, **({"tag": tag} if tag else {}), **(dict(
+                        zip(("from", "to", "step"), run)) if run else {})})
             row = self.rows[n - 1]
             row["count"] += 1
             row["total"] += round(b.length * 100)
@@ -2459,7 +2477,8 @@ def base(whole, g, room=(560.0, 380.0)) -> list[Drawing]:
                 part.path(paper(ring), INK, .3, True)
         _seen(part, marks, numbers, axis, across, None if stair
               else (middle, max(.16, .1 * wide)), some, k, (low, z1))
-        _heading(part, 0, -9, name, f"1:{scale}")
+        if not stair:
+            _heading(part, 0, -9, name, f"1:{scale}")
         first = some[0]
         y0, y1 = (z1 - first[:, 1].max()) * k, (z1 - first[:, 1].min()) * k
         if not stair:
@@ -2479,6 +2498,7 @@ def base(whole, g, room=(560.0, 380.0)) -> list[Drawing]:
                      y1 + 1)
         else:
             _levels(part, b.piece, axis, paper)
+            _heading(part, 0, part.bounds[1] - 6, name, f"1:{scale}")
         x0, _y0, x1, _y1 = part.bounds
         d.add(part, x - x0, 0)
         x += x1 - x0 + 10
