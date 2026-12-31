@@ -9,23 +9,24 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import shapely
-from shapely.geometry import LineString, MultiPoint, Point, Polygon
-from shapely.ops import unary_union
+from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
+from shapely.ops import polylabel, unary_union
 
-from core import calc_footings
-from core.drafting import (BAR, BEYOND, DIM, FACE, HOOP, INK, THIN, Draft,
-                           num, text_width)
+from core import calc_beam_bars, calc_footings
+from core.drafting import (BAR, BEYOND, DIM, EARTH, FACE, HOOP, INK, SOIL,
+                           THIN, Draft, num, text_width)
 from core.i18n import tr
+from core.rebar_check import layout_of
 from core.units import localized
 
 #: The scales a drawing may have.
 SCALES = (10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500)
 #: How many lengths a set of bars has before it is said to vary.
-MANY = 4
+MANY = 8
 
 
 @dataclass
@@ -40,7 +41,8 @@ class Drawing:
     w: float
     h: float
     #: ``{n, steel, d, count, cut, total}``: d in mm, cut and total in cm;
-    #: ``cut`` is None when it varies.
+    #: ``cut`` is None when it varies, and then ``from``, ``to`` and
+    #: ``step`` say how.
     steel: list = field(default_factory=list)
     #: ``(name of the piece, class of the concrete, m³, m² of formwork)``.
     amounts: list = field(default_factory=list)
@@ -64,13 +66,34 @@ def _corners(bar) -> np.ndarray:
 
 
 def _shape(bar) -> tuple:
-    """The lengths of its parts, cm, whichever end it is read from."""
+    """The lengths of its parts, cm, how much it turns at each bend, degrees,
+    and whether each bend goes on the way of the one before (1), back (−1) or
+    out of its plane (0); the same whichever end it is read from."""
     p = _corners(bar)
     if bar.closed:
         p = np.vstack([p, p[:1]])
-    parts = tuple(round(float(v) * 100) for v in np.linalg.norm(np.diff(
-        p, axis=0), axis=1))
-    return tuple(sorted(parts)) if bar.closed else min(parts, parts[::-1])
+    go = np.diff(p, axis=0)
+    long = np.linalg.norm(go, axis=1)
+    parts = tuple(round(float(v) * 100) for v in long)
+    if bar.closed:
+        return tuple(sorted(parts)), (), ()
+    to = go / np.maximum(long, 1e-9)[:, None]
+    turns = tuple(round(math.degrees(math.acos(min(max(float(
+        a @ b), -1.0), 1.0)))) for a, b in zip(to, to[1:]))
+    out = [np.cross(a, b) for a, b in zip(to, to[1:])]
+    sides = tuple(round(float(a @ b) / max(float(np.linalg.norm(
+        a) * np.linalg.norm(b)), 1e-9), 1) for a, b in zip(out, out[1:]))
+    return min((parts, turns, sides), (parts[::-1], turns[::-1],
+                                       sides[::-1]))
+
+
+def cut_text(row: dict) -> str:
+    """How long a bar is cut, cm; of those that vary, from which to which."""
+    if row["cut"] is not None:
+        return str(row["cut"])
+    if "from" not in row:                 # of an earlier version
+        return tr("varies")
+    return tr("{a} to {b}", a=row["from"], b=row["to"])
 
 
 class Marks:
@@ -81,22 +104,28 @@ class Marks:
         self._known: dict = {}
         self._shapes: dict = {}
 
-    def of(self, s, bars=None) -> dict:
-        """The numbers of the bars of a set: ``{n: bars}``."""
+    def of(self, s, bars=None, tag: str = "") -> dict:
+        """The numbers of the bars of a set: ``{n: bars}``. ``tag``: what they
+        are of, said with them."""
         bars = list(s.bars if bars is None else bars)
         shapes = [self._like(s, b, _shape(b)) for b in bars]
         varies = len(set(shapes)) > MANY
+        cuts = sorted({round(b.length * 100) for b in bars})
+        steps = {b - a for a, b in zip(cuts, cuts[1:])}
         out: dict = {}
         for b, shape in zip(bars, shapes):
-            key = (s.grade, round(s.diameter * 1000, 1), b.closed,
-                   ("varies", s.id, len(shape)) if varies else shape)
+            key = (s.grade, round(s.diameter * 1000, 1), b.closed, tag,
+                   ("varies", s.id, len(shape[0])) if varies else shape)
             n = self._known.get(key)
             if n is None:
                 n = self._known[key] = len(self.rows) + 1
                 self.rows.append({
                     "n": n, "steel": s.grade, "d": key[1], "count": 0,
                     "cut": None if varies else round(b.length * 100),
-                    "total": 0})
+                    "total": 0, **({"tag": tag} if tag else {}), **({"from": cuts[0], "to": cuts[-1], "step": (
+                        round(sum(steps) / len(steps)) if steps and max(
+                            steps) - min(steps) <= 2 else 0)}
+                        if varies else {})})
             row = self.rows[n - 1]
             row["count"] += 1
             row["total"] += round(b.length * 100)
@@ -104,11 +133,13 @@ class Marks:
         return out
 
     def _like(self, s, bar, shape: tuple) -> tuple:
-        """The shape there is already that is within a centimetre of it."""
+        """The shape there is already that is within a centimetre of it and
+        bends the same way."""
         seen = self._shapes.setdefault((s.grade, round(s.diameter, 4),
-                                        bar.closed, len(shape)), [])
+                                        bar.closed, len(shape[0])), [])
         for o in seen:
-            if max(abs(a - b) for a, b in zip(o, shape)) <= 1:
+            if all(max((abs(a - b) for a, b in zip(p, q)), default=0) <= most
+                   for p, q, most in zip(o, shape, (1, 6, .5))):
                 return o
         seen.append(shape)
         return shape
@@ -121,9 +152,24 @@ class Marks:
         if apart:
             text += f" c/{num(apart * 100)}"
         if cut:
-            text += "  C=" + (tr("varies") if r["cut"] is None
-                              else str(r["cut"]))
+            text += "  C=" + cut_text(r)
+            if r.get("step"):
+                text += " (+" + str(r["step"]) + ")"
+        if r.get("tag") and count is not None:
+            text += f"  {r['tag']}"
         return text
+
+
+def wrapped(words: str, height: float, wide: float) -> list[str]:
+    """Words in lines no longer than ``wide`` mm."""
+    out, line = [], ""
+    for w in words.split():
+        if line and text_width(f"{line} {w}", height, True) > wide:
+            out.append(line)
+            line = w
+        else:
+            line = f"{line} {w}".strip()
+    return [*out, line]
 
 
 def _apart(places) -> float:
@@ -177,9 +223,13 @@ def _ring(d: Draft, x, y, points, scale, words) -> tuple:
     k = max(.06 * scale * .7, 2.0)
     d.line(x, y + 1, x + k, y + 1 + k, HOOP, .45)
     d.line(x + 1, y, x + 1 + k, y + k, HOOP, .45)
-    d.text(x + w / 2, y - 1, num(w / scale * 100), 1.8, DIM, "center")
-    d.text(x - 1, y + h / 2, num(h / scale * 100), 1.8, DIM, "center",
-           angle=-90)
+    if len(p) > 8:
+        d.text(x + w / 2, y + h / 2 + .7, "ø" + num(w / scale * 100), 1.8,
+               DIM, "center")
+    else:
+        d.text(x + w / 2, y - 1, num(w / scale * 100), 1.8, DIM, "center")
+        d.text(x - 1, y + h / 2, num(h / scale * 100), 1.8, DIM, "center",
+               angle=-90)
     d.text(x + w / 2, y + h + 3.6, words, 2.0, HOOP, "center")
     return max(w, text_width(words, 2.0)), h + 4
 
@@ -272,26 +322,28 @@ def beam(whole, g, room=(560.0, 380.0), three: bool = True) -> list[Drawing]:
     and its stirrups."""
     run = g.of
     marks, d = Marks(), Draft()
-    low = min(s.ends[0] for s in run.stretches)
-    high = max(s.ends[1] for s in run.stretches)
-    low = min([low, *(h.low for h in run.holds)])
-    high = max([high, *(h.high for h in run.holds)])
-    scale = fitted(high - low, 0, (room[0] - 40, room[1]),
-                   (50, 75, 100, 125)) or 150
+    flat = _flattened(run)                # on paper it is as seen from the side
+    holds = [replace(h, x=flat(h.x), low=flat(h.x) - (h.x - h.low), high=flat(
+        h.x) + (h.high - h.x)) for h in run.holds]
+    low = min(flat(s.ends[0]) for s in run.stretches)
+    high = max(flat(s.ends[1]) for s in run.stretches)
+    low = min([low, *(h.low for h in holds)])
+    high = max([high, *(h.high for h in holds)])
+    scale = fitted(high - low, 0, (room[0] - 40, room[1]), (50, 75)) or 75
     k = 1000.0 / scale
     tops, bottoms, rows = [], [], []
 
     def along(s, p):
-        """Where points of a stretch are on the line."""
+        """Where points of a stretch are on the line, seen from its side."""
         a, b = s.member.along
-        return s.start + s.way * ((p[:, 0] - s.member.at[0]) * a + (
+        return flat(s.start) + s.way * ((p[:, 0] - s.member.at[0]) * a + (
             p[:, 1] - s.member.at[1]) * b)
     for s in run.stretches:
         m = s.member
-        long = m.length / math.hypot(1.0, m.rise)
-        z0, z1 = m.at[2], m.at[2] + m.rise * long
+        z0, z1 = m.at[2], m.at[2] + m.rise * m.length
         tall = m.height * math.hypot(1.0, m.rise)
-        x0, x1 = s.x(0.0), s.x(long)
+        x0 = flat(s.start)
+        x1 = x0 + s.way * m.length
         bottoms.append(((x0, z0), (x1, z1)))
         tops.append(((x0, z0 + tall), (x1, z1 + tall)))
         for row in whole.sets.get(m.id, ()):
@@ -303,7 +355,17 @@ def beam(whole, g, room=(560.0, 380.0), three: bool = True) -> list[Drawing]:
         x = float(along(s, row.bars[0].points).mean())
         return 0 if _tied(row) else 1 if z < _between(bottoms, tops, x) else 2
     rows.sort(key=face)
-    numbers = [(s, row, face((s, row)), marks.of(row)) for s, row in rows]
+    lattice = calc_beam_bars.read_back(run, whole.sets).lattice
+
+    def of_what(row) -> str:
+        what = layout_of(row)
+        if lattice and (what == "Girders" or row.grade == "CA-60" and any(
+                abs(row.diameter - d_) < 1e-6 for d_ in lattice.sizes[1:])
+                and what != "Stirrups"):
+            return lattice.name
+        return tr("skin") if what == "Sides" else ""
+    numbers = [(s, row, face((s, row)), marks.of(row, tag=of_what(row)))
+               for s, row in rows]
     highest = max(z for t in tops for _x, z in t)
     lowest = min(z for t in bottoms for _x, z in t)
 
@@ -318,7 +380,7 @@ def beam(whole, g, room=(560.0, 380.0), three: bool = True) -> list[Drawing]:
         d.path([(X(a[0]), Y(a[1])), (X(b[0]), Y(b[1])), (X(e[0]), Y(e[1])), (
             X(c[0]), Y(c[1]))], INK, .4, True, FACE)
     past = 9.0
-    for h in run.holds:
+    for h in holds:
         x0, x1 = X(h.low), X(h.high)
         if h.kind == "beam":
             y0, y1 = Y(_at(tops, h.x)), Y(_at(bottoms, h.x))
@@ -341,10 +403,11 @@ def beam(whole, g, room=(560.0, 380.0), three: bool = True) -> list[Drawing]:
         for n, bars in found.items():
             if side == 0:
                 xs = sorted(float(along(s, b.points).mean()) for b in bars)
-                for b, x in zip(bars, (float(along(s, b.points).mean())
-                                       for b in bars)):
-                    d.line(X(x), Y(b.points[:, 2].max()), X(x), Y(
-                        b.points[:, 2].min()), HOOP, .18)
+                for b in bars:
+                    at_, z = along(s, b.points), b.points[:, 2]
+                    mid = (z.max() + z.min()) / 2
+                    d.line(X(float(at_[z > mid].mean())), Y(z.max()), X(float(
+                        at_[z <= mid].mean())), Y(z.min()), HOOP, .18)
                 hoops += [(n, some) for some in _zones(xs)]
                 continue
             alike: dict = {}
@@ -352,14 +415,26 @@ def beam(whole, g, room=(560.0, 380.0), three: bool = True) -> list[Drawing]:
                 p = _corners(b)
                 q = np.column_stack([along(s, p), p[:, 2]])
                 d.path([(X(x), Y(z)) for x, z in q], BAR, .28)
+                if s.member.rise:         # by itself it lies level
+                    w = s.member.local(p)
+                    q = np.column_stack([q[0, 0] + s.way * (
+                        w[:, 0] - w[0, 0]), w[:, 2]])
                 alike.setdefault((round(float(q[:, 0].min()), 2), round(
                     float(q[:, 0].max()), 2)), []).append(q)
             long_[side] += [(n, len(v), v[0]) for v in alike.values()]
     # Those pulled out, over it and under it.
-    _pulled(d, marks, long_[2], X, k, -past - 5.0, -1)
+    called: list = []
+    _pulled(d, marks, long_[2], X, k, -past - 5.0, -1, called)
     dims = base + past + 5.0
-    _chain(d, run, X, dims, base + past)
+    _chain(d, run, holds, flat, X, dims, base + past)
     y = dims + 8.0
+    lean = [s for s in run.stretches if abs(s.member.rise) > 1e-4]
+    for s in lean:                        # and how long it is along itself
+        a, b = sorted(flat(v) for v in s.ends)
+        d.text((X(a) + X(b)) / 2, y, tr(
+            "sloping {p} %: {l} along it", p=num(abs(s.member.rise) * 100),
+            l=num(s.member.long * 100)), 1.8, DIM, "center")
+    y += 4.0 * bool(lean)
     lanes: list = []
     for n, xs in sorted(hoops, key=lambda h: (h[1][0], h[0])):
         a, b = X(xs[0]), X(xs[-1])
@@ -370,10 +445,11 @@ def beam(whole, g, room=(560.0, 380.0), three: bool = True) -> list[Drawing]:
         at = y + row * 5.0
         if b - a > .5:
             d.dim((a, at), (b, at), words, None, HOOP)
+            called.append((a, b, at - .9, words, 1.9, HOOP))
         else:
             d.text(mid, at, words, 1.9, HOOP, "center")
     under = y + len(lanes) * 5.0 + 5.0
-    under = _pulled(d, marks, long_[1], X, k, under, 1)
+    under = _pulled(d, marks, long_[1], X, k, under, 1, called)
     # Its height and the level of its top.
     first = min(bottoms, key=lambda b: min(b[0][0], b[1][0]))
     x = min(first[0][0], first[1][0])
@@ -381,42 +457,137 @@ def beam(whole, g, room=(560.0, 380.0), three: bool = True) -> list[Drawing]:
         (_at(tops, x) - _at(bottoms, x)) * 100), -1)
     d.line(X(high) + 3, 0, X(high) + 9, 0, INK, .2)
     d.level(X(high) + 6, 0, _height(highest))
-    cuts = _cuts(run, numbers, along, tops, bottoms)
+    if lean:                              # and that of its lower end
+        x_, z = min((p for t in tops for p in t), key=lambda p: p[1])
+        side = -1 if x_ < (low + high) / 2 else 1
+        at_ = -14.0 if side < 0 else X(high) + 6
+        d.line(at_ - 3, Y(z), at_ + 3, Y(z), INK, .2)
+        d.level(at_, Y(z), _height(z))
+    cuts = _cuts(run, numbers)
+    for c in cuts:
+        c["x"] = flat(c["x"])
     size = 20 if max(c["h"] for c in cuts) > .80 else 10
-    y = under + 14.0
-    x = 0.0
-    tall = 0.0
+    bits: list = []
     for name, c in zip("ABCDEFGH", cuts):
         for at in (Y(_at(tops, c["x"])) - 3.6,
                    Y(_at(bottoms, c["x"])) + 3.6):
             d.line(X(c["x"]), at - 1.6, X(c["x"]), at + 1.6, INK, .5)
             d.text(X(c["x"]) + .9, at + .9, name, 2.2, INK, bold=True)
-        _heading(d, x, y, tr("Section") + f" {name}-{name}", f"1:{size}")
-        wide, deep = _section(d, marks, x + 9, y + 9, c, 1000.0 / size)
-        x += wide + 20
-        tall = max(tall, deep + 9)
+        bit = Draft()
+        _heading(bit, 0, 0, tr("Section") + f" {name}-{name}", f"1:{size}")
+        _section(bit, marks, 9, 9, c, 1000.0 / size)
+        bits.append(bit)
     for n in sorted({n for n, _xs in hoops}):
         s, b = next((s, f[n][0]) for s, _r, _q, f in numbers if n in f)
         p = s.member.local(b.points)[:, 1:]
         if not b.closed:
             continue
-        _heading(d, x, y, tr("Stirrup") + f" N{n}", f"1:{size}")
-        wide, deep = _ring(d, x + 5, y + 9, p, 1000.0 / size, marks.words(
+        bit = Draft()
+        _heading(bit, 0, 0, tr("Stirrup") + f" N{n}", f"1:{size}")
+        _ring(bit, 5, 9, p, 1000.0 / size, marks.words(
             n, marks.rows[n - 1]["count"], cut=True))
-        x += wide + 14
-        tall = max(tall, deep + 9)
+        bits.append(bit)
     if three and run.holds:
         d3 = _joint(whole, run, [r for _s, r in rows])
-        if d3 is not None and x + 75 < max(X(high) + 20, room[0]):
-            _heading(d, x, y, d3[1], tr("not to scale"))
-            d.add(d3[0], x + 4, y + 7)
+        if d3 is not None:
+            bit = Draft()
+            _heading(bit, 0, 0, d3[1], tr("not to scale"))
+            bit.add(d3[0], 4, 7)
+            bits.append(bit)
+    most = room[0] - 40
+    parts = _wrapped(d, [X(flat(s.low + .35 * (s.high - s.low)))
+                         for s in run.spans], most, called)
+    line, at = None, 0.0
+    for bit in bits:                      # what is cut, in rows under it
+        x0, _y0, x1, _y1 = bit.bounds
+        if line is None or at + x1 - x0 > max(most + 40, 100.0):
+            line, at = Draft(), 0.0
+            parts.append(line)
+        line.add(bit, at - x0, 0)
+        at += x1 - x0 + 11
     names = sorted({(round(s.member.width * 100), round(s.member.height
                                                         * 100))
                     for s in run.stretches})
     title = f"{tr('Beam')} {g.name} ({', '.join(f'{num(b)}x{num(h)}' for b, h in names)})"
-    return [_drawing((g.kind, g.name, g.storey, 0), title,
-                     f"1:{scale} / 1:{size}", d, marks, [bulk_row(whole, g)],
-                     g.pieces)]
+    pages: list = []
+    for part in parts:                    # one under the other, as many as fit
+        _x0, y0, _x1, y1 = part.bounds
+        if not pages or pages[-1][1] + y1 - y0 + 14 > room[1]:
+            pages.append([Draft(), -14.0])
+        page = pages[-1]
+        page[0].add(part, 0, page[1] + 14 - y0)
+        page[1] += y1 - y0 + 14
+    out = []
+    for i, (page, _y) in enumerate(pages):
+        out.append(_drawing(
+            (g.kind, g.name, g.storey, i), title + (
+                f" · {i + 1}/{len(pages)}" if len(pages) > 1 else ""),
+            f"1:{scale} / 1:{size}", page, marks if i == 0 else None,
+            [bulk_row(whole, g)] if i == 0 else [], g.pieces))
+    return out
+
+
+def _wrapped(d: Draft, places, most: float, called) -> list[Draft]:
+    """A long drawing cut in stretches that fit in ``most``, each to go under
+    the one before: at the ``places`` it may be, with its broken edges.
+    ``called``: ``(from, to, y, words, height, color)`` of the words of what
+    is long, said again where it goes on."""
+    x0, _y0, x1, _y1 = d.bounds
+    if x1 - x0 <= most + 40:
+        return [d]
+    ends, at = [], 0.0
+    while x1 - at > most:
+        fit = [p for p in places if at + .3 * most < p <= at + most]
+        at = max(fit) if fit else at + most
+        ends.append(at)
+    out = []
+    for a, b in zip([x0 - 1, *ends], [*ends, x1 + 1]):
+        part = Draft()
+        part.marks = _clipped(d.marks, a, b)
+        for u, v, y, words, height, color in called:
+            lo, hi = max(u, a), min(v, b)
+            if not a <= (u + v) / 2 < b and hi - lo > text_width(
+                    words, height, True) + 2:
+                part.text((lo + hi) / 2, y, words, height, color, "center",
+                          True)
+        _x, y0, _x, y1 = part.bounds
+        for x in (a, b):
+            if x0 < x < x1:               # it goes on
+                part.line(x, y0, x, y1, THIN, .13, "axis")
+        whole = Draft()
+        whole.add(part, -max(a, x0), 0)
+        out.append(whole)
+    return out
+
+
+def _clipped(marks, a: float, b: float) -> list:
+    """Strokes between two places across the paper; words by where they
+    are."""
+    band, out = box(a, -1e5, b, 1e5), []
+    for m in marks:
+        if m[0] in ("text", "circle"):
+            if a <= m[1] < b:
+                out.append(m)
+            continue
+        xs = [p[0] for p in m[1]]
+        if min(xs) >= a and max(xs) <= b:
+            out.append(m)
+            continue
+        if max(xs) < a or min(xs) > b:
+            continue
+        closed = m[0] in ("cut", "hatch") or m[4]
+        if closed and len(m[1]) > 2:
+            got = Polygon(m[1]).buffer(0).intersection(band)
+            out += [[m[0], [[round(x, 3), round(y, 3)] for x, y in
+                            g.exterior.coords[:-1]], *m[2:]]
+                    for g in shapely.get_parts(got)
+                    if g.geom_type == "Polygon"]
+        else:
+            got = LineString(m[1]).intersection(band)
+            out += [[m[0], [[round(x, 3), round(y, 3)] for x, y in
+                            g.coords], *m[2:]] for g in shapely.get_parts(got)
+                    if g.geom_type == "LineString"]
+    return out
 
 
 def _level(points) -> float:
@@ -460,7 +631,8 @@ def _zones(xs) -> list:
     return out
 
 
-def _pulled(d: Draft, marks: Marks, some, X, k, y: float, way: int) -> float:
+def _pulled(d: Draft, marks: Marks, some, X, k, y: float, way: int,
+            called: list) -> float:
     """Bars drawn out of a beam, each group on a line of its own when they
     would run over one another; ``way`` -1 goes up. Where it ends."""
     lanes: list = []
@@ -489,8 +661,14 @@ def _pulled(d: Draft, marks: Marks, some, X, k, y: float, way: int) -> float:
         main = float(q[int(np.abs(np.diff(q[:, 0])).argmax()), 1])
         base = row[lane]
         flat = [(X(x), base + (main - z) * k) for x, z in q]
+        if len(q) > 6:                    # the diagonals of a girder
+            d.path(flat, BAR, .35)
+            base = min(y_ for _x, y_ in flat)
+            d.text((a + b) / 2, base - .9, words, 2.1, BAR, "center", True)
+            continue
         _bent_dims(d, flat, q)
         d.text((a + b) / 2, base - .9, words, 2.1, BAR, "center", True)
+        called.append((a, b, base - .9, words, 2.1, BAR))
         d.text((a + b) / 2, base + 2.9, num(np.ptp(q[:, 0]) * 100, 0), 1.7,
                THIN, "center")
         if lap:                           # by its end, over the next one
@@ -511,31 +689,54 @@ def _laps(some) -> dict:
     return out
 
 
-def _chain(d: Draft, run, X, y: float, start: float) -> None:
-    """The widths of what holds a line and what is between them."""
-    cuts = sorted({round(v, 3) for h in run.holds if h.kind != "beam"
+def _flattened(run):
+    """From along a line, with its slopes, to along its plan."""
+    rows = sorted((s.ends[0], s.ends[1], s.member.length / s.member.long)
+                  for s in run.stretches)
+    knots, at = [], rows[0][0]
+    for a, b, part in rows:
+        if knots:
+            at += a - knots[-1][0]
+        knots.append((a, at))
+        at += (b - a) * part
+        knots.append((b, at))
+    xs, ps = zip(*knots)
+
+    def flat(x: float) -> float:
+        if x <= xs[0]:
+            return ps[0] + x - xs[0]
+        if x >= xs[-1]:
+            return ps[-1] + x - xs[-1]
+        return float(np.interp(x, xs, ps))
+    return flat
+
+
+def _chain(d: Draft, run, holds, flat, X, y: float, start: float) -> None:
+    """The widths of what holds a line and what is between them, level."""
+    cuts = sorted({round(v, 3) for h in holds if h.kind != "beam"
                    for v in (h.low, h.high)} | {
-                       round(v, 3) for s in run.stretches for v in (
-                           min(s.ends), max(s.ends))})
+                       round(flat(v), 3) for s in run.stretches
+                       for v in s.ends})
     kept = [cuts[0]]
     for v in cuts[1:]:
         if v - kept[-1] > .02:
             kept.append(v)
-    inside = [(h.low - 1e-3, h.high + 1e-3) for h in run.holds]
+    inside = [(h.low - 1e-3, h.high + 1e-3) for h in holds]
+    at = np.array([flat(float(v)) for v in run.x])
     kept = [v for v in kept if not any(a + .01 < v < b - .01
                                        for a, b in inside)]
     for a, b in zip(kept, kept[1:]):
         d.dim((X(a), y), (X(b), y), num((b - a) * 100), start)
         if b - a > .8:
-            j = int(np.abs(run.x - (a + b) / 2).argmin())
+            j = int(np.abs(at - (a + b) / 2).argmin())
             d.text((X(a) + X(b)) / 2, y + 3.0,
                    f"{num(run.width[j] * 100)}x{num(run.height[j] * 100)}",
                    1.8, DIM, "center")
 
 
-def _cuts(run, numbers, along, tops, bottoms) -> list[dict]:
-    """Where a line is cut: at the middle of its spans and beside what holds
-    it, once for each that is not like another."""
+def _cuts(run, numbers) -> list[dict]:
+    """Where a line is cut, square to it: at the middle of its spans and
+    beside what holds it, once for each that is not like another."""
     places = [s.middle for s in run.spans] + [
         v for h in run.holds for v in (h.low - .10, h.high + .10)]
     out, seen = [], set()
@@ -545,25 +746,23 @@ def _cuts(run, numbers, along, tops, bottoms) -> list[dict]:
         if s is None:
             continue
         m = s.member
-        base = _at(bottoms, x)
         bars, rings = [], []
         for own, row, side, found in numbers:
             for n, some in found.items():
                 for b in some:
-                    v = own.member.local(b.points)[:, 1] * own.way
-                    u = along(own, b.points)
+                    p = m.local(b.points)
+                    u, v, w = s.start + s.way * p[:, 0], p[:, 1] * s.way, \
+                        p[:, 2]
                     if side == 0:
                         if own is s and abs(float(u.mean()) - x) < .30 and \
                                 b.closed:
                             rings.append((abs(float(u.mean()) - x), n,
-                                          np.column_stack([
-                                              v, b.points[:, 2] - base])))
+                                          np.column_stack([v, w])))
                         continue
                     for i in range(len(u) - 1):
                         if min(u[i], u[i + 1]) < x < max(u[i], u[i + 1]):
                             t = (x - u[i]) / (u[i + 1] - u[i])
-                            z = b.points[i, 2] + t * (
-                                b.points[i + 1, 2] - b.points[i, 2]) - base
+                            z = w[i] + t * (w[i + 1] - w[i])
                             bars.append((v[i] + t * (v[i + 1] - v[i]), z, n,
                                          row.diameter))
         near = min((r[0] for r in rings), default=None)
@@ -574,7 +773,7 @@ def _cuts(run, numbers, along, tops, bottoms) -> list[dict]:
         if key in seen or not bars:
             continue
         seen.add(key)
-        out.append({"x": x, "b": m.width, "h": _at(tops, x) - base,
+        out.append({"x": x, "b": m.width, "h": m.height,
                     "bars": bars, "rings": rings})
         if len(out) == 6:
             break
@@ -586,7 +785,11 @@ def _cuts(run, numbers, along, tops, bottoms) -> list[dict]:
 def _section(d: Draft, marks: Marks, x, y, c: dict, k: float) -> tuple:
     """A cut with its bars called by their numbers; how big it is."""
     w, h = c["b"] * k, c["h"] * k
-    d.cut([(x, y), (x + w, y), (x + w, y + h), (x, y + h)])
+    if c.get("round"):
+        d.cut([(x + w / 2 * (1 + math.cos(a)), y + h / 2 * (1 + math.sin(a)))
+               for a in (2 * math.pi * i / 48 for i in range(48))])
+    else:
+        d.cut([(x, y), (x + w, y), (x + w, y + h), (x, y + h)])
 
     def at(v, z):
         return x + w / 2 + v * k, y + h - z * k
@@ -612,8 +815,19 @@ def _section(d: Draft, marks: Marks, x, y, c: dict, k: float) -> tuple:
     tx = x + w + 7
     for (p, words, color), ty in zip(calls, spots):
         d.leader(*p, tx, ty, words, color, 1.9)
-    d.dim((x, y + h + 6), (x + w, y + h + 6), num(c["b"] * 100), y + h + 1)
-    d.dim((x - 5, y), (x - 5, y + h), num(c["h"] * 100), x - 1)
+    d.dim((x, y + h + 6), (x + w, y + h + 6), ("ø" if c.get("round") else "")
+          + num(c["b"] * 100), y + h + 1)
+    if not c.get("round"):
+        d.dim((x - 5, y), (x - 5, y + h), num(c["h"] * 100), x - 1)
+    if c.get("turn") is not None:         # which way is X of the plan
+        a = c["turn"]
+        at_ = np.array((x - 4.0 if c.get("round") else x - 10.5, y + h + 5))
+        for words, to in (("X", (math.cos(a), math.sin(a))),
+                          ("Y", (-math.sin(a), math.cos(a)))):
+            # Out of the plan into the section, and down on the paper.
+            v = np.array((to[0], -to[1]))
+            d.line(*at_, *(at_ + v * 4), THIN, .2)
+            d.text(*(at_ + v * 5.6 + (0, .6)), words, 1.5, THIN, "center")
     wide = max((text_width(w_, 1.9) for _p, w_, _c in calls), default=0.0)
     return w + 9 + wide, h + 10
 
@@ -664,22 +878,26 @@ def column(whole, groups, room=(560.0, 380.0), three: bool = True
     lifts = g.of
     out = []
     scale = next((s for s in (25, 50, 75) if max(
-        k.member.height for k in lifts) * 1000 / s <= room[1] - 30), 100)
+        k.member.height for k in lifts) * 1000 / s <= room[1] - 40), 100)
     k = 1000.0 / scale
     parts, tall = [[]], 0.0
     for lift in lifts:                    # as many as fit one over another
         high = lift.member.height * k
-        if parts[-1] and tall + high > room[1] - 30:
+        if parts[-1] and tall + high > room[1] - 40:
             parts.append([])
             tall = 0.0
         parts[-1].append(lift)
         tall += high
     names = " = ".join(o.name for o in groups)
+    short = names if len(groups) <= 4 else tr(
+        "{a} and {n} more alike", a=groups[0].name, n=len(groups) - 1)
     marks = Marks()
     for p, some in enumerate(parts):
         before = [dict(r) for r in marks.rows]
         d = Draft()
-        _stack(d, whole, some, marks, k, three)
+        _stack(d, whole, some, marks, k, three,
+               parts[p - 1][-1] if p else None,
+               parts[p + 1][0] if p + 1 < len(parts) else None)
         rows = []
         for r in marks.rows:              # what this part adds
             old = next((b for b in before if b["n"] == r["n"]), None)
@@ -692,9 +910,14 @@ def column(whole, groups, room=(560.0, 380.0), three: bool = True
                         for lift in some})
         text = ", ".join(f"ø{num(a)}" if some[0].member.round
                          else f"{num(a)}x{num(b)}" for a, b in sizes)
-        title = f"{tr('Structural column')} {names} ({text})" + (f" · {p + 1}/{len(parts)}"
-                                       if len(parts) > 1 else "")
-        amounts = [(names, some[0].concrete.grade, *(
+        title = f"{tr('Structural column')} {short} ({text})" + (
+            f" · {p + 1}/{len(parts)}" if len(parts) > 1 else "")
+        if short != names:                # all of them, under it
+            x0, _y0, x1, y1 = d.bounds
+            for i, words in enumerate(wrapped(names, 2.0, max(
+                    x1 - x0, 100.0))):
+                d.text(x0, y1 + 6 + 3.4 * i, words, 2.0, INK, bold=True)
+        amounts = [(short, some[0].concrete.grade, *(
             len(groups) * sum(v) for v in zip(*map(lift_bulk, some))))]
         got = _drawing((g.kind, g.name, "", p), title, f"1:{scale} / 1:10",
                        d, None, amounts, tuple(n for o in groups
@@ -704,7 +927,10 @@ def column(whole, groups, room=(560.0, 380.0), three: bool = True
     return out
 
 
-def _stack(d: Draft, whole, lifts, marks: Marks, k: float, three) -> None:
+def _stack(d: Draft, whole, lifts, marks: Marks, k: float, three,
+           under=None, over=None) -> None:
+    """One lift on another; ``under`` and ``over`` are those that come before
+    and after them on other drawings, whose laps are seen on both."""
     top = lifts[-1].member.z[1]
     wide = max(lift.size[0] for lift in lifts) * k
 
@@ -751,8 +977,10 @@ def _stack(d: Draft, whole, lifts, marks: Marks, k: float, three) -> None:
                                BAR, .3)
                     pulled.append((n, bars, m))
                 here.append((n, s, bars))
-        key = (tuple(round(v, 3) for v in lift.size), tuple(
-            (n, len(b)) for n, _s, b in here if not _tied(_s)))
+        own = _column_cut(m, here)
+        key = (tuple(round(v, 3) for v in lift.size), tuple(sorted((
+            n, round(x_, 2), round(y_, 2)) for x_, y_, n, _d in own["bars"])),
+               tuple(sorted(own["rings"])), tuple(sorted(own["ties"])))
         sections.append((lift, here))
         seen.setdefault(key, []).append(len(sections) - 1)
     x = x_hoop + 5.5 * 4 + 4
@@ -781,7 +1009,21 @@ def _stack(d: Draft, whole, lifts, marks: Marks, k: float, three) -> None:
             ends.append((z0, z1, at))
     ends.sort()
     x += len(lanes) * 9 + 1
-    for lift in lifts[1:]:                # the laps over each floor
+    if under is not None:                 # what comes up from the drawing below
+        z = lifts[0].member.z[0]
+        tips = []
+        for s in whole.sets.get(under.piece, ()):
+            for b in () if _tied(s) else s.bars:
+                high = float(b.points[:, 2].max())
+                if z + .1 < high < z + lifts[0].member.height * .7:
+                    u = float(lifts[0].member.local(b.points)[
+                        int(b.points[:, 2].argmax()), 0]) * k
+                    d.line(u, Y(z), u, Y(high), BAR, .3, "dash")
+                    tips.append(high)
+        if tips:
+            ends.append((z - 1.0, max(tips), 0.0))
+    for lift in [*(lifts if under is not None else lifts[1:]), *(
+            [over] if over is not None else [])]:   # the laps over each floor
         z = lift.member.z[0]
         up = [e for e in ends if e[0] < z - .3 and z + .1 < e[1]
               < z + lift.member.height * .7]
@@ -820,14 +1062,27 @@ def _stack(d: Draft, whole, lifts, marks: Marks, k: float, three) -> None:
                 x, y = right + 8, 6.0
             words = marks.words(n, marks.rows[n - 1]["count"], cut=True)
             _heading(d, x, y, (tr("Stirrup") if bars[0].closed else tr(
-                "Tie")) + f" N{n}", f"1:{size}")
+                "Cross tie")) + f" N{n}", f"1:{size}")
             if bars[0].closed:
                 got = _ring(d, x + 5, y + 9, p, scale, words)
             else:
                 q = (p - p.min(0)) * scale
                 q[:, 1] = q[:, 1].max() - q[:, 1]
-                d.path(q + (x + 5, y + 9), HOOP, .45)
-                d.text(x + 5, y + 13 + high_, words, 2.0, HOOP)
+                q = q + (x + 7, y + 9)
+                d.path(q, HOOP, .45)
+                # Its hooks go round a bar at each end.
+                v = (q[-1] - q[0]) / max(float(np.hypot(*(q[-1] - q[0]))),
+                                         1e-9)
+                w = np.array((-v[1], v[0]))
+                w = w if w[1] > 1e-6 or abs(w[1]) < 1e-6 and w[0] > 0 else -w
+                for end, way_ in ((q[0], v), (q[-1], -v)):
+                    d.path([end, end + w * 1.4, end + w * 1.4 + way_ * max(
+                        .05 * scale, 2.0)], HOOP, .45)
+                d.text(*((q[0] + q[-1]) / 2 - w * 1.0), num(float(np.hypot(
+                    *(p[-1] - p[0]))) * 100), 1.8, DIM, "center",
+                    angle=(math.degrees(math.atan2(v[1], v[0])) + 90) % 180
+                    - 90)
+                d.text(x + 5, y + 15 + high_, words, 2.0, HOOP)
                 got = max(wide_, text_width(words, 2.0)), high_ + 4
             right = max(right, x + 5 + got[0])
             y += got[1] + 14
@@ -864,7 +1119,22 @@ def _column_cut(m, here) -> dict:
             z = min(float(b.points[:, 2].min()) for b in some)
             ties[n] = [m.local(b.points)[:, :2] + (0, h / 2) for b in some
                        if b.points[:, 2].min() < z + .02]
-    return {"b": w, "h": h, "bars": bars, "rings": rings, "ties": ties}
+    return {"b": w, "h": h, "bars": bars, "rings": rings, "ties": ties,
+            "round": bool(m.round), "turn": _turn(m)}
+
+
+def _turn(m) -> float:
+    """Where X of the plan is seen from the sides of a column, radians."""
+    o = np.array([[*m.at[:2], m.z[0]], [m.at[0] + 1, m.at[1], m.z[0]]])
+    p = m.local(o)
+    return math.atan2(float(p[1, 1] - p[0, 1]), float(p[1, 0] - p[0, 0]))
+
+
+def _stands(m, s) -> tuple:
+    """Where each bar of a set is in a column, to the centimetre."""
+    return tuple(sorted(tuple(np.round((m.local(b.points) + 1e-4) * 100)
+                              .astype(int).ravel().tolist())
+                        for b in s.bars))
 
 
 def alike(whole, groups) -> list[list]:
@@ -874,10 +1144,11 @@ def alike(whole, groups) -> list[list]:
         rows = []
         for lift in g.of:
             m = lift.member
-            rows.append((tuple(round(v, 3) for v in m.size), tuple(round(
-                v, 2) for v in m.z), tuple(sorted((
-                    s.grade, round(s.diameter, 4), len(s.bars), _shape(
-                        s.bars[0])) for s in whole.sets.get(m.id, ())))))
+            rows.append((tuple(round(v, 3) for v in m.size), bool(m.round),
+                         round(math.degrees(m.turn)) % 180,
+                         tuple(round(v, 2) for v in m.z), lift.concrete.grade,
+                         tuple(sorted((s.grade, round(s.diameter, 4), _stands(
+                             m, s)) for s in whole.sets.get(m.id, ())))))
         out.setdefault(tuple(rows), []).append(g)
     return list(out.values())
 
@@ -898,7 +1169,7 @@ class _Plan:
         self.whole, self.s, self.st = whole, s, st
         x0, y0, x1, y1 = shape.bounds
         self.scale = fitted(x1 - x0, y1 - y0, (room[0] - 40, room[1] - 40),
-                            scales) or 200
+                            (*scales, 150, 200, 250)) or 500
         self.k = 1000.0 / self.scale
         self.x0, self.y1 = x0, y1
         self.w, self.h = (x1 - x0) * self.k, (y1 - y0) * self.k
@@ -1046,6 +1317,23 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
         x1, y1 = np.max(ring, 0)
         d.line(x0, y0, x1, y1, INK, .13)
         d.line(x0, y1, x1, y0, INK, .13)
+        # How big it is, and how far from the first corner of its slab.
+        a, b_, c_, e_ = h.bounds
+        around = next((x.area.bounds for x in s.panels if x.storey == st.key
+                       and x.slab.outline.interiors and x.area.buffer(
+                           .05).intersects(Polygon(h))), shape.bounds)
+        for u, v, at_, words in (
+                ((x0, y1 + 3), (x1, y1 + 3), y1 + .6, c_ - a),
+                ((p.at((around[0], 0))[0], y1 + 3), (x0, y1 + 3), None,
+                 a - around[0])):
+            if words > .02:
+                d.dim(u, v, num(words * 100), at_, height=1.6)
+        for u, v, at_, words in (
+                ((x0 - 3, y0), (x0 - 3, y1), x0 - .6, e_ - b_),
+                ((x0 - 3, y1), (x0 - 3, p.at((0, around[1]))[1]), None,
+                 b_ - around[1])):
+            if words > .02:
+                d.dim(u, v, num(words * 100), at_, height=1.6)
     columns = p.columns("#ffffff")
     for c in columns:
         ring = [p.at(q) for q in c.outline().exterior.coords]
@@ -1084,7 +1372,25 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
         b.path[0][0], b.path[-1][0]) if abs(b.path[0][0] - b.path[-1][0])
         < .01)], [*ys, *(b.path[0][1] for b, _g, _w, _h in beams if abs(
             b.path[0][1] - b.path[-1][1]) < .01)])
-    d.level(p.w + 8, 4, _height(st.z))
+    for name, axis, place in planes(s):   # where it is cut
+        x0, y0, x1, y1 = shape.bounds
+        ends = ((x0, place), (x1, place)) if axis == 0 else (
+            (place, y0), (place, y1))
+        if not (y0 < place < y1 if axis == 0 else x0 < place < x1):
+            continue
+        for (u, v), out in zip(map(p.at, ends), (-1, 1)):
+            if axis == 0:
+                d.line(u + out * 2, v, u + out * 7, v, INK, .5)
+                d.path([(u + out * 7, v), (u + out * 7, v - 3), (
+                    u + out * 7 - .8, v - 1.6)], INK, .25)
+                d.text(u + out * 5, v + 3.2, name, 2.6, INK, "center", True)
+            else:
+                d.line(u, v - out * 2, u, v - out * 7, INK, .5)
+                d.path([(u, v - out * 7), (u - 3, v - out * 7), (
+                    u - 1.6, v - out * 7 - .8)], INK, .25)
+                d.text(u + 2.6, v - out * 4.5 + 1, name, 2.6, INK, "center",
+                       True)
+    d.level(p.w + 14, 4, _height(st.z))
     names = s.names()
     first = {names.get(c.id, ""): c for c in sorted(
         columns, key=lambda c: -c.z[0])}
@@ -1097,6 +1403,325 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
             "Size (cm)")], rows, [20, 24])
     return [_drawing(("forms", st.name, st.key, 0), tr(
         "Formwork of {storey}", storey=st.name), f"1:{p.scale}", d)]
+
+
+# ---- the formwork cut ---------------------------------------------------------------------
+
+def planes(s) -> list[tuple]:
+    """Where the structure is cut, along X and along Y of the plan: ``(name,
+    axis, place)``. Beside the row of columns nearest to its middle, so that
+    their foundations are cut and they are seen."""
+    columns = s.read.columns
+    out = []
+    for name, axis in (("A", 0), ("B", 1)):
+        other = 1 - axis
+        if columns:
+            at = [c.at[other] for c in columns]
+            middle = (min(at) + max(at)) / 2
+            rows: dict = {}
+            for c in columns:
+                rows.setdefault(round(c.at[other], 1), []).append(c)
+            _k, row = min(rows.items(), key=lambda r: (abs(
+                r[0] - middle) - .3 * len(r[1]), -r[0]))
+            box = unary_union([c.outline() for c in row]).bounds
+            place = box[other] - .05      # before it, and looking at it
+        elif s.shells:
+            box = unary_union([Point(p) for w in s.shells for p in (
+                w.a, w.b)]).bounds
+            place = (box[other] + box[other + 2]) / 2
+        else:
+            continue
+        out.append((name, axis, float(place)))
+    return out
+
+
+def sections(whole, s, room=(560.0, 380.0)) -> list[Drawing]:
+    """The structure cut along and across: the concrete that is cut, what is
+    seen beyond, the ground, the heights and the sizes."""
+    out = []
+    for name, axis, place in planes(s):
+        got = _cut_through(whole, s, axis, place)
+        if not got["cut"]:
+            continue
+        out.append(_sectioned(whole, s, name, got, room))
+    return out
+
+
+def _through(shape, axis: int, place: float) -> list:
+    """Where a shape in plan is cut: ``(from, to)`` along the plane."""
+    x0, y0, x1, y1 = shape.bounds
+    line = LineString([(x0 - 1, place), (x1 + 1, place)]) if axis == 0 \
+        else LineString([(place, y0 - 1), (place, y1 + 1)])
+    return [(g.bounds[axis], g.bounds[axis + 2]) for g in shapely.get_parts(
+        line.intersection(shape)) if g.length > 1e-3]
+
+
+def _cut_through(whole, s, axis: int, place: float) -> dict:
+    """What a plane cuts and what is beyond it, ``(u, z)`` outlines."""
+    cut, seen, words, bases, shafts = [], [], [], [], []
+    names = s.names()
+
+    def spot(u) -> tuple:
+        return (u, place) if axis == 0 else (place, u)
+
+    def on(z0, z1, u0, u1) -> Polygon:
+        return Polygon([(u0, z0), (u1, z0), (u1, z1), (u0, z1)])
+    for p in s.read.slabs:
+        called = [x.name for x in s.panels if x.piece == p.id]
+        for u0, u1 in _through(p.outline, axis, place):
+            z0, z1 = (p.z(*spot(u)) for u in (u0, u1))
+            h, deep = p.thickness, p.thickness
+            of = p.system or {}
+            ribs = p.one_way and of.get("rib") and of.get("spacing")
+            if ribs:
+                lean = abs(math.cos(math.radians(p.span) - (
+                    0 if axis == 0 else math.pi / 2)))
+                ribs = lean < .9
+                if ribs:                  # its ribs go through the plane
+                    deep = max(of.get("topping") or .04, .02)
+                    step = of["spacing"] / math.sqrt(1 - lean ** 2)
+                    u = u0 + step / 2
+                    while u < u1:
+                        z = z0 + (z1 - z0) * (u - u0) / (u1 - u0)
+                        cut.append(on(z - h, z - deep + .001, u - of[
+                            "rib"] / 2, u + of["rib"] / 2))
+                        u += step
+            cut.append(Polygon([(u0, z0 - deep), (u1, z1 - deep), (u1, z1), (
+                u0, z0)]))
+            panel = next((x.name for x in s.panels if x.piece == p.id
+                          and _through(x.area, axis, place)), None) or (
+                              called[0] if called else "")
+            words.append(("slab", (u0 + u1) / 2, max(z0, z1),
+                          f"{panel}  h={num(h * 100)}".strip()))
+    for b in s.read.beams:
+        wide, high = b.section.size
+        plan = LineString(b.path).buffer(wide / 2, cap_style="flat")
+        long = LineString(b.path)
+
+        def top(u, long=long, b=b) -> float:
+            t = long.project(Point(spot(u)), normalized=True)
+            return b.z[0] + (b.z[1] - b.z[0]) * t
+        for u0, u1 in _through(plan, axis, place):
+            z0, z1 = top(u0), top(u1)
+            cut.append(Polygon([(u0, z0 - high), (u1, z1 - high), (u1, z1), (
+                u0, z0)]))
+            if u1 - u0 < 2.5 * wide:
+                words.append(("beam", u0, min(z0, z1) - high, names.get(
+                    b.id, "")))
+        # Those that go along it, right behind.
+        x0, y0, x1, y1 = plan.bounds
+        far = (y0 if axis == 0 else x0) - place
+        if 0 <= far < .60 and (x1 - x0 > y1 - y0) == (axis == 0):
+            u0, u1 = (x0, x1) if axis == 0 else (y0, y1)
+            z0, z1 = top(u0), top(u1)
+            seen.append((far, Polygon([(u0, z0 - high), (u1, z1 - high), (
+                u1, z1), (u0, z0)]), names.get(b.id, ""), "beam"))
+    for c in s.read.columns:
+        shape = c.outline()
+        for u0, u1 in _through(shape, axis, place):
+            cut.append(on(*c.z, u0, u1))
+        x0, y0, x1, y1 = shape.bounds
+        far = (y0 if axis == 0 else x0) - place
+        if 0 <= far < 1.0:
+            u0, u1 = (x0, x1) if axis == 0 else (y0, y1)
+            seen.append((far, on(*c.z, u0, u1), names.get(c.id, ""),
+                         "column"))
+    earth: list = []
+    for w in s.shells:
+        plan = LineString([w.a, w.b]).buffer(w.thickness / 2,
+                                             cap_style="flat")
+        for u0, u1 in _through(plan, axis, place):
+            solid = on(*w.z, u0, u1)
+            for (a, e), (z0, z1) in w.holes:
+                q = Polygon([np.array(w.a) + w.way * t + w.left * v
+                             for t, v in ((a, -1), (e, -1), (e, 1), (a, 1))])
+                if _through(q, axis, place):
+                    solid = solid.difference(on(w.z[0] + z0, w.z[0] + z1,
+                                                u0 - .1, u1 + .1))
+            cut.append(solid)
+            words.append(("wall", u1, (w.z[0] + w.z[1]) / 2,
+                          f"{w.name}  e={num(w.thickness * 100)}"))
+            for x in w.against:
+                if x["kind"] == "earth":
+                    way = w.left if x["side"] == "left" else -w.left
+                    earth.append(((u0 + u1) / 2, float(way[axis]) > 0, max(
+                        o["top"] for o in x["loads"])))
+    for g in whole.groups:
+        if g.kind != "footings" or g.of is None:
+            continue
+        b = g.of
+        rings, _way, _sides = outlines(g)
+        main = Polygon(rings[0])
+        if getattr(b, "kind", "") == "caisson":
+            if _through(main, axis, place):   # whole, as it is seen
+                x = b.piles[0]
+                u0, u1 = (x.at[axis] + v * x.size / 2 for v in (-1, 1))
+                cut.append(on(b.z[0], b.z[1], u0, u1))
+                shafts.append(b.z[0])
+                words.append(("base", u0, b.z[1], f"{g.name} ø"
+                              f"{num(x.size * 100)}"))
+            continue
+        for u0, u1 in _through(main, axis, place):
+            low, edge = b.z[0], min(getattr(b, "edge", b.h), b.h)
+            flat = getattr(b, "flat", None)
+            t = _through(flat, axis, place) if flat is not None else ()
+            a, e = t[0] if t else (u0, u1)
+            up = b.z[1] if t or flat is None else low + edge
+            cut.append(Polygon([(u0, low), (u1, low), (u1, low + edge), (
+                e, up), (a, up), (u0, low + edge)]).buffer(0))
+            bases.append((u0, u1, low, b.z[1]))
+            words.append(("base", u0, b.z[1], g.name))
+        for shape, x in _straps(b):
+            for u0, u1 in _through(shape, axis, place):
+                cut.append(on(b.z[1] - x[4], b.z[1], u0, u1))
+        for x in b.piles if getattr(b, "kind", "") != "caisson" else ():
+            c, far = x.at[axis], x.at[1 - axis] + x.size / 2 - place
+            if far >= 0:
+                seen.append((far, on(max(x.z[0], b.z[0] - 1.5), x.z[1], c
+                                     - x.size / 2, c + x.size / 2), "",
+                             "pile"))
+    return {"cut": cut, "seen": seen, "words": words, "bases": bases,
+            "earth": earth, "shafts": shafts}
+
+
+def _sectioned(whole, s, name: str, got: dict, room) -> Drawing:
+    solid = unary_union([c.buffer(.0005, join_style=2) for c in got["cut"]])
+    every = [solid, *(q[1] for q in got["seen"])]
+    x0 = min(q.bounds[0] for q in every)
+    x1 = max(q.bounds[2] for q in every)
+    ground = calc_footings._ground(s)
+    low = min(min(q.bounds[1] for q in every), ground) - .50
+    ends = None
+    if got["shafts"]:                       # a shaft is not drawn all down
+        ends = min([ground, *(b_[2] for b_ in got["bases"])]) - 1.5
+        if low < ends - .5:
+            low = ends - .30
+            solid = solid.intersection(box(x0 - 9, ends, x1 + 9, 1e4))
+        else:
+            ends = None
+    high = max(q.bounds[3] for q in every)
+    out_ = max((e[2] for e in got["earth"]), default=ground)
+    scale = fitted(x1 - x0 + 3.0, high - low, (room[0] - 50, room[1] - 45),
+                   (50, 75, 100, 125, 150, 200, 250)) or 500
+    k = 1000.0 / scale
+    d = Draft()
+
+    def at(p) -> tuple:
+        return (float(p[0]) - x0) * k, (high - float(p[1])) * k
+    # The ground: up to the walls that hold it, and under what is within.
+    side = 1.2
+    left = [e for e in got["earth"] if not e[1]]
+    right = [e for e in got["earth"] if e[1]]
+    a = min((e[0] for e in left), default=None)
+    b = max((e[0] for e in right), default=None)
+    line = [(x0 - side, max((e[2] for e in left), default=out_ if right
+                            else ground))]
+    if a is not None:
+        line += [(a, line[0][1]), (a, s.foot)]
+    end = max((e[2] for e in right), default=out_ if left else ground)
+    if left or right:
+        if a is None:
+            line = [(x0 - side, s.foot)]
+        if b is not None:
+            line += [(b, s.foot), (b, end), (x1 + side, end)]
+        else:
+            line += [(x1 + side, s.foot)]
+    else:
+        line.append((x1 + side, ground))
+    soil = Polygon([*line, (x1 + side, low), (x0 - side, low)]).buffer(0)
+    soil = soil.difference(solid)
+    for g in shapely.get_parts(soil):
+        if g.geom_type != "Polygon" or g.area < 1e-3:
+            continue
+        ring = [at(q) for q in g.exterior.coords]
+        d.path(ring, EARTH, .05, True, EARTH)
+        marks = Draft()
+        marks.hatch(ring, SOIL, 9.0)
+        for m in marks.marks:             # a few strokes of it, not all
+            from core.drafting import strokes
+            for i, (p, q) in enumerate(strokes(m)):
+                p, q = np.array(p), np.array(q)
+                long = float(np.hypot(*(q - p)))
+                t = 2.0 + (i * 3.7) % 5
+                while t + 2 < long:
+                    v = (q - p) / long
+                    for o in (0, .9, 1.8):
+                        c = p + v * t + (o, 0)
+                        d.line(*c, *(c + v * 1.8), SOIL, .1)
+                    t += 14.0
+    d.path([at(p) for p in line], SOIL, .35)
+    for _far, q, words, kind in sorted(got["seen"], key=lambda r: -r[0]):
+        rest = q.difference(solid)
+        for g in shapely.get_parts(rest):
+            if g.geom_type == "Polygon" and g.area > 1e-4:
+                d.path([at(v) for v in g.exterior.coords], THIN, .18, True,
+                       "#eceff1")
+        if words and kind == "column" and not rest.is_empty:
+            c = max(shapely.get_parts(rest), key=lambda g: g.area
+                    ).representative_point()
+            d.text(*at((c.x, c.y)), words, 2.2, INK, "center", True)
+    for ring in _rings(solid):
+        d.cut([at(p) for p in ring], width=.5)
+    for g in shapely.get_parts(solid.intersection(LineString([(
+            x0 - 9, ends + .001), (x1 + 9, ends + .001)]))) if ends else ():
+        if g.length > .05:
+            d.line(*at((g.bounds[0], ends)), *at((g.bounds[2], ends)),
+                   "#cfd3d6", .7)
+            d.broken(at((g.bounds[0], ends)), at((g.bounds[2], ends)))
+    for hole in (r for g in shapely.get_parts(solid) for r in g.interiors):
+        d.path([at(p) for p in hole.coords], INK, .5, True, "#ffffff")
+        for _far, q, words, kind in got["seen"]:
+            part = q.intersection(Polygon(hole))
+            for g in shapely.get_parts(part):
+                if g.geom_type == "Polygon" and g.area > 1e-4:
+                    d.path([at(v) for v in g.exterior.coords], THIN, .18,
+                           True, "#eceff1")
+            c = part.representative_point() if part.area > 1e-3 else None
+            if words and c is not None and kind == "column":
+                d.text(*at((c.x, c.y)), words, 2.2, INK, "center", True)
+    said = set()
+    for kind, u, z, words in got["words"]:
+        if not words or (kind, words, round(z, 1)) in said:
+            continue
+        said.add((kind, words, round(z, 1)))
+        x, y = at((u, z))
+        if kind == "slab":
+            d.text(x, y - 1.4, words, 2.2, INK, "center", True, backed=True)
+        elif kind == "beam":
+            d.text(x - 1, y + 3.2, words, 2.0, INK, "right", True)
+        elif kind == "wall":
+            d.text(x + 3.6, y, words, 2.0, INK, "center", True, -90)
+        else:
+            d.text(x - 1, y - 1.0, words, 2.0, INK, "right", True,
+                   backed=True)
+    # The heights at its right, from storey to storey and what is founded.
+    edge = (x1 - x0 + side) * k + 4
+    floors = [(st.z, st.name) for st in s.storeys if not st.alone]
+    feet = _near([b_[2] for b_ in got["bases"]], .05)
+    for z, words in [*floors, *([(s.foot, "")] if not any(
+            abs(z - s.foot) < .05 for z, _w in floors) else [])]:
+        y = at((0, z))[1]
+        d.line(edge, y, edge + 9, y, INK, .2)
+        d.level(edge + 3, y, _height(z), words)
+    zs = _near([*(z for z, _w in floors), s.foot, *feet[:1]], .05)
+    for z0, z1 in zip(zs, zs[1:]):
+        d.dim((edge - 2.5, at((0, z1))[1]), (edge - 2.5, at((0, z0))[1]),
+              num((z1 - z0) * 100), edge - 6)
+    # And how far apart what stands is, over it and under it.
+    faces = _near([v for f, q, _w, kind in got["seen"] if kind == "column"
+                   for v in (q.bounds[0], q.bounds[2])], .01)
+    for u, v in zip(faces, faces[1:]):
+        d.dim((at((u, 0))[0], -9), (at((v, 0))[0], -9), num((v - u) * 100),
+              -3)
+    if len(faces) > 2:
+        d.dim((at((faces[0], 0))[0], -15), (at((faces[-1], 0))[0], -15), num(
+            (faces[-1] - faces[0]) * 100), -10)
+    under = at((0, low))[1] + 6
+    for u, v, z, _top in sorted(set(got["bases"])):
+        d.dim((at((u, 0))[0], under), (at((v, 0))[0], under), num((
+            v - u) * 100), at((0, z))[1] + 1)
+    return _drawing(("cuts", name, "", 0), tr(
+        "Formwork section {a}-{a}", a=name), f"1:{scale}", d)
 
 
 def _order(name: str) -> tuple:
@@ -1169,22 +1794,45 @@ def _on_plan(d: Draft, at, marks: Marks, n: int, bars, taken: list) -> None:
     d.text(*base, words, size, BAR, "center", True, turn, True)
     if many < 2:
         return
-    long = float(np.ptp(b.points[:, :2] @ way)) * k_
-    a, e = (np.array(at(mids[order[i]])) for i in (0, -1))
-    middle = np.array(at(mids[k]))
-    off = min(((abs(f) * .01 + sum(_overlap((*np.minimum(
-        a + along * long * f, e + along * long * f), *np.maximum(
-            a + along * long * f, e + along * long * f) + .3), t)
-        for t in taken), f) for f in (.32, -.32, .42, -.42, .2, -.2)))[1]
-    off = along * long * off
-    a, e = a + off, e + off
+    # Square to them, where all of them are: those at the ends may be shorter
+    # or begin elsewhere.
+    reach = [(float((x.points[:, :2] @ way).min()), float((x.points[
+        :, :2] @ way).max())) for x in bars]
+    lo, hi = max(r[0] for r in reach), min(r[1] for r in reach)
+    own = float(mids[k] @ way)
+    if hi - lo < .05:
+        lo = hi = own
+    first, last = (float(mids[order[i]] @ beside) for i in (0, -1))
+
+    def across(t) -> tuple:
+        return tuple(np.array(at(way * t + beside * v)) for v in (
+            first, last, float(mids[k] @ beside)))
+    spots = [lo + (hi - lo) * f for f in (.5, .82, .18, .7, .3, .92, .08)]
+    a, e, middle = across(min(spots, key=lambda t: (sum(_overlap((
+        *np.minimum(*across(t)[:2]), *(np.maximum(*across(t)[:2]) + .3)), o)
+        for o in taken) + 6 * (abs(t - own) < .04 * (hi - lo) + 1e-6),
+        abs(t - own))))
     d.line(*a, *e, BAR, .13)
     s_ = (e - a) / max(np.hypot(*(e - a)), 1e-9)
     t = np.array((-s_[1], s_[0]))
     for tip, sign in ((a, 1), (e, -1)):
         d.path([tip, tip + s_ * sign * 1.8 + t * .5, tip + s_ * sign * 1.8
                 - t * .5], BAR, .1, True, BAR)
-    d.circle(*(middle + off), .5, BAR, .2)
+    d.circle(*middle, .5, BAR, .2)
+
+
+def on_top(r, z: tuple, f) -> bool:
+    """Whether a set of bars is over the middle of its slab, ``z`` its bottom
+    and its top where it begins to slope and ``f`` the slab."""
+    if (r.set or {}).get("layout") == "slab_top":
+        return True
+    over = []
+    for b in r.bars:
+        j = int(np.linalg.norm(np.diff(b.points, axis=0), axis=1).argmax())
+        c = (b.points[j] + b.points[j + 1]) / 2
+        over.append(float(c[2]) - (f.z(c[0], c[1]) - f.top
+                                   if f is not None else 0.0))
+    return float(np.mean(over)) > sum(z) / 2
 
 
 def slab(whole, g, s, room=(560.0, 380.0)) -> list[Drawing]:
@@ -1196,13 +1844,10 @@ def slab(whole, g, s, room=(560.0, 380.0)) -> list[Drawing]:
     out = []
     shape = _outline(s, st)
     rows = [r for n in g.pieces for r in whole.sets.get(n, ())]
+    slopes = {p.id: p for p in s.read.slabs}
 
     def high(r) -> bool:
-        if (r.set or {}).get("layout") == "slab_top":
-            return True
-        low, up = floor.z[int(r.host)]
-        return float(np.mean([_level(b.points) for b in r.bars])) > (
-            low + up) / 2
+        return on_top(r, floor.z[int(r.host)], slopes.get(int(r.host)))
     faces = {False: [r for r in rows if not high(r)],
              True: [r for r in rows if high(r)]}
     for top, some in faces.items():
@@ -1217,7 +1862,11 @@ def slab(whole, g, s, room=(560.0, 380.0)) -> list[Drawing]:
         taken: list = []
         for x in s.panels:
             if x.storey == st.key:
-                c = x.area.centroid
+                holes = unary_union([Polygon(h) for h
+                                     in x.slab.outline.interiors])
+                c = x.area.centroid if holes.is_empty else polylabel(max(
+                    shapely.get_parts(x.area.difference(holes)),
+                    key=lambda q: q.area), .10)
                 u, v = p.at((c.x, c.y))
                 d.circle(u, v, 4.2, INK, .25)
                 d.text(u, v + .9, x.name, min(2.2, 2.2 * 7.4 / max(
@@ -1240,8 +1889,7 @@ def slab(whole, g, s, room=(560.0, 380.0)) -> list[Drawing]:
                     d.leader(*q, q[0] + 6, q[1] - 6, marks.words(
                         n, len(bars), cut=True), HOOP)
                     continue
-                for group in _patches(bars):
-                    _on_plan(d, p.at, marks, n, group, taken)
+                _scattered(d, p.at, marks, n, bars, taken)
         names = ", ".join(sorted({f"h={num(f.h * 100)}"
                                   for f in floor.fields}))
         got = _drawing((g.kind, g.name, g.storey, int(top)), (tr(
@@ -1278,12 +1926,20 @@ def mat(whole, g, s, room=(560.0, 380.0)) -> list[Drawing]:
             d.text(u + .8, v - .6, q.name, 2.0, INK, bold=True, backed=True)
             taken.append((*p.at((ring[:, 0].min(), ring[:, 1].max())),
                           *p.at((ring[:, 0].max(), ring[:, 1].min()))))
+        rings_: dict = {}
         for r in sorted(some, key=lambda r: r.bars[0].length):
             for n, bars in marks.of(r).items():
-                if _tied(r):
+                if _tied(r):              # of the starters, one a column
+                    rings_.setdefault(n, []).extend(bars)
+                    for x in {tuple(np.round(b_.points[:, :2].mean(0), 1)):
+                              b_ for b_ in bars}.values():
+                        d.path([p.at(q) for q in x.points], HOOP, .35, True)
                     continue
-                for group in _patches(bars):
-                    _on_plan(d, p.at, marks, n, group, taken)
+                _scattered(d, p.at, marks, n, bars, taken)
+        for n, bars in rings_.items():
+            q = p.at(np.max([x.points[:, :2].max(0) for x in bars], 0))
+            d.leader(*q, q[0] + 7, q[1] - 7, marks.words(n, len(bars),
+                                                         cut=True), HOOP)
         x0, y0, x1, y1 = b.plan.bounds
         d.dim((0, p.h + 7), (p.w, p.h + 7), num((x1 - x0) * 100), p.h + 1)
         d.dim((-7, 0), (-7, p.h), num((y1 - y0) * 100), -1)
@@ -1315,6 +1971,30 @@ def _added(marks: Marks, before: dict) -> list:
     return out
 
 
+def _scattered(d: Draft, at, marks: Marks, n: int, bars, taken: list) -> None:
+    """A set of equal bars in plan; small ones that stand apart all over it —
+    chairs, the clips of an edge — are drawn where each is and said once."""
+    groups = _patches(bars)
+    small = max(float(np.ptp(b.points[:, :2], 0).max()) for b in bars) < .80
+    if not small or len(groups) < 4:
+        for group in groups:
+            _on_plan(d, at, marks, n, group, taken)
+        return
+    spots = []
+    for b in bars:
+        q = [at(v) for v in _corners(b)]
+        d.path(q, BAR, .3)
+        spots.append(np.mean(q, 0))
+    spots = np.array(spots)
+    gaps = [float(np.min(np.linalg.norm((spots - c)[np.arange(len(
+        spots)) != i], axis=1))) for i, c in enumerate(spots)]
+    go = np.array(at((1.0, 0.0))) - np.array(at((0.0, 0.0)))
+    apart = float(np.median(gaps)) / max(float(np.hypot(*go)), 1e-9)
+    q = spots[int((spots[:, 0] - spots[:, 1]).argmax())]
+    d.leader(*q, q[0] + 9, q[1] - 9, marks.words(
+        n, len(bars), round(apart / .05) * .05, True), BAR)
+
+
 def _patches(bars) -> list[list]:
     """Equal bars side by side, apart from those that lie elsewhere or go
     another way."""
@@ -1327,9 +2007,7 @@ def _patches(bars) -> list[list]:
         group, edge = [first], [first]
         while edge:
             b = edge.pop()
-            m = (b.points[0, :2] + b.points[-1, :2]) / 2
-            w = b.points[-1, :2] - b.points[0, :2]
-            w = w / max(np.hypot(*w), 1e-9)
+            m, w = _lies(b)
             near = [o for o in left if _beside(o, m, w)]
             gone = {id(o) for o in near}
             left = [o for o in left if id(o) not in gone]
@@ -1339,10 +2017,20 @@ def _patches(bars) -> list[list]:
     return out
 
 
+def _lies(b) -> tuple:
+    """The middle of a bar in plan and which way its longest part goes: a U
+    comes back on itself."""
+    p = b.points[:, :2]
+    go = np.diff(p, axis=0)
+    long = np.hypot(*go.T)
+    w = go[int(long.argmax())] / max(float(long.max()), 1e-9)
+    if w[0] < -1e-6 or abs(w[0]) < 1e-6 and w[1] < 0:
+        w = -w
+    return (p.min(0) + p.max(0)) / 2, w
+
+
 def _beside(o, m, w) -> bool:
-    c = (o.points[0, :2] + o.points[-1, :2]) / 2
-    v = o.points[-1, :2] - o.points[0, :2]
-    v = v / max(np.hypot(*v), 1e-9)
+    c, v = _lies(o)
     return abs(float(v @ w)) > .99 and np.hypot(*(c - m)) < .55 and abs(
         float((c - m) @ w)) < .30
 
@@ -1384,21 +2072,35 @@ def outlines(g) -> tuple:
         rings = [ring, *(np.array(p.plan.exterior.coords) for p in posts),
                  *(np.array(Point(p.at).buffer(p.size / 2).exterior.coords)
                    for p in piles)]
+    rings += [np.array(r.exterior.coords) for r, _s in _straps(b)]
     out, sides = np.array((-way[1], way[0])), []
     for axis in (way, out):
         u = ring @ axis
+        up = min(b.z[0] + getattr(b, "edge", b.h), b.z[1])
+        flat = getattr(b, "flat", None)
+        t = np.array(flat.exterior.coords) @ axis if flat is not None else u
         rows = [np.array([(u.min(), b.z[0]), (u.max(), b.z[0]), (
-            u.max(), b.z[1]), (u.min(), b.z[1])])]
+            u.max(), up), (t.max(), b.z[1]), (t.min(), b.z[1]), (
+                u.min(), up)])]
         for p in posts:
             v = np.array(p.plan.exterior.coords) @ axis
             rows.append(np.array([(v.min(), b.z[1]), (v.max(), b.z[1]), (
                 v.max(), b.z[1] + .8), (v.min(), b.z[1] + .8)]))
         for p in piles:
             c = float(np.array(p.at) @ axis)
-            low = max(p.z[0], b.z[0] - 1.5)
-            rows.append(np.array([(c - p.size / 2, low), (c + p.size / 2,
-                                                          low), (
-                c + p.size / 2, p.z[1]), (c - p.size / 2, p.z[1])]))
+            low = max(p.z[0], b.z[0] - 2.5)
+            r, base_ = p.size / 2, p.bell_ or {}
+            if b.kind == "caisson" and p.bell > p.size:
+                wide = p.bell / 2         # its base: a foot and a cone
+                foot = low + (base_.get("foot") or 0.0)
+                neck = low + (base_.get("height") or 0.0)
+                rows.append(np.array([
+                    (c - wide, low), (c + wide, low), (c + wide, foot), (
+                        c + r, neck), (c + r, p.z[1]), (c - r, p.z[1]), (
+                            c - r, neck), (c - wide, foot)]))
+                continue
+            rows.append(np.array([(c - r, low), (c + r, low), (c + r, p.z[
+                1]), (c - r, p.z[1])]))
         sides.append(rows)
     return rings, way, sides
 
@@ -1434,7 +2136,11 @@ def _figure(d: Draft, marks: Marks, x, y, bar, n: int, size: float = 34.0
     at = flat + (x + 4, top)
     d.path(at, color, .5)
     mid = at.mean(0)
-    for (a, b), v in zip(zip(at, at[1:]), parts):
+    round_ = bar.closed and len(parts) > 8
+    if round_:
+        d.text(*(mid + (0, .7)), "ø" + num(float(np.ptp(flat[:, 0])) / k
+                                          * 100, 0), 1.7, DIM, "center")
+    for (a, b), v in zip(zip(at, at[1:]), () if round_ else parts):
         if v * k < 1.6 and v < .04:
             continue
         m = (a + b) / 2
@@ -1528,25 +2234,97 @@ def _seen(d: Draft, marks: Marks, numbers, axis, normal, place, sides,
         d.leader(*p, right, y, marks.words(n, None, apart), color)
 
 
+def _runs(d: Draft, at, words, y, start, along: bool, sign=1) -> None:
+    """Dimensions in a row between places on paper: ``along`` the sheet or up
+    it. What is too short to be told is left out."""
+    for (a, u), (b, v) in zip(zip(at, words), zip(at[1:], words[1:])):
+        if abs(v - u) < .005:
+            continue
+        text = num(abs(v - u) * 100)
+        if along:
+            d.dim((a, y), (b, y), text, start)
+        else:
+            d.dim((y, min(a, b)), (y, max(a, b)), text, start)
+
+
+def _places(ring, axis, others, faces: bool) -> list:
+    """Where along ``axis`` an outline ends and what is on it stands: its
+    faces, or its middle."""
+    u = ring @ axis
+    out = [float(u.min()), float(u.max())]
+    for o in others:
+        v = np.asarray(o) @ axis
+        out += [float(v.min()), float(v.max())] if faces else [
+            float(v.min() + v.max()) / 2]
+    return _near(out, .004)
+
+
+def _of_foundation(b) -> list[str]:
+    """What the drawing of a foundation has to say in words."""
+    out = []
+    piles = getattr(b, "piles", ())
+    if piles:
+        p = piles[0]
+        size = ("ø" if p.round else "") + num(p.size * 100) + (
+            "" if p.round else f"x{num(p.size * 100)}")
+        kind = tr("Caisson") if b.kind == "caisson" else tr(
+            "{n} piles", n=len(piles))
+        out.append(f"{kind} {size}, L = {num(p.long, 2)} m, " + tr(
+            "from {a} to {b}", a=_height(p.z[1]), b=_height(p.z[0])))
+        if b.kind == "caisson" and p.bell > p.size:
+            out.append(tr("Widened base ø{d}, {h} high, its foot {f}", d=num(
+                p.bell * 100), h=num(((p.bell_ or {}).get("height") or 0)
+                                     * 100), f=num(((p.bell_ or {}).get(
+                                         "foot") or 0) * 100)))
+    for _r, s in _straps(b):
+        out.append(tr("Strap beam {b}x{h} to {name}", b=num(s[3] * 100),
+                      h=num(s[4] * 100), name=s[5].name))
+    out.append(tr("Top {a}, bottom {b}", a=_height(b.z[1]), b=_height(
+        b.z[0])))
+    return out
+
+
+def _of_stair(piece) -> list[str]:
+    out = []
+    climbs = _climbs(piece)
+    foot = next((f for f, _z in climbs.values() if len(f) > 1), None)
+    if foot:
+        out.append(tr("{n} risers of {r}, treads of {t}", n=sum(
+            len(f) for f, _z in climbs.values()), r=num(
+                piece.riser * 100, 1), t=num((foot[1][0] - foot[0][0]) * 100,
+                                             1)))
+    elif piece.riser:
+        out.append(tr("{n} risers of {r}", n=round((piece.z[1] - piece.z[0])
+                                                   / piece.riser),
+                      r=num(piece.riser * 100, 1)))
+    out.append(tr("Slab h={h}, from {a} to {b}", h=num(piece.waist * 100),
+                  a=_height(piece.z[0]), b=_height(piece.z[1])))
+    held = list(dict.fromkeys(e.on for e in piece.edges if e.on))
+    if held:
+        out.append(tr("It leans on: {names}", names=", ".join(held)))
+    return out
+
+
 def base(whole, g, room=(560.0, 380.0)) -> list[Drawing]:
     """A foundation or a stair: from above, cut along and across, with every
     bar by itself."""
     rows = [r for n in g.pieces for r in whole.sets.get(n, ())]
     marks = Marks()
     numbers = []
+    stair = g.kind == "stairs"
     for r in sorted(rows, key=lambda r: (_tied(r), -r.diameter)):
         for n, bars in marks.of(r).items():
             numbers.append((n, r, bars))
     rings, way, sides = outlines(g)
     side = np.array((-way[1], way[0]))
     plan = np.vstack(rings)
+    straps = [] if stair else _straps(g.of)
     # Turned so that it is seen along the sheet.
     u, v = plan @ way, plan @ side
-    size = max(np.ptp(u), np.ptp(v), 1e-6)
     heights = np.vstack([r for some in sides for r in some])[:, 1]
-    scale = next((x for x in (20, 25, 50, 75, 100) if (
-        2 * size + .5) * 1000 / x < room[0] - 60 and (np.ptp(v) + np.ptp(
-            heights)) * 1000 / x < room[1] - 60), 125)
+    scale = next((x for x in (20, 25, 50, 75, 100, 125, 150, 200) if (
+        3 * np.ptp(u) + np.ptp(v) + .5) * 1000 / x < room[0] - 100 and (
+            np.ptp(v) + np.ptp(heights)) * 1000 / x < room[1] - 60), 250)
     k = 1000.0 / scale
     d = Draft()
 
@@ -1555,49 +2333,152 @@ def base(whole, g, room=(560.0, 380.0)) -> list[Drawing]:
             p[:2] @ side)) * k
     for i, ring in enumerate(rings):
         d.path([above(q) for q in ring], INK, .4 if i == 0 else .25, True)
-    taken: list = []
-    flat_ = {}
+    if stair:
+        _treads(d, g.of.piece, above)
+    faces: dict = {False: {}, True: {}}
+    half = 0.0 if stair else (g.of.z[0] + g.of.z[1]) / 2
     for n, r, bars in numbers:
         if not _tied(r) and float(np.ptp(_corners(bars[0])[:, :2],
                                          axis=0).max()) > .25:
-            flat_.setdefault(n, []).extend(bars)
-    for n, bars in flat_.items():
-        # Those one over the other are drawn once.
-        low = {}
-        for x in bars:
-            key = tuple(np.round((x.points[0, :2] + x.points[-1, :2]) / 2,
-                                 2))
-            low.setdefault(key, x)
-        for group in _patches(list(low.values())):
-            _on_plan(d, above, marks, n, group, taken)
+            for x in bars:
+                faces[not stair and _level(_corners(x)) > half].setdefault(
+                    n, []).append(x)
+    if not faces[False]:
+        faces = {False: faces[True], True: {}}
+
+    def meshes(d, some) -> None:
+        taken: list = []
+        for n, bars in some.items():
+            # Those one over the other are drawn once.
+            low = {}
+            for x in bars:
+                key = tuple(np.round((x.points[0, :2] + x.points[-1, :2])
+                                     / 2, 2))
+                low.setdefault(key, x)
+            for group in _patches(list(low.values())):
+                _on_plan(d, above, marks, n, group, taken)
+    meshes(d, faces[False])
     w0, h0 = np.ptp(u) * k, np.ptp(v) * k
-    d.dim((0, h0 + 7), (w0, h0 + 7), num(np.ptp(u) * 100), h0 + 1)
-    d.dim((-7, 0), (-7, h0), num(np.ptp(v) * 100), -1)
-    _heading(d, 0, -9, tr("From above"), f"1:{scale}")
-    x = w0 + 26
-    cuts = ((tr("Section") + " A-A", way, side, sides[0]), (
-        tr("Section") + " B-B", side, way, sides[1]))
-    for name, axis, across, some in cuts[:1 if g.kind == "stairs" else 2]:
+    # What stands on it, where its piles are, and the whole of it.
+    b = g.of
+    main = rings[0]
+    posts = [] if stair else [np.array(p.plan.exterior.coords)
+                              for p in getattr(b, "posts", ())]
+    piles = [] if stair or b.kind == "caisson" else [
+        np.array([p.at]) for p in getattr(b, "piles", ())]
+    flat = getattr(b, "flat", None)
+    if flat is not None:
+        ring = np.array(flat.exterior.coords)
+        d.path([above(q) for q in ring], INK, .2, True)
+        c = [above(q) for q in main[:-1]]
+        for q in c:
+            e = min((above(o) for o in ring[:-1]), key=lambda o: math.dist(
+                o, q))
+            d.line(*q, *e, INK, .13)
+    row = 7.0
+    for others, whole_ in ((posts, True), (piles, False)):
+        if not others:
+            continue
+        us = _places(main, way, others, whole_)
+        vs = _places(main, side, others, whole_)
+        _runs(d, [(x - u.min()) * k for x in us], us, h0 + row, h0 + 1, True)
+        _runs(d, [(v.max() - x) * k for x in vs], vs, -row, -1, False)
+        row += 6.0
+    if straps or not (posts or piles) or row > 7.0:
+        d.dim((0, h0 + row), (w0, h0 + row), num(np.ptp(u) * 100), h0 + 1)
+        d.dim((-row, 0), (-row, h0), num(np.ptp(v) * 100), -1)
+    _heading(d, 0, -9, tr("From above, bottom bars") if faces[True]
+             else tr("From above"), f"1:{scale}")
+    x_, y_, right, under = d.bounds
+    for i, words in enumerate(_of_stair(b.piece) if stair
+                              else _of_foundation(b)):
+        d.text(0, under + 5 + 3.4 * i, words, 2.0, INK)
+        right = max(right, text_width(words, 2.0))
+    x = right + 20
+    if faces[True]:                       # those on top, on another plan
+        part = Draft()
+        for i, ring in enumerate(rings):
+            part.path([above(q) for q in ring], INK, .4 if i == 0 else .25,
+                      True)
+        meshes(part, faces[True])
+        _heading(part, 0, -9, tr("From above, top bars"), f"1:{scale}")
+        x0, _y0, x1, _y1 = part.bounds
+        d.add(part, x - x0 - 8, 0)
+        x += x1 - x0 + 10
+    on = float((main @ side).min() + (main @ side).max()) / 2
+    across_ = float((main @ way).min() + (main @ way).max()) / 2
+    if posts:                             # through what stands on it
+        on = float(b.posts[0].at @ side)
+        across_ = float(b.posts[0].at @ way)
+    if piles:                             # and through its piles
+        on = min((float(p[0] @ side) for p in piles), key=lambda t: abs(
+            t - on))
+        across_ = min((float(p[0] @ way) for p in piles), key=lambda t: abs(
+            t - across_))
+    cuts = [(tr("Section") + " A-A", way, side, sides[0], on, float(np.ptp(
+        main @ side))), (tr("Section") + " B-B", side, way, sides[1],
+                         across_, float(np.ptp(main @ way)))]
+    for shape, s in straps[:1]:           # the beam by itself
+        c = np.array(shape.exterior.coords)
+        go = s[5].at - b.posts[0].at
+        ax, to = (way, side) if abs(float(go @ side)) > abs(float(
+            go @ way)) else (side, way)
+        ends = sorted(float(o.at @ to) for o in (b.posts[0], s[5]))
+        reach = main @ to
+        a, e = (float(reach.max()), ends[1]) if float(go @ to) > 0 else (
+            ends[0], float(reach.min()))
+        z, t = b.z[1], c @ ax
+        cuts.append((tr("Section") + " C-C", ax, to, [np.array([
+            (t.min(), z - s[4]), (t.max(), z - s[4]), (t.max(), z), (
+                t.min(), z)])], (a + e) / 2, .30))
+    for name, axis, across, some, middle, wide in cuts[:1 if stair else 3]:
         low = min(r[:, 0].min() for r in some)
         z1 = max(r[:, 1].max() for r in some)
         part = Draft()
-        for i, ring in enumerate(some):
-            q = [((p[0] - low) * k, (z1 - p[1]) * k) for p in ring]
-            if i == 0 or g.kind == "stairs":
-                part.cut(q, width=.4)
+
+        def paper(ring):
+            return [((p[0] - low) * k, (z1 - p[1]) * k) for p in ring]
+        beam_ = name.endswith("C-C")
+        whole_ = unary_union([Polygon(r) for r in some[1 + len(posts):]]) \
+            if not stair and b.kind == "caisson" else Polygon(some[0])
+        if straps and not beam_:          # the beam and the footing, one cut
+            for shape, s in straps:
+                t = np.array(shape.exterior.coords) @ axis
+                whole_ = whole_.union(Polygon([
+                    (t.min(), b.z[1] - s[4]), (t.max(), b.z[1] - s[4]), (
+                        t.max(), b.z[1]), (t.min(), b.z[1])]))
+        if stair:
+            for shape in _solids(b.piece, axis):
+                for r in _rings(shape):
+                    part.cut(paper(r), width=.4)
+        for i, ring in enumerate(some if not stair else ()):
+            if i == 0:
+                for r in _rings(whole_):
+                    part.cut(paper(r), width=.4)
             else:
-                part.path(q, INK, .3, True)
-        middle = float((plan @ across).min() + (plan @ across).max()) / 2
-        _seen(part, marks, numbers, axis, across, None if g.kind == "stairs"
-              else (middle, max(.16, .1 * float(np.ptp(plan @ across)))),
-              some, k, (low, z1))
+                part.path(paper(ring), INK, .3, True)
+        _seen(part, marks, numbers, axis, across, None if stair
+              else (middle, max(.16, .1 * wide)), some, k, (low, z1))
         _heading(part, 0, -9, name, f"1:{scale}")
         first = some[0]
         y0, y1 = (z1 - first[:, 1].max()) * k, (z1 - first[:, 1].min()) * k
-        if g.kind != "stairs":
+        if not stair:
             part.dim((-6, y0), (-6, y1), num(np.ptp(first[:, 1]) * 100), -1)
-            part.line(-14, y0, -8, y0, INK, .2)
-            part.level(-11, y0, _height(float(first[:, 1].max())))
+            edge = getattr(b, "edge", b.h)
+            if flat is not None and not beam_:
+                part.dim((-12, y1 - edge * k), (-12, y1), num(edge * 100),
+                         -1)
+            part.line(-21, y0, -14, y0, INK, .2)
+            part.level(-17.5, y0, _height(float(first[:, 1].max())))
+            wide_ = paper(np.vstack([some[0], *(some[1 + len(posts):]
+                                               if b.kind == "caisson"
+                                               else ())]))
+            a, e = min(p[0] for p in wide_), max(p[0] for p in wide_)
+            _x, _y, _x1, bottom = part.bounds
+            part.dim((a, bottom + 6), (e, bottom + 6), num((e - a) / k * 100),
+                     y1 + 1)
+        else:
+            _levels(part, b.piece, axis, paper)
         x0, _y0, x1, _y1 = part.bounds
         d.add(part, x - x0, 0)
         x += x1 - x0 + 10
@@ -1606,9 +2487,128 @@ def base(whole, g, room=(560.0, 380.0)) -> list[Drawing]:
     for n, _r, bars in numbers:
         firsts.setdefault(n, bars[0])
     _figures(d, marks, 0, y1 + 8, firsts, max(x1, 160.0))
-    title = f"{tr('Stair')} {g.name}" if g.kind == "stairs" else g.name
+    title = f"{tr('Stair')} {g.name}" if stair else g.name
     return [_drawing((g.kind, g.name, g.storey, 0), title, f"1:{scale}", d,
                      marks, [bulk_row(whole, g)], g.pieces)]
+
+
+def _treads(d: Draft, piece, above) -> None:
+    """The lines of the steps of a stair from above, and which way is up."""
+    n, climbs = 0, _climbs(piece)
+    for j, p in enumerate(piece.plates):
+        if j not in climbs:
+            continue
+        f = _flight(p, piece)
+        ring = Polygon(np.asarray(p.ring, float)[:, :2])
+        out = np.array((-p.way[1], p.way[0]))
+        c = np.array(ring.centroid.coords[0])
+        reach = ring.length
+        for at, _z in climbs[j][0]:
+            q = c + p.way * (at - float(c @ p.way))
+            line = LineString([q - out * reach, q + out * reach]
+                              ).intersection(ring)
+            if line.is_empty:             # the first is before its slab
+                u = np.asarray(p.ring, float)[:, :2] @ out
+                line = LineString([q + out * (v - float(c @ out)) for v in (
+                    u.min(), u.max())])
+            if line.geom_type == "LineString" and not line.is_empty:
+                d.path([above(np.array(v)) for v in line.coords], INK, .13)
+        a = c - p.way * f["run"] * .35
+        e = c + p.way * f["run"] * .35
+        up = f["up"] > f["low"]
+        a, e = (above(a), above(e)) if up else (above(e), above(a))
+        a, e = np.array(a), np.array(e)
+        t = (e - a) / max(np.hypot(*(e - a)), 1e-9)
+        s = np.array((-t[1], t[0]))
+        d.line(*a, *e, THIN, .2)
+        d.path([e, e - t * 2.4 + s * .8, e - t * 2.4 - s * .8], THIN, .1,
+               True, THIN)
+        if n == 0:
+            d.text(*(a - t * 1.5 + (0, .7)), tr("up"), 1.8, THIN, "center",
+                   backed=True)
+        n += 1
+
+
+def _climbs(piece) -> dict:
+    """The steps of each straight flight, by the place of its plate: where
+    the foot of each riser is along the way it is walked, ``(u, z)``, and the
+    height it lands at. The last riser of a flight is that of its landing."""
+    if piece.curved or not piece.riser:
+        return {}
+    r, z0 = piece.riser, float(piece.z[0])
+    last = round((float(piece.z[1]) - z0) / r)
+    out, at = {}, 0
+    for i, p in enumerate(piece.plates):
+        if not p.steps:
+            continue
+        after = next((round((float(np.mean(q.ring[:, 2])) + piece.waist / 2
+                             - z0) / r) for q in piece.plates[i + 1:]
+                      if not q.steps), last)
+        f = _flight(p, piece)
+        if after <= at or f["rise"] < 1e-6:
+            continue
+        top = f["low"] + piece.waist / 2 * p.climb
+        lean = f["run"] / f["rise"]
+        out[i] = [(f["from"] + (z0 + r * k - top) * lean, z0 + r * k)
+                  for k in range(at, after)], z0 + r * after
+        at = after
+    return out
+
+
+def _solids(piece, axis) -> list:
+    """The slab of a stair with its steps, cut along ``axis``: ``(u, z)``."""
+    climbs, out = _climbs(piece), []
+    for i, p in enumerate(piece.plates):
+        ring = np.asarray(p.ring, float)
+        n = np.cross(ring[1] - ring[0], ring[2] - ring[1])
+        n = n / (np.linalg.norm(n) or 1) * piece.waist / 2
+        both = np.concatenate([ring + n, (ring - n)[::-1]])
+        shape = MultiPoint(np.column_stack([both[:, :2] @ axis, both[
+            :, 2]])).convex_hull
+        if shape.geom_type != "Polygon":
+            continue
+        if i in climbs and abs(float(p.way @ axis)) > .95:
+            foot, land = climbs[i]
+            sign = 1 if float(p.way @ axis) > 0 else -1
+            f, r = _flight(p, piece), piece.riser
+            over = piece.waist / 2 * p.climb
+            lean = f["run"] / max(f["rise"], 1e-9)
+            parts = [[(u, z), (u, z + r), (u + r * lean, z + r)] for u, z in (
+                foot if any(not q.steps for q in piece.plates[i + 1:])
+                else foot[:-1])]
+            u, z = foot[0]
+            if u < f["from"] - 1e-6:      # what is before its slab, solid
+                foot_ = both[both[:, :2] @ p.way < f["from"] + over]
+                parts.append(np.array(MultiPoint([(u, z), *(
+                    (float(q[:2] @ p.way), float(q[2])) for q in foot_)]
+                    ).convex_hull.exterior.coords))
+            shape = unary_union([shape, *(Polygon([(
+                sign * a, b) for a, b in q]) for q in parts)]).buffer(
+                    .004, join_style=2).buffer(-.004, join_style=2)
+        out.append(shape)
+    return out
+
+
+def _levels(d: Draft, piece, axis, paper) -> None:
+    """The heights of a stair, where it begins, its landings and its top, and
+    how thick its slab is."""
+    x0, _y0, x1, _y1 = d.bounds
+    zs = _near([piece.z[0], piece.z[1], *(
+        float(np.mean(np.asarray(p.ring)[:, 2])) + piece.waist / 2
+        for p in piece.plates if not p.steps)], .05)
+    for z in zs:
+        y = paper([(0.0, z)])[0][1]
+        d.line(x0 - 8, y, x0 - 2, y, INK, .2)
+        d.level(x0 - 5, y, _height(z))
+    p = next((p for p in piece.plates if p.steps and abs(float(
+        p.way @ axis)) > .95), None)
+    if p is not None:
+        f = _flight(p, piece)
+        u = (f["from"] + f["to"]) / 2 * (1 if float(p.way @ axis) > 0
+                                         else -1)
+        q = paper([(u, (f["low"] + f["up"]) / 2 - piece.waist / 2)])[0]
+        d.leader(*q, q[0] + 10, q[1] + 9, f"h={num(piece.waist * 100)}",
+                 DIM)
 
 
 def bulk_row(whole, g) -> tuple:
@@ -1648,24 +2648,64 @@ def bulk(whole, g) -> tuple:
     if g.kind == "walls":
         area = sum(p.outline.area for p in g.of.parts)
         return g.of.concrete.grade, area * g.of.t, 2 * area
-    return g.of.concrete.grade, *_bulk(g)
+    return g.of.concrete.grade, *_bulk(whole, g)
 
 
-def _bulk(g) -> tuple:
+def _bulk(whole, g) -> tuple:
     """m³ of concrete and m² of formwork of a foundation or a stair."""
-    b = g.of
+    b, known = g.of, whole.volumes
     if g.kind == "stairs":
         area = sum(Polygon(p.ring[:, :2]).area * p.climb
                    for p in b.piece.plates)
-        return area * b.h, area
+        steps = [_flight(p, b.piece) for p in b.piece.plates if p.steps]
+        # Under it and the faces of its steps.
+        return known.get(b.piece.id) or area * b.h + sum(
+            r["run"] * r["wide"] * b.piece.riser / 2 for r in steps), \
+            area + sum(r["rise"] * r["wide"] for r in steps)
+    edge = min(getattr(b, "edge", b.h), b.h)
     if getattr(b, "kind", "") == "strip":
-        return b.width * b.h * b.long, 2 * b.h * b.long
-    piles = sum(math.pi * p.size ** 2 / 4 * p.long if p.round
-                else p.size ** 2 * p.long for p in b.piles)
+        return known.get(b.pieces[0]) or b.long * b.width * (
+            edge + b.h) / 2, 2 * edge * b.long
+    piles = sum(known.get(p.piece) or (
+        math.pi * p.size ** 2 / 4 if p.round else p.size ** 2) * p.long
+        for p in b.piles)
     if b.kind == "caisson":
         return piles, 0.0
-    return b.plan.area * b.h + piles, b.plan.length * min(getattr(
-        b, "edge", b.h), b.h)
+    beams = [(r.difference(b.plan), s_[4]) for r, s_ in _straps(b)]
+    return (known.get(b.pieces[0]) or b.plan.area * b.h) + piles + sum(
+        r.area * high for r, high in beams), b.plan.length * edge + sum(
+            max(r.length / 2, 0.0) * 2 * high for r, high in beams)
+
+
+def _straps(b) -> list:
+    """The strap beams of a footing in plan, from it to the far face of the
+    inner column: ``(outline, strap)``."""
+    out = []
+    for s in getattr(b, "straps", ()):
+        way = s[5].at - b.posts[0].at
+        way = way / np.hypot(*way)
+        side = np.array((-way[1], way[0]))
+        at = np.array(b.plan.exterior.coords) @ way
+        mid = float(b.posts[0].at @ side)
+        a, e = float(at.min()), float(s[5].at @ way) + s[5].sides(way)[0] / 2
+        out.append((Polygon([way * u + side * (mid + v * s[3] / 2) for u, v
+                             in ((a, -1), (e, -1), (e, 1), (a, 1))]), s))
+    return out
+
+
+def _flight(p, piece) -> dict:
+    """The steps of a flight: how long, how wide and how high it is, how many
+    risers, and where its slab begins and ends along the way it is
+    walked."""
+    ring = np.asarray(p.ring, float)
+    u = ring[:, :2] @ p.way
+    low, high = ring[u < u.mean()], ring[u >= u.mean()]
+    rise = abs(float(high[:, 2].mean() - low[:, 2].mean()))
+    run = float(np.ptp(u))
+    return {"run": run, "wide": p.area / max(run, 1e-9), "rise": rise,
+            "many": max(round(rise / max(piece.riser, 1e-6)), 1),
+            "from": float(u.min()), "to": float(u.max()), "low": float(
+                low[:, 2].mean()), "up": float(high[:, 2].mean())}
 
 
 def wall(whole, g, room=(560.0, 380.0)) -> list[Drawing]:
@@ -1687,7 +2727,7 @@ def wall(whole, g, room=(560.0, 380.0)) -> list[Drawing]:
         d = Draft()
         scale = fitted(2 * s.long + 2.0, p.high + 1.0, (room[0] - 60,
                                                         room[1] - 60),
-                       (25, 50, 75, 100)) or 125
+                       (25, 50, 75, 100, 125, 150, 200)) or 250
         k = 1000.0 / scale
         x = 0.0
         for face, title in ((1, tr("Outer face")), (-1, tr("Inner face"))):
@@ -1820,9 +2860,10 @@ def foundation(whole, s, room=(560.0, 380.0)) -> list[Drawing]:
             xs.append(q.at[0])
             ys.append(q.at[1])
             n = q.rare[:, 2]
-            j, i = int(n.argmax()), int(n.argmin())
+            j = int(n.argmax())
+            least = min(float(n.min()), q.dead)     # with nothing on it
             rows.append([q.name, name, size, num(b.z[0], 2), num(n[j], 0),
-                         num(n[i], 0), num(float(np.abs(q.rare[:, 3]).max())),
+                         num(least, 0), num(float(np.abs(q.rare[:, 3]).max())),
                          num(float(np.abs(q.rare[:, 4]).max())), num(float(
                              np.hypot(*q.rare[:, :2].T).max()))])
         if getattr(b, "kind", "") == "strip":

@@ -58,6 +58,8 @@ class Strip:
     kind: str = "strip"
     #: The names of the columns that stand on it.
     columns: tuple = ()
+    #: The flat of its top, when it slopes.
+    flat: object = None
 
     @property
     def h(self) -> float:

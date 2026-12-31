@@ -137,6 +137,8 @@ class Base:
     why: str = ""
     #: The sharpest corner of one of a free outline, degrees.
     angle: float = 90.0
+    #: The flat of its top, when it slopes.
+    flat: Polygon | None = None
 
     @property
     def h(self) -> float:
@@ -316,6 +318,8 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
             plan, z, taper["edge"] if taper else haunch["edge_thickness"]
             if haunch else z[1] - z[0], posts, buried=max(
                 ground - z[1], 0.0), **more)
+        if base.edge < base.h - 1e-3:
+            base.flat = _hull(shown, False)
         if base.kind == "cap":
             base.name = tr("Pile cap") + " " + " ".join(
                 p.name for p in posts)
@@ -340,6 +344,8 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
             lines, walls[2], a, {**more, "buried": max(ground - z[1], 0.0)},
             margin)
         if strip is not None:
+            if strip.edge < strip.h - 1e-3:
+                strip.flat = _hull(link.shown[link.id_of(n)], False)
             strip.columns = tuple(f["name"] for f in left.values() if any(
                 f["at"] is c[0] or tuple(f["at"]) == tuple(c[:3])
                 for c in columns))

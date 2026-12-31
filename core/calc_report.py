@@ -34,17 +34,72 @@ KINDS = {"beams": "Beams", "columns": "Structural columns", "slabs": "Slabs",
 
 # ---- the class of consequence ----------------------------------------------------------------------------
 
+#: What Table 5.1 names: the groups and the uses of NBR 6120 of CC3 and, of
+#: the rest, those of a house, which alone may be CC1.
+CROWDED = ("stand", "hospital", "school", "industry", "exhibition", "cinema",
+           "assembly", "station")
+CROWDED_USES = ("club.gym", "club.sports", "shop.food", "shop.food_kitchen")
+AT_HOME = ("home.", "roof.", "garage.", "balcony.home", "stairs.home",
+           "hall.home")
+#: How high a wall may hold the earth in CC2, and how far a cantilever may
+#: go, m.
+HELD, REACH = 2.50, 3.0
+
+
 def least_class(s) -> tuple[int, str]:
     """The class Table 5.1 gives at the least to what is seen of the
-    structure, and why: only the user knows what it is used for."""
+    structure — what it is used for, its storeys, the earth it holds, its
+    cantilevers —, and why."""
+    from core import nbr6120
     storeys = [st for st in s.storeys if st.flat and st.slabs]
-    if any(w.against for w in s.shells):
-        return 3, tr("it has a basement or walls that hold the earth")
+    uses = {str(u) for some in s.uses.values() for u in some}
+    uses |= {str(x.use) for x in s.read.stairs if getattr(x, "use", "")}
+    three = [u for u in sorted(uses) if u in CROWDED_USES
+             or u.partition(".")[0] in CROWDED
+             or u.partition(".")[2].startswith((*CROWDED, "mall"))]
+    if three:
+        use = nbr6120.USES.get(three[0])
+        return 3, tr("it is used as {use}", use=tr(use.name) if use
+                     and getattr(use, "name", "") else three[0])
+    high = 0.0
+    for w in s.shells:
+        for x in w.against:
+            if x["kind"] == "earth":
+                high = max(high, min(max(o["top"] for o in x["loads"]),
+                                     w.z[1]) - w.z[0])
+    if high and any(st.z > s.foot + 1.5 and st.z <= s.foot + high + 1.0
+                    for st in storeys):
+        return 3, tr("it has a basement")
+    if high > HELD + .01:
+        return 3, tr("its walls hold {h} m of earth", h=num(high))
     if len(storeys) > MANY:
         return 3, tr("it has more than {n} storeys", n=MANY)
+    far = _reach(s)
+    if far > REACH + .01:
+        return 3, tr("it has a cantilever of {l} m", l=num(far))
+    if high:
+        return 2, tr("its walls hold {h} m of earth", h=num(high))
     if len(storeys) > FEW:
         return 2, tr("it has more than {n} storeys", n=FEW)
+    other = [u for u in sorted(uses) if not u.startswith(AT_HOME)]
+    if other:
+        return 2, tr("it is not a house")
     return 1, ""
+
+
+def _reach(s) -> float:
+    """The longest cantilever of its beams, m."""
+    from core import presize
+    known, most = presize.holding(s), 0.0
+    for line in s.lines:
+        if line.storey == "bars":
+            continue
+        held = presize.held_at(s, line, known)
+        long = sum(float(np.linalg.norm(np.subtract(s.nodes[a], s.nodes[b])))
+                   for a, b in zip(line.nodes, line.nodes[1:]))
+        if held:
+            most = max(most, held[0], long - held[-1])
+    return most
 
 
 def consequence(criteria, s) -> tuple[int, str]:
@@ -118,7 +173,20 @@ def _amounts(whole) -> str:
         "Formwork (m²)"), tr("Steel (kg)"), "kg/m³")) + _p(tr(
             "Beams and columns by their own height, slabs between them; steel "
             "without what is lost in cutting. Formwork: only what touches no "
-            "other concrete of beams and slabs."))
+            "other concrete of beams and slabs.")) + _left_out(whole)
+
+
+def _left_out(whole) -> str:
+    """What is in the model and not in the amounts, or has no steel in
+    them."""
+    out = [g.name + (f" ({g.why})" if g.why else "")
+           for g in whole.groups if g.of is None]
+    bare = [g.name for g in whole.groups if g.of is not None and not any(
+        whole.sets.get(n) for n in g.pieces)]
+    return (_p(f"<b>{tr('Not counted, for they were not worked out')}:</b> "
+               + escape("; ".join(out))) if out else "") + (
+                   _p(f"<b>{tr('Without bars yet: their steel is not here')}"
+                      f":</b> {escape(', '.join(bare))}") if bare else "")
 
 
 # ---- the parts -------------------------------------------------------------------------------------------------
@@ -256,7 +324,7 @@ def _down(whole, s, a) -> str:
         k = int(r[:, 2].argmax())
         whole_ += dead, use, r[k, 2]
         rows.append((escape(f["name"]), num(dead, 1), num(use, 1), num(
-            r[k, 2], 1), num(float(r[:, 2].min()), 1), num(float(u[:, 2].max(
+            r[k, 2], 1), num(min(float(r[:, 2].min()), dead), 1), num(float(u[:, 2].max(
             )), 1), num(float(np.abs(r[:, 3]).max()), 1), num(float(np.abs(
                 r[:, 4]).max()), 1), num(float(np.hypot(
                     r[:, 0], r[:, 1]).max()), 1)))

@@ -145,12 +145,18 @@ class Draft:
         self.text(tx + (.6 if right else -.6), ty - .7, words, height, color,
                   "left" if right else "right")
 
-    def title(self, x, y, number, words, scale) -> float:
-        """The number, the name and the scale of a drawing; how wide."""
-        wide = text_width(words, 2.9, True) + 4
+    def title(self, x, y, number, words, scale, most=None) -> float:
+        """The number, the name and the scale of a drawing; how wide: no more
+        than ``most``, its words smaller, and then cut, when they are."""
+        size, room = 2.9, (most or 1e9) - 14
+        size = max(1.9, min(size, size * room / max(text_width(
+            words, size, True), 1e-6)))
+        while text_width(words, size, True) > room and len(words) > 4:
+            words = words[:-2].rstrip("… ") + "…"
+        wide = text_width(words, size, True) + 4
         self.circle(x + 4, y - 1.2, 4, INK, .35)
         self.text(x + 4, y + .2, number, 3, INK, "center", True)
-        self.text(x + 10, y - 1.9, words, 2.9, INK, bold=True)
+        self.text(x + 10, y - 1.9, words, size, INK, bold=True)
         self.line(x + 8, y - 1.2, x + 10 + wide, y - 1.2, INK, .35)
         self.text(x + 10, y + 1.9, scale, 2.1, THIN)
         return 10 + wide

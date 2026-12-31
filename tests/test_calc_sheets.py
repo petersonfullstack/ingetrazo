@@ -6,13 +6,15 @@ the lists follow them, and all of it is made again when the model changes."""
 from __future__ import annotations
 
 import itertools
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from core import (calc_criteria, calc_design, calc_drawings, calc_report,
-                  calc_run, calc_sheets, composition, drafting)
+from core import (calc_criteria, calc_design, calc_drawings, calc_lifts,
+                  calc_loads, calc_report, calc_run, calc_sheets,
+                  composition, drafting, form_code)
 from core.calc_checks import FAIL
 from tests.test_calc_footings import raft_house
 from tests.test_calc_model import House, room, solid, solved
@@ -126,7 +128,237 @@ def test_columns_alike_are_drawn_once(small):
         kilos(whole, "columns"), rel=.01)
 
 
-# ---- on the paper -----------------------------------------------------------------------------
+def words_of(d) -> list:
+    return [m[3] for m in d.marks if m[0] == "text"]
+
+
+def test_bars_bent_another_way_have_another_number():
+    def bar(points):
+        return SimpleNamespace(points=np.array(points, float), closed=False,
+                               length=3.2)
+    u = [(0, 0, .1), (0, 0, 0), (3, 0, 0), (3, 0, .1)]
+    z = [(0, 0, .1), (0, 0, 0), (3, 0, 0), (3, 0, -.1)]
+    out = [(0, 0, .1), (0, 0, 0), (3, 0, 0), (3, .1, 0)]
+    marks = calc_drawings.Marks()
+    got = marks.of(SimpleNamespace(
+        grade="CA-50", diameter=.01, id=1, set={},
+        bars=[bar(u), bar(u[::-1]), bar(z), bar(out)]))
+    assert [len(v) for v in got.values()] == [2, 1, 1]
+    # Of many lengths they are said from the least to the most.
+    many = [SimpleNamespace(points=np.array([(0, k, 0), (1 + k * .1, k, 0)]),
+                            closed=False, length=1 + k * .1)
+            for k in range(20)]
+    marks.of(SimpleNamespace(grade="CA-50", diameter=.008, id=2, set={},
+                             bars=many))
+    row = marks.rows[-1]
+    assert (row["cut"], row["from"], row["to"], row["step"]) == (
+        None, 100, 290, 10)
+    assert calc_drawings.cut_text(row).split()[0] == "100"
+
+
+def test_columns_with_bars_on_other_faces_are_not_alike():
+    def make(link, level):
+        for t in link.types("column"):
+            link.run("type_set", type=t["id"], params={"section": {
+                "Rectangular": {"width": .40, "depth": .40}}})
+        return room(link, level, **solid(link, .12))
+    h = House(make, (0, 3))
+    whole, _s, _a = armed(h)
+    stacks = [g for g in whole.groups if g.kind == "columns"]
+    plan = calc_design.Plan(columns=[(g, [(g.of[0], calc_lifts.Arm(
+        "CA-50", .0125, n, ("CA-60", .005), .15))]) for g, n in zip(
+            stacks, ((2, 4), (4, 2)))])
+    h.run(calc_design.put(h.scene, whole, plan, True))
+    whole = calc_design.read(h.scene)
+    stacks = [g for g in whole.groups if g.kind == "columns"]
+    names = [[g.name for g in some]
+             for some in calc_drawings.alike(whole, stacks)]
+    assert ["P1"] in names and ["P2"] in names
+
+
+def test_a_round_column_is_drawn_round_and_its_laps_on_every_sheet():
+    def make(link, level):
+        for t in link.types("column"):
+            link.run("type_set", type=t["id"], params={"section": {
+                "Round": {"diameter": .35}}})
+        for k in range(1, 5):
+            room(link, level, k=k, **solid(link, .12))
+    whole, s, _a = armed(House(make, (0, 3, 6, 9, 12)))
+    rows = calc_sheets.drawings(whole, s, ("columns",), "A3")
+    assert len(rows) > 2
+    first = rows[0][2]
+    assert "ø35" in words_of(first)
+    assert all(len(m[1]) > 20 for m in first.marks if m[0] == "cut")
+    for _k, _w, d in rows:                # none is lost where it is parted
+        assert any(w.startswith("lap ") for w in words_of(d)), d.title
+
+
+def test_the_bottom_bars_of_a_slab_that_slopes():
+    """On a plane that climbs 1 m in 4, 3 cm over its bottom."""
+    slab = SimpleNamespace(id=7, top=3.0, z=lambda x, y: 3.0 + .25 * x)
+    low = SimpleNamespace(points=np.array([(0, 1, 2.91), (4, 1, 3.91)]))
+    row = SimpleNamespace(host=7, set={}, bars=[low])
+    assert not calc_drawings.on_top(row, (2.88, 3.0), slab)
+    low.points = low.points + (0, 0, .07)
+    assert calc_drawings.on_top(row, (2.88, 3.0), slab)
+
+
+def test_a_beam_that_slopes_is_measured_level_and_along():
+    def make(link, level):
+        for x, z in ((0, 3), (5, 4)):
+            link.run("column_create", position=(x, 0), level=level[0],
+                     height=z)
+        link.run("beam_create", start=(0, 0), end=(5, 0), level=level[1],
+                 top_offset=0, end_offset=1.0)
+    whole, _s, _a = armed(House(make, (0, 3)))
+    g = next(g for g in whole.groups if g.kind == "beams")
+    (d,) = calc_drawings.beam(whole, g)
+    words = words_of(d)
+    assert any("509.9" in w for w in words), words
+    assert {"+3.00", "+4.00"} <= set(words)
+    marks = calc_drawings.Marks()
+    numbers = [(s, r, 0 if r.bars[0].closed else 1, marks.of(r))
+               for s in g.of.stretches for r in whole.sets[s.member.id]]
+    for c in calc_drawings._cuts(g.of, numbers):
+        ring = next(iter(c["rings"].values()))
+        assert c["h"] == pytest.approx(.40, abs=1e-6)
+        for _v, z, _n, _d in c["bars"]:   # the stirrup goes round them
+            assert ring[:, 1].min() < z < ring[:, 1].max()
+
+
+@pytest.fixture(scope="module")
+def founded():
+    """Eight columns of 30 x 20 on footings of each kind."""
+    from core import bim_link
+
+    def make(link, level):
+        for t in link.types("column"):
+            link.run("type_set", type=t["id"], params={"section": {
+                "Rectangular": {"width": .30, "depth": .20}}})
+        link.run("type_set", type=link.types("beam")[0]["id"], params={
+            "width": .20, "height": .45})
+        feet = [link.run("column_create", position=(x, y), level=level[0],
+                         height=3)["id"] for x in (0, 4, 8, 12)
+                for y in (0, 4)]
+        for y in (0, 4):
+            link.run("beam_create", start=(0, y), end=(12, y),
+                     level=level[1], top_offset=0)
+        for x in (0, 4, 8, 12):
+            link.run("beam_create", start=(x, 0), end=(x, 4),
+                     level=level[1], top_offset=0)
+        link.run("floor_create", boundary=((0, 0), (12, 0), (12, 4), (0, 4)),
+                 level=level[1], structural=True, **solid(link, .12))
+        return feet
+    h = House(make, (0, 3))
+    link, c = h.link, h.ids
+
+    def under(sort, columns, sizes, **more):
+        h.run(form_code.make_footing(sort, {
+            **form_code.FOOTINGS[sort].sizes, **sizes}, columns, **more))
+    under("eccentric", [c[1]], {"left": .3, "right": .5, "down": .5,
+                                "up": .5, "thickness": .5})
+    under("strap", [c[4], c[6]], {"width": 1.2, "length": 1.8,
+                                  "beam_width": .35})
+    for sort, key, n, sizes, more in (
+            ("pyramid", "foundation:Pad", 0, {
+                "width": 1.4, "length": 1.3, "thickness": .45, "edge": .20,
+                "top_width": .40, "top_length": .30}, {}),
+            ("cap", "foundation:PileCap", 5, {
+                "spacing": .90, "edge_distance": .40, "thickness": .70},
+             {"layout": "triangle"}),
+            ("caisson", "pile", 7, {"diameter": .80, "bell": 1.50}, {})):
+        under(sort, [c[n]], sizes, **more)
+        kind = link.next[key]
+        at = link.query("element_get", id=c[n])["params"]["position"]
+        h.run(bim_link.BimCommand(
+            lambda link, _s, sort=sort, kind=kind, at=at, n=n: link.run(
+                "pile_create", position=at, type=kind, length=8, cut_off=0)
+            if sort == "caisson" else link.run(
+                "pile_caps_under_columns" if sort == "cap"
+                else "footings_under_columns", columns=[c[n]], type=kind)))
+    h.run(calc_criteria.keep_values(h.scene, "soil", pressure=300))
+    return h, *armed(h)
+
+
+def _group(whole, words):
+    return next(g for g in whole.groups if g.kind == "footings"
+                and words in g.name)
+
+
+@pytest.mark.parametrize("which,dims,said", [
+    ("P5", {"140", "130", "55", "30", "45", "20"}, "bottom −0.45"),
+    ("Pile cap", {"45", "46.2", "70"}, "3 piles ø30"),
+    ("Caisson", {"80", "800"}, "Widened base ø150"),
+    ("boundary", {"180", "35", "60"}, "Strap beam 35x60")])
+def test_a_foundation_says_where_it_goes(founded, which, dims, said):
+    _h, whole, _s, _a = founded
+    g = next((g for g in whole.groups if g.kind == "footings" and (
+        which in g.name)), None) or next(
+            g for g in whole.groups if g.kind == "footings"
+            and getattr(g.of, "flat", None) is not None)
+    (d,) = calc_drawings.base(whole, g)
+    words = words_of(d)
+    assert dims <= set(words), sorted(words)
+    assert any(said in w for w in words), words
+
+
+def test_the_volumes_are_of_the_real_shapes(founded):
+    _h, whole, _s, _a = founded
+    g = next(g for g in whole.groups if g.kind == "footings"
+             and getattr(g.of, "flat", None) is not None)
+    top, low = .40 * .30, 1.40 * 1.30
+    assert calc_drawings.bulk(whole, g)[1] == pytest.approx(
+        low * .20 + .25 / 3 * (top + low + (top * low) ** .5), rel=.03)
+    strap = _group(whole, "boundary")
+    pad = strap.of.plan.area * strap.of.h
+    beam = .35 * .60 * (4 + .15 - (1.2 - .15 - .025) + .0)
+    assert calc_drawings.bulk(whole, strap)[1] == pytest.approx(
+        pad + beam, rel=.08)
+    shaft = _group(whole, "Caisson")
+    assert calc_drawings.bulk(whole, shaft)[1] > 1.05 * np.pi * .4 ** 2 * 8
+
+
+def test_a_stair_is_drawn_with_its_steps():
+    whole, _s, _a = armed(stair("u_shaped", waist=.15))
+    g = next(g for g in whole.groups if g.kind == "stairs")
+    (d,) = calc_drawings.base(whole, g)
+    words = words_of(d)
+    assert any(w.startswith("17 risers of 17.6, treads of 28") for w
+               in words), words
+    assert "h=15" in words and {"±0.00", "+3.00"} <= set(words)
+    # The slab, and the triangles of its steps over it.
+    piece = g.of.piece
+    slab = sum(p.area * p.climb for p in piece.plates) * .15
+    assert calc_drawings.bulk(whole, g)[1] > slab + .30
+    assert not [r for r in d.steel if r["cut"] is None]
+
+
+def test_the_formwork_is_cut_along_and_across(founded):
+    _h, whole, s, _a = founded
+    along, across = calc_drawings.sections(whole, s)
+    words = words_of(along)
+    assert {"+3.00", "±0.00", "1230", "300"} <= set(words), words
+    assert any("h=12" in w for w in words)
+    assert any(w.startswith("Pile cap") for w in words)
+    assert along.title.endswith("A-A") and across.title.endswith("B-B")
+    forms = next(d for k, _w, d in calc_sheets.drawings(
+        whole, s, ("forms",), "A1") if "N1" in d.title)
+    assert {"A", "B"} <= set(words_of(forms))
+
+
+def test_the_least_that_comes_down_has_no_load_of_use(small):
+    _h, whole, s, a = small
+    html = calc_report.report(whole, s, a, ("down",))
+    dead = float(a.combos("quasi", False, True)[1].max(0)[
+        a.order.index("own")])
+    assert dead == 1
+    natures = {c.id: c.nature for c in s.cases}
+    row = np.array([float(natures[i] == "dead") for i in a.order])
+    foot = min(a.feet(), key=lambda f: f["name"])
+    assert calc_report.num(float(row @ foot["f"][:, 2]), 1) in html
+
+
+# ---- on the paper ----# ---- on the paper -----------------------------------------------------------------------------
 
 def boxes(comp):
     return [(d.x_mm, d.y_mm, d.x_mm + d.w_mm, d.y_mm + d.h_mm)
@@ -161,7 +393,8 @@ def test_the_lists_follow_a_drawing_to_another_sheet(small):
         own = next(d for d in comp.drawings if d.role == "lists")
         words = [m[3] for m in calc_sheets.lists(comp, own)
                  if m[0] == "text"]
-        return float(words[words.index("TOTAL") + 1].replace(",", "."))
+        return float(words[words.index("TOTAL") + 1].replace(
+            ",", ".")) if "TOTAL" in words else 0.0
     before = total(one), total(other)
     moving = one.drawings[0]
     kg = calc_sheets.weight([moving])
@@ -216,7 +449,60 @@ def test_the_files_have_every_word(small, tmp_path):
     assert len(back.modelspace()) == len(doc.modelspace())
 
 
-# ---- when the model changes --------------------------------------------------------------------
+def test_a_long_beam_goes_on_under_itself():
+    def make(link, level):
+        for i in range(8):
+            link.run("column_create", position=(6 * i, 0), level=level[0],
+                     height=3)
+        link.run("beam_create", start=(0, 0), end=(42, 0), level=level[1],
+                 top_offset=0)
+    whole, s, _a = armed(House(make, (0, 3)))
+    wide, high = calc_sheets.room_of("A3")
+    rows = calc_sheets.drawings(whole, s, ("beams",), "A3")
+    assert all(d.w <= wide and d.h <= high for _k, _w, d in rows)
+    assert not calc_sheets.over_the_paper(calc_sheets.laid(
+        rows, "A3", whole))
+    names = {w for _k, _w, d in rows for w in words_of(d)}
+    assert {f"P{k}" for k in range(1, 9)} <= names
+    items = [calc_sheets.item_of(whole, d) for _k, _w, d in rows]
+    assert calc_sheets.weight(items) == pytest.approx(
+        kilos(whole, "beams"), rel=.01)
+
+
+def test_a_list_that_is_too_long_goes_on_beside_it():
+    comp = calc_sheets.empty("A3", "EST", 1, "x")
+    comp.drawings.insert(0, composition.DesenhoItem(
+        title="L", scale="1:50", steel=[{
+            "n": i, "steel": "CA-50", "d": 10, "count": 5, "cut": 100,
+            "total": 500} for i in range(1, 131)]))
+    own = comp.drawings[-1]
+    marks = calc_sheets.lists(comp, own)
+    x0, _y0, _x1, y1 = drafting.bounds(marks)
+    assert y1 <= own.h_mm + .5 and x0 < -calc_sheets.LISTS
+    words = {m[3] for m in marks if m[0] == "text"}
+    assert {str(i) for i in range(1, 131)} <= words
+
+
+def test_a_title_is_no_wider_than_its_drawing():
+    d = drafting.Draft()
+    assert d.title(0, 5, "1", "P1 = P2 = P3 = " * 12, "1:50", 120) <= 120.1
+
+
+def test_what_the_user_put_goes_out_too(small):
+    comp = calc_sheets.empty("A1", "EST", 1, "x")
+    comp.shapes.append(composition.FormaItem(kind="elipse", x_mm=60,
+                                             y_mm=420, w_mm=30, h_mm=20))
+    comp.shapes.append(composition.FormaItem(kind="flecha", x_mm=60,
+                                             y_mm=300, w_mm=30, h_mm=0))
+    comp.etiquetas.append(composition.EtiquetaItem(text="here"))
+    comp.images.append(composition.ImagenItem())
+    marks = calc_sheets.sheet_marks(comp)
+    assert any(m[0] == "text" and m[3] == "here" for m in marks)
+    assert any(m[0] == "line" and len(m[1]) == 72 for m in marks)
+    assert calc_sheets.not_in_files([comp]) == ["images"]
+
+
+# ---- when the model changes ----# ---- when the model changes --------------------------------------------------------------------
 
 def test_a_drawing_is_made_again_where_it_is():
     h = House(lambda link, level: room(link, level, **solid(link, .12)),
@@ -242,7 +528,7 @@ def test_a_drawing_is_made_again_where_it_is():
     whole = calc_design.read(h.scene)
     late = calc_sheets.stale(h.scene, whole)
     assert [x for _c, x in late] == [item]
-    h.run(calc_sheets.SheetsCommand(changes=calc_sheets.renewed(
+    h.run(calc_sheets.SheetsCommand(**calc_sheets.renewed(
         h.scene, whole, h.now())))
     assert (item.x_mm, item.y_mm) == at and item.marks != was
     assert any(r["d"] == 12.5 for r in item.steel)
@@ -251,7 +537,121 @@ def test_a_drawing_is_made_again_where_it_is():
     assert item.marks == was and item in comp.drawings
 
 
-# ---- the report ----------------------------------------------------------------------------------
+@pytest.fixture
+def sheets():
+    """The room of 4 x 6 m on its sheets."""
+    h = House(lambda link, level: room(link, level, **solid(link, .12)),
+              (0, 3))
+    whole, s, _a = armed(h)
+    for g in whole.groups:
+        whole.look(g)
+    comps = calc_sheets.laid(calc_sheets.drawings(
+        whole, s, ("forms", "beams", "columns"), "A1"), "A1", whole)
+    h.run(calc_sheets.SheetsCommand(comps))
+    return h, whole, comps
+
+
+def titles(comps) -> list:
+    return [d.title for c in comps for d in c.drawings if d.key]
+
+
+def test_a_plan_of_the_formwork_goes_out_of_date(sheets):
+    from core import bim_link
+    h, _whole, _comps = sheets
+    kinds = {r["type"] for r in h.link.project["elements"].values()
+             if r["category"] == "beam"}
+    h.run(bim_link.BimCommand(lambda link, _s: [link.run(
+        "type_set", type=k, params={"width": .25, "height": .40})
+        for k in kinds]))
+    keep(h)
+    whole = calc_design.read(h.scene)
+    late = {d.key[0] for _c, d in calc_sheets.stale(h.scene, whole)}
+    assert late == {"forms", "beams"}
+
+
+def test_a_piece_that_no_longer_passes_goes_out_of_date(sheets):
+    h, _whole, comps = sheets
+    h.run(calc_loads.keep(h.scene, "storeys", "n1", use="club.dance",
+                          finish="none"))
+    keep(h)
+    whole = calc_design.read(h.scene)
+    bad = [g.name for g in whole.groups if g.kind == "beams"
+           and whole.look(g).result == FAIL]
+    assert bad
+    late = [d for _c, d in calc_sheets.stale(h.scene, whole)]
+    assert {d.key[1] for d in late if d.key[0] == "beams"} == set(bad)
+    h.run(calc_sheets.SheetsCommand(**calc_sheets.renewed(
+        h.scene, whole, h.now()), revised=True))
+    assert all(d.stamp for c in comps for d in c.drawings
+               if d.key and d.key[1] in bad)
+    assert not calc_sheets.stale(h.scene, whole)
+    assert "01" in {c.cajetin.campos[7][1] for c in comps}
+    h.history.undo()
+    assert {c.cajetin.campos[7][1] for c in comps} == {"00"}
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_a_column_that_leaves_the_others_is_drawn(sheets, which):
+    h, whole, _comps = sheets
+    some = next(x for x in calc_drawings.alike(whole, [
+        g for g in whole.groups if g.kind == "columns"]) if len(x) > 1)
+    g = some[which]
+    h.run(calc_design.put(h.scene, whole, calc_design.Plan(columns=[(g, [(
+        g.of[0], calc_lifts.Arm("CA-50", .016, (2, 2), ("CA-60", .005),
+                                .15))])]), True))
+    whole = calc_design.read(h.scene)
+    h.run(calc_sheets.SheetsCommand(**calc_sheets.renewed(
+        h.scene, whole, h.now())))
+    on = {n for c in h.scene.compositions for d in c.drawings
+          for n in d.pieces}
+    assert all(set(g.pieces) <= on for g in whole.groups
+               if g.kind == "columns")
+    assert not calc_sheets.stale(h.scene, whole)
+    assert not calc_sheets.left_out(h.scene, whole)
+    assert not calc_sheets.over_the_paper(calc_sheets.ours(h.scene))
+
+
+def test_a_sheet_of_the_user_is_never_taken_away(sheets):
+    h, whole, comps = sheets
+    own = composition.Composicion(name="ARQ-01", paper="A1", landscape=True)
+    h.scene.compositions.append(own)
+    composition.AddItemCommand(own, comps[0].drawings[0]).do()
+    assert own in calc_sheets.ours(h.scene)
+    assert own not in calc_sheets.made_here(h.scene)
+    h.run(calc_sheets.SheetsCommand(calc_sheets.laid(calc_sheets.drawings(
+        whole, h.now(), ("beams",), "A1"), "A1", whole),
+        calc_sheets.made_here(h.scene)))
+    assert own in h.scene.compositions
+
+
+def test_a_drawing_that_grew_goes_to_a_free_place(sheets):
+    h, whole, comps = sheets
+    comp = next(c for c in comps if sum(bool(d.key) for d in c.drawings) > 1)
+    d = comp.drawings[0]
+    change = {k: getattr(d, k) for k in calc_sheets._FIELDS}
+    trial = composition.DesenhoItem(x_mm=d.x_mm, y_mm=d.y_mm,
+                                    w_mm=d.w_mm + 90, h_mm=d.h_mm + 60)
+    changes = [(d, change)]
+    assert not calc_sheets._clear(comp, trial, d, changes, [])
+    spot = calc_sheets._free(comp, trial, changes, [], d)
+    trial.x_mm, trial.y_mm = spot
+    assert calc_sheets._clear(comp, trial, d, changes, [])
+
+
+def test_what_is_on_no_sheet_is_said(sheets):
+    from core import bim_link
+    from core.bim_bars import bar_sets
+    h, whole, _comps = sheets
+    g = next(g for g in whole.groups if g.kind == "beams")
+    ids = [int(r.id) for r in bar_sets(h.link, list(g.pieces))]
+    h.run(bim_link.BimCommand(lambda link, _s: link.run(
+        "rebar_place", sets=[], remove=ids)))
+    whole = calc_design.read(h.scene)
+    assert (g.kind, g.name, "no bars yet") in calc_sheets.undrawn(whole)
+    assert g.name in calc_report._left_out(whole)
+
+
+# ---- the report ----# ---- the report ----------------------------------------------------------------------------------
 
 def test_the_report_of_the_whole(small):
     h, whole, s, a = small
@@ -284,6 +684,23 @@ def test_the_class_of_consequence(small):
     cellar = basement(door=False).now()
     k, why = says(1, cellar)
     assert k == 1 and "CC3" in why
+
+    def used(use):
+        h = House(lambda link, level: room(link, level, **solid(link, .12)),
+                  (0, 3))
+        h.run(calc_loads.keep(h.scene, "storeys", "n1", use=use,
+                              finish="none"))
+        return calc_report.least_class(h.now())[0]
+    assert [used(u) for u in ("home.living", "office.room", "school.class",
+                              "hospital.ward", "club.gym")] == [1, 2, 3, 3, 3]
+
+    def long(link, level):
+        for x in (0, 5):
+            link.run("column_create", position=(x, 0), level=level[0],
+                     height=3)
+        link.run("beam_create", start=(0, 0), end=(8.5, 0), level=level[1],
+                 top_offset=0)
+    assert calc_report.least_class(House(long, (0, 3)).now())[0] == 3
     assert calc_report.assessment(3) != calc_report.assessment(2)
 
 

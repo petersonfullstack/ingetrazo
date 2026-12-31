@@ -81,6 +81,11 @@ class Whole:
     found: dict = field(default_factory=dict)
     #: By slab, the steel that crosses each beam.
     crossed: dict = field(default_factory=dict)
+    #: The concrete of what is not a prism — foundations, piles and stairs —
+    #: as the model has it, m³ by piece.
+    volumes: dict = field(default_factory=dict)
+    #: The :class:`core.calc_model.Structure` it is of.
+    structure: object = field(default=None, repr=False)
     _looking: object = field(default=None, repr=False)
 
     @cached_property
@@ -295,8 +300,21 @@ def read(scene) -> Whole | None:
         groups, sets, criteria, calc_criteria.prices(scene), frozenset(
             int(n) for n in calc_store.section(scene, "locks") or {}), made,
         members, now, {st.key: st.name for st in s.storeys}, marks,
-        kept.found if kept is not None and kept.now[2] == of else {})
+        kept.found if kept is not None and kept.now[2] == of else {},
+        volumes=_volumes(link), structure=s)
     return link.design
+
+
+def _volumes(link) -> dict:
+    out = {}
+    for n, row in link.project["elements"].items():
+        if row["category"] in ("foundation", "pile", "stair") \
+                and link.id_of(int(n)) in link.shown:
+            got = (link.query("element_get", id=int(n)).get("derived")
+                   or {}).get("volume")
+            if got:
+                out[int(n)] = float(got)
+    return out
 
 
 # ---- what is there held against the forces ----------------------------------------------------
