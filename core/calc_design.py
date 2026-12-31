@@ -20,8 +20,8 @@ from functools import cached_property
 import numpy as np
 
 from core import (bim_members, calc_beam_bars, calc_beams, calc_criteria,
-                  calc_footings, calc_lifts, calc_run, calc_slab_bars,
-                  calc_slabs, calc_store, calc_walls, rebar_code)
+                  calc_footings, calc_lifts, calc_raft, calc_run,
+                  calc_slab_bars, calc_slabs, calc_store, calc_walls, rebar_code)
 from core.bim_bars import bar_sets
 from core.bim_link import BimCommand
 from core.calc_beams import Unfit
@@ -346,8 +346,12 @@ def verify(whole: Whole, g: Group) -> Found:
         return Found(g, {n: list(verdict.rows) for n in g.pieces}, verdict)
     if g.kind == "footings":
         base = calc_footings.reached(g.of, whole.reach)
-        verdict = calc_footings.verify(base, calc_footings.read_back(
-            base, known))
+        if base.kind == "raft" and not base.why:
+            verdict = calc_raft.verify(base, calc_slab_bars.read_back(
+                base.floor, known)[0])
+        else:
+            verdict = calc_footings.verify(base, calc_footings.read_back(
+                base, known))
         if not any(known.values()) and not base.why:
             return Found(g, {n: [_none(tr("no bars yet"))] for n
                              in g.pieces})
@@ -598,14 +602,18 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
         for g, d in (*plan.footings, *plan.walls):
             for s in d.rods:
                 kind(s.steel, s.d)
-            rows += calc_footings.placed(g.of, d, types)
+            rows += calc_slab_bars.placed(
+                g.of.floor, d, types, criteria["stock"]) if getattr(
+                    g.of, "kind", "") == "raft" and not g.of.why \
+                else calc_footings.placed(g.of, d, types)
         if rows or gone:
-            laps = [row.pop("lap", None) for row in rows]
+            laps = [(row.pop("lap", None), row.pop(
+                "most", criteria["stock"])) for row in rows]
             made = link.run("rebar_place", sets=rows, remove=gone)["ids"]
-            for n, lap in zip(made, laps):
+            for n, (lap, most) in zip(made, laps):
                 if lap:
                     link.run("elements_set", ids=[n], params={"splice": {
-                        "lap": lap, "max_length": criteria["stock"]}})
+                        "lap": lap, "max_length": most}})
         members, columns = whole.members, []
         pulls = {}
         for g, some in plan.columns:

@@ -9564,5 +9564,14 @@
  "Earth and water against the walls": "Empuxo de terra e água nas cortinas",
  "Water inside": "Água dentro do reservatório",
  "Say the weight and the friction of the earth against the walls: Calculation › Project Criteria › Foundation soil": "Informe o peso e o ângulo de atrito do solo contra as cortinas: Cálculo › Critérios do Projeto › Solo de fundação",
- "{n} concrete walls go under the ground: say on which side the earth is": "{n} paredes de concreto abaixo do terreno: diga de que lado está a terra"
+ "{n} concrete walls go under the ground: say on which side the earth is": "{n} paredes de concreto abaixo do terreno: diga de que lado está a terra",
+ "neither a column nor a wall stands on it": "nenhum pilar nem parede se apoia nele",
+ "say how much the ground gives: Calculation › Project Criteria › Foundation soil › Coefficient of the ground": "informe quanto o solo cede: Cálculo › Critérios do Projeto › Solo de fundação › Coeficiente de mola do solo",
+ "The raft stays on the ground": "Radier sem descolar do solo",
+ "Raft": "Radier",
+ "Least steel of the top": "Armadura mínima de cima",
+ "Raised by the water": "Flutuação pela água",
+ "it settles from {a} to {b} mm": "recalca de {a} a {b} mm",
+ "{up} kN/m² up against {down} of what is permanent": "{up} kN/m² para cima contra {down} de carga permanente",
+ "The inner footing holds what lifts it": "A sapata interna segura o que a levanta"
 }

@@ -171,7 +171,7 @@ def _hull(shown, low: bool = True) -> Polygon:
 
 def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
     """The foundations of the document with what comes down on them."""
-    from core import calc_strips
+    from core import calc_raft, calc_strips
     rows = link.project["elements"]
     feet = [f for f in a.feet() if f["piece"]]
     names, ult = a.combos("ultimate", False, True)
@@ -247,8 +247,20 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
             continue
         on = [left[k] for k, f in left.items() if plan.buffer(.02).contains(
             Point(f["at"][:2])) and abs(f["at"][2] - z[1]) < .60]
-        if kind["kind"] == "Slab" and len(on) != 1 and plan.area > 12:
-            continue                      # a raft
+        if kind["kind"] == "Slab":
+            plan = Polygon(link.query("element_get", id=int(n))["params"][
+                "shape"]["Slab"]["boundary"])
+            on = [f for f in on if plan.buffer(.02).contains(Point(
+                f["at"][:2]))]
+            # One column in the middle of a sound outline is a footing.
+            if len(on) != 1 or plan.convex_hull.area > 1.01 * plan.area:
+                if walls is None:
+                    walls = calc_strips.coming(s, a)
+                out.append(calc_raft.raft_of(
+                    int(n), plan, z, [post(f) for f in on], on, walls, a,
+                    criteria, {**more, "buried": max(ground - z[1], 0.0)},
+                    margin))
+                continue
         taper, haunch = kind.get("taper"), kind.get("haunch")
         posts = [post(f) for f in on]
         base = Base("cap" if kind["kind"] == "PileCap" else "footing", tr(
@@ -363,23 +375,31 @@ def _n(value: float, places: int = 1) -> str:
 def _loads(b: Base, kind: str) -> np.ndarray:
     """:meth:`Base.total`; of a footing at the boundary, with what its strap
     beams bring down on it: they take the turning."""
-    t = b.total(kind)
-    if not b.straps:
-        return t
-    c = np.array(b.plan.centroid.coords[0])
-    n = t[:, 0].copy()
-    more = np.zeros(len(n))
-    for _p, _a, _e, _w, _h, inner, _last in b.straps:
-        way = inner.at - b.posts[0].at
-        long = float(np.hypot(*way))
-        way = way / long
-        e = float((c - b.posts[0].at) @ way)
-        turn = -(t[:, 1:3] @ way)         # what leans it out
-        more += np.maximum(turn, 0) / max(long - e, .1)
-    out = t.copy()
-    out[:, 0] = n + more
-    out[:, 1:3] = 0.0
+    out = b.total(kind)
+    if b.straps:
+        out[:, 0] += _brought(b, kind).sum(1)
+        # What leans it across a single beam is still the ground's.
+        ways = _ways_in(b)
+        out[:, 1:3] -= out[:, 1:3] @ np.linalg.pinv(ways) @ ways
     return out
+
+
+def _ways_in(b: Base) -> np.ndarray:
+    """The way each strap beam goes in, a row for each."""
+    ways = np.array([s[5].at - b.posts[0].at for s in b.straps])
+    return ways / np.hypot(*ways.T)[:, None]
+
+
+def _brought(b: Base, kind: str) -> np.ndarray:
+    """What each strap beam brings down on the footing, and takes off the
+    inner column: by combination and beam. Two of them, at a corner, share
+    what leans it by their ways."""
+    c = np.array(b.plan.centroid.coords[0])
+    ways = _ways_in(b)
+    turn = -b.total(kind)[:, 1:3] @ np.linalg.pinv(ways)
+    reach = [math.dist(s[5].at, b.posts[0].at) - float(
+        (c - b.posts[0].at) @ way) for s, way in zip(b.straps, ways)]
+    return np.maximum(turn, 0) / np.maximum(reach, .1)
 
 
 def _on_ground(b: Base, rows: list) -> np.ndarray | None:
@@ -990,31 +1010,35 @@ def _flexible(b: Base, want, rods, rows) -> None:
         rows.append(compared(
             "Shear of the footing without stirrups", "19.4.1", takes, worst,
             unit="kN", slack=.01, used=worst / takes))
+    d = _depth_at(b, b.d)
+    ratio = math.sqrt(max(np.prod([_steel(rods, "mesh", w.way)[0] / (
+        (w.wide[1] - w.wide[0]) * d) for w in want]), 1e-9))
     for p in b.posts:
-        d = _depth_at(b, b.d)
-        at = np.array(b.plan.exterior.coords)
-        far = min(shapely.distance(p.plan, LineString(e)) for e in zip(
-            at, at[1:]))
-        away = min(2 * b.d, max(far, .3 * b.d))
-        ring = p.plan.buffer(away, 24)
-        line = ring.exterior.intersection(b.plan.buffer(1e-6))
-        around = slab.Around(p.plan, b.plan, d, away, (), line, line)
-        ratio = math.sqrt(max(np.prod([_steel(rods, "mesh", w.way)[0] / (
-            (w.wide[1] - w.wide[0]) * d) for w in want]), 1e-9))
-        worst = 0.0
-        for k, plane in enumerate(planes):
-            if plane is None:
-                continue
-            f = p.ultimate[k]
-            up = plane.over(shapely.transform(ring, lambda q: q - c))[0]
-            rest = max(f[2] - up, 0.0)
-            worst = max(worst, around.stress(rest, tuple(f[3:5])))
-        takes = min(slab.alone(b.concrete, d, ratio) * 2 * b.d / away,
-                    .5 * .6 * (1 - b.concrete.grade / 250)
-                    * b.concrete.fcd)
-        rows.append(compared(
-            "Punching of the footing", "19.5.3.2", takes, worst, unit="MPa",
-            slack=1e-3, used=worst / takes, note=p.name))
+        rows.append(punched(
+            p, b.plan, b.d, d, ratio, b.concrete, lambda ring, k: planes[
+                k].over(shapely.transform(ring, lambda q: q - c))[0]
+            if planes[k] is not None else 0.0))
+
+
+def punched(p: Post, plan, d: float, there: float, ratio: float, concrete,
+            under) -> Check:
+    """A column against punching at 2d from it, or as far as there is footing
+    (19.5.3.2): ``there`` is the depth at that place and ``under(ring, k)``
+    what the ground takes within it."""
+    at = np.array(plan.exterior.coords)
+    far = min(shapely.distance(p.plan, LineString(e)) for e in zip(
+        at, at[1:]))
+    away = min(2 * d, max(far, .3 * d))
+    ring = p.plan.buffer(away, 24)
+    line = ring.exterior.intersection(plan.buffer(1e-6))
+    around = slab.Around(p.plan, plan, there, away, (), line, line)
+    worst = max(around.stress(max(f[2] - under(ring, k), 0.0), tuple(f[3:5]))
+                for k, f in enumerate(p.ultimate))
+    takes = min(slab.alone(concrete, there, ratio) * 2 * d / away,
+                .5 * .6 * (1 - concrete.grade / 250) * concrete.fcd)
+    return compared(
+        "Punching of the footing", "19.5.3.2", takes, worst, unit="MPa",
+        slack=1e-3, used=worst / takes, note=p.name)
 
 
 def _depth_at(b: Base, d: float) -> float:
@@ -1057,7 +1081,8 @@ def strap_forces(b: Base, strap) -> tuple:
     x = np.unique(np.concatenate([np.linspace(start, far, 200), [
         mid - half, mid + half, stop]]))
     t = b.total("ultimate")
-    r = _loads(b, "ultimate")[:, 0]
+    r = t[:, 0] + _brought(b, "ultimate")[:, next(
+        k for k, s in enumerate(b.straps) if s is strap)]
     v, m = [], []
     for k, n in enumerate(t[:, 0]):
         got = foot.along(x, [(start, stop, r[k] / (stop - start)), (
@@ -1110,7 +1135,9 @@ def _strap(b: Base, strap, rods, rows, told) -> None:
                 "from the footing to the column")))
     told["strap", piece] = x, v, m
     # What it takes off the inner column counts by half (5.7).
-    relief = _loads(b, "rare")[:, 0] - b.total("rare")[:, 0]
+    relief = _brought(b, "rare")[:, next(
+        k for k, s in enumerate(b.straps) if s is strap)]
+    _pulled_up(b, strap, relief, rows)
     k = int((relief / np.maximum(inner.rare[:, 2], 1e-6)).argmax())
     rows.append(Check(
         "Relief of the inner column", "NBR 6122, 5.7", PASS, RELIEF * float(
@@ -1149,6 +1176,9 @@ def design(b: Base, criteria) -> Design:
     if b.kind == "strip":
         from core import calc_strips
         return calc_strips.design(b, criteria)
+    if b.kind == "raft":
+        from core import calc_raft
+        return calc_raft.design(b, criteria)
     if b.why:
         return Design([], verify(b, []), [b.why])
     if b.kind == "cap":
@@ -1244,6 +1274,20 @@ def _held_up(b: Base, ask: Asked, top: Rods) -> Rods:
     return Rods("spread", "CA-50", .008, _across(
         b, ask.way, ask.wide, n, b.z[1] - b.cover - top.d - .006,
         [(0.0, -.10)]), b.pieces[0], round(size / n, 3))
+
+
+def _pulled_up(b: Base, strap, relief, rows) -> None:
+    """An inner column the beam lifts more than it brings down: its footing
+    holds all of that (NBR 6122, 5.7)."""
+    inner, last = strap[5:]
+    net = relief - inner.rare[:, 2]
+    if last is None or net.max() <= 0:
+        return
+    pull = foot.PUSHES * float(net.max())
+    held = last.weight / foot.HELPS
+    rows.append(compared(
+        "The inner footing holds what lifts it", "NBR 6122, 5.7", held, pull,
+        unit="kN", slack=.01, used=pull / held, note=inner.name))
 
 
 def _strap_bars(b: Base, strap, criteria) -> list[Rods]:

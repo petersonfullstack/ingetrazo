@@ -1108,6 +1108,8 @@ def _slab_thickness(h: float) -> list[Check]:
 
 def _slab(m: Slab, sets, criteria: Criteria) -> list[Check]:
     h = m.thickness
+    # What goes up from a raft into its columns is not of its layers.
+    sets = [s for s in sets if s.set.get("partition") != "starter"]
     concrete = criteria.concrete(m.group, m.id)
     out = [] if m.kind == "raft" else _slab_thickness(h)
     if any(layout_of(s) in ("SlabRing", "SlabRadial", "") for s in sets):

@@ -12,12 +12,13 @@ import pytest
 from shapely.geometry import Point, Polygon, box
 
 from core import (bim_link, calc_criteria, calc_design, calc_footings,
-                  form_code, rebar_check)
+                  calc_slabs, form_code, rebar_check)
 from core.calc_checks import FAIL, FORCE, PASS, UNVERIFIED
 from core.calc_footings import Base, Pile, Post
 from core.nbr6118 import Concrete
 from tests.test_calc_beams import solved
 from tests.test_calc_model import House, solid
+from tests.test_calc_run import keep
 from tests.test_steel_code import real
 
 CM2 = 1e-4
@@ -182,6 +183,33 @@ def test_a_footing_at_the_boundary():
     assert on.value == pytest.approx((628.6 + b.weight) / plan.area, rel=5e-3)
 
 
+def test_a_footing_in_the_corner():
+    """Two strap beams share what leans it, each its own way; what they lift
+    of an inner column that brings little is held by its footing."""
+    first = post(400, (.30, .30), at=(.15, .15))
+    right = post(500, (.30, .30), at=(4.15, .15), name="P2", piece=2)
+    up = post(20, (.30, .30), at=(.15, 5.15), name="P3", piece=3)
+    plan = box(0, 0, 1.60, 1.60)
+    b = base([first], plan, .60, soil={"pressure": 250}, kind="strap")
+    inner = base([up], box(-.35, 4.65, .65, 5.65), .40)
+    b.straps = [(7, (.8, .15), (4.15, .15), .30, .60, right, None),
+                (8, (.15, .8), (.15, 5.15), .30, .60, up, inner)]
+    along, across = calc_footings._brought(b, "rare")[0]
+    assert along == pytest.approx(400 * .65 / (4 - .65))
+    assert across == pytest.approx(400 * .65 / (5 - .65))
+    rows = calc_footings.design(b, calc_criteria.Criteria()).verdict.rows
+    ground, = named(rows, "Pressure on the ground")
+    assert ground.value == pytest.approx(
+        (400 + along + across + b.weight) / 2.56, rel=5e-3)
+    # Each beam bends by its own share: the ground against the column.
+    for strap, more, lever in zip(b.straps, (along, across), (4, 5)):
+        x, v, _m = calc_footings.strap_forces(b, strap)
+        assert abs(v[0, x > 1.7]).max() == pytest.approx(1.4 * more, rel=.01)
+    held, = named(rows, "The inner footing holds what lifts it")
+    assert held.limit == pytest.approx(1.4 * (across - 20), rel=1e-3)
+    assert held.result == FAIL
+
+
 def cap(piles, n, side, h, spacing, size=.30, m=(0, 0), grade=25, embed=.05,
         kind="PrecastDriven", **more) -> Base:
     at = np.array(piles, float) * spacing
@@ -340,3 +368,88 @@ def test_the_foundations_of_a_building():
     reports = rebar_check.check(link, w.criteria, None, w.checks())
     assert not [(r.name, x.name) for r in reports for x in r.checks
                 if x.result in (FAIL, FORCE)]
+
+
+# ---- rafts ----------------------------------------------------------------------------------
+
+def raft_house(boundary, thickness=.45, **soil) -> House:
+    def make(link, level):
+        for t in link.types("column"):
+            link.run("type_set", type=t["id"], params={"section": {
+                "Rectangular": {"width": .30, "depth": .30}}})
+        for x in (0, 5, 10):
+            for y in (0, 5):
+                link.run("column_create", position=(x, y), level=level[0],
+                         height=3)
+        for y in (0, 5):
+            link.run("beam_create", start=(0, y), end=(10, y),
+                     level=level[1], top_offset=0)
+        for x in (0, 5, 10):
+            link.run("beam_create", start=(x, 0), end=(x, 5),
+                     level=level[1], top_offset=0)
+        link.run("floor_create", boundary=((0, 0), (10, 0), (10, 5), (0, 5)),
+                 level=level[1], structural=True, **solid(link, .12))
+        kind = next(t["id"] for t in link.types("foundation")
+                    if t["name"].startswith("Raft"))
+        link.run("type_set", type=kind, params={"thickness": thickness})
+        return {"raft": link.run("foundation_slab_create", level=level[0],
+                                 type=kind, boundary=boundary)["id"]}
+    h = House(make, (0, 3))
+    h.run(calc_criteria.keep_values(h.scene, "soil", **soil))
+    keep(h)
+    return h
+
+
+def raft_in(h):
+    return next(g for g in calc_design.read(h.scene).groups
+                if g.kind == "footings")
+
+
+@solved
+def test_a_raft_on_its_springs():
+    out = ((-1, -1), (11, -1), (11, 6), (-1, 6))
+    b = raft_in(raft_house(out, spring=20000, pressure=150)).of
+    whole = sum(p.rare[:, 2] for p in b.posts)
+    # The ground gives back what comes down, and the weight under it.
+    mean = b.press.mean(1)
+    assert mean == pytest.approx(whole / 84 + 25 * .45, rel=.05)
+    # Across a cut between the columns: the ground of one side less its
+    # columns.
+    at, cut = b.field.at, 2.5
+    k = int(b.net.max(1).argmax())
+    xs, ys = np.linspace(-1, cut, 36), np.linspace(-1, 6, 36)
+    spots = np.array([(x, y) for x in xs for y in ys])
+    press = calc_slabs.near(at, b.net[k], spots).reshape(36, 36)
+    ground = np.trapezoid(np.trapezoid(press, ys, axis=1) * (cut - xs), xs)
+    columns = sum(p.ultimate[k, 2] * (cut - p.at[0]) - p.ultimate[k, 3]
+                  - p.ultimate[k, 0] * b.h for p in b.posts
+                  if p.at[0] < cut)
+    moment = np.trapezoid(calc_slabs.near(at, b.field.m[0, k], np.column_stack(
+        [np.full(36, cut), ys])), ys)
+    assert moment == pytest.approx(ground - columns, abs=.04 * abs(columns))
+
+
+@solved
+def test_a_raft_gets_its_bars_and_an_outline_with_a_corner_in():
+    out = ((-1, -1), (11, -1), (11, 6), (4, 6), (4, 6.5), (-1, 6.5))
+    h = raft_house(out, thickness=.40, spring=20000, pressure=150, water=.2)
+    whole = calc_design.read(h.scene)
+    plan = calc_design.Arming(whole, whole.groups).work()
+    assert not plan.left and not plan.short
+    h.run(calc_design.put(h.scene, whole, plan))
+    whole = calc_design.read(h.scene)
+    found = whole.look(raft_in(h))
+    assert found.result == PASS, [c for c in found.all if c.result != PASS]
+    names = {c.name for c in found.all}
+    assert {"The raft stays on the ground", "Raised by the water",
+            "Punching of the footing", "Bottom steel", "Top steel"} <= names
+    report = rebar_check.check(h.link, whole.criteria, None, whole.checks())
+    assert not [(r.name, c.name) for r in report for c in r.checks
+                if c.result in (FAIL, FORCE) and r.kind == "raft"]
+
+
+@solved
+def test_a_raft_with_no_spring_of_the_ground_says_so():
+    g = raft_in(raft_house(((-1, -1), (11, -1), (11, 6), (-1, 6))))
+    assert "Coefficient" in g.why or g.why
+    assert not calc_footings.design(g.of, calc_criteria.Criteria()).rods

@@ -334,14 +334,15 @@ def _extras(f, turn, need, base: Sheet, bars) -> list | None:
         if not got:
             return None
         steel, d, apart = got[0]
-        hold = code.basic_anchorage(f.concrete, steel, d, True)
+        hold = code.basic_anchorage(f.concrete, steel, d, base.face == "low"
+                                    or f.h <= .60)
         far = max(hold, 10 * d) + 1.5 * f.h
         rect = _rect(turn, (at[:, 0].min() - far, at[:, 0].max() + far),
                      (at[:, 1].min() - step / 2, at[:, 1].max() + step / 2))
         region = rect.intersection(base.region)
         if region.geom_type != "Polygon" or region.is_empty:
             region = base.region
-        out.append(Sheet("low", steel, d, apart, turn, region, base.deep,
+        out.append(Sheet(base.face, steel, d, apart, turn, region, base.deep,
                          f.piece, "more", panel=f.name))
     return out
 
@@ -974,6 +975,7 @@ def placed(floor: Floor, d: Design, types: dict, stock: float) -> list:
             row["lap"] = math.ceil(code.tension_lap(code.basic_anchorage(
                 f.concrete, s.steel, s.d, s.face == "low" or f.h <= .60),
                 s.d, .5) * 100) / 100
+            row["most"] = stock - 2 * s.leg   # what is bent is of the bar too
         out.append({**row, "layout": "slab_top" if s.face == "high"
                     else "slab_bottom", "angle": round(s.turn, 4),
                     "past_edge": True, "edge_hook": s.leg, "region": [
