@@ -1817,6 +1817,18 @@ def _sideways(run, rows, rods, steel) -> None:
                                 x=_m(run.x[where])))))
 
 
+#: What the bars of the slab answer, not those of the beam.
+ACROSS = "Steel of the slab across the beam"
+
+
+def across_need(run) -> float:
+    """The most of the steel its flange asks of the slab, m² a metre; 0 when
+    it has none."""
+    rows: list = []
+    _flange(run, rows)
+    return max((c.limit for _x, c in rows), default=0.0)
+
+
 def _flange(run, rows) -> None:
     """The steel across the joint of the flange and the web (18.3.7), which
     the bars of the slab give."""
@@ -1832,7 +1844,7 @@ def _flange(run, rows) -> None:
         flow = v / (.9 * d) * (wide - float(run.width[k])) / 2 / wide
         need = max(flow / code.fyd("CA-50"), 1.5e-4)
         rows.append((span.middle, Check(
-            "Steel of the slab across the beam", "18.3.7", UNVERIFIED,
+            ACROSS, "18.3.7", UNVERIFIED,
             None, need, True, "cm²/m", note=tr(
                 "it comes with the bars of the slab"))))
 

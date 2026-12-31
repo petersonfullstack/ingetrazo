@@ -86,6 +86,8 @@ class Field:
     #: ``mx, my, mxy`` and the shear by combination and point.
     m: np.ndarray = None
     q: np.ndarray = None
+    #: The shear along x and along y.
+    qs: np.ndarray = None
     names: list = field(default_factory=list)
     #: Of service: how far down each point is under what holds it, by
     #: combination, and the moments: ``{kind: (down, m, names)}``.
@@ -135,6 +137,10 @@ class Joist:
     downs: dict
     m_rare: np.ndarray
     rooted: int | None = None
+    #: Of a floor with ribs both ways: its own form, and where along it the
+    #: slab is solid.
+    rib: dict | None = None
+    solid: np.ndarray | None = None
 
 
 @dataclass
@@ -193,6 +199,9 @@ class Floor:
     #: The bottom and the top of the concrete of each piece.
     z: dict = field(default_factory=dict)
     margin: float = 1.0
+    #: The steel each beam asks for across it, by its name: it holds the slab
+    #: that is its flange to its web (18.3.7), m² a metre.
+    asks: dict = field(default_factory=dict)
 
     def field(self, name: str) -> Field:
         return next(f for f in self.fields if f.name == name)
@@ -328,6 +337,9 @@ def floor_of(s, a, st, members, criteria) -> Floor | None:
                  for p in mine] if len(mine) > 1 else []
         if near_:
             f.spans = min(near_), max(near_)
+        if f.system and not f.joists and f.m is not None and \
+                f.system.get("both"):
+            waffled(f, floor)
     return floor
 
 
@@ -362,7 +374,8 @@ def _forces(a, k, f: Field, found, margin, use_only, own_only,
     f.m = np.tensordot(rows, got[:, :, :3], 1).transpose(2, 0, 1) * margin \
         * f.more
     q = np.tensordot(rows, got[:, :, 3:5], 1)
-    f.q = np.hypot(q[..., 0], q[..., 1]) * margin * f.more
+    f.qs = q.transpose(2, 0, 1) * margin * f.more
+    f.q = np.hypot(*f.qs)
     f.inner = shapely.contains_xy(f.clear.buffer(1e-3), *f.at.T)
     if not f.inner.any():
         f.inner[:] = True
@@ -409,6 +422,64 @@ def _joists(a, p, found, margin, own_only, use_only) -> list[Joist]:
             rows @ f[:, :, 4] * margin, rows @ f[:, :, 2] * margin, downs,
             found["rare"][1] @ f[:, :, 4], end))
     return out
+
+
+def waffled(f: Field, floor: Floor) -> None:
+    """The ribs both ways of a panel worked out as a plate, each a beam with
+    what a strip as wide as it is far from the next has (14.7.7); solid round
+    the columns and along what holds it."""
+    s = f.system
+    solid = [p.plan.buffer(s.get("solid_column") or 0.0, join_style="mitre")
+             for p in floor.posts if p.panel == f.name]
+    edge = s.get("solid_edge") or 0.0
+    solid += [h.plan.buffer(edge + 1e-3) for h in floor.holders
+              if h.plan.intersects(f.area)]
+    full = unary_union(solid)
+    held = unary_union([h.plan for h in floor.holders]).buffer(-1e-3)
+    for k, way in enumerate(_both(f.turn)):
+        pitch = s.get("cross_spacing" if k else "spacing") or s["spacing"]
+        rib = {**rib_of(f), "pitch": pitch, "web": min(s.get(
+            "cross_rib" if k else "rib") or s["rib"], pitch)}
+        turn = math.radians(f.turn + 90 * k)
+        for p, q in evenly(f, turn, pitch):
+            long = math.dist(p, q)
+            x = np.linspace(0, long, max(int(long / .20), 4) + 1)
+            at = p + np.outer(x / long, q - p)
+            c, d = way
+
+            def bent(m):
+                """Along the rib, the twist added both ways."""
+                got = near(f.at, m, at)
+                along = got[0] * c * c + got[1] * d * d + 2 * got[2] * c * d
+                twist = np.abs((got[1] - got[0]) * c * d + got[2] * (
+                    c * c - d * d))
+                return np.concatenate([along + twist, along - twist])
+            # Over what holds it the rib is of that.
+            free = ~shapely.contains_xy(held, *at.T)
+            downs = {kind: (near(f.at, down, at), names) for kind, (
+                down, _m, names) in f.service.items()}
+            downs["use"] = near(f.at, f.use_down, at)[None], []
+            downs["own"] = near(f.at, f.own_down, at)[None], []
+            f.joists.append(Joist(
+                tuple(p), tuple(q), 1.0, x, bent(f.m) * free, near(
+                    f.at, f.qs[0] * c + f.qs[1] * d, at) * free, downs, bent(f.service["rare"][1]), rib=rib,
+                solid=shapely.contains_xy(full, *at.T)))
+
+
+def evenly(f: Field, turn: float, pitch: float) -> np.ndarray:
+    """Lines across a panel, ``pitch`` one from the other as near as fits:
+    where its ribs are when the engine does not say."""
+    way = np.array((math.cos(turn), math.sin(turn)))
+    beside = np.array((-way[1], way[0]))
+    at = np.array(f.area.exterior.coords) @ beside
+    n = max(int((at.max() - at.min()) / pitch + 1e-6), 1)
+    out = []
+    for k in range(n):
+        p = beside * (at.min() + (k + .5) * (at.max() - at.min()) / n)
+        cut = LineString([p - way * 1e3, p + way * 1e3]).intersection(f.area)
+        out += [np.array(g.coords)[[0, -1]] for g in shapely.get_parts(cut)
+                if g.length > .15]
+    return np.array(out).reshape(-1, 2, 2)
 
 
 def _sides(floor: Floor, beams) -> list[Side]:
@@ -603,6 +674,31 @@ def across(m, ways=WAYS) -> np.ndarray:
     a = np.radians(ways)[:, None, None]
     c, s = np.cos(a), np.sin(a)
     return m[0] * c * c + m[1] * s * s + 2 * m[2] * c * s
+
+
+def crossing(floor: Floor, mats, side: Side) -> float:
+    """The steel that goes across a stretch of beam at its two faces, m² of
+    CA-50 a metre: the least of them, but for what is by its ends."""
+    long = side.long
+    u = np.linspace(min(.30, long / 4), long - min(.30, long / 4), max(
+        int(long / .25), 3))
+    out_ = np.array((-side.way[1], side.way[0]))
+    worst = []
+    for name, sign in ((side.left, 1), (side.right, -1)):
+        if not name:
+            continue
+        f = floor.field(name)
+        at = np.array(side.a) + u[:, None] * side.way + out_ * sign * (
+            side.half + .01)
+        got = np.zeros(len(at))
+        for m in mats:
+            if abs(float(m.way @ out_)) > .9:
+                got += m.over(at, hold_of(f, m)) * m.area * code.YIELD[
+                    m.steel] / code.YIELD["CA-50"]
+        inside = shapely.contains_xy(f.area.buffer(1e-3), *at.T)
+        if inside.any():
+            worst.append(float(np.quantile(got[inside], .1)))
+    return min(worst, default=0.0)
 
 
 # ---- the checks ------------------------------------------------------------------------------------
@@ -1073,6 +1169,41 @@ def rib_of(f: Field) -> dict:
             "top": max(s.get("topping") or 0.0, .02), "h": f.h}
 
 
+def in_rib(f: Field, j: Joist, mat: Mat, at, pitch: float) -> np.ndarray:
+    """The steel of a mat in a rib at points along it, m²: those of the rib
+    nearest to it when they go rib by rib, else what of a mesh is in its
+    width."""
+    way = mat.way
+    across_ = np.array((-way[1], way[0]))
+    off = np.unique(np.round(mat.lines[:, 0] @ across_, 3))
+    hold = hold_of(f, mat)
+    even = len(off) > 1 and float(np.median(np.diff(off))) > .8 * mat.apart
+    if even and mat.apart < .9 * pitch:
+        return mat.over(at, hold) * mat.area * pitch
+    here = float(np.asarray(j.a) @ across_)
+    near_ = off[np.abs(off - here).argmin()]
+    if abs(near_ - here) > pitch:
+        return np.zeros(len(at))
+    # Side by side in one rib.
+    mine = np.abs(mat.lines[:, 0] @ across_ - near_) < .45 * pitch
+    if even or mat.apart > .9 * pitch:
+        mine = np.abs(mat.lines[:, 0] @ across_ - near_) < 2e-3
+    gain = [0.0 if v <= 0 else hold if v >= .7 * hold else .3 * hold
+            for v in mat.legs]
+    out: dict = {}
+    for p, q in mat.lines[mine]:
+        if (q - p) @ way < 0:
+            p, q = q, p
+        u = (at - p) @ way
+        long = math.dist(p, q)
+        part = np.where((u >= -1e-6) & (u <= long + 1e-6), np.clip(np.minimum(
+            u + gain[0], long - u + gain[1]) / hold, 0, 1), 0.0)
+        # Pieces of one bar one after the other are one.
+        key = round(float(p @ across_), 3)
+        out[key] = np.minimum(out.get(key, 0.0) + part, 1.0)
+    return sum(out.values(), np.zeros(len(at))) * code.area(mat.d)
+
+
 def _along(j: Joist, mats, top: bool) -> list:
     way = (np.array(j.b) - j.a) / math.dist(j.a, j.b)
     return [m for m in mats if m.top == top and abs(float(m.way @ way))
@@ -1082,11 +1213,12 @@ def _along(j: Joist, mats, top: bool) -> list:
 def _joist_rows(floor, f, mats, rows, out) -> None:
     """A floor of joists: each is a beam with the topping as its flange, by
     the joist (13.2.4.2, 14.7.7)."""
-    rib = rib_of(f)
     z = floor.z[f.piece]
     worst: dict = {}
     points, used_low, used_high = [], [], []
     for j in f.joists:
+        rib = j.rib or rib_of(f)
+        solid = np.zeros(len(j.x), bool) if j.solid is None else j.solid
         part = rib["pitch"] / j.wide
         a, b = np.array(j.a, float), np.array(j.b, float)
         at = a + (b - a) * (j.x / max(j.x[-1], 1e-9))[:, None]
@@ -1097,14 +1229,13 @@ def _joist_rows(floor, f, mats, rows, out) -> None:
             have, d = np.zeros(len(at)), .9 * f.h
             for mat in _along(j, mats, top):
                 # Bars of the joist: so many a joist, not a metre.
-                have += mat.over(at, hold_of(f, mat)) * mat.area \
-                    * rib["pitch"] * code.YIELD[mat.steel] \
-                    / code.YIELD["CA-50"]
+                have += in_rib(f, j, mat, at, rib["pitch"]) * code.YIELD[
+                    mat.steel] / code.YIELD["CA-50"]
                 d = depth(mat, z)
             flange = None if top else (rib["pitch"], rib["top"])
             need, pressed, _x = cs.flexure(
-                f.concrete, code.fyd("CA-50"), ask, rib["web"], d,
-                flange=flange)
+                f.concrete, code.fyd("CA-50"), ask, np.where(
+                    solid, rib["pitch"], rib["web"]), d, flange=flange)
             need = np.where(ask > .02, need, 0.0)
             used = np.minimum(need / np.maximum(have, 1e-9), 10.0)
             (used_high if top else used_low).append(used)
@@ -1115,11 +1246,11 @@ def _joist_rows(floor, f, mats, rows, out) -> None:
                 worst["deep"] = 9.9, 0.0, float(pressed.max()), at[k], j, d
         v = np.abs(j.v).max(0) * part * f.more
         far = min(.9 * f.h, .4 * j.x[-1])
-        here = (j.x >= far - 1e-6) & (j.x <= j.x[-1] - far + 1e-6)
+        here = (j.x >= far - 1e-6) & (j.x <= j.x[-1] - far + 1e-6) & ~solid
         if here.any():
             k = np.flatnonzero(here)[v[here].argmax()]
             if v[k] > worst.get("shear", (0,))[0]:
-                worst["shear"] = float(v[k]), at[k], j
+                worst["shear"] = float(v[k]), at[k], j, rib
     out.maps[f.name] = (np.concatenate(points), np.concatenate(used_low),
                         np.concatenate(used_high))
     for name in ("Bottom steel", "Top steel"):
@@ -1136,10 +1267,10 @@ def _joist_rows(floor, f, mats, rows, out) -> None:
                 "at {x}: a deeper slab, or joists side by side",
                 x=_place(worst["deep"][3]))))
     if "shear" in worst:
-        v, p, j = worst["shear"]
+        v, p, j, rib = worst["shear"]
         d = .9 * f.h
-        area = sum(m.area for m in _along(j, mats, False)) \
-            * rib["pitch"]
+        area = sum(float(in_rib(f, j, m, p[None], rib["pitch"])[0])
+                   for m in _along(j, mats, False))
         takes = float(slab.shear_alone(f.concrete, d, area / (
             rib["web"] * d), rib["web"]))
         slabs = rib["pitch"] <= AS_SLAB + 1e-6 or (
@@ -1151,28 +1282,37 @@ def _joist_rows(floor, f, mats, rows, out) -> None:
                 "at {x}", x=_place(p)) + ("" if slabs else "; " + tr(
                     "webs this far apart take stirrups as beams"))))
     _topping(f, mats, rows)
-    _joist_sag(floor, f, rib, mats, z, rows, out)
+    _joist_sag(floor, f, mats, z, rows, out)
 
 
 def _topping(f, mats, rows) -> None:
-    """The bars of the topping (NBR 14859-1, 5.6): 0.6 cm² on a metre and
-    three bars at least."""
-    c = np.array(f.area.centroid.coords)
+    """The bars of the topping: of precast joists 0.6 cm² on a metre and
+    three bars at least (NBR 14859-1, 5.6); of ribs cast with it, which it is
+    the flange of, 1.5 cm² (NBR 6118, 18.3.7)."""
+    c = np.array(f.area.representative_point().coords)
+    least, clause = least_topping(f)
     for way, name in zip(_both(f.turn), ("along the joists",
                                          "across the joists")):
         have = [m for m in mats if m.top and abs(float(m.way @ way)) > .7
                 and m.over(c, 1e-3)[0] > 0]
         area = sum(m.area for m in have)
         rows.append(compared(
-            f"Bars of the topping, {name}", "NBR 14859-1, 5.6", area, .6e-4,
-            unit="cm²/m", slack=5e-7, used=_used(.6e-4, area)))
+            f"Bars of the topping, {name}", clause, area, least,
+            unit="cm²/m", slack=5e-7, used=_used(least, area)))
 
 
-def _joist_sag(floor, f, rib, mats, z, rows, out) -> None:
-    _a, gross, web = ribbed(f.system, f.h, rib["pitch"])
+def least_topping(f: Field) -> tuple:
+    made = any(f.system.get(k) for k in ("lattice", "base", "foot_width"))
+    return (.6e-4, "NBR 14859-1, 5.6") if made else (1.5e-4, "18.3.7")
+
+
+def _joist_sag(floor, f, mats, z, rows, out) -> None:
     best = None
     grows = cs.grows(float(floor.how["loaded"]))
     for j in f.joists:
+        rib = j.rib or rib_of(f)
+        _a, gross, web = ribbed({**f.system, "spacing": rib["pitch"],
+                                 "rib": rib["web"]}, f.h, rib["pitch"])
         part = rib["pitch"] / j.wide
         down, names = j.downs["quasi"]
         c, k = np.unravel_index(down.argmax(), down.shape)
@@ -1183,8 +1323,9 @@ def _joist_sag(floor, f, rib, mats, z, rows, out) -> None:
         at = np.array(j.a, float) + (np.array(j.b) - j.a) * (
             j.x[i[1]] / j.x[-1])
         have = [x for x in _along(j, mats, top)
-                if x.over(at[None], 1e-3)[0] > 0]
-        area = sum(x.area for x in have) * rib["pitch"]
+                if in_rib(f, j, x, at[None], rib["pitch"])[0] > 0]
+        area = sum(float(in_rib(f, j, x, at[None], rib["pitch"])[0])
+                   for x in have)
         d = depth(have[0], z) if have else .9 * f.h
         flange = None if top else (rib["pitch"], rib["top"])
         _x, second = cs.cracked(web, d, max(area, 1e-8), code.E_S

@@ -14,7 +14,7 @@ import hashlib
 import json
 import queue
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 
 import numpy as np
@@ -79,6 +79,8 @@ class Whole:
     #: of each group with the bars it had.
     marks: dict = field(default_factory=dict)
     found: dict = field(default_factory=dict)
+    #: By slab, the steel that crosses each beam.
+    crossed: dict = field(default_factory=dict)
     _looking: object = field(default=None, repr=False)
 
     @cached_property
@@ -118,17 +120,27 @@ class Whole:
     def known(self, g: Group) -> Found | None:
         """What the bars it has are worth, when it was already worked
         out."""
-        sig = tuple(self.marks.get(n, "") for n in g.pieces)
+        sig = self._sign(g)
         kept = self.found.get(g.key)
         return kept[1] if kept is not None and kept[0] == sig else None
+
+    def _sign(self, g: Group) -> tuple:
+        """The bars what is found of a group hangs on: its own, those of the
+        slab across a beam, those of the columns on a foundation."""
+        pieces = list(g.pieces)
+        if g.kind == "beams":
+            pieces += [n for o in self.groups if o.kind == "slabs"
+                       and o.storey == g.storey for n in o.pieces]
+        elif g.kind == "footings" and g.of is not None:
+            pieces += [p.piece for p in g.of.posts]
+        return tuple(self.marks.get(n, "") for n in pieces)
 
     def look(self, g: Group) -> Found:
         """What the bars it has are worth, worked out once for them."""
         found = self.known(g)
         if found is None:
             found = verify(self, g)
-            self.found[g.key] = (tuple(self.marks.get(n, "") for n
-                                       in g.pieces), found)
+            self.found[g.key] = self._sign(g), found
         return found
 
     def looking(self) -> Looking | None:
@@ -224,6 +236,12 @@ def _groups(s, answer, members, criteria, scene, link) -> list[Group]:
                 f.ribs = calc_slab_bars.within(f, axes)
         groups.append(Group("slabs", tr("Slabs") + f" · {st.name}", st.key,
                             floor.pieces, floor))
+    runs = {(g.storey, g.name): g.of for g in groups if g.kind == "beams"
+            and g.of is not None}
+    for g in groups:
+        if g.kind == "slabs":
+            g.of.asks = {name: calc_beams.across_need(run) for (
+                st, name), run in runs.items() if st == g.storey}
     groups += [Group("footings", b.name, "", tuple(dict.fromkeys((
         *b.pieces, *(p.piece for p in b.piles)))), b, b.why) for b in bases]
     groups += [Group("walls", w.name, "", w.pieces, w, w.why)
@@ -333,6 +351,13 @@ def verify(whole: Whole, g: Group) -> Found:
             verdict = calc_beam_bars.judge(g.of, back)
         else:
             verdict = calc_beams.verify(g.of, rods, hoops)
+        have = _across(whole, g)
+        if have is not None:
+            verdict.rows = [(x, replace(
+                c, value=have, note="", used=calc_beams._used(c.limit, have),
+                result=PASS if have >= .999 * c.limit else FAIL)
+                if c.name == calc_beams.ACROSS else c)
+                for x, c in verdict.rows]
         return Found(g, calc_beams.by_piece(verdict), verdict)
     if g.kind == "slabs":
         on, rings = calc_slab_bars.read_back(g.of, known)
@@ -379,8 +404,24 @@ def verify(whole: Whole, g: Group) -> Found:
     return Found(g, checks, lifts=rows)
 
 
-#: The checks of the detailing that only the forces answer, and what answers
-#: them of a piece already held against them.
+def _across(whole: Whole, g: Group) -> float | None:
+    """The bars of the slab across a line of beams (18.3.7); None while the
+    slab has none."""
+    slab = next((o for o in whole.groups if o.kind == "slabs"
+                 and o.storey == g.storey and o.of is not None), None)
+    if slab is None:
+        return None
+    if slab.key not in whole.crossed:
+        on, _rings = calc_slab_bars.read_back(slab.of, {
+            n: [s for s in whole.sets.get(n, ()) if known_steel(s)]
+            for n in slab.pieces})
+        whole.crossed[slab.key] = {
+            side.beam: min(calc_slabs.crossing(slab.of, on, x)
+                           for x in slab.of.sides if x.beam == side.beam)
+            for side in slab.of.sides} if on else {}
+    return whole.crossed[slab.key].get(g.name)
+
+
 def joined(report: Report, found: list) -> Report:
     """A report of the detailing with what the forces say: those that were
     waiting for them are answered by the ones in ``found``."""
@@ -410,7 +451,6 @@ STRENGTH = "Strength (bending, axial force and shear)"
 
 def _settled(c: Check, found: list) -> Check | None:
     """A check that waited for the forces, now that they are known."""
-    from dataclasses import replace
     if c.name == "Laps of the main bars":
         part = next((f.value for f in found if f.name == PULLED), 0.0)
         want = max(c.limit, c.wants * part)

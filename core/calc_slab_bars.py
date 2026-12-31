@@ -26,6 +26,8 @@ from core.units import localized
 APART = (.07, .08, .09, .10, .11, .12, .125, .14, .15, .16, .17, .18, .20)
 #: What holds the bars of the top in place: their size and distance.
 HOLD = ("CA-60", .005, .25)
+#: The bars of the rib that closes a floor of joists.
+RIM = ("CA-50", .008)
 #: How much less a mesh with more bars here and there has to cost.
 WORTH = .92
 ROUND = .05
@@ -46,7 +48,7 @@ class Sheet:
     deep: float
     host: int
     #: ``mesh``, ``more``, ``support``, ``edge``, ``hold``, ``column``,
-    #: ``keep`` or ``joist``.
+    #: ``keep``, ``joist`` or ``flange``.
     use: str
     #: The leg at their two ends, m, into the slab.
     leg: float = 0.0
@@ -476,6 +478,38 @@ def _top(floor: Floor, criteria, first=None) -> tuple:
     return out, left
 
 
+def _flanges(floor: Floor, sheets, criteria) -> list:
+    """Bars across the beams whose slab is their flange, where those there do
+    not hold it to them (18.3.7)."""
+    out = []
+    for side in floor.sides:
+        ask = floor.asks.get(side.beam, 0.0)
+        lack = ask * 1.02 - slabs.crossing(floor, mats(floor, sheets), side)
+        fields = [floor.field(n) for n in (side.left, side.right) if n]
+        fields = [f for f in fields if not f.why]
+        if ask <= 0 or lack <= 1e-7 or not fields:
+            continue
+        host = max(fields, key=lambda f: f.h)
+        got = pick(criteria.bars("slab_top"), max(lack, .5e-4), host.h, .33)
+        if not got:
+            continue
+        steel, d, apart = got[0]
+        far = side.half + code.basic_anchorage(host.concrete, steel, d, True)
+        way = side.way
+        out_ = np.array((-way[1], way[0]))
+        a, b = np.array(side.a), np.array(side.b)
+        ends = [far if n else side.half - max(host.cover) for n in (
+            side.left, side.right)]
+        region = Polygon([a + out_ * ends[0], b + out_ * ends[0],
+                          b - out_ * ends[1], a - out_ * ends[1]])
+        out.append(Sheet(
+            "high", steel, d, apart, math.degrees(math.atan2(
+                out_[1], out_[0])) % 180, region, host.cover[1] + d / 2,
+            host.piece, "flange", 0.0 if all((side.left, side.right))
+            else _leg(host, d), " | ".join(f.name for f in fields)))
+    return out
+
+
 def _leg(f: Field, d: float) -> float:
     """How far the bars of the top turn down: to the cover of the bottom."""
     return max(math.floor((f.h - sum(f.cover) - d - .002) * 200) / 200, .03)
@@ -707,7 +741,43 @@ def _trimmed(floor: Floor, sheets) -> list[Drawn]:
         if not f.joists and not f.why:
             out += _closed(floor, f, floor.whole.exterior
                            if floor.whole.geom_type == "Polygon" else None)
+        elif f.joists and not f.why:
+            out += _rim(floor, f)
     return out
+
+
+def _rim(floor: Floor, f: Field) -> list[Drawn]:
+    """Two bars along the edges and the openings of a floor of joists that
+    nothing holds, one over the other: the rib that closes it, which is not
+    worked out as a beam."""
+    held = unary_union([h.plan for h in floor.holders]).buffer(.03)
+    room = floor.whole.buffer(-f.cover[0] - .02, join_style="mitre")
+    free = room.boundary.intersection(f.area.buffer(.02)).difference(
+        held.buffer(f.cover[0] + .02))
+    low, high = floor.z[f.piece]
+    hold = code.basic_anchorage(f.concrete, *RIM, True)
+    lines = []
+    for g in shapely.get_parts(shapely.line_merge(free) if free.geom_type
+                               == "MultiLineString" else free):
+        if g.geom_type != "LineString" or g.length < .30:
+            continue
+        at = np.array(g.coords)
+        for p, q in zip(at, at[1:]):
+            long = math.dist(p, q)
+            if long < .30:
+                continue
+            way = (q - p) / long
+            # Into what holds its ends, or past the corner.
+            p, q = p - way * min(hold, .30), q + way * min(hold, .30)
+            cut = LineString([p, q]).intersection(floor.whole.buffer(
+                -f.cover[0]).union(held))
+            for part in shapely.get_parts(cut):
+                if part.length > .30:
+                    ends = np.array(part.coords)[[0, -1]]
+                    lines += [[(*map(float, e), z) for e in ends] for z in (
+                        low + f.cover[0] + RIM[1] / 2 + .008,
+                        high - f.cover[1] - RIM[1] / 2 - .012)]
+    return [Drawn(*RIM, lines, f.piece, "rim")] if lines else []
 
 
 def _closed(floor, f, ring) -> list[Drawn]:
@@ -784,12 +854,13 @@ def _studs(floor: Floor, rings: dict) -> list[Drawn]:
 def _joisted(floor: Floor, f: Field, criteria) -> list | None:
     """The bars of a floor of joists: those of each joist, over what the
     girder it is made with brings; and the mesh of the topping."""
+    if f.joists[0].rib is not None:
+        return _waffled(floor, f, criteria)
     rib = slabs.rib_of(f)
-    sizes = [b for b in criteria.bars("beam_main") if b[1] <= .0160 + 1e-6]
-    sizes = [("CA-50", .008), *sizes] if ("CA-50", .008) not in sizes \
-        else sizes
+    sizes = _rib_sizes(criteria)
     base = _girder(floor, f)
-    axes = f.ribs if f.ribs is not None else _spread(f, rib)
+    axes = f.ribs if f.ribs is not None else slabs.evenly(
+        f, math.radians(f.turn), rib["pitch"])
     out = []
     for d in (.9 * f.h,):
         low = np.zeros(len(axes))
@@ -840,15 +911,121 @@ def _joisted(floor: Floor, f: Field, criteria) -> list | None:
             out.append(Sheet(
                 face, steel, d, rib["pitch"] / n, f.turn % 180, f.area, deep,
                 f.piece, "joist", 0.0, f.name, np.array(lines)))
-    # The mesh of the topping, both ways.
+    return out + _capped(floor, f)
+
+
+def _capped(floor: Floor, f: Field) -> list:
+    """The mesh of the topping, both ways."""
+    out = []
     region = _reach(floor, f, slabs.PAST)
     steel, d = "CA-60", .005
-    apart = max(s for s in APART if s <= min(.33, code.area(d) * _strong(
-        steel) / .6e-4) + 1e-6)
+    apart = max(s for s in APART if s <= min(.33, code.area(d)
+                                             / slabs.least_topping(f)[0])
+                + 1e-6)
     for k, turn in enumerate((f.turn, f.turn + 90)):
         out.append(Sheet("high", steel, d, apart, turn % 180, region,
                          f.cover[1] + d * (k + .5), f.piece, "mesh", 0.0,
                          f.name))
+    return out
+
+
+def _waffled(floor: Floor, f: Field, criteria) -> list | None:
+    """The bars below of the ribs both ways, by the most of each, and the
+    mesh of the topping."""
+    sizes = _rib_sizes(criteria)
+    out, tall = [], .0
+    for way in dict.fromkeys(_turn_of(j) for j in f.joists):
+        mine = [j for j in f.joists if _turn_of(j) == way]
+        rib = mine[0].rib
+        d = min(.9 * f.h, f.h - f.cover[0] - .016 - tall)
+        room = max(int((rib["web"] - .02) / .03), 1)
+        least = code.least_ratio(f.concrete) * rib["web"] * f.h
+        rows: dict = {}
+        for j in mine:
+            m = max(float(j.m.max()), 0.0) * rib["pitch"] * f.more
+            a, _p, _x = slabs.cs.flexure(
+                f.concrete, code.fyd("CA-50"), m, rib["web"], d,
+                flange=(rib["pitch"], rib["top"]))
+            need = max(float(a) * 1.05, least)
+            got = next(((s, b, n) for n in range(1, room + 1)
+                        for s, b in sizes if n * code.area(b) >= need), None)
+            if got is None:
+                return None
+            rows.setdefault(got, []).append(j)
+        for (steel, b, n), some in rows.items():
+            lines = np.array([line for j in some for line in _beside(
+                j, n, .03)])
+            out.append(Sheet(
+                "low", steel, b, rib["pitch"] / n, way, f.area, f.cover[0]
+                + .008 + tall + b / 2, f.piece, "joist", min(
+                    math.floor((f.h - sum(f.cover) - .04) * 100) / 100,
+                    10 * b), f.name, lines))
+        tall = max(b for _s, b, _n in rows)
+    return out + _capped(floor, f)
+
+
+def _rib_sizes(criteria) -> list:
+    sizes = [b for b in criteria.bars("beam_main") if b[1] <= .0160 + 1e-6]
+    return sizes if ("CA-50", .008) in sizes else [("CA-50", .008), *sizes]
+
+
+def _turn_of(j) -> float:
+    return round(math.degrees(math.atan2(j.b[1] - j.a[1], j.b[0] - j.a[0]))
+                 % 180, 2) % 180
+
+
+def _beside(j, n: int, gap: float, low: float = 0.0, high=None) -> list:
+    """``n`` bars side by side along a rib, from ``low`` to ``high``."""
+    p, q = np.array(j.a, float), np.array(j.b, float)
+    way = (q - p) / math.dist(p, q)
+    beside = np.array((-way[1], way[0]))
+    end = math.dist(p, q) if high is None else high
+    return [(p + way * low + beside * off, p + way * end + beside * off)
+            for off in (np.arange(n) - (n - 1) / 2) * gap]
+
+
+def _rib_tops(floor: Floor, f: Field, sheets, criteria) -> list:
+    """Bars on top of the ribs of a floor with ribs both ways, in its
+    topping, where those there do not take what hogs."""
+    on = [m for m in mats(floor, sheets) if m.top]
+    out = []
+    sizes = sorted({*criteria.bars("slab_top"), *_rib_sizes(criteria)},
+                   key=lambda b: b[1])
+    groups: dict = {}
+    for j in f.joists:
+        rib = j.rib
+        ask = np.maximum(-j.m.min(0) * rib["pitch"] * f.more, 0.0)
+        need, _p, _x = slabs.cs.flexure(
+            f.concrete, code.fyd("CA-50"), ask, np.where(
+                j.solid, rib["pitch"], rib["web"]), min(
+                    .9 * f.h, f.h - f.cover[1] - .020))
+        need = np.where(ask > .02, need, 0.0)
+        at = np.array(j.a) + (np.array(j.b) - j.a) * (
+            j.x / j.x[-1])[:, None]
+        have = sum((slabs.in_rib(f, j, m, at, rib["pitch"]) * _strong(
+            m.steel) for m in slabs._along(j, on, True)), np.zeros(len(at)))
+        bad = need > have + 1e-7
+        if not bad.any():
+            continue
+        cuts = np.flatnonzero(np.diff(np.flatnonzero(bad)) > 1) + 1
+        for run in np.split(np.flatnonzero(bad), cuts):
+            lack = float((need - have)[run].max()) * 1.05
+            got = next(((s, b, n) for n in range(1, int(
+                rib["pitch"] / .08) + 1) for s, b in sizes
+                if n * code.area(b) >= lack), None)
+            if got is None:
+                continue
+            steel, b, n = got
+            more = code.basic_anchorage(f.concrete, steel, b, True) + f.h
+            low, high = (max(j.x[run[0]] - more, f.cover[1]), min(
+                j.x[run[-1]] + more, j.x[-1] - f.cover[1]))
+            groups.setdefault((steel, b, round(rib["pitch"] / n, 4),
+                               _turn_of(j)), []).extend(_beside(
+                                   j, n, rib["pitch"] / n, low, high))
+    for (steel, b, apart, turn), lines in groups.items():
+        out.append(Sheet(
+            "high", steel, b, apart, turn, f.area, f.cover[1] + .012 + b / 2,
+            f.piece, "joist", 0.0, f.name, np.array(lines)))
     return out
 
 
@@ -868,26 +1045,11 @@ def _girder(floor: Floor, f: Field) -> list[Mat]:
     if not size:
         return []
     steel, d, n = size
-    axes = f.ribs if f.ribs is not None else _spread(f, slabs.rib_of(f))
+    axes = f.ribs if f.ribs is not None else slabs.evenly(
+        f, math.radians(f.turn), slabs.rib_of(f)["pitch"])
     low = floor.z[f.piece][0]
     return [Mat(False, d, steel, slabs.rib_of(f)["pitch"] / n, np.array(
         axes, float), low + f.cover[0] + d / 2, (0, 0), f.piece)]
-
-
-def _spread(f: Field, rib) -> np.ndarray:
-    """Where the joists are when the engine does not say: evenly."""
-    a = math.radians(f.turn)
-    way = np.array((math.cos(a), math.sin(a)))
-    beside = np.array((-way[1], way[0]))
-    at = np.array(f.area.exterior.coords) @ beside
-    n = max(int((at.max() - at.min()) / rib["pitch"]), 1)
-    out = []
-    for k in range(n):
-        p = beside * (at.min() + (k + .5) * (at.max() - at.min()) / n)
-        cut = LineString([p - way * 1e3, p + way * 1e3]).intersection(f.area)
-        out += [np.array(g.coords)[[0, -1]] for g in shapely.get_parts(cut)
-                if g.length > .15]
-    return np.array(out)
 
 
 # ---- the whole storey --------------------------------------------------------------------------------------
@@ -919,6 +1081,10 @@ def options(floor: Floor, criteria) -> dict:
                                                       "slab_bottom"))
     for name, low in lows.items():
         sheets = [*low, *tops, *over]
+        for f in floor.fields:
+            if f.joists and f.joists[0].rib is not None:
+                sheets += _rib_tops(floor, f, sheets, criteria)
+        sheets += _flanges(floor, sheets, criteria)
         tried = Design(sheets, _trimmed(floor, sheets))
         _mended(floor, tried, {True: bars_high, False: bars_low})
         sheets = tried.sheets
@@ -965,7 +1131,9 @@ def placed(floor: Floor, d: Design, types: dict, stock: float) -> list:
         if s.lines is not None:
             low, high = floor.z[s.host]
             z = high - s.deep if s.face == "high" else low + s.deep
+            up = z + s.leg * (1 if s.face == "low" else -1)
             out.append({**row, "layout": "drawn", "bars": drawn(s.host, [
+                [(*p, up), (*p, z), (*q, z), (*q, up)] if s.leg else
                 [(*p, z), (*q, z)] for p, q in s.lines])})
             continue
         ends = s.bars()
@@ -1026,7 +1194,7 @@ def read_back(floor: Floor, sets: dict) -> tuple:
                 out.append(Mat(
                     z > (low + high) / 2, s.diameter, s.grade,
                     own[what]["spacing"], np.array([r[0] for r in rows]), z,
-                    (0.0, 0.0), n))
+                    rows[0][2], n))
     return out, _rings_of(floor, studs)
 
 

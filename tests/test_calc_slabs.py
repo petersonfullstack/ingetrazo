@@ -250,3 +250,110 @@ def test_a_slab_on_columns_has_its_bars_against_punching():
     thin, _c, _h = floor_of(lambda link, level: on_columns(link, level, .14))
     rows = calc_slabs.verify(thin, []).rows["L101"]
     assert named(rows, "Thickness of the slab").result == FAIL
+
+
+# ---- ribs both ways ---------------------------------------------------------------------------
+
+RIBS = {"kind": "Waffle", "both": True, "spacing": .44, "cross_spacing": .46,
+        "rib": .08, "cross_rib": .08, "topping": .04}
+
+
+def test_the_waffle_of_the_book():
+    """*Lajes*, example 4.7: 6 x 7 m, 23 cm, ribs of 8 cm every 44 and 46
+    cm: 14.67 and 11.20 kNm on a metre in the middle."""
+    def bent(x, y):
+        k = math.sin(math.pi * x / 6) * math.sin(math.pi * y / 7)
+        return 1.4 * 14.67 * k, 1.4 * 11.20 * k, 0
+    floor = plate(6, 7, .23, bent, grade=30, step=.25)
+    f = floor.fields[0]
+    f.system, f.qs = RIBS, np.zeros((2, 1, len(f.at)))
+    calc_slabs.waffled(f, floor)
+    along = [j for j in f.joists if j.a[1] == pytest.approx(j.b[1])]
+    assert len(along) == int(7 / .44) and len(f.joists) == 15 + 13
+    assert max(j.m.max() for j in along) * .44 == pytest.approx(9.03,
+                                                                 rel=1e-2)
+    rib = along[0].rib
+    need = float(calc_slabs.cs.flexure(
+        f.concrete, code.fyd("CA-50"), 9.03, rib["web"], .205,
+        flange=(rib["pitch"], rib["top"]))[0])
+    assert need / CM2 == pytest.approx(1.01, rel=.02)
+    # The topping is the flange of the ribs: 1.5 cm² a metre each way.
+    d = calc_slab_bars.options(floor, calc_criteria.Criteria())["mesh"]
+    rows = calc_slab_bars.judge(floor, d).checks
+    assert named(rows, "Bars of the topping, along the joists").limit \
+        == pytest.approx(1.5 * CM2)
+    assert named(rows, "Bottom steel of a joist").result == PASS
+    # A bar in each rib serves; the book has two of 8 mm.
+    low = [s for s in d.sheets if s.use == "joist" and s.face == "low"]
+    assert sum(len(s.lines) for s in low) == 28
+
+
+@solved
+@real
+@pytest.mark.parametrize("sort,sizes,column", [
+    ("waffle", {"solid_column": 1.2, "fill": .28}, True),
+    ("clay", {"fill": .16}, False), ("cast", {}, False)])
+def test_floors_with_ribs_get_bars_that_pass(sort, sizes, column):
+    from core import calc_design, form_code, rebar_check
+    from core.calc_checks import FORCE
+    from tests.test_calc_model import room
+    from tests.test_calc_run import keep
+    long = 7 if column else 4
+
+    def make(link, level):
+        kind = form_code.slab_type(link, sort, {
+            **form_code.sizes_of(sort), **sizes})
+        out = room(link, level, ring=((0, 0), (long, 0), (long, long),
+                                      (0, long)), type=kind)
+        if column:
+            for t in link.types("column"):
+                link.run("type_set", type=t["id"], params={"section": {
+                    "Rectangular": {"width": .40, "depth": .40}}})
+            link.run("column_create", position=(long / 2, long / 2),
+                     level=level[0], height=3)
+        return out
+    h = House(make)
+    keep(h)
+    whole = calc_design.read(h.scene)
+    mine = [g for g in whole.groups if g.kind == "slabs"]
+    plan = calc_design.Arming(whole, mine).work()
+    assert not plan.short and not plan.left, [
+        c for _g, d in plan.slabs for c in d.verdict.fails]
+    h.run(calc_design.put(h.scene, whole, plan))
+    whole = calc_design.read(h.scene)
+    (g,) = [g for g in whole.groups if g.kind == "slabs"]
+    assert whole.look(g).result == PASS
+    report = rebar_check.check(h.link, whole.criteria, None, whole.checks())
+    assert not [(r.name, c.name, c.note) for r in report for c in r.checks
+                if r.kind == "slab" and c.result in (FAIL, FORCE)]
+
+
+@solved
+@real
+def test_a_floor_of_joists_is_closed_by_two_bars():
+    """The free edge past the beams and round an opening."""
+    from core import calc_design, form_code
+    from tests.test_calc_run import keep
+
+    def make(link, level):
+        for x in (0, 4):
+            for y in (0, 5):
+                link.run("column_create", position=(x, y), level=level[0],
+                         height=3)
+            link.run("beam_create", start=(x, 0), end=(x, 5),
+                     level=level[1], top_offset=0)
+        return link.run("floor_create", boundary=(
+            (0, 0), (4, 0), (4, 5), (0, 5)), level=level[1],
+            structural=True, type=form_code.slab_type(link, "clay", {
+                **form_code.sizes_of("clay"), "fill": .16}), span=0)["id"]
+    h = House(make)
+    keep(h)
+    whole = calc_design.read(h.scene)
+    (g,) = [g for g in whole.groups if g.kind == "slabs"]
+    d = calc_slab_bars.design(g.of, whole.criteria)
+    (rim,) = [s for s in d.drawn if s.use == "rim"]
+    assert len(rim.lines) == 4            # two edges, one over the other
+    assert {round(v[0][1], 2) for v in rim.lines} == {.04, 4.96} or {
+        round(v[0][1], 1) for v in rim.lines} == {0.0, 5.0}
+    for v in rim.lines:
+        assert abs(v[1][0] - v[0][0]) > 3.8
