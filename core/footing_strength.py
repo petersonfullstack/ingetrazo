@@ -40,9 +40,8 @@ PILE_BARS = {
     "root": (.004, 0.0, 0.0), "micro": (.004, 0.0, 0.0),
     "hollow_auger": (.004, 0.0, 0.0)}
 #: Of sliding, overturning and uplift (6.2.1.1.2): over the weight that
-#: helps, over the strength of the ground, on what pushes; and floating
-#: (6.2.1.1.3).
-HELPS, GROUND, PUSHES, FLOATS = 1.2, 1.4, 1.4, 1.1
+#: helps, over the strength of the ground, on what pushes.
+HELPS, GROUND, PUSHES = 1.2, 1.4, 1.4
 
 
 # ---- the ground --------------------------------------------------------------------------

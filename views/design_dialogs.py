@@ -208,8 +208,10 @@ class DesignDialog(WholeDialog):
         self._busy = self.waiting()
         self._rows = [(g, found) for g in self.whole.groups
                       if (found := self.whole.known(g)) is not None]
+        from views.adjust_dialog import goal
+        aim = goal()
         for g, found in self._rows:
-            more = calc_adjust.spare(found) if g.kind in (
+            more = calc_adjust.spare(found, aim) if g.kind in (
                 "beams", "columns", "slabs") else ()
             for n in g.pieces:
                 own = [c.result for c in found.checks.get(n, ())]

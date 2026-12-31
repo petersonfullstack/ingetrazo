@@ -669,8 +669,13 @@ def _bent(w: Wall, p: Part, up: bool, v, lo, hi, off, d, lap, use) -> list:
         elif w.over:
             points.append(at(v, p.high + lap))
         else:
-            points += [at(v, p.high - w.cover - d), at(
-                v, p.high - w.cover - d, back * across)]
+            # Across the top and down by the other face, as far as holds it.
+            down = .7 * code.basic_anchorage(w.concrete, "CA-50", d, True) \
+                - across
+            z = p.high - w.cover - d
+            points += [at(v, z), at(v, z, back * across)]
+            if down > .02:
+                points.append(at(v, z - max(down, .10), back * across))
         return points
     points = []
     for e, u in ((0, lo), (1, hi)):

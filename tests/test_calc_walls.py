@@ -216,6 +216,33 @@ def test_a_wall_leans_between_the_slabs_that_hold_it():
             3.46 * 3 / .20)
 
 
+@solved
+def test_a_wall_with_beams_on_its_top_gets_bars_that_pass():
+    def make(link, level):
+        kind = next(t["id"] for t in link.project["types"]
+                    if t["name"] == "Concrete wall 20 cm")
+        out = {f"w{j}": link.run("wall_create", start=p, end=RING[(j + 1) % 4],
+                                 level=level[0], height=3.0, type=kind)["id"]
+               for j, p in enumerate(RING)}
+        for x in (2, 4):
+            link.run("beam_create", start=(x, 0), end=(x, 4), level=level[1],
+                     top_offset=0)
+        link.run("floor_create", boundary=RING, level=level[1],
+                 structural=True, **solid(link, .12))
+        return out
+    h = House(make, (0, 3))
+    for k in range(4):
+        h.run(calc_model.keep_held(h.scene, "walls", h.ids[f"w{k}"],
+                                   none=True))
+    keep(h)
+    whole = calc_design.read(h.scene)
+    for g in whole.groups:
+        if g.kind == "walls":
+            d = calc_walls.design(g.of, whole.criteria)
+            assert not d.left and not d.verdict.fails, (g.name, [
+                (c.name, c.used) for c in d.verdict.fails])
+
+
 def bare(moment=0.0, along=0.0, n=0.0, t=.20, long=4.0, high=3.0):
     """A stretch of wall with the same forces all over."""
     shell = calc_shells.Shell("w1.1", 1, (0, 0), (long, 0), (0.0, high), t,

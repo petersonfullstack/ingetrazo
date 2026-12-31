@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from core import calc_adjust, calc_design, presize
 from core.calc_adjust import Case
+from core.calc_checks import FAIL
 from tests.test_calc_design import _wait
 from tests.test_calc_dialogs import _Views
 from tests.test_calc_model import ROOM, House, room, solid, solved
@@ -105,6 +106,80 @@ def test_what_is_short_goes_up():
     got = calc_adjust.Adjusting(twin, history, kinds=("slab",)).work()
     (slab,) = got.cases
     assert slab.first > 1 and slab.size[0] > .08 and slab.used <= 1.001
+
+
+def test_what_is_locked_still_passes_with_what_is_proposed():
+    """The beams stay as they are, with their bars: what is made smaller about
+    them never makes them fail; nor may a slab be under what its use asks
+    for, though that check says no percentage."""
+    from core import calc_loads, calc_store
+    from tests.test_calc_run import keep
+    h = house((.19, .60), (.15, .40), .14)
+    h.run(calc_loads.keep(h.scene, "storeys", "n1", use="garage.i"))
+    keep(h)
+    whole = calc_design.read(h.scene)
+    h.run(calc_design.put(h.scene, whole, calc_design.Arming(
+        whole, whole.groups).work()))
+    beams = [n for g in whole.groups if g.kind == "beams" for n in g.pieces]
+    h.run(calc_store.set_sections(h.scene, locks={
+        str(n): True for n in beams}))
+    twin, history = calc_adjust.copied(h.scene)
+    got = calc_adjust.Adjusting(twin, history).work()
+    assert {c.kind for c in got.cases} == {"column", "slab"}
+    h.run(presize.apply(got.sizes))
+    keep(h)
+    whole = calc_design.read(h.scene)
+    plan = calc_design.Arming(whole, whole.groups, True).work()
+    assert not plan.short and not plan.left
+    was = {g.name: calc_design.verify(whole, g).result
+           for g in whole.groups if g.kind == "beams"}
+    assert not got.short and FAIL not in was.values()
+    # Cars ask for 10 cm (13.2.4.1).
+    assert h.now().panels[0].slab.thickness >= .10 - 1e-9
+
+
+def test_a_pad_and_a_slender_column():
+    from core.i18n import tr
+    # What presses under a pad of 2 m, half of what it may: 1.45 m, lower too.
+    pad = Case("footing", "S1", (1,), (2.0, 2.0, .70), (2.0, 2.0, .70),
+               used=.40)
+    new = calc_adjust.stepped(pad, .75)
+    assert new[0] < 2.0 and new[2] < .70 and new[2] >= (new[0] - .20) / 3
+    column = Case("column", "P1", (1,), (.19, .40), (.19, .40), used=1.05,
+                  rules=tr("slenderness"))
+    assert calc_adjust.stepped(column, .75) == (.24, .40)
+    column.rules = ""
+    assert calc_adjust.stepped(column, .75) == (.19, .45)
+
+
+def test_what_is_at_the_least_has_nothing_to_spare():
+    from types import SimpleNamespace as Any
+    group = Any(kind="beams", of=Any(stretches=[Any(member=Any(
+        width=.15, height=.25))]))
+    assert not calc_adjust._reducible(group)
+    group.of.stretches[0].member.height = .40
+    assert calc_adjust._reducible(group)
+
+
+def test_what_was_found_of_another_project_is_not_used():
+    from core import bim_link
+    from views.adjust_dialog import AdjustDialog
+    h = house()
+    h.app = QApplication.instance() or QApplication([])
+    h.window = _Views(h.scene, h.history)
+    d = AdjustDialog(h.window)
+    d.show()
+    found = Case("beam", "V101", (1,), (.15, .70), (.15, .50), used=.8)
+    d._found = calc_adjust.Outcome([found], {}, {}, 1)
+    d._of = d._this()
+    h.run(bim_link.BimCommand(lambda link, _s: link.run(
+        "type_set", type=link.types("beam")[0]["id"], params={
+            "width": .25, "height": .80})))
+    d._use(d._chosen())
+    d.refresh()
+    assert d._found is None
+    assert h.now().read.beams[0].section.size == pytest.approx((.25, .80))
+    d.close()
 
 
 def test_the_window_finds_and_takes_them():

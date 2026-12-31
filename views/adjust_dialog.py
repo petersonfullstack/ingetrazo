@@ -6,8 +6,7 @@ from __future__ import annotations
 
 import queue
 
-from PySide6.QtCore import QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtWidgets import QLabel, QProgressBar
 
 from core import calc_adjust, calc_criteria, presize
@@ -20,11 +19,21 @@ KINDS = {"beam": "Beams", "column": "Structural columns", "slab": "Slabs",
          "footing": "Foundations"}
 
 
+GOAL_KEY = "calc/goal"
+
+
+def goal() -> float:
+    """How much of a section the user wants used at the least."""
+    return float(QSettings().value(GOAL_KEY, calc_adjust.GOAL))
+
+
 class AdjustDialog(ModelDialog):
     def __init__(self, window) -> None:
         self._work: calc_adjust.Adjusting | None = None
         self._found: calc_adjust.Outcome | None = None
-        self._goal = calc_adjust.GOAL
+        self._goal = goal()
+        #: The document the search was made of.
+        self._of = None
         self._sorts = set(KINDS)
         self._off: set = set()
         self._told: tuple = ("", "")
@@ -130,6 +139,7 @@ class AdjustDialog(ModelDialog):
     # ---- said by the user ---------------------------------------------------------------------
     def _aim(self, value: float) -> None:
         self._goal = value / 100
+        QSettings().setValue(GOAL_KEY, self._goal)
         self.later()
 
     def _sort(self, key: str, on) -> None:
@@ -140,7 +150,20 @@ class AdjustDialog(ModelDialog):
         (self._off.discard if on else self._off.add)(key)
         self.later()
 
+    def _this(self) -> tuple:
+        return id(self._scene), self.link.project["revision"]
+
+    def read(self) -> None:
+        super().read()
+        if self._found is not None and self._of != self._this():
+            self._found = None
+            self._told = tr("The project changed since they were looked for: "
+                            "look for them again."), AMBER
+
     def _use(self, chosen) -> None:
+        if self._of != self._this():
+            self.later()
+            return
         if self.apply(presize.apply(chosen)):
             self._found = None
             self._told = tr("{n} sizes changed: calculate and design again.",
@@ -154,6 +177,7 @@ class AdjustDialog(ModelDialog):
                             "Check the Structure."), RED
             self.later()
             return
+        self._of = self._this()
         twin, history = calc_adjust.copied(self._scene)
         self._work = calc_adjust.Adjusting(twin, history, self._goal, tuple(
             self._sorts))
@@ -186,9 +210,18 @@ class AdjustDialog(ModelDialog):
             if what == "done":
                 self._found = more[0]
                 n = len(self._found.sizes)
-                if self._found.short:
+                if self._of != self._this():
+                    self._found = None
+                    self._told = tr("The project changed since they were "
+                                    "looked for: look for them again."), AMBER
+                elif self._found.short:
                     self._told = tr("{names} do not pass at any size tried",
                                     names=", ".join(self._found.short)), RED
+                elif self._found.cut:
+                    self._told = tr("{n} sizes to change, and all of it "
+                                    "passes with them; it stopped at the "
+                                    "most rounds: look again after using "
+                                    "them.", n=n), AMBER
                 elif n:
                     self._told = tr("{n} sizes to change; all of it passes "
                                     "with them.", n=n), GREEN

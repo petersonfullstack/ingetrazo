@@ -25,8 +25,12 @@ HOLE, FACE, HEIGHTS = .12, .05, 2.0
 #: from edge to edge leans this much from the upright in weak and in sound
 #: soil, degrees.
 WEAK, SOUND = 60.0, 45.0
-#: Of the shorter span of a slab, the most of an opening (13.2.5.2).
-OF_SPAN = 10
+#: Of the shorter span of a slab, the most of an opening; of the span, how
+#: far it is from the axis of what holds the slab, and of the shorter one how
+#: far from the next (13.2.5.2).
+OF_SPAN, FROM_EDGE, NEXT = 1 / 10, 1 / 4, 1 / 2
+#: A pipe that only touches the concrete does not cut it, m.
+TOUCH = .003
 
 
 @dataclass
@@ -70,15 +74,18 @@ def tubes(link) -> list[Tube]:
     return out
 
 
-def found(link, s, criteria, sets: dict | None = None) -> list[Problem]:
-    """All of them; ``sets`` are the bars by the number of their piece."""
+def found(link, s, criteria, sets: dict | None = None, answer=None
+          ) -> list[Problem]:
+    """All of them; ``sets`` are the bars by the number of their piece,
+    ``answer`` the forces, to know which side of a beam is pressed where a
+    hole goes through it."""
     names = s.names()
     out = [p for p in s.problems if p.code in (
-        "born", "floating", "slab-loose", "loose", "short-of", "no-support")]
+        "floating", "slab-loose", "loose", "short-of", "no-support")]
     out += _foundations(s)
     all_ = tubes(link)
-    out += _beams(s, all_, criteria, names) + _columns(s, all_, names) \
-        + _slabs(s, all_)
+    out += _beams(s, all_, criteria, names, answer) + _columns(s, all_, names) \
+        + _slabs(link, s, all_)
     out += _doors(link, s, names)
     if sets:
         out += _joints(s, sets, criteria, names)
@@ -103,8 +110,8 @@ def _foundations(s) -> list[Problem]:
             continue
         deep = abs(g.low - h.low)
         gap = g.outline.distance(h.outline)
-        if deep < .10 or over > 1e-3 or gap > deep * math.tan(math.radians(
-                WEAK)):
+        if deep < .10 or over > 1e-3 and tall > 1e-3 \
+                or gap > deep * math.tan(math.radians(WEAK)):
             continue
         lean = math.degrees(math.atan2(gap, deep))
         out.append(Problem("depths", STOPS if lean < SOUND else TELLS, tr(
@@ -120,9 +127,10 @@ def _foundations(s) -> list[Problem]:
 # ---- pipes -------------------------------------------------------------------------------------------------
 
 def _within(t: Tube, body: Polygon, low: float, high: float) -> tuple | None:
-    """The part of the axis of a pipe inside a prism that stands: its two
-    ends."""
+    """The part of a pipe inside a prism that stands: the two ends of its
+    axis there. It is in it as soon as its side is."""
     a, b = t.a, t.b
+    body = body.buffer(max(t.d / 2 - TOUCH, 0.0))
     if t.upright:
         if not body.contains(Point(a[:2])) or max(a[2], b[2]) <= low \
                 or min(a[2], b[2]) >= high:
@@ -140,13 +148,13 @@ def _within(t: Tube, body: Polygon, low: float, high: float) -> tuple | None:
     for p in ends:
         u = np.linalg.norm(p - a[:2]) / whole
         got.append(np.array((*p, a[2] + (b[2] - a[2]) * u)))
-    if max(g[2] for g in got) + t.d / 2 <= low or min(
-            g[2] for g in got) - t.d / 2 >= high:
+    if max(g[2] for g in got) + t.d / 2 <= low + TOUCH or min(
+            g[2] for g in got) - t.d / 2 >= high - TOUCH:
         return None
     return tuple(got)
 
 
-def _beams(s, all_, criteria, names) -> list[Problem]:
+def _beams(s, all_, criteria, names, answer=None) -> list[Problem]:
     out = []
     pieces = {b.id: b for b in s.read.beams}
     holes: dict = {}
@@ -168,21 +176,36 @@ def _beams(s, all_, criteria, names) -> list[Problem]:
             name = names.get(b.id, f"[{b.id}]")
             if why is None:
                 holes.setdefault(b.id, []).append((
-                    axis.project(Point(got[0][:2])), t, h, bar))
+                    axis.project(Point(got[0][:2])), t, h, bar, float(
+                        got[0][2] + got[1][2]) / 2 - top + h / 2))
                 continue
             out.append(Problem("pipe-beam", STOPS, tr(
                 "{pipe} goes through {name}: {why}", pipe=t.name, name=name,
                 why=why), (t.id, b.id), (float(got[0][0]), float(
                     got[0][1])), bar.storey))
-    ends = _supports(s)
-    for n, some in holes.items():
-        name = names.get(n, f"[{n}]")
-        for u, t, h, bar in some:
+    lines: dict = {}
+    for n, some in holes.items():         # those of one line of beams
+        for u, t, h, bar, z in some:    # z from the middle of its height
+            line = next((x for x in s.lines if bar.id in x.bars), None)
+            lines.setdefault(line.name if line else n, (line, []))[1].append(
+                (n, u, t, h, bar, z))
+    unknown = False
+    for line, some in lines.values():
+        held = _held(s, line)
+        for n, u, t, h, bar, z in some:
+            name = names.get(n, f"[{n}]")
+            at = Point(_at(bar, u))
             if t.upright:
                 continue
-            near = min((d - t.d / 2 for d in (
-                u - ends.get((bar.id, 0), -9), bar.length - u - ends.get(
-                    (bar.id, 1), -9))), default=9)
+            pressed = _pressed(answer, bar, u)
+            unknown |= pressed is None
+            if pressed and z * pressed > .05 * h:
+                out.append(Problem("pipe-zone", TELLS, tr(
+                    "{pipe} goes through {name} where it is pressed: the beam "
+                    "has to be verified with the hole (13.2.5.1 a)",
+                    pipe=t.name, name=name), (t.id, n), (at.x, at.y),
+                    bar.storey))
+            near = min((g.distance(at) - t.d / 2 for g in held), default=9)
             if near < HEIGHTS * h - 1e-6:
                 out.append(Problem("pipe-support", TELLS, tr(
                     "{pipe} goes through {name} {gap} cm from its support: "
@@ -190,9 +213,11 @@ def _beams(s, all_, criteria, names) -> list[Problem]:
                     "with the hole (13.2.5.1)", pipe=t.name, name=name,
                     gap=_cm(max(near, 0)), least=_cm(HEIGHTS * h)), (
                         t.id, n), _at(bar, u), bar.storey))
-        for (u, t, h, bar), (v, o, _h, bar2) in combinations(some, 2):
-            gap = abs(u - v) - (t.d + o.d) / 2
-            if bar is bar2 and not t.upright and not o.upright \
+        for (n, u, t, h, bar, _z), (_m, v, o, _h, bar2, _w) in combinations(
+                some, 2):
+            gap = math.dist(_at(bar, u), _at(bar2, v)) - (t.d + o.d) / 2
+            name = names.get(n, f"[{n}]")
+            if t.id != o.id and t.upright == o.upright \
                     and gap < HEIGHTS * h - 1e-6:
                 out.append(Problem("pipe-next", TELLS, tr(
                     "Two holes {gap} cm apart in {name}: nearer than 2h = "
@@ -200,6 +225,10 @@ def _beams(s, all_, criteria, names) -> list[Problem]:
                     "(13.2.5.1)", gap=_cm(max(gap, 0)), name=name,
                     least=_cm(HEIGHTS * h)), (t.id, o.id, n), _at(bar, u),
                     bar.storey))
+    if unknown:
+        out.append(Problem("pipe-zone", TELLS, tr(
+            "Whether the holes in the beams are where they are pressed is "
+            "known when the structure is calculated (13.2.5.1 a)")))
     return out
 
 
@@ -208,20 +237,47 @@ def _at(bar, u: float) -> tuple:
     return tuple(p + (q - p) * t for p, q in zip(bar.a, bar.b))
 
 
-def _supports(s) -> dict:
-    """How far into each end of a bar the column it is on goes."""
-    columns = [c.outline() for c in s.read.columns]
-    out = {}
-    for bar in s.bars.values():
-        if bar.kind != "beam":
-            continue
-        axis = LineString([bar.a, bar.b])
-        for end, p in ((0, bar.a), (1, bar.b)):
-            for c in columns:
-                if c.buffer(.02).contains(Point(p)):
-                    out[bar.id, end] = max(out.get((bar.id, end), 0.0),
-                                           axis.intersection(c).length)
+def _held(s, line) -> list:
+    """What holds a line of beams, in plan: the columns on its way and the
+    beams its ends come to."""
+    if line is None:
+        return []
+    bars = [s.bars[i] for i in line.bars]
+    axis = [LineString([b.a, b.b]) for b in bars]
+    out = [c.outline() for c in s.read.columns if any(
+        c.outline().intersects(a) for a in axis) and any(
+            c.z[0] - .10 < s.nodes[b.i][2] <= c.z[1] + .10 for b in bars)]
+    count: dict = {}
+    for b in bars:
+        for p in (b.a, b.b):
+            key = tuple(np.round(p, 2))
+            count[key] = count.get(key, 0) + 1
+    ends = [Point(p) for p, many in count.items() if many == 1]
+    for b in s.bars.values():
+        if b.kind == "beam" and b.id not in line.bars \
+                and b.storey == line.storey:
+            other = LineString([b.a, b.b])
+            if any(other.distance(e) < .05 for e in ends):
+                out.append(other.buffer(b.width / 2, cap_style="flat"))
     return out
+
+
+def _pressed(answer, bar, u: float) -> int | None:
+    """Which side of a beam is pressed at ``u`` in what is permanent and of
+    use: 1 the top, -1 the bottom, 0 next to neither; None without forces."""
+    from core.calc_answer import MY
+    if answer is None:
+        return None
+    try:
+        x, f = answer.bar(bar.id)
+    except KeyError:
+        return None
+    rows = answer.combos("rare")[1]
+    m = (rows @ f[:, :, MY].astype(float))
+    m = m[np.abs(m).max(1).argmax()]
+    here = float(np.interp(u, x, m))
+    return 0 if abs(here) < .10 * float(np.abs(m).max(
+        initial=1e-9)) else int(math.copysign(1, here))
 
 
 def _hole(t: Tube, got, axis, w: float, h: float, top: float,
@@ -273,38 +329,75 @@ def _columns(s, all_, names) -> list[Problem]:
     return out
 
 
-def _slabs(s, all_) -> list[Problem]:
+def _slabs(link, s, all_) -> list[Problem]:
     from core.calc_slabs import _spans, _turn
     out = []
     held: dict = {}
     for b in s.bars.values():
         if b.kind == "beam":
-            held.setdefault(b.storey, []).append(LineString([b.a, b.b]))
+            held.setdefault(b.storey, []).append((LineString([
+                b.a, b.b]), b.width / 2))
     columns = [c.outline() for c in s.read.columns]
+    ribs = {r["id"]: np.reshape(r["ribs"], (-1, 2, 2)) for r in link.query(
+        "slab_list")["slabs"]} if all_ and s.panels else {}
     for p in s.panels:
         top = p.slab.top
         spans = _spans(p.area, _turn(p.area))
-        flat = not any(line.distance(p.area) < .30
-                       for line in held.get(p.storey, ()))
+        beams = held.get(p.storey, ())
+        # The columns that no beam comes to hold the slab by themselves.
+        alone = [c for c in columns if c.intersects(p.area) and not any(
+            line.distance(c) < .05 for line, _w in beams)]
+        axes = [r for r in beams if r[0].distance(p.area) < .05]
+        here, tight = [], []
         for t in all_:
             if t.upright and _within(t, p.area, top - p.slab.thickness,
                                      top) is not None:
                 at = Point(t.a[:2])
-                if t.d > spans[0] / OF_SPAN + 1e-6:
+                if any(line.distance(at) < wide for line, wide in axes):
+                    continue              # in a beam: told there
+                here.append(t)
+                near = min((line.distance(at) for line, _w in axes),
+                           default=9.0) - t.d / 2
+                if t.d > spans[0] * OF_SPAN + 1e-6:
                     out.append(Problem("pipe-slab", STOPS, tr(
                         "{pipe} opens {d} cm in {name}: over a tenth of its "
                         "span, {most} cm, the slab has to be verified with "
                         "the opening (13.2.5.2)", pipe=t.name, d=_cm(t.d),
-                        name=p.name, most=_cm(spans[0] / OF_SPAN)), (
+                        name=p.name, most=_cm(spans[0] * OF_SPAN)), (
                             t.id, p.piece), (at.x, at.y), p.storey))
-                elif flat and any(c.distance(at) < 8 * .9 * p.slab.thickness
-                                  for c in columns):
+                elif near < spans[0] * FROM_EDGE - 1e-6:
+                    tight.append((t, near))
+                if any(c.distance(at) - t.d / 2 < 8 * .9 * p.slab.thickness
+                       for c in alone):
                     out.append(Problem("pipe-punch", TELLS, tr(
                         "{pipe} is under 8d from a column in {name}, which "
-                        "has no beams: draw the opening in the slab, its "
-                        "punching counts it (19.5.2.5)", pipe=t.name,
+                        "has no beams there: draw the opening in the slab, "
+                        "its punching counts it (19.5.2.6)", pipe=t.name,
                         name=p.name), (t.id, p.piece), (at.x, at.y),
                         p.storey))
+        close = {i for a, b in combinations(here, 2) if math.dist(
+            a.a[:2], b.a[:2]) - (a.d + b.d) / 2 < spans[0] * NEXT
+            for i in (a.id, b.id)}
+        if tight or close:                # once for the panel
+            out.append(Problem("pipe-slab-near", TELLS, tr(
+                "{name}: {n} pipes under a quarter of the span ({edge} cm) "
+                "from the axis of a beam and {m} under half of it ({next} cm) "
+                "from one another: the slab has to be verified with the "
+                "openings (13.2.5.2)", name=p.name, n=len(tight),
+                edge=_cm(spans[0] * FROM_EDGE), m=len(close), next=_cm(
+                    spans[0] * NEXT)), (*sorted({t.id for t, _n in tight}
+                                                | close), p.piece),
+                tuple(p.area.centroid.coords[0]), p.storey))
+        if p.slab.system and len(ribs.get(p.piece, ())):
+            wide = p.slab.system.get("rib") or .10
+            cut = [t for t in here if any(LineString(b).distance(Point(
+                t.a[:2])) < wide / 2 + t.d / 2 - TOUCH
+                for b in ribs[p.piece])]
+            if cut:
+                out.append(Problem("pipe-rib", STOPS, tr(
+                    "{name}: {n} pipes cut a rib", name=p.name, n=len(cut)),
+                    (*(t.id for t in cut), p.piece), tuple(cut[0].a[:2]),
+                    p.storey))
     return out
 
 

@@ -15,20 +15,20 @@ from __future__ import annotations
 import queue
 import tempfile
 import threading
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
 from core import calc_design, calc_model, calc_run, nbr6118, presize
 from core import concrete_strength as cs
-from core.calc_checks import FAIL
+from core.calc_checks import FAIL, PASS
 from core.i18n import tr
 
 #: The goal the program suggests: the code gives none.
 GOAL = .75
 #: How many times at the most the whole is calculated.
-ROUNDS = 10
+ROUNDS = 14
 STEP = .05
 #: The least heights and sides it goes down to, m: of a beam, of a column
 #: (13.2.3, with no γn) and of a pad (NBR 6122, 7.7.1).
@@ -95,6 +95,8 @@ class Outcome:
     rounds: int
     #: The names of what still does not pass.
     short: list = field(default_factory=list)
+    #: Whether it stopped with sizes still to try.
+    cut: bool = False
 
     @property
     def sizes(self) -> list:
@@ -188,7 +190,8 @@ def cases_of(whole, s, locked=frozenset()) -> list[Case]:
 
 def usage(whole, plan) -> dict:
     """``{piece: (used, the check that rules, whether something fails)}`` of
-    the bars just worked out, bars left out of what is used."""
+    the bars just worked out, and of those of the locked pieces against the
+    forces there are now; bars left out of what is used."""
     out: dict = {}
 
     def put(n, used, rules, fails) -> None:
@@ -203,7 +206,12 @@ def usage(whole, plan) -> dict:
     for g, d in plan.beams:
         for n in g.pieces:
             put(n, _bent(g.of), tr("the concrete pressed as it bends"), False)
-    for g, d in (*plan.beams, *plan.footings):
+    for g in plan.kept:                   # locked: with the bars they have
+        found = calc_design.verify(whole, g)
+        for n, checks in found.checks.items():
+            for c in checks:
+                _count(put, -n if g.kind == "footings" else n, c)
+    for g, d in (*plan.beams, *plan.footings, *plan.others):
         v = d.verdict
         if v is None or not hasattr(v, "checks"):
             continue
@@ -237,9 +245,11 @@ def _bent(run) -> float:
     return worst
 
 
-def spare(found) -> set:
+def spare(found, goal: float = GOAL) -> set:
     """The pieces of a group that pass with more section than they need: what
-    their concrete is asked for is under :data:`GOAL`."""
+    their concrete is asked for is under the goal, and a smaller one may be."""
+    if not _reducible(found.group):
+        return set()
     used: dict = {}
 
     def put(n, much, _rules, fails) -> None:
@@ -258,15 +268,28 @@ def spare(found) -> set:
         for c in rows:
             if not found.lifts or c.result == FAIL:
                 _count(put, n, c)
-    return {n for n, much in used.items() if 0 < much < GOAL}
+    return {n for n, much in used.items() if 0 < much < goal}
+
+
+def _reducible(g) -> bool:
+    """Whether any size of a group is over the least of the code."""
+    if g.kind == "beams":
+        rows = [(s.member.width, s.member.height) for s in g.of.stretches]
+    elif g.kind == "columns":
+        rows = [(k.size[:1] if k.member.round else k.size) for k in g.of]
+    else:
+        rows = [(f.h,) for f in g.of.fields if f.system is None]
+    kind = {"beams": "beam", "columns": "column", "slabs": "slab"}[g.kind]
+    return any(_smaller(Case(kind, "", (), size, tuple(map(float, size)),
+                             kind == "column" and len(size) == 1, used=.5),
+                        GOAL) is not None for size in rows)
 
 
 def _count(put, n: int, c) -> None:
-    if c.used is None or c.result not in ("pass", "fail"):
-        return
-    if c.unit in OF_BARS and c.result != FAIL:
-        return
-    put(n, c.used, c.title(), c.result == FAIL)
+    if c.result == FAIL:                  # whether it says by how much or not
+        put(n, max(c.used or 0.0, 1.01), c.title(), True)
+    elif c.used is not None and c.result == PASS and c.unit not in OF_BARS:
+        put(n, c.used, c.title(), False)
 
 
 def _whose(g) -> list:
@@ -276,10 +299,15 @@ def _whose(g) -> list:
     return list(g.pieces)
 
 
+def _keys(c: Case) -> list:
+    """What :func:`usage` calls the pieces of a case by: a pad, by its
+    column."""
+    return [-n if c.kind == "footing" else n for n in c.pieces]
+
+
 def _read(cases, used: dict) -> None:
     for c in cases:
-        mine = [used[-n if c.kind == "footing" else n] for n in c.pieces
-                if (-n if c.kind == "footing" else n) in used]
+        mine = [used[n] for n in _keys(c) if n in used]
         if not mine:
             c.used, c.rules = None, ""
             continue
@@ -334,9 +362,10 @@ def _smaller(c: Case, goal: float) -> tuple | None:
                 for v in (w, length))
     if new[0] > w - 1e-6 and new[1] > length - 1e-6:
         return None
-    # As stiff as it was: a third of what it goes past the column.
-    shrunk = max(w - new[0], length - new[1])
-    return (*new, round(max(presize.up(h - shrunk / 3), .30), 4))
+    # Lower as it is smaller, and stiff: a third of what it goes past a
+    # column of 20 cm.
+    tall = max(h * max(new) / max(w, length), (max(new) - .20) / 3, .30)
+    return (*new, round(min(presize.up(tall), h), 4))
 
 
 def _larger(c: Case) -> tuple:
@@ -347,8 +376,9 @@ def _larger(c: Case) -> tuple:
     if c.kind == "column":
         if c.round:
             return (round(c.size[0] + STEP, 4),)
-        k = int(np.argmax(c.size)) if max(c.size) < 3 * min(c.size) else int(
-            np.argmin(c.size))
+        slender = c.rules == tr("slenderness")
+        k = int(np.argmax(c.size)) if max(c.size) < 3 * min(
+            c.size) and not slender else int(np.argmin(c.size))
         return tuple(round(v + STEP * (i == k), 4) for i, v in enumerate(
             c.size))
     w, length, h = c.size
@@ -405,15 +435,18 @@ class Adjusting(threading.Thread):
         self.history.execute(SetResultsCommand(last[1]))
         whole = calc_design.read(self.twin)
         whole.link = self.twin.bim
-        # Those made by hand are worked out too: it is the size that is asked.
-        free = replace(whole, locked=frozenset())
-        plan = calc_design.Arming(free, whole.groups, True).work()
+        # Those made by hand are worked out too: it is the size that is
+        # asked. The locked ones stay with the bars they have.
+        plan = calc_design.Arming(whole, whole.groups, True).work()
         return s, whole, plan
 
     def work(self) -> Outcome | None:
         cases: list[Case] = []
         before = after = None
         good = None
+        already: set = set()              # what did not pass at first
+        moved: list = []                  # what was made smaller just now
+        cut = False
         for turn in range(ROUNDS):
             if self._off.is_set():
                 return None
@@ -421,7 +454,13 @@ class Adjusting(threading.Thread):
             if not cases:
                 cases = [c for c in cases_of(whole, s, whole.locked)
                          if c.kind in self.kinds]
-            _read(cases, usage(whole, plan))
+            used = usage(whole, plan)
+            _read(cases, used)
+            mine = {n for c in cases for n in _keys(c)}
+            others = {n for n, u in used.items() if u[2] and n not in mine}
+            if turn == 0:
+                already = others
+            others -= already
             totals = self._totals(cases, plan)
             if before is None:
                 before = totals
@@ -429,23 +468,36 @@ class Adjusting(threading.Thread):
                     c.first = c.used
             after = totals
             fails = [c for c in cases if (c.used or 0) > 1.0 + 1e-6]
-            if not fails:
+            if others and moved:
+                # What is not to be changed does not pass with this step: it
+                # goes back, and none of them is tried that small again.
+                names = self._names(whole, others)
+                for c, old in moved:
+                    c.floor, c.stops = c.size, tr(
+                        "smaller, {names} would not pass", names=names)
+                steps = [(c, old) for c, old in moved]
+                moved = []
+                self.events.put(("round", turn + 1, [
+                    (c.name, c.size, new) for c, new in steps]))
+                if turn == ROUNDS - 1:
+                    break
+                self._resize(steps)
+                continue
+            if not fails and not others:
                 good = [(c.size, c.used, c.rules) for c in cases], totals
             steps = [(c, new) for c in cases if (
                 new := self._next(c)) is not None]
             self.events.put(("round", turn + 1, [
                 (c.name, c.size, new) for c, new in steps]))
             if not steps or turn == ROUNDS - 1:
+                cut = bool(steps)
                 break
-            sizes = [presize.Size(c.kind, c.name, c.pieces, c.size, new, "",
-                                  c.round) for c, new in steps]
-            if not self.history.execute(presize.apply(sizes)):
-                raise RuntimeError(self.history.last_rejected
-                                   or self.history.last_error)
-            sized = {c.key: new for c, new in steps}
-            for c in cases:
-                c.size = sized.get(c.key, c.size)
+            moved = [(c, c.size) for c, new in steps if sum(new) < sum(
+                c.size) - 1e-6]
+            self._resize(steps)
         short = [c.name for c in cases if (c.used or 0) > 1.0 + 1e-6]
+        if others:
+            short.append(self._names(whole, others))
         if short and good is not None:    # as it was when all of it passed
             for c, (size, used, rules) in zip(cases, good[0]):
                 c.size, c.used, c.rules = size, used, rules
@@ -454,7 +506,22 @@ class Adjusting(threading.Thread):
                         "smaller, {names} would not pass", names=", ".join(
                             short))
             after, short = good[1], []
-        return Outcome(cases, before, after, turn + 1, short)
+        return Outcome(cases, before, after, turn + 1, short, cut)
+
+    def _resize(self, steps) -> None:
+        sizes = [presize.Size(c.kind, c.name, c.pieces, c.size, new, "",
+                              c.round) for c, new in steps]
+        if not self.history.execute(presize.apply(sizes)):
+            raise RuntimeError(self.history.last_rejected
+                               or self.history.last_error)
+        for c, new in steps:
+            c.size = new
+
+    @staticmethod
+    def _names(whole, pieces) -> str:
+        found = {abs(n) for n in pieces}
+        return ", ".join(dict.fromkeys(g.name for g in whole.groups
+                                       if found & set(g.pieces)))
 
     def _next(self, c: Case) -> tuple | None:
         """The step of a kind: one that no longer passes goes back, and is not

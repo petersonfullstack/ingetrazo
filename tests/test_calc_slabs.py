@@ -371,6 +371,16 @@ def test_the_moments_are_shifted_along_the_bars():
     assert wide[6, k] == pytest.approx(0, abs=1e-6)
 
 
+def test_the_shift_reaches_as_far_as_a_thick_plate_asks():
+    """h = 80: 1.08 m, over a mesh of 25 cm."""
+    f = plate(6, 2, .80, lambda x, y: (20 * max(3 - x, 0) / 3, 0, 0),
+              step=.25).fields[0]
+    wide, _by = f.shifted[False]
+    k = np.flatnonzero(np.isclose(f.at[:, 1], 1.0) & np.isclose(
+        f.at[:, 0], 3.0))[0]
+    assert wide[0, k] == pytest.approx(20 * 1.08 / 3, rel=.02)
+
+
 def test_the_topping_between_ribs_far_apart():
     """Ribs 90 cm apart (13.2.4.2 b)."""
     from core.calc_slabs import _topping

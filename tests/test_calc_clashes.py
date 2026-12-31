@@ -21,7 +21,9 @@ def found(make, bars=False) -> tuple:
                 "width": .20, "height": .50})
         return {**out, **(make(link, level, out) or {})}
     h = House(work)
-    return h, calc_clashes.found(h.link, h.now(), calc_criteria.Criteria())
+    rows = calc_clashes.found(h.link, h.now(), calc_criteria.Criteria())
+    # Not calculated: that the side the holes are on is not known is told.
+    return h, [p for p in rows if p.code != "pipe-zone"]
 
 
 def pipe(link, d, a, b, level):
@@ -60,6 +62,85 @@ def test_an_upright_pipe_in_a_beam(d, y, want):
     _h, rows = found(lambda link, level, out: {"t": pipe(
         link, d, (2, y, -1), (2, y, 1), level[1])})
     assert {p.code for p in rows} == want, [p.text for p in rows]
+
+
+@pytest.mark.parametrize("a,b,want", [
+    ((2, .13, -1), (2, .13, 1), {"pipe-beam", "pipe-slab-near"}),
+    ((1, .13, -.25), (3, .13, -.25), {"pipe-beam"}),
+    ((2, .16, -1), (2, .16, 1), {"pipe-slab-near"})])
+def test_a_pipe_that_bites_a_beam_from_its_side(a, b, want):
+    """Its axis 3 cm out of the face, 2 cm of it inside; at 6 cm it does not
+    touch it."""
+    _h, rows = found(lambda link, level, out: {"t": pipe(
+        link, .10, a, b, level[1])})
+    assert {p.code for p in rows} == want, [p.text for p in rows]
+
+
+def test_the_support_is_that_of_the_line():
+    """A beam that crosses it does not hold it; the one its end comes to
+    does."""
+    def crossed(link, level, out):
+        link.run("beam_create", start=(.5, 0), end=(.5, 6), level=level[1],
+                 top_offset=0)
+        pipe(link, .10, (.8, -1, -.25), (.8, 1, -.25), level[1])
+
+    def carried(x):
+        def make(link, level, out):
+            link.run("beam_create", start=(0, 3), end=(4, 3),
+                     level=level[1], top_offset=0)
+            pipe(link, .10, (x, 2, -.25), (x, 4, -.25), level[1])
+        return make
+    for make, want in ((crossed, True), (carried(.40), True), (
+            carried(2.0), False)):
+        _h, rows = found(make)
+        assert ("pipe-support" in {p.code for p in rows}) == want
+
+
+@solved
+def test_a_hole_where_the_beam_is_pressed():
+    from core import calc_run
+    from tests.test_calc_run import keep
+    for z, want in ((-.13, True), (-.37, False)):
+        h, _rows = found(lambda link, level, out, z=z: {"t": pipe(
+            link, .10, (2, -1, z), (2, 1, z), level[1])})
+        told = calc_clashes.found(h.link, h.now(), calc_criteria.Criteria())
+        assert "pipe-zone" in {p.code for p in told}      # not known yet
+        keep(h)
+        s, answer, _late = calc_run.answer_of(h.scene)
+        rows = calc_clashes.found(h.link, s, calc_criteria.of(h.scene), None,
+                                  answer)
+        assert ("pipe-zone" in {p.code for p in rows}) == want
+
+
+def test_pipes_by_a_beam_and_near_one_another_in_a_slab():
+    """A quarter of 4 m from the axis of a beam, 2 m from one another."""
+    def make(*at):
+        def work(link, level, out):
+            for x, y in at:
+                pipe(link, .10, (x, y, -1), (x, y, 1), level[1])
+        return work
+    assert not found(make((2, 3)))[1]
+    (near,) = found(make((2, 3), (2.3, 3), (2.6, 3)))[1]
+    assert near.code == "pipe-slab-near" and len(near.pieces) == 4
+    (edge,) = found(make((.5, 3)))[1]
+    assert edge.code == "pipe-slab-near"
+
+
+def test_a_pipe_by_a_column_that_no_beam_comes_to():
+    def make(x):
+        def work(link, level, out):
+            link.run("column_create", position=(2, 3), level=level[0],
+                     height=3)
+            pipe(link, .05, (x, 3, -.5), (x, 3, .5), level[1])
+        return work
+    assert "pipe-punch" in {p.code for p in found(make(2.30))[1]}
+    assert "pipe-punch" not in {p.code for p in found(make(3.40))[1]}
+
+
+def test_a_column_that_begins_on_a_beam_runs_into_nothing():
+    _h, rows = found(lambda link, level, out: {"c": link.run(
+        "column_create", position=(2, 0), level=level[1], height=3)["id"]})
+    assert "born" not in {p.code for p in rows}
 
 
 def test_a_pipe_in_a_column_and_one_that_opens_a_slab():
@@ -108,6 +189,10 @@ def test_foundations_on_one_another_and_at_different_depths():
         ("depths", "tells")}
     _h, rows = found(pads(2.0, 2.5))
     assert ("depths", "stops") in {(p.code, p.weight) for p in rows}
+    # One over the other in plan, the lower one 1 m deeper: no angle at all.
+    _h, rows = found(pads(4.4, 1.0))
+    told = [p for p in rows if p.code == "depths" and ": 0°" in p.text]
+    assert told and told[0].weight == "stops"
 
 
 @solved

@@ -132,7 +132,10 @@ class Field:
         out = []
         far = SHIFT * .9 * self.h
         tree = shapely.STRtree(shapely.points(self.at))
-        i, j = tree.query(tree.geometries, predicate="dwithin", distance=.60)
+        _k, near_ = tree.query_nearest(tree.geometries, exclusive=True,
+                                       return_distance=True)
+        i, j = tree.query(tree.geometries, predicate="dwithin", distance=far
+                          + 1.5 * float(near_.max(initial=.25)))
         go = self.at[j] - self.at[i]
         apart = np.hypot(*go.T)
         beside = np.full(len(self.at), 9.0)

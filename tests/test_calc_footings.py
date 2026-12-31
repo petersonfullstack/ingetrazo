@@ -12,7 +12,7 @@ import pytest
 from shapely.geometry import Point, Polygon, box
 
 from core import (bim_link, calc_criteria, calc_design, calc_footings,
-                  calc_run, calc_slabs, form_code, rebar_check)
+                  calc_run, calc_slabs, calc_strips, form_code, rebar_check)
 from core.calc_checks import FAIL, FORCE, PASS, UNVERIFIED
 from core.calc_footings import Base, Pile, Post
 from core.nbr6118 import Concrete
@@ -336,6 +336,21 @@ def test_bars_longer_than_those_sold_are_lapped():
     assert calc_footings.lapped(line[1:3], 40, .60) == [line[1:3]]
 
 
+def test_lapped_bars_are_read_back_as_one():
+    line = [(0, 0, .5), (0, 0, 0), (13.9, 0, 0), (13.9, 0, .5)]
+    other = [tuple(np.add(p, (0, .15, 0))) for p in line]
+    parts = [p for v in (line, other) for p in calc_footings.lapped(
+        v, 12.0, .60)]
+    assert len(parts) == 4
+    back = calc_footings.joined(parts[::-1])
+    assert len(back) == 2
+    assert {round(float(np.linalg.norm(np.diff(v, axis=0), axis=1).sum()), 3)
+            for v in back} == {14.9}
+    # Two that only end near one another are two.
+    apart = [[(0, 0, 0), (5, 0, 0)], [(4.6, .15, 0), (9, .15, 0)]]
+    assert len(calc_footings.joined(apart)) == 2
+
+
 def test_the_base_of_a_caisson():
     b = base([post(1500, (.40, .40))], Point(0, 0).buffer(.40, 24), 8.0,
              kind="caisson", soil={"pressure": 600})
@@ -567,6 +582,12 @@ def test_what_no_foundation_takes_is_told():
     assert on.max() > 0 and not strip.why
     assert on.max() == pytest.approx(max(
         feet[h.ids["c0"]], feet[h.ids["c1"]]), rel=.30)
+    assert set(strip.of.columns) == {names[h.ids["c0"]],
+                                     names[h.ids["c1"]]}
+    rows = calc_strips.design(strip.of, calc_criteria.of(h.scene)
+                              ).verdict.rows
+    row, = named(rows, "Columns on the strip: bending along it and punching")
+    assert row.result == UNVERIFIED
     (lost,) = [g for g in groups if g.of is None]
     assert names[h.ids["c2"]] in lost.name and lost.why
     assert lost.pieces == (h.ids["c2"],)

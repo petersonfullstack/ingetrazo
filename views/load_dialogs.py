@@ -843,12 +843,17 @@ class StructureDialog(ModelDialog):
         for row in bar_sets(self.link):
             if row.host is not None:
                 sets.setdefault(int(row.host), []).append(row)
+        from core import calc_run
+        _s, answer, late = calc_run.answer_of(self._scene) \
+            if self._scene.calc_results is not None else (None, None, True)
         found = calc_clashes.found(self.link, self.structure, self.criteria,
-                                   sets)
+                                   sets, None if late else answer)
         head = QLabel("<b>" + (tr("{n} things run into the structure.", n=len(
             found)) if found else tr("Nothing runs into the structure."))
             + "</b>")
-        head.setStyleSheet(f"color: {RED if found else GREEN}")
+        ink = GREEN if not found else RED if any(
+            p.weight == STOPS for p in found) else AMBER
+        head.setStyleSheet(f"color: {ink}")
         box.addWidget(head)
         self.hint(box, tr(
             "Pipes and conduits through beams, columns and slabs, doors "

@@ -340,6 +340,9 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
             lines, walls[2], a, {**more, "buried": max(ground - z[1], 0.0)},
             margin)
         if strip is not None:
+            strip.columns = tuple(f["name"] for f in left.values() if any(
+                f["at"] is c[0] or tuple(f["at"]) == tuple(c[:3])
+                for c in columns))
             out.append(strip)
     for pile in alone:
         plan = Point(pile.at).buffer(pile.size / 2, 24)
@@ -537,7 +540,8 @@ def _on_ground(b: Base, rows: list) -> np.ndarray | None:
     k = int(part.argmin())
     rows.append(compared(
         "Part of the base that presses", "NBR 6122, 7.6.2", float(part[k]),
-        PRESSED, unit="%", slack=1e-3, used=PRESSED / max(part[k], 1e-6)))
+        PRESSED, unit="%", slack=1e-3, used=None if part[k] >= PRESSED
+        - 1e-3 else PRESSED / max(part[k], 1e-6)))
     _steady(b, t, own, base, rows)
     return most
 
@@ -2123,8 +2127,45 @@ def remade(r: Rods, steel: str, d: float, count: int | None = None) -> Rods:
                                   for v in lines], r.host, round(apart, 4))
 
 
+def joined(lines) -> list:
+    """Bars whose pieces were lapped (:func:`lapped`), whole again: one that
+    goes on in line over the end of another is the same."""
+    left = [np.asarray(v, float) for v in lines]
+    out = []
+    while left:
+        bar = left.pop(0)
+        going = True
+        while going:
+            going = False
+            for k, o in enumerate(left):
+                for p, q in ((bar, o), (o, bar), (bar, o[::-1]), (
+                        o[::-1], bar)):
+                    if _goes_on(p, q):
+                        bar = np.vstack([p[:-1], q[1:]])
+                        del left[k]
+                        going = True
+                        break
+                if going:
+                    break
+        out.append(bar)
+    return out
+
+
+def _goes_on(p, q) -> bool:
+    """Whether ``q`` begins over the last of ``p`` and goes on past it."""
+    a, b = p[-1] - p[-2], q[1] - q[0]
+    u, v = (np.linalg.norm(x) for x in (a, b))
+    if u < 1e-6 or v < 1e-6 or a @ b < .9999 * u * v:
+        return False
+    way = a / u
+    off = p[-1] - q[0]
+    over = float(off @ way)
+    return .10 < over < min(u, v, 2.5) and float(np.linalg.norm(
+        off - way * over)) < 2e-3
+
+
 def read_back(b: Base, sets: dict) -> list[Rods]:
-    """The bars the model has in a foundation."""
+    """The bars the model has in a foundation, those lapped as one."""
     from core.rebar_check import layout_of
     out = []
     hosts = {*b.pieces, *(p.piece for p in b.piles)}
@@ -2134,7 +2175,9 @@ def read_back(b: Base, sets: dict) -> list[Rods]:
                 continue
             out.append(Rods(
                 s.set.get("partition") or "", s.grade, s.diameter, [
-                    np.vstack([v.points, v.points[:1]]) if v.closed
-                    else v.points for v in s.bars], n, s.set["layout"][
-                        "Drawn"].get("spacing", 0.0)))
+                    np.vstack([v.points, v.points[:1]]) for v in s.bars
+                    if v.closed] + joined([v.points for v in s.bars
+                                           if not v.closed]), n, s.set[
+                                               "layout"]["Drawn"].get(
+                                                   "spacing", 0.0)))
     return out

@@ -346,6 +346,13 @@ def _down_the_wall(make, on, e: Edge, loads) -> None:
             on.count(st.key, "walls" if case == "dead" else "use",
                      kn * (1 - gone))
         return
+    line = LineString([a, b])
+    if not any(g.outline.buffer(.05).intersects(line)
+               for g in make.read.ground):
+        make.tell("no-foundation", tr(
+            "{wall} has no foundation drawn: what the stair puts on it goes "
+            "to none", wall=e.on), (e.wall,), tuple(map(float, a)),
+            weight="tells")
     make.walls_take.append((e.wall, tuple(map(float, a)), tuple(map(
         float, b)), {case: kn / long for case, kn in loads}))
 
@@ -595,6 +602,13 @@ def least_of(g: Stair) -> dict:
     return {"along": full, "across": max(code.SECONDARY_LEAST, .5 * full)}
 
 
+def _plain(g: Stair, face: str, way: str) -> bool:
+    """Whether the concrete takes by itself what pulls a face there, the pull
+    of the folds with it: far from cracking."""
+    return g.steel[face, way] * code.fyd("CA-50") * .9 * g.d \
+        <= .25 * g.concrete.fctd * g.h ** 2 / 6
+
+
 #: The names of the bars by what they are for.
 USES = {("low", "along"): "along", ("low", "across"): "across",
         ("high", "along"): "top", ("high", "across"): "top_across"}
@@ -609,10 +623,9 @@ def verify(g: Stair, rods):
     names = {"along": "Main bars of the stair", "across":
              "Bars across the stair", "top": "Top bars of the stair",
              "top_across": "Top bars across the stair"}
-    plain = .25 * g.concrete.fctd * g.h ** 2 / 6
     for (face, way), use in USES.items():
         ask = g.steel[face, way]
-        if face == "high" and g.m[face, way] <= plain:
+        if face == "high" and _plain(g, face, way):
             continue
         have = _have(rods, use)
         want = max(ask, least[way] if face == "low" else 0.0)
@@ -681,12 +694,11 @@ def design(g: Stair, criteria):
     kinds = [b for b in criteria.bars("slab_bottom") if b[1] >= .005 - 1e-6]
     kinds += [b for b in criteria.bars("foundation_main") if b not in kinds]
     least, more, tried = least_of(g), 1.0, []
-    plain = .25 * g.concrete.fctd * g.h ** 2 / 6
     for _try in range(4):
         rods, left, along = [], [], 0.0
         for (face, way), use in USES.items():
             want = g.steel[face, way] * (more if use == "along" else 1.0)
-            if face == "high" and g.m[face, way] <= plain:
+            if face == "high" and _plain(g, face, way):
                 continue
             if not math.isfinite(want):
                 left.append(g.name)

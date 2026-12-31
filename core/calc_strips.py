@@ -56,6 +56,8 @@ class Strip:
     why: str = ""
     told: dict = field(default_factory=dict)
     kind: str = "strip"
+    #: The names of the columns that stand on it.
+    columns: tuple = ()
 
     @property
     def h(self) -> float:
@@ -278,6 +280,13 @@ def verify(b: Strip, rods) -> cf.Verdict:
     rows.append(compared(
         "Bars along the strip", "20.1", along, least, unit="cm²/m",
         slack=1e-6, used=_used(least, along)))
+    if b.columns:
+        rows.append(Check(
+            "Columns on the strip: bending along it and punching",
+            "22.6.2.2, 19.5", UNVERIFIED, unit="", note=tr(
+                "{names}: what they bend it along its length is not worked "
+                "out; a pad under each, or a footing for them all, is",
+                names=", ".join(b.columns))))
     for r in rods:
         if r.use == "mesh" and r.apart:
             rows.append(compared("Distance between the bars of the footing",

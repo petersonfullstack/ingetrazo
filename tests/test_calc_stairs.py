@@ -265,6 +265,8 @@ def test_what_leans_on_a_wall_goes_down_with_it():
             back = tried(now)
             assert back["dead"] >= put[0] * .999
         else:
+            assert any(p.code == "no-foundation" and p.pieces == (
+                held.wall,) for p in now.problems)
             (wall, p, q, by), = now.walls_take
             assert wall == held.wall
             assert by["dead"] * np.hypot(*np.subtract(q, p)) == \

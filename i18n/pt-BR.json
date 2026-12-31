@@ -9798,5 +9798,15 @@
  "there is water": "há água",
  "Tries each size a step smaller, or larger where it does not pass, on a copy of the project, and proposes what saves concrete, forms and steel.": "Testa cada seção um passo menor, ou maior onde não passa, numa cópia do projeto, e propõe o que economiza concreto, fôrma e aço.",
  "More than it needs": "Sobra",
- "the concrete pressed as it bends": "concreto comprimido na flexão"
+ "the concrete pressed as it bends": "concreto comprimido na flexão",
+ "{wall} has no foundation drawn: what the stair puts on it goes to none": "{wall} não tem fundação desenhada: a carga da escada nela não chega a nenhuma",
+ "Columns on the strip: bending along it and punching": "Pilares na sapata corrida: flexão ao longo dela e punção",
+ "{names}: what they bend it along its length is not worked out; a pad under each, or a footing for them all, is": "{names}: a flexão que causam ao longo dela não é calculada; numa sapata para cada um, ou numa associada, é",
+ "{pipe} goes through {name} where it is pressed: the beam has to be verified with the hole (13.2.5.1 a)": "{pipe} atravessa {name} na zona comprimida: a viga tem de ser verificada com o furo (13.2.5.1 a)",
+ "Whether the holes in the beams are where they are pressed is known when the structure is calculated (13.2.5.1 a)": "Calcule a estrutura para saber se os furos das vigas estão na zona comprimida (13.2.5.1 a)",
+ "{pipe} is under 8d from a column in {name}, which has no beams there: draw the opening in the slab, its punching counts it (19.5.2.6)": "{pipe} está a menos de 8d de um pilar sem vigas em {name}: desenhe a abertura na laje, que a punção a considera (19.5.2.6)",
+ "{name}: {n} pipes under a quarter of the span ({edge} cm) from the axis of a beam and {m} under half of it ({next} cm) from one another: the slab has to be verified with the openings (13.2.5.2)": "{name}: {n} tubos a menos de 1/4 do vão ({edge} cm) do eixo de uma viga e {m} a menos de meio vão ({next} cm) um do outro: a laje tem de ser verificada com as aberturas (13.2.5.2)",
+ "{name}: {n} pipes cut a rib": "{name}: {n} tubos cortam nervura",
+ "The project changed since they were looked for: look for them again.": "O projeto mudou depois da busca: procure de novo.",
+ "{n} sizes to change, and all of it passes with them; it stopped at the most rounds: look again after using them.": "{n} seções para mudar, e com elas tudo passa; a busca parou no limite de voltas: procure de novo depois de usá-las."
 }
