@@ -86,7 +86,7 @@ def signs(s: Structure) -> dict:
     holds it or what is on it changed."""
     parts = defaultdict(list)
     piece = {b.id: b.piece for b in s.bars.values()}
-    piece.update({p.id: p.piece for p in s.panels})
+    piece.update({p.id: p.piece for p in (*s.panels, *s.shells)})
     held = {r["node"]: r["fix"] for r in s.model["supports"]}
     for row in (*s.model["members"], *s.model["slabs"]):
         if row["id"] not in piece:
@@ -140,7 +140,7 @@ def put_on(s: Structure) -> dict:
     be held against :attr:`Structure.table`."""
     out = defaultdict(float)
     where = {b.id: b.storey for b in s.bars.values()}
-    where.update({p.id: p.storey for p in s.panels})
+    where.update({p.id: p.storey for p in (*s.panels, *s.shells)})
     down = {c.id for c in s.cases if c.nature not in (
         *calc_wind.SIDEWAYS, *calc_wind.IMPOSED)}
     for _case, on, kn, _at in calc_wind.downwards(

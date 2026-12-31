@@ -425,10 +425,6 @@ def test_each_slip_is_told_with_its_piece():
             structural=True)["id"]
         out["wall"] = link.run("wall_create", start=(4, 3), end=(7, 3),
                                level=level[1], height=2.5)["id"]
-        out["concrete"] = link.run(
-            "wall_create", start=(0, 8), end=(4, 8), level=level[0],
-            height=2.5, type=next(t["id"] for t in link.types("wall")
-                                  if t["name"].startswith("Concrete")))["id"]
         return out
     h = House(make)
     s = h.now()
@@ -436,8 +432,7 @@ def test_each_slip_is_told_with_its_piece():
     found = {p.code: p for p in s.problems}
     for code, piece in (("short-of", "short"), ("twice", "again"),
                         ("floating", "high"), ("slab-loose", "loose"),
-                        ("slabs-twice", "twice"), ("wall-loose", "wall"),
-                        ("left", "concrete")):
+                        ("slabs-twice", "twice"), ("wall-loose", "wall")):
         assert h.ids[piece] in found[code].pieces, code
     assert any(p.code == "loose" and h.ids["alone"] in p.pieces
                for p in s.problems)

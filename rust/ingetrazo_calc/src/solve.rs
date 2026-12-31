@@ -8,7 +8,7 @@
 use crate::element::{Axes, Bar, M12, Tri, V12, axes, release, to_global, to_local};
 use crate::mesh::{Mesh, NEAR, build};
 use crate::model::{
-    Analysis, Load, Model, Refusal, Second, Set, V3, add, cross, dot, mul, norm, refuse, sub,
+    Analysis, Load, Model, Refusal, Second, Set, Slab, V3, add, cross, dot, mul, norm, refuse, sub,
 };
 use faer::linalg::solvers::Solve;
 use faer::sparse::linalg::solvers::Llt;
@@ -507,7 +507,9 @@ impl Frame {
                 Load::Line { member: id, .. } | Load::Point { member: id, .. } => {
                     now(self.model.members[member(id)].stage)
                 }
-                Load::Area { slab: id, .. } => slab(id).is_some_and(|s| now(s.stage)),
+                Load::Area { slab: id, .. } | Load::Push { slab: id, .. } => {
+                    slab(id).is_some_and(|s| now(s.stage))
+                }
                 // Over slabs of one floor.
                 Load::Strip { slabs, .. }
                 | Load::Patch { slabs, .. }
@@ -575,6 +577,36 @@ impl Frame {
                 Load::Area { slab, q } => {
                     let of = self.model.slabs.iter().position(|s| &s.id == slab);
                     self.area(&mut out, |s| Some(s) == of, |_| *q);
+                }
+                Load::Push {
+                    slab,
+                    dir,
+                    top,
+                    q,
+                    more,
+                } => {
+                    let of = self.model.slabs.iter().position(|s| &s.id == slab);
+                    for (k, piece) in self.mesh.triangles.iter().enumerate() {
+                        if Some(piece.slab) != of {
+                            continue;
+                        }
+                        // By the middles of its sides: exact for what grows
+                        // evenly.
+                        let area = self.triangle(k).0.area() / 6.0;
+                        let middle = piece.nodes.map(|n| self.mesh.at[n][2] / 3.0);
+                        let under = middle.iter().sum::<f64>() < *top;
+                        for e in 0..3 {
+                            let ends = [piece.nodes[e], piece.nodes[(e + 1) % 3]];
+                            let deep =
+                                top - 0.5 * (self.mesh.at[ends[0]][2] + self.mesh.at[ends[1]][2]);
+                            if deep > NEAR || deep > -NEAR && under {
+                                let f = mul(*dir, area * (q + more * deep));
+                                for n in ends {
+                                    self.put(&mut out, n, self.mesh.at[n], f, [0.0; 3]);
+                                }
+                            }
+                        }
+                    }
                 }
                 Load::Strip { slabs, from, to, f } => {
                     self.strip(&mut out, &self.over(slabs), *from, *to, f)?;
@@ -939,12 +971,11 @@ impl Frame {
 
     /// The slabs, which no axial force changes.
     fn slabs(&self, how: &Analysis, by: u32) -> Vec<Triplet<usize, usize, f64>> {
-        let f = how.bending.get("slab").copied().unwrap_or(1.0);
         (0..self.mesh.triangles.len())
             .into_par_iter()
             .filter(|k| self.model.slabs[self.mesh.triangles[*k].slab].stage <= by)
             .fold(Vec::new, |mut out, k| {
-                let (nodes, g) = self.plate(k, f);
+                let (nodes, g) = self.plate(k, how);
                 self.scatter(&nodes, &|p, q| g[p][q], &mut out);
                 out
             })
@@ -954,11 +985,23 @@ impl Frame {
             })
     }
 
-    /// A triangle's stiffness over the global movements of its points.
-    fn plate(&self, k: usize, factor: f64) -> ([usize; 3], Vec<[f64; 18]>) {
+    /// What the ground gives at each corner of a triangle, kN a metre.
+    fn bed(&self, k: usize) -> f64 {
+        let slab = &self.model.slabs[self.mesh.triangles[k].slab];
+        match slab.bed > 0.0 {
+            true => slab.bed * self.triangle(k).0.area().abs() / 3.0,
+            false => 0.0,
+        }
+    }
+
+    /// A triangle's stiffness over the global movements of its points, with
+    /// that of the ground under it.
+    fn plate(&self, k: usize, how: &Analysis) -> ([usize; 3], Vec<[f64; 18]>) {
         let piece = &self.mesh.triangles[k];
         let s = &self.model.slabs[piece.slab];
         let (tri, r) = self.triangle(k);
+        let ground = self.bed(k);
+        let [bends, whole] = soft(how, s);
         let c = s.e * s.t / (1.0 - s.nu * s.nu);
         let (nodes, tri) = if tri.area() < 0.0 {
             let n = piece.nodes;
@@ -971,7 +1014,7 @@ impl Frame {
         } else {
             (piece.nodes, tri)
         };
-        let k = tri.stiffness(c * s.t * s.t / 12.0 * factor, c, s.nu);
+        let k = tri.stiffness(c * s.t * s.t / 12.0 * bends, c * whole, s.nu);
         let mut half = vec![[0.0; 18]; 18];
         let mut out = vec![[0.0; 18]; 18];
         for p in 0..18 {
@@ -987,6 +1030,9 @@ impl Frame {
                     out[3 * b + c][q] = (0..3).map(|a| r[a][c] * half[3 * b + a][q]).sum();
                 }
             }
+        }
+        for corner in 0..3 {
+            out[6 * corner + 2][6 * corner + 2] += ground;
         }
         (nodes, out)
     }
@@ -1272,6 +1318,7 @@ impl Frame {
                     .reactions
                     .iter()
                     .flat_map(|r| &r[..3])
+                    .chain(&reacted[..3])
                     .map(|v| v.abs())
                     .sum();
                 if (0..3).any(|d| (reacted[d] + solved.applied[d]).abs() > 1e-6 * size + 1e-5) {
@@ -1363,9 +1410,8 @@ impl Frame {
             }
         }
         if settled {
-            let f = how.bending.get("slab").copied().unwrap_or(1.0);
             for k in 0..self.mesh.triangles.len() {
-                let (nodes, g) = self.plate(k, f);
+                let (nodes, g) = self.plate(k, how);
                 for p in 0..18 {
                     all[6 * nodes[p / 6] + p % 6] -= (0..18)
                         .map(|q| g[p][q] * loads.settle[6 * nodes[q / 6] + q % 6])
@@ -1436,12 +1482,11 @@ impl Frame {
                 }
             }
         }
-        let factor = how.bending.get("slab").copied().unwrap_or(1.0);
         for (k, t) in self.mesh.triangles.iter().enumerate() {
             if self.model.slabs[t.slab].stage > by || !t.nodes.iter().any(|n| asked[*n]) {
                 continue;
             }
-            let (nodes, g) = self.plate(k, factor);
+            let (nodes, g) = self.plate(k, how);
             for p in 0..18 {
                 held[6 * nodes[p / 6] + p % 6] += (0..18)
                     .map(|q| g[p][q] * u[6 * nodes[q / 6] + q % 6])
@@ -1518,9 +1563,23 @@ impl Frame {
         })
     }
 
-    /// Reactions summed: forces, and moments about the origin.
+    /// Reactions summed, with those of the ground: forces, and moments about
+    /// the origin.
     pub fn reacted(&self, s: &Solved) -> [f64; 6] {
         let mut out = [0.0; 6];
+        for (k, t) in self.mesh.triangles.iter().enumerate() {
+            let ground = self.bed(k);
+            if ground > 0.0 {
+                for n in t.nodes {
+                    let f = [0.0, 0.0, -ground * s.u[6 * n + 2]];
+                    let m = cross(self.mesh.at[n], f);
+                    for d in 0..3 {
+                        out[d] += f[d];
+                        out[3 + d] += m[d];
+                    }
+                }
+            }
+        }
         for (at, r) in self.model.supports.iter().zip(&s.reactions) {
             let p = self.mesh.at[self.index[&at.node]];
             let f = [r[0], r[1], r[2]];
@@ -1577,13 +1636,12 @@ impl Frame {
         if loads.swell.iter().all(|e| *e == 0.0) {
             return;
         }
-        let factor = how.bending.get("slab").copied().unwrap_or(1.0);
         for (k, t) in self.mesh.triangles.iter().enumerate() {
             let e = loads.swell[t.slab];
             if e == 0.0 {
                 continue;
             }
-            let (nodes, g) = self.plate(k, factor);
+            let (nodes, g) = self.plate(k, how);
             let first = self.mesh.at[nodes[0]];
             let free: [V3; 3] = std::array::from_fn(|i| mul(sub(self.mesh.at[nodes[i]], first), e));
             for p in 0..18 {
@@ -1813,7 +1871,6 @@ impl Frame {
     /// shears qx, qy, and forces in its plane nx, ny, nxy (positive pulled),
     /// all per meter. One row per (slab, point), in order.
     pub fn moments(&self, how: &Analysis, s: &Solved) -> Vec<(usize, usize, [f64; 8])> {
-        let factor = how.bending.get("slab").copied().unwrap_or(1.0);
         let swell = self.laid(how, s).swell;
         let mut at: std::collections::BTreeMap<(usize, usize), ([f64; 8], f64)> =
             Default::default();
@@ -1848,8 +1905,10 @@ impl Frame {
                 w[3 * i + 2] = dot(r[1], [d[3], d[4], d[5]]);
                 flat[i] = [0, 1].map(|a| dot(r[a], [d[0], d[1], d[2]]));
             }
+            let [bends, whole] = soft(how, slab);
             let c = slab.e * slab.t / (1.0 - slab.nu * slab.nu);
-            let d = c * slab.t * slab.t / 12.0 * factor;
+            let d = c * slab.t * slab.t / 12.0 * bends;
+            let c = c * whole;
             let law = |e: V3, k: f64| {
                 [
                     k * (e[0] + slab.nu * e[1]),
@@ -2045,6 +2104,15 @@ impl Frame {
 
 /// A triangle in plan.
 type Plan = [[f64; 2]; 3];
+
+/// What a slab keeps of its stiffness, to bend and in its plane.
+fn soft(how: &Analysis, slab: &Slab) -> [f64; 2] {
+    let of = |kind: &str| how.bending.get(kind).copied().unwrap_or(1.0);
+    match slab.wall {
+        true => [of("wall"); 2],
+        false => [of("slab"), 1.0],
+    }
+}
 
 /// Twice its area, positive counter-clockwise.
 fn turned(p: &Plan) -> f64 {

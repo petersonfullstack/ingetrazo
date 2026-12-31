@@ -395,6 +395,8 @@ class Answer:
             b = of.get(r["node"])
             if b is None and r["node"] in self.s.propped:
                 continue                  # a wall, under a whole beam
+            if b is None and r["node"] in self.s.feet:
+                continue                  # that of a concrete one: below
             out.append({"node": r["node"], "piece": b.piece if b else 0,
                         "name": names.get(b.piece, "") if b else r["node"],
                         "steel": bool(b and b.section.steel),
@@ -410,7 +412,30 @@ class Answer:
                     "at": self.s.nodes[line.nodes[0]], "f": self.supports[
                         :, [at[n] for n in dict.fromkeys(line.nodes)]].sum(1)
                     * TAKEN})
+        for w, nodes, took in self.wall_feet():
+            out.append({"node": nodes[0], "piece": 0, "name": w.name,
+                        "steel": False, "at": self.s.nodes[nodes[0]],
+                        "f": took.sum(1)})
         return sorted(out, key=lambda f: rank.get(f["piece"], len(rank)))
+
+    def wall_feet(self) -> list[tuple]:
+        """The feet of the concrete walls: ``(shell, nodes along it, what each
+        takes by case and node)``, as :meth:`feet` has it. Those under a
+        column are of the column; one at a corner, of the first wall."""
+        at = {r["node"]: k for k, r in enumerate(self.s.model["supports"])}
+        columns = {b.i for b in self.s.bars.values() if b.kind == "column"}
+        by: dict = {}
+        for n, shell in self.s.feet.items():
+            if n in at and n not in columns:
+                by.setdefault(shell, []).append(n)
+        out = []
+        for w in self.s.shells:
+            nodes = sorted(by.get(w.id, ()), key=lambda n: math.dist(
+                self.s.nodes[n][:2], w.a))
+            if nodes:
+                out.append((w, nodes, self.supports[
+                    :, [at[n] for n in nodes]] * TAKEN))
+        return out
 
     def on_walls(self, kind: str = "rare") -> dict:
         """What the walls take under the beams that lie on them, kN/m down:

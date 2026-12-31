@@ -20,8 +20,8 @@ from functools import cached_property
 import numpy as np
 
 from core import (bim_members, calc_beam_bars, calc_beams, calc_criteria,
-                  calc_footings, calc_lifts, calc_run, calc_slab_bars, calc_slabs, calc_store,
-                  rebar_code)
+                  calc_footings, calc_lifts, calc_run, calc_slab_bars,
+                  calc_slabs, calc_store, calc_walls, rebar_code)
 from core.bim_bars import bar_sets
 from core.bim_link import BimCommand
 from core.calc_beams import Unfit
@@ -221,6 +221,8 @@ def _groups(s, answer, members, criteria, scene, link) -> list[Group]:
                             floor.pieces, floor))
     groups += [Group("footings", b.name, "", tuple(dict.fromkeys((
         *b.pieces, *(p.piece for p in b.piles)))), b, b.why) for b in bases]
+    groups += [Group("walls", w.name, "", w.pieces, w, w.why)
+               for w in calc_walls.walls_of(s, answer, criteria)]
     return groups
 
 
@@ -335,6 +337,13 @@ def verify(whole: Whole, g: Group) -> Found:
         for f in g.of.fields:
             checks[f.piece] += verdict.rows[f.name]
         return Found(g, checks, verdict)
+    if g.kind == "walls":
+        rods = calc_footings.read_back(g.of, known)
+        if not rods:
+            return Found(g, {n: [_none(tr("no bars yet"))] for n
+                             in g.pieces})
+        verdict = calc_walls.verify(g.of, rods)
+        return Found(g, {n: list(verdict.rows) for n in g.pieces}, verdict)
     if g.kind == "footings":
         base = calc_footings.reached(g.of, whole.reach)
         verdict = calc_footings.verify(base, calc_footings.read_back(
@@ -418,6 +427,7 @@ class Plan:
     columns: list = field(default_factory=list)
     slabs: list = field(default_factory=list)
     footings: list = field(default_factory=list)
+    walls: list = field(default_factory=list)
     #: ``(name, why)`` of what got none, and the groups left as they are.
     left: list = field(default_factory=list)
     kept: list = field(default_factory=list)
@@ -426,13 +436,13 @@ class Plan:
     def short(self) -> list:
         """The names of the lines whose best bars still do not pass."""
         return [g.name for g, d in (*self.beams, *self.slabs,
-                                    *self.footings)
+                                    *self.footings, *self.walls)
                 if d.verdict is None or d.verdict.fails]
 
     @property
     def kg(self) -> float:
         return sum(d.kg for _g, d in (*self.beams, *self.slabs,
-                                      *self.footings)) + sum(
+                                      *self.footings, *self.walls)) + sum(
             a.kg for _g, rows in self.columns for _k, a in rows)
 
 
@@ -514,6 +524,9 @@ class Arming(threading.Thread):
                 got = calc_footings.design(calc_footings.reached(
                     copy.deepcopy(g.of), feet), c)
                 plan.footings.append((g, got))
+            elif g.kind == "walls":
+                got = calc_walls.design(g.of, c)
+                plan.walls.append((g, got))
             elif g.kind == "slabs":
                 got = calc_slab_bars.design(g.of, c, prices)
                 if got is None:
@@ -560,7 +573,8 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
     criteria = whole.criteria
     hosts = [n for g, _d in plan.beams for n in g.pieces] + [
         k.piece for _g, rows in plan.columns for k, _a in rows] + [
-        n for g, _d in (*plan.slabs, *plan.footings) for n in g.pieces]
+        n for g, _d in (*plan.slabs, *plan.footings, *plan.walls)
+        for n in g.pieces]
 
     def work(link, _scene):
         types: dict = {}
@@ -581,7 +595,7 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
             for s in (*d.sheets, *d.drawn):
                 kind(s.steel, s.d)
             rows += calc_slab_bars.placed(g.of, d, types, criteria["stock"])
-        for g, d in plan.footings:
+        for g, d in (*plan.footings, *plan.walls):
             for s in d.rods:
                 kind(s.steel, s.d)
             rows += calc_footings.placed(g.of, d, types)

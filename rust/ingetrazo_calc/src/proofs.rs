@@ -2,9 +2,10 @@
 //! What the analysis is measured against: closed solutions, and results
 //! printed in books by others.
 
-use crate::model::{Model, Refusal};
+use crate::model::{Model, Refusal, V3};
 use crate::solve::{Frame, Solved, Station};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 fn solve(model: Value) -> Result<(Frame, Vec<Vec<Solved>>), Refusal> {
     let model: Model = serde_json::from_value(model).expect("a model");
@@ -2143,4 +2144,122 @@ fn balanced_by_itself(f: &Frame, s: &Solved) {
     let size: f64 = s.reactions.iter().flatten().map(|v| v.abs()).sum();
     assert!(size > 1.0);
     assert!(f.reacted(s).iter().all(|v| v.abs() < 1e-9 * size));
+}
+
+/// A slab on the ground: 1/8·P/√(k·D) under a force far from its edges
+/// (Timoshenko, § 57), and q/k under a load all over.
+#[test]
+fn a_slab_on_the_ground() {
+    let (a, t, e, nu, k) = (12.0, 0.25, 25e6, 0.2, 40e3);
+    let d = e * f64::powi(t, 3) / 12.0 / (1.0 - nu * nu);
+    let (f, all) = solve(json!({
+        "nodes": [{"id": "mid", "at": [a / 2.0, a / 2.0, 0]}, {"id": "p", "at": [0, 0, 0]},
+                  {"id": "q", "at": [a, 0, 0]}],
+        "supports": [{"node": "p", "fix": [true, true, false, false, false, false]},
+                     {"node": "q", "fix": [false, true, false, false, false, false]}],
+        "mesh": 0.3,
+        "slabs": [{"id": "s", "outline": [[0, 0, 0], [a, 0, 0], [a, a, 0], [0, a, 0]],
+                   "t": t, "e": e, "nu": nu, "bed": k}],
+        "cases": [{"id": "all", "loads": [{"type": "area", "slab": "s", "q": [0, 0, -20]}]},
+                  {"id": "one", "loads": [{"type": "node", "node": "mid", "f": [0, 0, -500, 0, 0, 0]}]}],
+        "analyses": one(json!([{"id": "all", "factors": {"all": 1}}, {"id": "one", "factors": {"one": 1}}])),
+    }))
+    .unwrap();
+    let down = |s: &Solved, id: &str| -moved(&f, s, id)[2];
+    near(down(&all[0][0], "mid"), 20.0 / k, 1e-6, "all over");
+    near(
+        down(&all[0][0], "p"),
+        20.0 / k,
+        1e-6,
+        "all over, at a corner",
+    );
+    near(
+        f.reacted(&all[0][0])[2],
+        20.0 * a * a,
+        1e-6,
+        "what the ground gives",
+    );
+    let w = 500.0 / 8.0 / (k * d).sqrt();
+    near(down(&all[0][1], "mid"), w, 0.03, "under a force");
+    near(
+        f.reacted(&all[0][1])[2],
+        500.0,
+        1e-6,
+        "what the ground gives",
+    );
+}
+
+/// A wall held at its foot against earth: γ·h³/6 a metre at the foot, and
+/// what is over the earth carries nothing.
+#[test]
+fn a_wall_against_earth() {
+    let (long, high, deep) = (3.0, 3.0, 2.5);
+    let nodes: Vec<_> = (0..=12)
+        .map(|k| json!({"id": k.to_string(), "at": [0, k as f64 * long / 12.0, 0]}))
+        .collect();
+    let supports: Vec<_> = (0..=12)
+        .map(|k| json!({"node": k.to_string(), "fix": [true, true, true, true, true, true]}))
+        .collect();
+    let (f, all) = solve(json!({
+        "nodes": nodes, "supports": supports, "mesh": 0.25,
+        "slabs": [{"id": "w", "outline": [[0, 0, 0], [0, long, 0], [0, long, high], [0, 0, high]],
+                   "t": 0.2, "e": 25e6, "nu": 0.0, "axis": [0, 1, 0]}],
+        "cases": [{"id": "e", "loads": [{"type": "push", "slab": "w", "dir": [1, 0, 0],
+                                         "top": deep, "q": 5.0, "more": 9.0}]}],
+        "analyses": one(json!([{"id": "e", "factors": {"e": 1}}])),
+    }))
+    .unwrap();
+    let s = &all[0][0];
+    balanced(&f, s);
+    let r = f.reacted(s);
+    near(
+        -r[0],
+        long * (5.0 * deep + 9.0 * deep * deep / 2.0),
+        1e-6,
+        "the push",
+    );
+    let turn: f64 = s.reactions.iter().map(|r| r[4]).sum();
+    let m = 5.0 * deep * deep / 2.0 + 9.0 * deep.powi(3) / 6.0;
+    near(turn.abs(), long * m, 0.01, "at its foot");
+}
+
+/// Two walls at a corner with a slab on top, cut at the same points.
+#[test]
+fn walls_and_a_slab_meet() {
+    let (a, h) = (4.0, 3.0);
+    let feet = [[0.0, 0.0, 0.0], [a, 0.0, 0.0], [0.0, a, 0.0]];
+    let foot = |k: usize| json!({"id": format!("p{k}"), "at": feet[k]});
+    let (f, all) = solve(json!({
+        "nodes": [foot(0), foot(1), foot(2)],
+        "supports": (0..3).map(|k| json!({"node": format!("p{k}"), "fix": [true, true, true, false, false, false]})).collect::<Vec<_>>(),
+        "mesh": 0.7,
+        "slabs": [
+            {"id": "top", "outline": [[0, 0, h], [a, 0, h], [a, a, h], [0, a, h]], "t": 0.15, "e": 25e6, "nu": 0.2},
+            {"id": "x", "outline": [[0, 0, 0], [a, 0, 0], [a, 0, h], [0, 0, h]], "t": 0.2, "e": 25e6, "nu": 0.2},
+            {"id": "y", "outline": [[0, 0, 0], [0, a, 0], [0, a, h], [0, 2.1, h], [0, 0, h]], "t": 0.2, "e": 25e6, "nu": 0.2}],
+        "cases": [{"id": "q", "loads": [{"type": "area", "slab": "top", "q": [0, 0, -10]}]}],
+        "analyses": one(json!([{"id": "q", "factors": {"q": 1}}])),
+    }))
+    .unwrap();
+    balanced(&f, &all[0][0]);
+    // On each shared line every side of a triangle is of two slabs.
+    for on in [
+        |p: &V3| p[1].abs() < 1e-6 && (p[2] - 3.0).abs() < 1e-6,
+        |p: &V3| p[0].abs() < 1e-6 && (p[2] - 3.0).abs() < 1e-6,
+        |p: &V3| p[0].abs() < 1e-6 && p[1].abs() < 1e-6,
+    ] {
+        let mut sides: BTreeMap<[usize; 2], usize> = BTreeMap::new();
+        for t in &f.mesh.triangles {
+            for e in 0..3 {
+                let (i, j) = (t.nodes[e], t.nodes[(e + 1) % 3]);
+                if on(&f.mesh.at[i]) && on(&f.mesh.at[j]) {
+                    *sides.entry([i.min(j), i.max(j)]).or_default() += 1;
+                }
+            }
+        }
+        assert!(
+            !sides.is_empty() && sides.values().all(|n| *n == 2),
+            "{sides:?}"
+        );
+    }
 }

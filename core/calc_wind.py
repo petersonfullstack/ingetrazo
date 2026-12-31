@@ -162,7 +162,8 @@ def downwards(nodes, members, slabs, cases):
     for row in slabs:
         ring = np.array(row["outline"])
         holes = [np.array(h) for h in row["holes"]]
-        flat[row["id"]] = (_area(ring) - sum(map(_area, holes)), Polygon(
+        flat[row["id"]] = (_area(ring) - sum(map(_area, holes)), ring[
+            :, :2].mean(0) if row.get("wall") else Polygon(
             [p[:2] for p in row["outline"]], [
                 [p[:2] for p in h] for h in row["holes"]]).centroid.coords[0])
 

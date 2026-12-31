@@ -27,7 +27,7 @@ STEP = .50
 #: How stiff what bends is once it cracks, for the stability of the whole
 #: (NBR 6118, 15.7.3), with Ecs 10 % up (15.5.1). Steel stays as it is.
 SOFT = {"column": .8 * 1.1, "beam": .4 * 1.1, "rib": .3 * 1.1,
-        "slab": .3 * 1.1}
+        "slab": .3 * 1.1, "wall": .8 * 1.1}
 #: How far a roof goes past the last beam that carries it, m: eaves.
 EAVE = 1.50
 
@@ -40,6 +40,8 @@ class Carry:
             if b.kind == "beam":
                 self.beams[b.storey].append(b)
         self.tops = {b.id: b for b in make.read.beams}
+        #: The strips of the walls that take the slabs, which weigh as walls.
+        self.crowns = {w.id for w in make.read.shells}
         self.panels: dict = defaultdict(list)
         for p in make.panels:
             self.panels[p.storey].append(p)
@@ -279,7 +281,7 @@ class Carry:
     def weights(self) -> None:
         """A beam weighs what is left of it out of the slabs beside it."""
         for bar in self.make.bars.values():
-            if bar.kind == "beam":
+            if bar.kind == "beam" and bar.piece not in self.crowns:
                 full = bar.section.weight
                 middle = (complex(*bar.a) + complex(*bar.b)) / 2
                 way = (complex(*bar.b) - complex(*bar.a)) / bar.length
@@ -295,6 +297,15 @@ class Carry:
             if bar.kind in ("beam", "column"):
                 self.count(bar.storey, "own", bar.weight * math.dist(
                     self.make.nodes[bar.i], self.make.nodes[bar.j]))
+        for w in self.make.shells:
+            st = max((s for s in self.make.storeys if s.z <= w.z[1] + .05),
+                     key=lambda s: s.z, default=None)
+            if st is not None:
+                w.storey = st.key
+                self.count(st.key, "own", w.weight)
+                self.make.where[w.id] = next((
+                    p.key for p in self.make.plates if p.storey == st.key),
+                    "")
         for st in self.make.storeys:
             climb = _climb(st)
             for p in self.panels[st.key]:
@@ -823,6 +834,7 @@ class Carry:
                     "edges") == "hinged":
                 row["hinged"] = list(range(len(row["outline"])))
             slabs.append(row)
+        slabs += [w.row() for w in make.shells]
         self.put("own", {"type": "weight", "factor": 1.0})
         self.sideways.lean(calc_wind.gathered(
             make.nodes, make.members, slabs, [

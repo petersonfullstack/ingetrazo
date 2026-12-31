@@ -93,6 +93,12 @@ pub struct Slab {
     pub nu: f64,
     #[serde(default)]
     pub weight: f64,
+    /// What the ground under it gives, kN/m³: down and up alike.
+    #[serde(default)]
+    pub bed: f64,
+    /// A wall: all of it as stiff as the bars of the kind `wall` are.
+    #[serde(default)]
+    pub wall: bool,
     /// Edges (by the point they start at) that rest without being held.
     #[serde(default)]
     pub hinged: Vec<usize>,
@@ -142,6 +148,18 @@ pub enum Load {
     Area {
         slab: String,
         q: V3,
+    },
+    /// What pushes a wall more the deeper it is (earth, water): `q` at the
+    /// height `top`, `more` on each metre under it and nothing over it, kN/m²
+    /// of slab.
+    Push {
+        slab: String,
+        dir: V3,
+        top: f64,
+        #[serde(default)]
+        q: f64,
+        #[serde(default)]
+        more: f64,
     },
     /// A line over the slabs named, whatever the cut (a wall, a railing):
     /// from a point in plan to another, the force and the couple on a metre of
@@ -234,7 +252,8 @@ pub enum Second {
 #[serde(deny_unknown_fields)]
 pub struct Analysis {
     pub id: String,
-    /// Bending stiffness by kind of bar; `slab` for the slabs. Else 1.
+    /// Bending stiffness by kind of bar; `slab` for the slabs, `wall` for
+    /// all the stiffness of those that are walls. Else 1.
     #[serde(default)]
     pub bending: BTreeMap<String, f64>,
     /// Torsion stiffness by kind of bar. Else 1.
@@ -390,7 +409,13 @@ impl Model {
             if s.hinged.iter().any(|e| *e >= s.outline.len()) {
                 return refuse("slab-edge", &s.id);
             }
-            if !(s.t > 0.0 && s.e > 0.0 && s.nu > -1.0 && s.nu < 0.5 && s.weight >= 0.0) {
+            if !(s.t > 0.0
+                && s.e > 0.0
+                && s.nu > -1.0
+                && s.nu < 0.5
+                && s.weight >= 0.0
+                && s.bed >= 0.0)
+            {
                 return refuse("slab-section", &s.id);
             }
             if slabs.insert(s.id.as_str(), ()).is_some() {
@@ -429,7 +454,9 @@ impl Model {
                         Some(_) => return refuse("load-place", member),
                         None => return refuse("load-member", member),
                     },
-                    Load::Area { slab, .. } | Load::Swell { slab, .. } => {
+                    Load::Area { slab, .. }
+                    | Load::Push { slab, .. }
+                    | Load::Swell { slab, .. } => {
                         if !slabs.contains_key(slab.as_str()) {
                             return refuse("load-slab", slab);
                         }
@@ -527,7 +554,8 @@ impl Model {
                 .chain(s.holes.iter().flatten())
                 .chain(&s.axis);
             say(
-                points.flatten().all(|v| v.abs() <= 1e6) && fine(&[s.t, s.e, s.nu, s.weight]),
+                points.flatten().all(|v| v.abs() <= 1e6)
+                    && fine(&[s.t, s.e, s.nu, s.weight, s.bed]),
                 &s.id,
             )?;
         }
@@ -546,6 +574,9 @@ impl Model {
                         }
                         Load::Point { at, f, .. } => fine(&[*at]) && fine(f),
                         Load::Area { q, .. } => fine(q),
+                        Load::Push {
+                            dir, top, q, more, ..
+                        } => fine(dir) && fine(&[*top, *q, *more]),
                         Load::Strip { from, to, f, .. } => {
                             fine(from) && fine(to) && f.iter().all(|f| fine(f))
                         }

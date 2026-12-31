@@ -8,8 +8,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+import numpy as np
 import shapely
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, Polygon
 
 from core import nbr6120
 from core.i18n import tr
@@ -122,6 +123,20 @@ class WallPiece:
 
 
 @dataclass
+class ShellPiece:
+    """A concrete wall: its axis in plan, where it stands and ends."""
+
+    id: int
+    path: list
+    z: tuple
+    thickness: float
+    concrete: object
+    #: ``(middle along it, width, bottom, top)``, these from its base.
+    holes: list = field(default_factory=list)
+    mark: str = ""
+
+
+@dataclass
 class RoomPiece:
     id: int
     name: str
@@ -171,6 +186,8 @@ class Read:
     beams: list = field(default_factory=list)
     slabs: list = field(default_factory=list)
     walls: list = field(default_factory=list)
+    #: The walls of concrete.
+    shells: list = field(default_factory=list)
     rooms: list = field(default_factory=list)
     roofs: list = field(default_factory=list)
     ground: list = field(default_factory=list)
@@ -419,9 +436,11 @@ class _Reader:
         path = arc(params["start"], params["end"], params.get("bulge") or 0.0)
         base = z + params["base_offset"]
         if any(self.material(lay["material"]) == "Concrete" for lay in core):
-            self.out.left.append((n, tr(
-                "a concrete wall: it comes with the retaining walls; draw it "
-                "as a column to have it now")))
+            self.out.shells.append(ShellPiece(
+                n, _core(path, layers, params["location_line"]),
+                (base, base + self.derived["height"]),
+                sum(lay["thickness"] for lay in core),
+                self.criteria.concrete("column", n), mark=row["mark"]))
             return
         load, why = self.wall_load(row["type"], layers, core, self.derived)
         self.out.walls.append(WallPiece(
@@ -461,6 +480,23 @@ class _Reader:
             gone = 0.0
         frames = nbr6120.FRAMES[self.walls["frames"]][1]
         return ((whole - gone) * square + gone * frames) / length, ""
+
+
+def _core(path, layers, line: str) -> list:
+    """The middle of the concrete of a wall whose ``line`` is drawn, its
+    outer face on the left."""
+    parts = np.cumsum([0.0, *(lay["thickness"] for lay in layers)])
+    on = [k for k, lay in enumerate(layers)
+          if lay.get("function", "Structure") == "Structure"]
+    first, last, whole = parts[on[0]], parts[on[-1] + 1], parts[-1]
+    drawn = {"Centerline": whole / 2, "FinishExterior": 0.0,
+             "FinishInterior": whole, "CoreExterior": first,
+             "CoreInterior": last}.get(line, (first + last) / 2)
+    off = drawn - (first + last) / 2      # to the left
+    if abs(off) < 1e-6:
+        return list(path)
+    return list(LineString(path).offset_curve(off, join_style="mitre")
+                .coords)
 
 
 #: A hole smaller than this is not one for the analysis, m².
@@ -520,5 +556,17 @@ def read(link, criteria, walls: dict, slabs: dict | None = None) -> Read:
             out.left.append((n, tr(
                 "a stair comes with the slabs; till then put its load on the "
                 "beam by hand")))
+    shells = {w.id: w for w in out.shells}
+    for key, row in link.project["elements"].items() if shells else ():
+        if row["category"] in ("door", "window", "wallopening") \
+                and link.id_of(int(key)) not in away:
+            got = link.query("element_get", id=int(key))
+            wall = shells.get(got["params"]["host"])
+            if wall is not None:
+                size = got["derived"] if "width" in got["derived"] \
+                    else reader.type(row["type"])
+                low = got["params"].get("sill_height") or 0.0
+                wall.holes.append((got["params"]["offset"], size["width"],
+                                   low, low + size["height"]))
     out.columns.sort(key=lambda c: (c.z, c.id))
     return out

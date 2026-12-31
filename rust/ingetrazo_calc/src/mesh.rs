@@ -253,12 +253,40 @@ pub fn build(model: &Model) -> Result<Mesh, Refusal> {
         }
     }
 
-    let mut mesh = Mesh {
-        axes,
-        ..Mesh::default()
+    // Where planes meet they are cut at the same points: what one puts on a
+    // line of both the others are given, till there is nothing new.
+    let joints: Vec<[V3; 2]> = match planes.len() > 1 {
+        true => planes.iter().flat_map(|p| met(model, p)).collect(),
+        false => Vec::new(),
     };
-    for plane in &planes {
-        triangles(model, plane, &ends, &mut points, &mut mesh)?;
+    let nodes = points.at.len();
+    let mut shared: Vec<V3> = Vec::new();
+    let mut mesh = Mesh::default();
+    for _ in 0..6 {
+        points.at.truncate(nodes);
+        points
+            .cells
+            .values_mut()
+            .for_each(|c| c.retain(|i| *i < nodes));
+        mesh = Mesh {
+            axes: axes.clone(),
+            ..Mesh::default()
+        };
+        for plane in &planes {
+            triangles(model, plane, &ends, &shared, &mut points, &mut mesh)?;
+        }
+        let mut more = false;
+        for p in points.at.iter().skip(nodes) {
+            if joints.iter().any(|j| near_line(*p, j))
+                && !shared.iter().any(|q| norm(sub(*p, *q)) < NEAR)
+            {
+                shared.push(*p);
+                more = true;
+            }
+        }
+        if !more {
+            break;
+        }
     }
 
     // The points on each bar.
@@ -359,10 +387,36 @@ pub fn build(model: &Model) -> Result<Mesh, Refusal> {
     Ok(mesh)
 }
 
+fn near_line(p: V3, [a, b]: &[V3; 2]) -> bool {
+    let (to, d) = (sub(p, *a), sub(*b, *a));
+    let t = (dot(to, d) / dot(d, d)).clamp(0.0, 1.0);
+    norm(sub(to, mul(d, t))) < NEAR
+}
+
+/// The edges of the slabs of other planes that lie in this one.
+fn met(model: &Model, plane: &Plane) -> Vec<[V3; 2]> {
+    let mut out = Vec::new();
+    for (k, s) in model.slabs.iter().enumerate() {
+        if plane.slabs.contains(&k) {
+            continue;
+        }
+        for r in std::iter::once(&s.outline).chain(&s.holes) {
+            for (i, a) in r.iter().enumerate() {
+                let b = r[(i + 1) % r.len()];
+                if plane.off(*a) < NEAR && plane.off(b) < NEAR && norm(sub(*a, b)) > NEAR {
+                    out.push([*a, b]);
+                }
+            }
+        }
+    }
+    out
+}
+
 fn triangles(
     model: &Model,
     plane: &Plane,
     ends: &[[usize; 2]],
+    shared: &[V3],
     points: &mut Points,
     mesh: &mut Mesh,
 ) -> Result<(), Refusal> {
@@ -404,8 +458,15 @@ fn triangles(
             }
         }
     }
+    for [a, b] in met(model, plane) {
+        lines.push([plane.flat(a), plane.flat(b)]);
+    }
     // Where a bar goes through the slab without a node, one of the points.
-    let mut through: Vec<[f64; 2]> = Vec::new();
+    let mut through: Vec<[f64; 2]> = shared
+        .iter()
+        .filter(|p| plane.off(**p) < NEAR)
+        .map(|p| plane.flat(*p))
+        .collect();
     for (e, m) in ends.iter().zip(&model.members) {
         let (a, b) = (points.at[e[0]], points.at[e[1]]);
         let off = |p: V3| dot(sub(p, plane.origin), plane.axes[2]);

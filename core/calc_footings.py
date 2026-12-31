@@ -171,6 +171,7 @@ def _hull(shown, low: bool = True) -> Polygon:
 
 def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
     """The foundations of the document with what comes down on them."""
+    from core import calc_strips
     rows = link.project["elements"]
     feet = [f for f in a.feet() if f["piece"]]
     names, ult = a.combos("ultimate", False, True)
@@ -223,6 +224,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
     more = dict(concrete=concrete, cover=cover, soil=dict(soil),
                 aggregate=criteria["aggregate"], names=[c.id for c in names],
                 windy=windy, exposure=criteria.exposure("foundation"))
+    walls = None
     beams = [(int(n), link.query("element_get", id=int(n))["params"], params(
         r["type"])) for n, r in rows.items() if r["category"] == "beam"]
     for n, row in rows.items():
@@ -233,6 +235,16 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
         shown = link.shown[i]
         plan = _hull(shown)
         z = float(shown.points[:, 2].min()), float(shown.points[:, 2].max())
+        if kind["kind"] == "Strip":
+            if walls is None:
+                walls = calc_strips.coming(s, a)
+            strip = calc_strips.strip_of(
+                int(n), link.query("element_get", id=int(n))["params"], kind,
+                plan, z, *walls, a, {**more, "buried": max(
+                    ground - z[1], 0.0)}, margin)
+            if strip is not None:
+                out.append(strip)
+            continue
         on = [left[k] for k, f in left.items() if plan.buffer(.02).contains(
             Point(f["at"][:2])) and abs(f["at"][2] - z[1]) < .60]
         if kind["kind"] == "Slab" and len(on) != 1 and plan.area > 12:
@@ -485,7 +497,8 @@ def ways_of(b: Base) -> tuple:
 
 def _pressed(b: Base) -> list:
     """The plane of the net pressure under each ultimate combination: its own
-    weight goes straight to the ground."""
+    weight goes straight to the ground, but where without it the footing
+    would turn over."""
     t = _loads(b, "ultimate")
     c = np.array(b.plan.centroid.coords[0])
     base = shapely.transform(b.plan, lambda p: p - c)
@@ -495,6 +508,8 @@ def _pressed(b: Base) -> list:
         key = round(n, 1), round(mx, 1), round(my, 1)
         if key not in seen:
             seen[key] = foot.pressure(base, n, mx, my) if n > 0 else None
+            if seen[key] is None and n + b.weight > 0:
+                seen[key] = foot.pressure(base, n + b.weight, mx, my)
         out.append(seen[key])
     return out
 
@@ -814,6 +829,9 @@ def _flat(line) -> tuple:
 
 def verify(b: Base, rods) -> Verdict:
     """A foundation and its bars held against what stands on it."""
+    if b.kind == "strip":
+        from core import calc_strips
+        return calc_strips.verify(b, rods)
     if b.why:
         return Verdict(b, [Check("Strength of the piece", "", UNVERIFIED,
                                  unit="", note=b.why)])
@@ -1128,6 +1146,9 @@ def _hoops_in(hoops, b, way, x) -> float:
 
 def design(b: Base, criteria) -> Design:
     """The bars of a foundation."""
+    if b.kind == "strip":
+        from core import calc_strips
+        return calc_strips.design(b, criteria)
     if b.why:
         return Design([], verify(b, []), [b.why])
     if b.kind == "cap":

@@ -22,7 +22,7 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import polygonize, unary_union
 
-from core import calc_loads, calc_read, calc_store
+from core import calc_loads, calc_read, calc_shells, calc_store
 from core.calc_read import BeamPiece, ColumnPiece, SlabPiece
 from core.combinations import Case
 from core.i18n import tr
@@ -190,6 +190,11 @@ class Structure:
     where: dict = field(default_factory=dict)
     #: The nodes of the beams that lie on a wall all along.
     propped: frozenset = frozenset()
+    #: The walls of concrete, and the nodes at their feet: ``{node: wall}``.
+    shells: list = field(default_factory=list)
+    feet: dict = field(default_factory=dict)
+    #: How the user has some pieces held.
+    held: dict = field(default_factory=dict)
     #: What each panel is used for: keys of :data:`core.nbr6120.USES`.
     uses: dict = field(default_factory=dict)
 
@@ -211,6 +216,8 @@ class Structure:
                 out[n] = group.name
         for p in self.panels:
             out.setdefault(p.piece, p.name)
+        for w in self.shells:
+            out[w.piece] = w.name
         return out
 
 
@@ -342,6 +349,9 @@ class _Make:
         self.sums: dict = defaultdict(lambda: defaultdict(float))
         self.on_ground: list = []
         self.names: dict = {}
+        #: The walls of concrete, and the nodes at their feet.
+        self.shells: list = []
+        self.feet: dict = {}
         #: The columns that end on the ground with no foundation drawn.
         self.no_ground: list = []
         #: The beams of no storey, and the nodes they come to others at.
@@ -350,7 +360,8 @@ class _Make:
         #: The columns with nothing seen under them yet: ``(column, node,
         #: storey)``; the posts of a truss stand on its bars.
         self.hanging: list = []
-        self.lowest = min((c.z[0] for c in read.columns), default=-1e9)
+        self.lowest = min((c.z[0] for c in (*read.columns, *read.shells)),
+                          default=-1e9)
         self._numbers: dict = defaultdict(int)
 
     def tell(self, code_, text, pieces=(), at=None, storey="",
@@ -570,6 +581,10 @@ class _Make:
                 self.tell("short", tr("{name} is shorter than its storey",
                                       name=self._word(c)), [c.id], c.at)
         self._stack(below)
+        taken = {w.mark for w in self.read.shells if w.mark}
+        for w in sorted(self.read.shells, key=lambda w: (
+                w.z[0], -round(w.path[0][1] / .5), w.path[0][0])):
+            self.names[w.id] = w.mark or self.number("PAR", taken)
         for c in self.read.columns:
             node, _z, st = ends[c.id][0]
             if below[c.id]:
@@ -658,7 +673,10 @@ class _Make:
     # ---- beams ----------------------------------------------------------------------
     def find_beams(self, st: Storey) -> None:
         stretches: list[_Stretch] = []
-        for b in st.beams:
+        crowns = calc_shells.crowns(self, st)
+        self.walled = {b.id for b in crowns} | {
+            b.id for b in st.beams if calc_shells.over(self, st, b)}
+        for b in (*st.beams, *crowns):
             start = 0.0
             for k in range(len(b.path) - 1):
                 if math.dist(b.path[k], b.path[k + 1]) < SAME:
@@ -683,6 +701,7 @@ class _Make:
         made: dict = defaultdict(list)
         for s in stretches:
             made[s.beam.id] += self._cut(st, s)
+        calc_shells.tie(self, st, made)
         for b in st.beams:
             self._hold(b, made[b.id])
             how = self._wall(b.id)
@@ -802,7 +821,7 @@ class _Make:
                 joints[-1] = (joints[-1][0], node, max(joints[-1][2], half))
             else:
                 joints.append((u, node, half))
-        if self._wall(s.beam.id):
+        if self._wall(s.beam.id) or s.beam.id in self.walled:
             # On a wall it is held every half a metre.
             many = max(int(math.ceil(s.length / PROP)), 1)
             for k in range(many + 1):
@@ -1515,6 +1534,14 @@ class _Make:
                 on = np.linalg.norm(tied - p - u[:, None] * way, axis=1)
                 for k in np.flatnonzero(on < .001):
                     root[find(names[k])] = find(b.i)
+        for s in self.shells:
+            line = LineString([s.a, s.b])
+            touch = [ids[k] for k in np.flatnonzero(
+                (at[:, 2] > s.z[0] - SAME) & (at[:, 2] < s.z[1] + SAME)
+                & (shapely.distance(line, shapely.points(at[:, :2]))
+                   < SAME))]
+            for i in touch[1:]:
+                root[find(i)] = find(touch[0])
         by: dict = defaultdict(list)
         for b in self.bars.values():
             if b.kind == "beam":
@@ -1583,6 +1610,7 @@ def _tee(s: SlabPiece, wide: float) -> calc_read.Section:
 def build(link, scene, criteria) -> Structure:
     """The structure of the document as it is now."""
     from core import calc_wind
+    from core import calc_criteria
     from core.calc_carry import Carry
     kept, hand = calc_loads.uses(scene), calc_loads.by_hand(scene)
     held = {**{k: {} for k in ("beams", "columns", "slabs")},
@@ -1596,6 +1624,7 @@ def build(link, scene, criteria) -> Structure:
     for st in make.storeys:
         make.find_beams(st)
         make.find_panels(st)
+    calc_shells.stand(make)
     make.tie()
     make.in_space()
     make.floating()
@@ -1622,6 +1651,7 @@ def build(link, scene, criteria) -> Structure:
     make.connected()
     carry = Carry(make)
     carry.all()
+    calc_shells.push(make, carry, calc_criteria.soil(scene))
     make.problems = sorted((replace(p, text=make.said(p.text))
                             for p in make.problems),
                            key=lambda p: p.weight != STOPS)
@@ -1630,7 +1660,8 @@ def build(link, scene, criteria) -> Structure:
         make.lines, make.panels, make.stacks, make.bars, make.nodes,
         make.problems, carry.table(), tuple(make.on_ground), read,
         carry.hits, carry.sideways.report, make.sway, make.plates,
-        make.where, frozenset(make.propped), carry.over)
+        make.where, frozenset(make.propped), make.shells, make.feet,
+        held, carry.over)
 
 
 def now(scene) -> Structure | None:
@@ -1643,6 +1674,8 @@ def now(scene) -> Structure | None:
     data = {k: v for k, v in scene.plugin_data[calc_store.KEY].items()
             if k in ("criteria", "uses", "loads", "restraints", "wind",
                      "sway")}
+    soil = calc_criteria.soil(scene)      # what pushes the walls
+    data["soil"] = [soil.get(k) for k in ("weight", "angle", "water")]
     key = (link.project["revision"], link.phase, len(link.shown), json.dumps(
         [data, levels.items_of(scene)], sort_keys=True))
     if link.structure[0] != key:
@@ -1826,7 +1859,7 @@ def keep_held(scene, where: str, key, **change):
     ``ground``, or only the ``weight`` of), whether their ``edges`` are
     ``hinged`` and whether their joists ``cantilever`` (None: as the program
     has it)."""
-    if where not in ("beams", "columns", "slabs"):
+    if where not in ("beams", "columns", "slabs", "walls"):
         raise KeyError(where)
     kept = dict(calc_store.section(scene, "restraints") or {})
     own = {**((kept.get(where) or {}).get(str(key)) or {}), **change}
