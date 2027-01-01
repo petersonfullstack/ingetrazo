@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from functools import cached_property
+from functools import cached_property, lru_cache
 
 import numpy as np
 import shapely
@@ -268,13 +268,27 @@ class Floor:
 
 def near(at: np.ndarray, values: np.ndarray, where, k: int = 4) -> np.ndarray:
     """What the points ``at`` say (their last axis) at other places."""
+    idx, weight = nearest(at, where, k)
+    return (values[..., idx] * weight).sum(-1)
+
+
+def nearest(at: np.ndarray, where, k: int = 4) -> tuple:
+    """Which of the points ``at`` other places are read from, and how much of
+    each: found once for all that is read there, and for the storeys that are
+    the same."""
     where = np.atleast_2d(np.asarray(where, float))
+    at = np.asarray(at, float)
+    return _nearest(at.tobytes(), where.tobytes(), k)
+
+
+@lru_cache(maxsize=8192)
+def _nearest(at: bytes, where: bytes, k: int) -> tuple:
+    at, where = (np.frombuffer(b).reshape(-1, 2) for b in (at, where))
     k = min(k, len(at))
     far = np.hypot(*(where[:, None] - at[None]).transpose(2, 0, 1))
     idx = np.argpartition(far, k - 1, 1)[:, :k]
     weight = 1 / np.maximum(np.take_along_axis(far, idx, 1), 1e-6) ** 2
-    weight /= weight.sum(1, keepdims=True)
-    return (values[..., idx] * weight).sum(-1)
+    return idx, weight / weight.sum(1, keepdims=True)
 
 
 def _holders(s, st, near_) -> list[Holder]:
@@ -459,13 +473,11 @@ def _forces(a, k, f: Field, found, margin, use_only, own_only,
     down = a.down[:, on].astype(float)
     # From the surface through what holds it: how far that goes down is of
     # the beams and the columns, which are held against it by themselves.
-    share = np.zeros((len(on), len(on)))
-    if held.any():
-        share[:, held] = _borne_by(f, held)
+    share = _borne_by(f, held) if held.any() else np.zeros((len(on), 0))
 
     def under(rows):
         u = rows @ down
-        return u @ share.T - u
+        return u[:, held] @ share.T - u
     for kind in ("rare", "frequent", "quasi"):
         cs_, rows = found[kind]
         f.service[kind] = under(rows), np.tensordot(
@@ -563,13 +575,18 @@ def waffled(f: Field, floor: Floor) -> None:
             c, d = way
 
             lines = [at + u * pitch * np.array((-d, c)) for u in STRIP]
-            lines = [(p_, ~shapely.contains_xy(held, *p_.T)) for p_ in lines]
+            lines = [(nearest(f.at, p_), ~shapely.contains_xy(held, *p_.T))
+                     for p_ in lines]
+            axis = nearest(f.at, at)
+
+            def on_axis(values):
+                return (values[..., axis[0]] * axis[1]).sum(-1)
 
             def mean(values):
                 """Over the strip that is of the rib, without what of it is of
                 a beam beside it."""
-                return sum(near(f.at, values, p_) * out_
-                           for p_, out_ in lines) / len(STRIP)
+                return sum((values[..., idx] * weight).sum(-1) * out_
+                           for (idx, weight), out_ in lines) / len(STRIP)
 
             def bent(m):
                 """Along the rib, the twist added both ways."""
@@ -580,10 +597,10 @@ def waffled(f: Field, floor: Floor) -> None:
                 return np.concatenate([along + twist, along - twist])
             # Over what holds it the rib is of that.
             free = ~shapely.contains_xy(held, *at.T)
-            downs = {kind: (near(f.at, down, at), names) for kind, (
+            downs = {kind: (on_axis(down), names) for kind, (
                 down, _m, names) in f.service.items()}
-            downs["use"] = near(f.at, f.use_down, at)[None], []
-            downs["own"] = near(f.at, f.own_down, at)[None], []
+            downs["use"] = on_axis(f.use_down)[None], []
+            downs["own"] = on_axis(f.own_down)[None], []
             f.joists.append(Joist(
                 tuple(p), tuple(q), 1.0, x, bent(f.m) * free, mean(
                     f.qs[0] * c + f.qs[1] * d) * free, downs, bent(

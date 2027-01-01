@@ -15,7 +15,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 import numpy as np
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString, MultiLineString, Point
 
 from core import calc_criteria, calc_fire
 from core import concrete_strength as cs
@@ -677,7 +677,10 @@ def _flanges(s, line, spans, spots, stretches, x, width) -> tuple:
     """The slab that works with the beam (14.6.2.2): for each place the
     width and the depth of the flange at its top, and of one at its
     bottom."""
-    panels = [p for p in s.panels if p.storey == line.storey]
+    panels = [(p, p.area.buffer(.01), p.area.buffer(.005))
+              for p in s.panels if p.storey == line.storey]
+    axes = MultiLineString([(o.a[:2], o.b[:2]) for o in s.bars.values()
+                            if o.kind == "beam" and o.storey == line.storey])
     out = [np.array(width), np.zeros(len(x)), np.array(width),
            np.zeros(len(x))]
     pts = sorted({round(q, 6): n for q, n, _w in spots}.items())
@@ -700,20 +703,16 @@ def _flanges(s, line, spans, spots, stretches, x, width) -> tuple:
                 normal = side * np.array((-way[1], way[0]))
                 edge = here[:2] + normal * m.width / 2
                 got = (0.0, 0.0, "")
-                for p in panels:
-                    if not p.area.buffer(.01).contains(Point(
-                            edge + normal * .02)):
+                for p, room_, whole in panels:
+                    if not room_.contains(Point(edge + normal * .02)):
                         continue
                     ray = LineString([edge, edge + normal * 30])
-                    cut = ray.intersection(p.area.buffer(.005))
+                    cut = ray.intersection(whole)
                     first = min(getattr(cut, "geoms", (cut,)),
                                 key=lambda g: g.distance(Point(edge)))
                     room = first.length
                     tip = edge + normal * room
-                    shared = any(
-                        o.kind == "beam" and o.storey == line.storey
-                        and LineString([o.a, o.b]).distance(Point(tip)) < .15
-                        for o in s.bars.values())
+                    shared = axes.distance(Point(tip)) < .15
                     system = p.slab.system
                     thick = p.slab.thickness if system is None else (
                         system.get("topping") or 0.0)
