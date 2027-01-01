@@ -503,6 +503,17 @@ def _worst(p: Profile, fy: float, w: float, each: dict, ga1: float) -> Bent:
     return Bent(m / ga1, way, each)
 
 
+def sideways(p: Profile, lb: float, cb: float = 1.0) -> float:
+    """The elastic moment that buckles it sideways, twisted, held every
+    ``lb`` (D.2.1, D.2.8 a and g); inf of what does not go that way."""
+    if p.shape == "rect_tube" and p.d > p.b + 1e-6:
+        return 2 * E * cb * math.sqrt(p.j * p.a) * p.ry / lb
+    if p.shape not in ("i", "channel"):
+        return math.inf
+    return cb * math.pi ** 2 * E * p.iy / lb ** 2 * math.sqrt(
+        p.cw / p.iy * (1 + .039 * p.j * lb ** 2 / p.cw))
+
+
 def strong(p: Profile, fy: float, lb: float, cb: float = 1.0,
            ga1: float = GA1[0]) -> Bent:
     """What it takes bent about ``x``, held sideways every ``lb``."""
@@ -521,13 +532,9 @@ def strong(p: Profile, fy: float, lb: float, cb: float = 1.0,
     b1 = start / (E * p.j)
     sr = 1.38 * cb * math.sqrt(p.iy * p.j) / (p.ry * p.j * b1) * math.sqrt(
         1 + math.sqrt(1 + 27 * p.cw * b1 ** 2 / (cb ** 2 * p.iy)))
-
-    def critical():
-        return cb * math.pi ** 2 * E * p.iy / lb ** 2 * math.sqrt(
-            p.cw / p.iy * (1 + .039 * p.j * lb ** 2 / p.cw))
     s = lb / p.ry
-    each["FLT"] = (s, 1.76 * k, sr, _three(plastic, start, critical, s,
-                                           1.76 * k, sr))
+    each["FLT"] = (s, 1.76 * k, sr, _three(plastic, start, lambda: sideways(
+        p, lb, cb), s, 1.76 * k, sr))
     each["FLM"] = _flange(p, fy, plastic, start, p.wx)
     each["FLA"] = (s_web, 3.76 * k, 5.70 * k, _three(
         plastic, fy * p.wx, None, s_web, 3.76 * k, 5.70 * k))
@@ -611,7 +618,7 @@ def _tube(p: Profile, fy: float, lb: float, cb: float, ga1: float) -> Bent:
         s, sp, sr = lb / p.ry, .13 * E * root / plastic, \
             2 * E * cb * root / start
         each["FLT"] = (s, sp, sr, _three(
-            plastic, start, lambda: 2 * E * cb * root / s, s, sp, sr))
+            plastic, start, lambda: sideways(p, lb, cb), s, sp, sr))
     return _worst(p, fy, p.wx, each, ga1)
 
 
@@ -655,26 +662,34 @@ def _sheared(s: float, kv: float, area: float, fy: float,
     return 1.24 * (sp / s) ** 2 * whole / ga1
 
 
+def walls(p: Profile, across: bool = False) -> tuple | None:
+    """The plates that take the shear: how slender they are, kv and their
+    area; None of what is round."""
+    if p.shape in ("i", "channel"):
+        if across:
+            half = p.b / 2 if p.shape == "i" else p.b
+            return half / p.tf, 1.2, 2 * p.b * p.tf
+        return p.web / p.tw, 5.34, p.d * p.tw
+    if p.shape == "rect_tube":
+        q = p.turned() if across else p
+        return q.web / q.tw, 5.0, 2 * q.web * q.tw
+    return None if p.shape in ("round", "round_tube") else (
+        p.d / p.tw, 1.2, p.d * p.tw)
+
+
 def shear(p: Profile, fy: float, across: bool = False,
           long: float = 0.0, ga1: float = GA1[0]) -> float:
     """The shear it takes down its web; ``across``, along its flanges.
     ``long``: of a round tube, from the most shear to none."""
-    if p.shape in ("i", "channel"):
-        if across:
-            half = p.b / 2 if p.shape == "i" else p.b
-            return _sheared(half / p.tf, 1.2, 2 * p.b * p.tf, fy, ga1)
-        return _sheared(p.web / p.tw, 5.34, p.d * p.tw, fy, ga1)
-    if p.shape == "rect_tube":
-        q = p.turned() if across else p
-        return _sheared(q.web / q.tw, 5.0, 2 * q.web * q.tw, fy, ga1)
+    plates_ = walls(p, across)
+    if plates_ is not None:
+        return _sheared(*plates_, fy, ga1)
     if p.shape == "round_tube":
         s = p.d / p.tw
         crit = max(1.60 * E / (math.sqrt(long / p.d) * s ** 1.25)
                    if long > 0 else 0.0, .78 * E / s ** 1.5)
         return .5 * min(crit, .60 * fy) * p.a / ga1
-    if p.shape == "round":
-        return .60 * fy * .75 * p.a / ga1
-    return _sheared(p.d / p.tw, 1.2, p.d * p.tw, fy, ga1)
+    return .60 * fy * .75 * p.a / ga1
 
 
 def torsion(p: Profile, fy: float, long: float, ga1: float = GA1[0]) -> float:

@@ -347,6 +347,25 @@ def _locally(force: float, critical: float) -> float:
     return force if s <= .776 else (1 - .15 / s ** .8) * force / s ** .8
 
 
+def pressed_part(s: float) -> float:
+    """What is left of a bar that buckles as a whole, pressed (C.3.1)."""
+    return .658 ** (s * s) if s <= 1.5 else .877 / s ** 2
+
+
+def bent_part(s: float) -> float:
+    """The same of one bent, that goes sideways (C.4.1)."""
+    return 1.0 if s <= .6 else 1.11 * (1 - .278 * s * s) if s < 1.336 \
+        else 1 / s ** 2
+
+
+def turned_part(whole: float, critical: float, bent: bool) -> float:
+    """The same of its flanges that turn with their lips (C.3.3, C.4.3)."""
+    d = math.sqrt(whole / critical) if critical < math.inf else 0.0
+    if bent:
+        return 1.0 if d <= .673 else (1 - .22 / d) / d
+    return 1.0 if d <= .561 else (1 - .25 / d ** 1.2) / d ** 1.2
+
+
 def compression(p: Cold, fy: float, lx: float, ly: float, lz: float
                 ) -> Takes:
     """C.3."""
@@ -363,10 +382,9 @@ def compression(p: Cold, fy: float, lx: float, ly: float, lz: float
         ne = min(alone, both)
     whole = p.a * fy
     s = math.sqrt(whole / ne)
-    first = (.658 ** (s * s) if s <= 1.5 else .877 / s ** 2) * whole
+    first = pressed_part(s) * whole
     local, turning = buckles(p, "n")
-    d = math.sqrt(whole / turning) if turning < math.inf else 0.0
-    third = whole if d <= .561 else (1 - .25 / d ** 1.2) * whole / d ** 1.2
+    third = turned_part(whole, turning, False) * whole
     return _least_of([("global", first), ("local", _locally(first, local)),
                       ("dist", third)], PRESSED, ne, s, local, turning)
 
@@ -407,11 +425,9 @@ def moment(p: Cold, fy: float, what: str, ly: float = 0.0, lz: float = 0.0,
     if roof is None and max(ly, lz) > 0:
         e = _sideways(p, what, ly, lz, cb)
         s = math.sqrt(whole / e)
-        first = whole if s <= .6 else 1.11 * (1 - .278 * s * s) * whole \
-            if s < 1.336 else whole / s ** 2
-    rows = [("global", first), ("local", _locally(first, local))]
-    d = math.sqrt(whole / turning) if turning < math.inf else 0.0
-    rows.append(("dist", whole if d <= .673 else (1 - .22 / d) * whole / d))
+        first = bent_part(s) * whole
+    rows = [("global", first), ("local", _locally(first, local)),
+            ("dist", turned_part(whole, turning, True) * whole)]
     if roof is not None:
         q = math.sqrt(whole / local)       # Wef of 9.8.2.1
         rows = [("roof", roof * (whole if q <= .673 else (
@@ -424,9 +440,7 @@ def softer(p: Cold, what: str, m: float) -> float:
     if m <= 1e-9:
         return 1.0
     local, turning = buckles(p, what)
-    d = math.sqrt(m / turning) if turning < math.inf else 0.0
-    return min(1.0, _locally(m, local) / m, 1.0 if d <= .673 else (
-        1 - .22 / d) / d)
+    return min(1.0, _locally(m, local) / m, turned_part(m, turning, True))
 
 
 def shear(p: Cold, fy: float, across: bool = False) -> float:
