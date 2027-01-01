@@ -427,10 +427,9 @@ class DesignDialog(WholeDialog):
                     self._rows)), GREEN
                 if not calc_fire.asked(self.whole.criteria):
                     text += " " + tr("Fire is not verified.")
-                elif any(g.kind in ("steel", "footings")
-                         for g, _f in self._rows):
-                    text += " " + tr("Steel and foundations are not verified "
-                                     "in a fire.")
+                elif any(g.kind == "footings" for g, _f in self._rows):
+                    text += " " + tr("The foundations are not verified in a "
+                                     "fire.")
         self._head.setText(f"<b>{text}</b>")
         self._head.setStyleSheet(f"color: {ink}" if ink else "")
 

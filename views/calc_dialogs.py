@@ -828,8 +828,7 @@ class CriteriaDialog(CalcDialog):
             "How long each piece has to stand comes from the technical "
             "instruction of the fire brigade of the state, or from NBR 14432, "
             "by the use and the height of the building. The concrete is "
-            "verified by NBR 15200; a steel structure in a fire is of NBR "
-            "14323 and is not verified."))
+            "verified by NBR 15200:2024 and the steel by NBR 14323:2013."))
         table = self.grid(box, [tr("In a fire"), tr("Value"), tr("Whose")],
                           (0, 2))
         yours, given = tr("Your choice"), "NBR 15200, "
@@ -865,6 +864,46 @@ class CriteriaDialog(CalcDialog):
                 "floor": v / 1000}), 0, 100, " mm", 0, name, tr("none")),
             tr("It counts for the thickness that keeps the fire below, not "
                "of a flat slab"))
+        self._shield(box, f["steel"])
+
+    def _shield(self, box, s: dict) -> None:
+        """What protects the steel, by the tests of its maker."""
+        self.hint(box, tr(
+            "Each bar of steel gets the thickness it needs, and no heavier "
+            "profile. What the protection is like comes from the tests of its "
+            "maker, which the code asks for."))
+        table = self.grid(box, [tr("Steel in a fire"), tr("Value"), tr(
+            "Whose")], (0, 2))
+        given = tr("Tests of its maker") + " · NBR 14323:2013, 5.4"
+
+        def put(key, k=1.0):
+            return lambda v: self.change(fire={"steel": {**s, key: v / k
+                                               if k != 1.0 else v}})
+        name = tr("What protects it")
+        self.line(table, name, self.choice(s["kind"], [
+            (k, tr(words)) for k, words in calc_criteria.SHIELDS.items()],
+            put("kind"), name), tr("Your choice"))
+        if not s["kind"]:
+            return
+        name = tr("Its name")
+        self.line(table, name, self.edit(s["name"], put("name"), name), tr(
+            "Your choice"))
+        if s["kind"] == "paint":
+            self.hint(box, tr(
+                "The code does not work out a paint (8.5.1.2.6): each bar "
+                "says what to look for in the table of its maker."))
+            return
+        for key, name, most, unit, places in (
+                ("k", tr("How it conducts, λ"), 2, " W/m°C", 3),
+                ("c", tr("Its specific heat"), 5000, " J/kg°C", 0),
+                ("rho", tr("Its weight"), 3000, " kg/m³", 0)):
+            self.line(table, name, self.number(
+                s[key], put(key), 0, most, unit, places, name, tr(
+                    "not given")), given)
+        name = tr("The least it is put")
+        self.line(table, name, self.number(
+            s["least"] * 1000, put("least", 1000.0), 0, 100, " mm", 0, name,
+            tr("what each bar needs")), tr("Your choice"))
 
     def soil(self, box) -> None:
         known = calc_criteria.soil(self._scene)

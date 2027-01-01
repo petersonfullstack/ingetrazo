@@ -254,12 +254,17 @@ def mixed_of(criteria, piece: int, profile):
     if kind != "cased":
         wide, high = profile.b, profile.d
     bars, many = [], int(said.get("bars") or 0)
-    if many and kind != "filled":
+    if many:
         d, off = said.get("d", .0125), said.get("off", .045)
-        u, v = wide / 2 - off, high / 2 - off - (
-            profile.tf if kind == "between" else 0.0)
+        u, v = wide / 2 - off - (profile.tw if kind == "filled" else 0.0), \
+            high / 2 - off - (0.0 if kind == "cased" else profile.tf)
+        if profile.shape == "round_tube":
+            u = v = u / math.sqrt(2)
         places = [(x, y) for x in (-u, u) for y in (-v, v)]
-        if many >= 8 and kind == "cased":
+        if profile.shape == "round_tube" and many >= 8:
+            r = u * math.sqrt(2)
+            places += [(0.0, -r), (0.0, r), (-r, 0.0), (r, 0.0)]
+        elif many >= 8 and kind != "between":
             places += [(0.0, -v), (0.0, v), (-u, 0.0), (u, 0.0)]
         bars = [(x, y, math.pi * d * d / 4) for x, y in places]
     fy = calc_criteria.STEELS[criteria.own(piece).get(

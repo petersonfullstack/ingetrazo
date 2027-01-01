@@ -250,6 +250,43 @@ def ultimate(cases, code: str = "concrete", lighter: bool = False,
     return [*out.values(), *_mine(cases, "ultimate", own)]
 
 
+#: Of a structure of steel in a fire: its permanent loads together (NBR
+#: 14323:2013, Table 4), its loads of use, times ψ2, and the wind (6.3).
+FIRE = (1.2, .7, .2)
+
+
+def fire(cases, own: dict | None = None, leans: bool = False
+         ) -> list[Combination]:
+    """The combinations of a structure of steel in a fire (NBR 14323:2013,
+    6.3): what it carries all the time and a part of its use, 0.21, 0.28 or
+    0.42 of it. Those with the wind, in which ``main`` is ``wind``, are only
+    of a bar that nothing else pushes (6.3.2). What the heat itself pushes is
+    left out (8.2.2). ``leans``: out of plumb too, of one that moves."""
+    dead = [c for c in cases if c.nature == "dead"]
+    uses = [a for a in _actions(cases) if a[0].nature == "use"]
+    winds = [c for c in cases if c.nature == "wind"]
+    dead_, use_, wind_ = FIRE
+    given = [({}, "")]
+    for k in range(len(uses)):
+        given += [({c.id: use_ * psis_of(c, own)[2] for c, _m in taken}, "")
+                  for taken in _spread(uses, k)]
+    for way in dict.fromkeys((c.action, c.way) for c in winds):
+        given.append(({c.id: wind_ for c in winds if (c.action, c.way)
+                       == way}, "wind"))
+    out: dict = {}
+    for what, main in given:
+        for g in (dead_, 1.0):
+            for more in _beside(cases, dead_, 0.0, leans and not main):
+                factors = {i: round(f, 6) for i, f in {
+                    **{c.id: g for c in dead}, **what, **more}.items() if f}
+                key = tuple(sorted(factors.items()))
+                if factors and key not in out:
+                    out[key] = Combination(
+                        f"F{len(out) + 1}", "fire", factors, main,
+                        "NBR 14323:2013, 6.3." + ("2" if main else "1"))
+    return list(out.values())
+
+
 def service(cases, kind: str, own: dict | None = None) -> list[Combination]:
     """The combinations of service of a kind (NBR 6118, 11.8.3.2)."""
     dead = {c.id: 1.0 for c in cases if c.nature == "dead"}

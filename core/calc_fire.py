@@ -19,7 +19,7 @@ import shapely
 from core import concrete_strength as cs
 from core import fire_strength as fire
 from core import nbr6118 as code
-from core.calc_checks import FAIL, PASS, UNVERIFIED, Check, compared
+from core.calc_checks import PASS, UNVERIFIED, Check, compared
 from core.fire_strength import HEAT, KC, PART
 from core.i18n import tr
 from core.units import localized
@@ -32,7 +32,12 @@ STANDS = "Fire: how long the column stands"
 SIDE = "Fire: least side of the column"
 HOT = "Fire: strength of the hot section"
 MESH = "Fire: from the bars of the topping to its underside"
-NAMES = (AXIS, THICK, STANDS, SIDE, HOT, MESH)
+#: Those of the steel (:mod:`core.calc_steel_fire`).
+HEATED = "Fire: heat of the steel"
+SHIELD = "Fire: thickness of the protection"
+JOINED = "Fire: protection of the joint"
+COLUMN = "Fire: composite column"
+NAMES = (AXIS, THICK, STANDS, SIDE, HOT, MESH, HEATED, SHIELD, JOINED, COLUMN)
 ADVANCED = "only the advanced method is left (8.4), and it is not done here"
 LOOSE = "no slab holds its top, and Table 13 asks for it"
 #: Why a column is out of the reach of 8.3.2 and of Annex E.
@@ -134,6 +139,7 @@ def words(criteria) -> str:
         return tr("exempt") if t == 0 else f"{t} min"
     own = [f"[{n}] {time(v['fire'])}" for n, v in criteria["pieces"].items()
            if v.get("fire") is not None]
+    from core.calc_criteria import SHIELDS
     rows = [tr("not verified: the time the structure has to stand was not "
                "given") if f["time"] is None else tr(
                    "not verified: exempt, as the user says")
@@ -147,8 +153,15 @@ def words(criteria) -> str:
         rows.append(tr("the floors taken as keeping the fire in one storey")
                     if f["parts"] else tr(
                         "the floors not taken as keeping the fire in"))
-        rows.append(tr("the concrete by NBR 15200:2024; steel, slabs on a "
-                       "steel deck and foundations are not verified"))
+        rows.append(tr("the concrete by NBR 15200:2024, the steel by NBR "
+                       "14323:2013; the foundations are not verified"))
+        steel = f["steel"]
+        if steel["kind"]:
+            rows.append(tr("the steel protected: {w}", w=steel["name"] or tr(
+                SHIELDS[steel["kind"]])) + (
+                    f" (λ = {_n(steel['k'], 3)} W/m°C, c = "
+                    f"{_n(steel['c'], 0)} J/kg°C, ρ = "
+                    f"{_n(steel['rho'], 0)} kg/m³)" if steel["k"] else ""))
     return "; ".join(rows)
 
 
@@ -529,8 +542,8 @@ def _all_round(floor, field) -> bool:
 def slab(floor, field, mats, f: Fire) -> list[Check]:
     """A panel: the height that keeps the fire below and its bars."""
     if field.deck is not None:
-        return [_not(f, tr("a slab on a steel deck in a fire is of NBR "
-                           "14323"))]
+        from core import calc_steel_fire
+        return calc_steel_fire.deck(floor, field, mats, f)
     if field.why:
         return []
     if field.joists:

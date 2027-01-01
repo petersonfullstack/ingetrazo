@@ -191,6 +191,8 @@ class Joist:
     #: slab is solid.
     rib: dict | None = None
     solid: np.ndarray | None = None
+    #: The moments in a fire, as those of steel are (NBR 14323:2013, 6.3).
+    m_fire: np.ndarray | None = None
 
 
 @dataclass
@@ -337,7 +339,7 @@ def floor_of(s, a, st, members, criteria) -> Floor | None:
     beams = [h for h in holders if h.kind == "beam"]
     grip = unary_union([h.plan for h in holders]) if holders else Polygon()
     found = {kind: a.combos(kind) for kind in (
-        "ultimate", "rare", "frequent", "quasi")}
+        "ultimate", "rare", "frequent", "quasi", "fire")}
     margin = float(criteria["margin"]["slab"]) / criteria["target"]
     how = criteria["design"]
     rows_of = {r["id"]: k for k, r in enumerate(s.model["slabs"])}
@@ -524,6 +526,9 @@ def _joists(a, p, found, margin, own_only, use_only) -> list[Joist]:
             tuple(bar.a), tuple(bar.b), bar.section.size[0], x.astype(float),
             rows @ f[:, :, 4] * margin, rows @ f[:, :, 2] * margin, downs,
             found["rare"][1] @ f[:, :, 4], end))
+        out[-1].m_fire = found["fire"][1][[
+            k for k, c in enumerate(found["fire"][0]) if not c.main]] @ f[
+                :, :, 4] * margin
     return out
 
 
@@ -1690,6 +1695,13 @@ def _middle(rib, web) -> float:
     return (flange * (h - t / 2) + stem * (h - t) / 2) / (flange + stem)
 
 
+def between_ends(j: Joist, m: np.ndarray) -> np.ndarray:
+    """The moments of a span on its two ends alone: those it has over the
+    line between the ones at them."""
+    t = (j.x - j.x[0]) / float(j.x[-1] - j.x[0])
+    return m - m[:, :1] * (1 - t) - m[:, -1:] * t
+
+
 def decked(f: Field) -> list[Check]:
     """A slab on a steel deck (NBR 8800:2024, Annex N), each span by itself:
     what it takes bent, the slide of the sheet, its shear, and how far it goes
@@ -1709,10 +1721,8 @@ def decked(f: Field) -> list[Check]:
         long = float(j.x[-1] - j.x[0])
         if long < .30:
             continue
-        # Each span on its two ends alone: its moments over the line between
-        # those at them, and what each end holds.
-        t = (j.x - j.x[0]) / long
-        m = np.abs(j.m - j.m[:, :1] * (1 - t) - j.m[:, -1:] * t).max(1)
+        # Each span on its two ends alone, and what each of them holds.
+        m = np.abs(between_ends(j, j.m)).max(1)
         v = np.abs(j.v - np.trapezoid(j.v, j.x)[:, None] / long).max(1)
         m, v = (np.maximum(w, 0.0) * f.more / j.wide for w in (m, v))
         k = int(m.argmax())

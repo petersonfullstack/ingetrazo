@@ -553,11 +553,8 @@ def test_half_and_a_quarter_are_as_the_whole():
 
 @real
 @solved
-def test_a_deck_a_beam_on_a_wall_and_the_mesh_of_a_topping():
+def test_a_beam_on_a_wall():
     from types import SimpleNamespace
-    deck = SimpleNamespace(why="", deck=object(), joists=[])
-    (row,) = calc_fire.slab(None, deck, [], calc_fire.Fire(60))
-    assert row.result == UNVERIFIED
     on = SimpleNamespace(wall=True, spans=[SimpleNamespace(middle=1.0)],
                          fires={3: calc_fire.Fire(60)}, stretch=lambda x:
                          SimpleNamespace(member=SimpleNamespace(id=3)))

@@ -73,6 +73,8 @@ class Joint:
     mz: np.ndarray
     names: list
     side: Side | None = None
+    #: The pieces that meet there.
+    meets: tuple = ()
     #: Of a base: the concrete it stands on and √(A2/A1).
     fck: float = 0.0
     spread: float = 1.0

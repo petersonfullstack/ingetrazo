@@ -104,20 +104,10 @@ def stretch(m, part, a, b, x, here, all_, found, first, last, tell) -> float:
     up, down = np.maximum(f[:, :, MY].max(1), 0), np.maximum(
         -f[:, :, MY].min(1), 0)
     my = np.abs(f[:, :, MZ]).max(1)
-    grows = []
-    for which, shear, lo, hi, inertia, length in (
-            (MY, VZ, ax, bx, p.ix, lx), (MZ, VY, ay, by, p.iy, ly)):
-        if press.max() <= .05 or hi <= lo:
-            grows.append(1.0)
-            continue
-        ends = of._sampled(x, all_[:, :, which], [lo, hi])
-        bay = (x >= lo - 1e-6) & (x <= hi + 1e-6)
-        v = all_[:, bay][:, :, shear]
-        grows.append(of.grown(
-            press, math.pi ** 2 * m.stiff * steel.E * inertia / length ** 2,
-            ends[:, 0], ends[:, 1], np.ptp(v, 1) > .05 * np.abs(v).max(1)
-            + .1))
-    up, down, my = up * grows[0], down * grows[0], my * grows[1]
+    grows = of.second(m, x, all_, press, MY, VZ, ax, bx, lx, steel.E * p.ix)
+    up, down = up * grows, down * grows
+    my = my * of.second(m, x, all_, press, MZ, VY, ay, by, ly, steel.E
+                        * p.iy)
     mx, used_x, said = _strong(m, p, fy, free, lz, all_, up, down)
     k = int(used_x.argmax())
     if mx[k] > .05:
@@ -188,10 +178,11 @@ def _lifted(m, x, moments, at: float) -> tuple | None:
     return (a, b) if a <= at <= b else None
 
 
-def _strong(m, p, fy, free, lz, all_, up, down) -> tuple:
+def _strong(m, p, fy, free, lz, all_, up, down, rule=cold.moment) -> tuple:
     """Bent about its strong axis, by combination: the moment that uses the
     most of it, how much, and what it was held against with what there is to
-    say of it. ``up`` and ``down`` press its top and its bottom."""
+    say of it. ``up`` and ``down`` press its top and its bottom; ``rule`` is
+    what says how much it takes."""
     from core import calc_steel as of
     a, b, both = free
     here = of._within(m, a, b)
@@ -235,7 +226,7 @@ def _strong(m, p, fy, free, lz, all_, up, down) -> tuple:
                                       "(F.1 f)")
                     except Unfit as why:  # as one the roof does not help
                         note = str(why)
-                known[key] = cold.moment(
+                known[key] = rule(
                     p, fy, sign, 0.0 if held else long * (1 if both else 2),
                     0.0 if held else lz, key[3], factor), note
             takes, note = known[key]

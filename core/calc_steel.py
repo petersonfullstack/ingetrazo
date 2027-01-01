@@ -20,7 +20,7 @@ import numpy as np
 from shapely.geometry import LineString, Point
 
 from core import calc_criteria, calc_read, calc_walk, nbr6120
-from core import calc_cold
+from core import calc_cold, calc_steel_fire
 from core import steel_strength as steel
 from core.calc_answer import MY, MZ, N, T, UZ, VY, VZ, Along
 from core.calc_checks import FAIL, PASS, UNVERIFIED, Check
@@ -98,6 +98,17 @@ class Member:
     #: Its spans as who walks on the floor feels them
     #: (:class:`core.calc_walk.Bay`).
     bays: list = field(default_factory=list)
+    #: What each piece has to stand in a fire, None when nothing was said
+    #: (:class:`core.calc_fire.Fire`), what protects it and, of a column,
+    #: whether its foot is held from turning
+    #: (:mod:`core.calc_steel_fire`).
+    fires: dict = field(default_factory=dict)
+    shield: object = None
+    rooted: bool = False
+    #: The bars by piece, for the joints between them, and what was found of
+    #: this one.
+    others: dict = field(default_factory=dict, repr=False)
+    burnt: dict | None = field(default=None, repr=False)
     answer: object = field(default=None, repr=False)
 
     @property
@@ -252,8 +263,8 @@ def members_of(s: Structure, answer, link, criteria, scene) -> list[Member]:
     """Every bar of steel of the structure."""
     fixed = bool(criteria["metal"]["slab_holds"])
     held, profiles, out = _holding(s, fixed), _Profiles(link), []
-    stiff = ((answer.summary.get("sway") or {}).get("steel") or {}).get(
-        "stiff", 1.0)
+    stiff = answer.sway_of_steel.get("stiff", 1.0)
+    ground = {r["node"]: r["fix"] for r in s.model["supports"]}
     roofs = {p.storey for p in s.panels
              if s.uses.get(p.id) and all(u.startswith("roof.")
                                          for u in s.uses[p.id])}
@@ -379,11 +390,13 @@ def members_of(s: Structure, answer, link, criteria, scene) -> list[Member]:
                            "columns"].get(str(n)) or {}).get("length"))})
         m.fy, m.fu = _steel(criteria, lifts[0].piece, parts[0].profile)
         m.answer = answer
+        m.rooted = all(ground.get(s.bars[lifts[0].bar].i, [False] * 6)[3:5])
         for piece in mine:
             own_ = [s.bars[k.bar] for k in lifts if k.piece == piece]
             m.ends[piece] = (s.nodes[own_[0].i][2], s.nodes[own_[-1].j][2],
                              own_[0].i, own_[-1].j)
         out.append(m)
+    calc_steel_fire.asked(s, out, criteria)
     return out
 
 
@@ -463,6 +476,7 @@ def joints_of(s: Structure, answer, link, members, criteria, bases) -> None:
             m.fy, m.fu, f[:, N], f[:, VZ], f[:, VY], f[:, MY], f[:, MZ],
             [c.id for c in found], side)
         j.end = end
+        j.meets = tuple(sorted({b.piece for b in near._here(node)}))
         if isinstance(profile, Cold):
             # NBR 14762 asks for a part of what an axial bar takes, and not
             # for the least force of NBR 8800.
@@ -668,6 +682,9 @@ def left_out(m: Member) -> list[str]:
     if any(j.params.get("stiffener") for j in m.joints):
         out.append(tr("The welds of the stiffeners are not verified "
                       "(5.7.9)."))
+    if any(m.fires.values()):
+        out.append(tr("In a fire, a bar out of the building is taken as one "
+                      "within it (NBR 14323:2013, 8.5.2.2)."))
     if any(p.mixed is not None for p in m.parts):
         out.append(tr("The steel by itself, before the concrete is hard, is "
                       "not verified (M.1.3 i)."))
@@ -770,6 +787,20 @@ def grown(n, ne, m_a, m_b, loaded) -> np.ndarray:
                     99.0)
 
 
+def second(m: Member, x, all_, press, which: int, shear: int, lo: float,
+           hi: float, long: float, ei: float):
+    """What the moments ``which`` of a bar grow by for its own bending
+    between ``lo`` and ``hi`` (B1, :func:`grown`), by combination: ``long``
+    its length for buckling that way and ``ei`` its stiffness."""
+    if press.max() <= .05 or hi - lo <= 0:
+        return 1.0
+    ends = _sampled(x, all_[:, :, which], [lo, hi])
+    bay = (x >= lo - 1e-6) & (x <= hi + 1e-6)
+    v = all_[:, bay][:, :, shear]
+    return grown(press, math.pi ** 2 * m.stiff * ei / long ** 2, ends[:, 0],
+                 ends[:, 1], np.ptp(v, 1) > .05 * np.abs(v).max(1) + .1)
+
+
 def verify(m: Member) -> Verdict:
     """Every rule of the bar and of its joints, the worst of each piece."""
     from core import calc_joints
@@ -812,6 +843,8 @@ def verify(m: Member) -> Verdict:
         out.joints.append((j, checks))
         for c in checks:
             tell(j.piece, c)
+    for piece, c in calc_steel_fire.verify(m):
+        tell(piece, c)
     out.rows = [(piece, c) for (piece, _n), c in best.items()]
     return out
 
@@ -898,17 +931,8 @@ def _stretch(m, part, a, b, x, here, all_, odd, found, first, last,
     # Bent (5.4.2), with what the axial force adds (Annex C).
     mx, my = np.abs(f[:, :, MY]).max(1), np.abs(f[:, :, MZ]).max(1)
     vz, vy = np.abs(f[:, :, VZ]).max(1), np.abs(f[:, :, VY]).max(1)
-    for which, moment, shear, lo, hi, inertia in (
-            (MY, mx, VZ, ax, bx, p.ix), (MZ, my, VY, ay, by, p.iy)):
-        if press.max() <= .05 or hi - lo <= 0:
-            continue
-        ends = _sampled(x, all_[:, :, which], [lo, hi])
-        bay = (x >= lo - 1e-6) & (x <= hi + 1e-6)
-        v = all_[:, bay][:, :, shear]
-        pushed = np.ptp(v, 1) > .05 * np.abs(v).max(1) + .1
-        length = lx if which == MY else ly
-        ne = math.pi ** 2 * m.stiff * steel.E * inertia / length ** 2
-        moment *= grown(press, ne, ends[:, 0], ends[:, 1], pushed)
+    mx *= second(m, x, all_, press, MY, VZ, ax, bx, lx, steel.E * p.ix)
+    my *= second(m, x, all_, press, MZ, VY, ay, by, ly, steel.E * p.iy)
     if angle:
         if m.kind == "column" or not _angle(m, p, fy, ga, mx, my, tell):
             return 0.0 if c is None else float((press / nc).max())
@@ -991,14 +1015,9 @@ def _composite(m, part, a, b, x, here, all_, odd, found, first, last,
             (MY, VZ, ax, bx, lx, False, "Bent, strong axis"),
             (MZ, VY, ay, by, ly, True, "Bent, weak axis")):
         moment = np.abs(f[:, :, what]).max(1)
-        ne = math.pi ** 2 * .8 * m.stiff * c.bends(across) / long ** 2
         if press.max() > .05 and hi > lo:
-            ends = _sampled(x, all_[:, :, what], [lo, hi])
-            bay = (x >= lo - 1e-6) & (x <= hi + 1e-6)
-            v = all_[:, bay][:, :, axis]
-            moment = moment * grown(press, ne, ends[:, 0], ends[:, 1],
-                                    np.ptp(v, 1) > .05 * np.abs(v).max(1)
-                                    + .1)
+            moment = moment * second(m, x, all_, press, what, axis, lo, hi,
+                                     long, .8 * c.bends(across))
             moment = moment + np.array([c.creep(
                 float(n), float(q), long, math.pi ** 2 * c.bends(across)
                 / long ** 2) for n, q in zip(press, moment)])
@@ -1094,10 +1113,11 @@ def _angle(m, p, fy, ga, mx, my, tell) -> bool:
     return False
 
 
-def _bending(m, p, fy, a, b, both, all_) -> tuple:
+def _bending(m, p, fy, a, b, both, all_, strong=steel.strong) -> tuple:
     """What it takes about its strong axis in each combination between ``a``
     and ``b``, which hold it sideways (one alone when not ``both``), its Cb
-    and which limit governs."""
+    and which limit governs. ``strong``: the rule of it, a centimetre long
+    when its pressed flange is held all along."""
     here = _within(m, a, b)
     x, all_ = m.of.x[here].astype(float), all_[:, here]
     f, long, n, tip = all_, b - a, len(all_), not both
@@ -1121,7 +1141,7 @@ def _bending(m, p, fy, a, b, both, all_) -> tuple:
                 # Its pressed flange is held all along.
                 key = "held"
                 if key not in known:
-                    known[key] = steel.strong(p, fy, .01, 1.0, 1.0)
+                    known[key] = strong(p, fy, .01, 1.0, 1.0)
                 takes[k], way[k] = known[key].mrd, known[key].way
                 continue
             ends = sorted((mid[k, 0], mid[k, 4]))
@@ -1132,7 +1152,7 @@ def _bending(m, p, fy, a, b, both, all_) -> tuple:
                 cb[k] *= steel.ON_TOP
         key = round(float(cb[k]), 2)
         if key not in known:
-            known[key] = steel.strong(p, fy, long, key, 1.0)
+            known[key] = strong(p, fy, long, key, 1.0)
         takes[k], way[k] = known[key].mrd, known[key].way
     return takes, cb, way
 

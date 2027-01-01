@@ -45,9 +45,9 @@ def series_of(link, name: str) -> tuple[str, dict]:
 
 def checks(m) -> list:
     """What its section is asked for, ``(piece, check)``; not its joints,
-    which their plates answer."""
+    which their plates answer, nor the fire, which what protects it does."""
     bare = copy.copy(m)
-    bare.joints = []
+    bare.joints, bare.fires = [], {}
     return calc_steel.verify(bare).rows
 
 

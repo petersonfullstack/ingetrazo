@@ -387,9 +387,20 @@ class SteelBarDialog(WholeDialog):
                            self._scene, g.pieces, on)), tr("locked"), tr(
                                "The adjustment leaves its profile as it "
                                "is"))]
+        burns = [tr("In a fire"), self.choice(own.get("fire"), [
+            (None, tr("of the project")), (0, tr("exempt")),
+            *((t, f"{t} min") for t in (30, 60, 90, 120, 180))],
+            lambda t: self._put(g, fire=t), tr("In a fire"))]
+        if self.criteria["fire"]["steel"]["kind"]:
+            text = tr("Its protection")
+            burns += [text, self.number(
+                1000 * (own.get("shield") or 0.0), lambda v: self._put(
+                    g, shield=v / 1000 or None), 0, 100, " mm", 1, text, tr(
+                        "what it needs"))]
         if g.of.kind != "column":
-            box.addWidget(self.row(*row, None))
+            box.addWidget(self.row(*row, *burns, None))
             return
+        box.addWidget(self.row(*burns, None))
         mixed = own.get("mixed") or {}
         kind = mixed.get("kind", "")
         shape = next((p.profile.shape for p in g.of.parts if p.profile), "")
@@ -422,8 +433,8 @@ class SteelBarDialog(WholeDialog):
                 v / 100, high]), 10, 200, "", 0, tr("Width"))), "×",
                 narrow(self.number(high * 100, lambda v: say(box=[
                     wide, v / 100]), 10, 200, " cm", 0, tr("Depth")))]
-        if kind in ("cased", "between"):
-            many = [0, 4, 8] if kind == "cased" else [0, 4]
+        if kind:
+            many = [0, 4] if kind == "between" else [0, 4, 8]
             row += [self.choice(mixed.get("bars") or 0, [
                 (n, tr("no bars") if not n else tr("{n} bars", n=n))
                 for n in many], lambda n: say(bars=n), tr("Bars"))]
@@ -431,4 +442,8 @@ class SteelBarDialog(WholeDialog):
                 row.append(self.choice(mixed.get("d", .0125), [
                     (d, f"ø {number_text(d * 1000, 1)}") for d in BARS],
                     lambda d: say(d=d), tr("Diameter")))
+                text = tr("From their axis to the face")
+                row += [text, narrow(self.number(
+                    1000 * mixed.get("off", .045), lambda v: say(
+                        off=v / 1000), 20, 150, " mm", 0, text))]
         box.addWidget(self.row(*row, None))

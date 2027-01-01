@@ -110,12 +110,16 @@ class Answer:
             found = combinations.ultimate(
                 cases, "steel" if steel else "concrete", lighter=True,
                 own=self.s.factors) if kind == "ultimate" \
+                else combinations.fire(cases, self.s.factors, (
+                    self.sway_of_steel.get("class") or "small") != "small"
+                    ) if kind == "fire" \
                 else combinations.service(cases, kind, self.s.factors)
             if column:
                 found = [combinations.on_columns(c, cases) for c in found]
             # In service, what pushes it sideways is of the first order and
             # of the whole section.
-            own = {i: PLAIN + i if kind != "ultimate" and PLAIN + i
+            own = {i: PLAIN + i if kind not in ("ultimate", "fire")
+                   and PLAIN + i
                    in self.order else i for i in self._cases}
             at = {i: k for k, i in enumerate(self.order)}
             rows = np.zeros((len(found), len(self.order)))
@@ -132,6 +136,18 @@ class Answer:
         return np.array([c.kind != "exceptional" and not any(
             k and self._cases[i].nature == "wind"
             for i, k in c.factors.items()) for c in found], bool)
+
+    @property
+    def sway_of_steel(self) -> dict:
+        """What was found of how much a structure of steel moves: its
+        ``class`` and what is left of its stiffness, ``stiff``."""
+        return (self.summary.get("sway") or {}).get("steel") or {}
+
+    def natures(self, *which) -> list[int]:
+        """The places in the order of the cases of those that are of a
+        nature."""
+        return [k for k, i in enumerate(self.order) if i in self._cases
+                and self._cases[i].nature in which]
 
     @property
     def sways(self) -> float:

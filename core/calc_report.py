@@ -317,7 +317,10 @@ def _summary(whole, s, _a) -> str:
          + (", NBR 16239:2013" if any(
              p.profile and "tube" in p.profile.shape for m in metal
              for p in m.parts) else "")
-         + (f", {EDITION}" if calc_fire.asked(whole.criteria) else "")),
+         + (f", {EDITION}" + (", NBR 14323:2013" if metal or any(
+             f.deck for g in whole.groups if g.kind == "slabs" and g.of
+             for f in g.of.fields) else "")
+            if calc_fire.asked(whole.criteria) else "")),
         (f"<b>{tr('Class of consequence')}</b>", f"<b>CC{k}</b>" + (
             f" — {escape(note)}" if note else "")),
         (f"<b>{tr('Assessment of the design')}</b>", assessment(k)),

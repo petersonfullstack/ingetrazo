@@ -105,6 +105,12 @@ CLASSES = {1: "CC1: a house of up to two storeys, a farm building",
 MORTARS = {"cement": "Cement and sand, all of it",
            "lime": "Lime and sand, 67 % of it",
            "gypsum": "Gypsum that holds on by itself, 2.5 times it"}
+#: What keeps the fire from the steel (NBR 14323:2013, 8.5.1.2): along the
+#: outline of the profile, in a box about it, or a paint that swells, which is
+#: of the tables of its maker.
+SHIELDS = {"": "Nothing", "spray": "Sprayed, along its outline",
+           "board": "Boards, in a box about it",
+           "paint": "Paint that swells in the heat"}
 #: The stirrups that keep the starter bars in place in a foundation.
 HOOPS = {"usual": "ø 5 every 20 cm", "code": "As those of the column",
          "three": "Three of ø 5", "own": "As it is said here",
@@ -233,7 +239,12 @@ SUGGESTED = {
     # by kind of piece and of what it is, and what is laid on the slabs, m.
     "fire": {"time": None, "below": None, "parts": True,
              "plaster": {"beam": 0.0, "column": 0.0, "slab": 0.0},
-             "mortar": "cement", "floor": 0.0},
+             "mortar": "cement", "floor": 0.0,
+             # What protects the steel (:data:`SHIELDS`): what it is, its
+             # conductivity (W/m°C), specific heat (J/kg°C) and weight
+             # (kg/m³), of its tests, and the least it is put, m.
+             "steel": {"kind": "", "name": "", "k": 0.0, "c": 0.0,
+                       "rho": 0.0, "least": 0.0}},
     # Also of them: the steel of the profiles bent from a sheet, and whether
     # the roof, screwed to the purlins, holds their top flange (NBR 14762,
     # Annex F).
@@ -462,6 +473,10 @@ def refusal(criteria: Criteria) -> str | None:
                 "pieces"].values()))):
         return tr("The time a structure stands in a fire is of 30, 60, 90, "
                   "120 or 180 minutes (NBR 15200)")
+    shield = f["steel"]
+    if shield["kind"] not in SHIELDS or min(
+            shield[k] for k in ("k", "c", "rho", "least")) < 0:
+        return tr("What protects the steel is not one of the list")
     f = criteria["footing"]
     if f["side"] < .60 - 1e-9 or not 30 <= f["corner"] <= 90:
         return tr("The least side of a footing is of 60 cm (NBR 6122, 7.7.1) "
