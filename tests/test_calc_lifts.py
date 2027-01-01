@@ -261,6 +261,44 @@ def test_the_columns_of_a_building():
     assert all(a.used <= 1.002 for a in arms)
 
 
+@real
+@solved
+def test_a_beam_half_way_up_does_not_arm_a_column_twice():
+    """The beam of a landing cuts its columns in two for the analysis; each
+    is one lift still, for the forces of both parts."""
+    from tests.test_calc_run import results
+
+    def make(link, level):
+        for k in range(2):
+            for p in ((0, 0), (5, 0), (5, 5), (0, 5)):
+                link.run("column_create", position=p, level=level[k],
+                         height=3)
+            for a, b in (((0, 0), (5, 0)), ((0, 5), (5, 5)), (
+                    (0, 0), (0, 5)), ((5, 0), (5, 5))):
+                link.run("beam_create", start=a, end=b, level=level[k + 1],
+                         top_offset=0)
+            link.run("beam_create", start=(5, 0), end=(5, 5),
+                     level=level[k + 1], top_offset=-1.5)
+            link.run("floor_create", boundary=(
+                (0, 0), (5, 0), (5, 5), (0, 5)), level=level[k + 1],
+                structural=True, **solid(link, .10))
+    h = House(make)
+    s = h.now()
+    a = Answer(s, results(s))
+    assert max(len(a.lifts(k)) for k in s.stacks) == 4     # two parts each
+    rows, left = calc_lifts.lifts(s, a, bim_members.read(h.link),
+                                  calc_criteria.of(h.scene), h.scene)
+    assert not left and len(rows) == 8 == len({k.piece for k in rows})
+    at = {st.key: pytest.approx(st.z, abs=.1) for st in s.storeys}
+    for name in {k.name for k in rows}:
+        low, high = [k for k in rows if k.name == name]
+        assert [at[k.storey] for k in (low, high)] == [3, 6]
+        assert low.z == pytest.approx((0, 3), abs=.2) and low.top is None
+        assert (low.place, high.place) == ("first", "last") and high.top
+        assert all(len(v) == len(low.n) for v in (
+            low.ends, low.shear, low.twist, low.names, low.calm))
+
+
 @pytest.mark.parametrize("arm, bad", [
     (("CA-50", .032, (2, 4), ("CA-60", .005), .15), "Diameter of the stirrups"),
     (("CA-50", .010, (2, 3), ("CA-60", .005), .20), "Distance between stirrups"),

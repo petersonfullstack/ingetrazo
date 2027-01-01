@@ -145,7 +145,7 @@ def lifts(s, a: Answer, members, criteria, scene) -> tuple:
     hits = {n: (x, y, z) for n, x, y, z in s.hits}
     out, left = [], {}
     for stack in s.stacks:
-        rows = a.lifts(stack)
+        rows, mine = a.lifts(stack), []
         for k, row in enumerate(rows):
             m = members.all.get(row.piece)
             if not isinstance(m, Column):
@@ -155,9 +155,10 @@ def lifts(s, a: Answer, members, criteria, scene) -> tuple:
             if m.why:
                 left[row.piece] = m.why
                 continue
-            out.append(lift_of(s, a, stack, row, m, criteria, long[row.bar],
-                               deep, k == len(rows) - 1, hits.get(row.piece)))
-            one = out[-1]
+            mine.append(lift_of(s, a, stack, row, m, criteria, long[row.bar],
+                                deep, k == len(rows) - 1, hits.get(
+                                    row.piece)))
+            one = mine[-1]
             one.place = "first" if k == 0 else "last" if k == len(
                 rows) - 1 else "between"
             one.eased = criteria["column"]["short"]
@@ -166,7 +167,23 @@ def lifts(s, a: Answer, members, criteria, scene) -> tuple:
                     row.piece), {}).get("stub", 0.0)
             one.fire = calc_fire.of(criteria, "column", row.piece,
                                     calc_fire.under(s, m.z[1]))
+        out += [_whole(list(some)) for _n, some in groupby(
+            mine, key=lambda k: k.piece)]
     return out, left
+
+
+def _whole(parts: list) -> Lift:
+    """A piece that a beam comes to between its foot and its top, as the one
+    of a landing, is analysed in parts; its bars are one cage, for the forces
+    of all of them."""
+    first, last = parts[0], parts[-1]
+    if len(parts) == 1:
+        return first
+    return replace(
+        together(parts), name=first.name, storey=last.storey, top=last.top,
+        names=[n for p in parts for n in p.names], z=(first.z[0], last.z[1]),
+        place=first.place if first.place == "first" else last.place,
+        notes=list(dict.fromkeys(n for p in parts for n in p.notes)))
 
 
 def lift_of(s, a: Answer, stack, row, m: Column, criteria, buckling, deep,

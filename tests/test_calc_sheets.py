@@ -1406,3 +1406,16 @@ def test_a_detail_of_the_user_keeps_its_place_and_its_lines(house):
         house.scene, whole, whole.structure)["changes"]
     assert c is item and change["title"] == "Two"
     house.scene.compositions = []
+
+
+def test_the_starters_are_not_a_mesh_of_the_footing():
+    """Of 25 mm their feet are 31 cm: a footing was drawn as if it had bars
+    on top."""
+    from types import SimpleNamespace as Bar
+
+    def seen(*points):
+        return calc_drawings._in_plan(Bar(points=np.array(points, float)))
+    assert not seen((.31, 0, .05), (0, 0, .05), (0, 0, 1.64))
+    assert seen((0, 0, .65), (0, 0, .05), (2.43, 0, .05), (2.43, 0, .65))
+    assert seen((0, 0, 0), (2.5, 0, 1.4))           # of a flight
+    assert not seen((0, 0, 0), (.2, 0, 0))

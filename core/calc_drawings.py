@@ -2306,6 +2306,13 @@ def _beside(o, m, w) -> bool:
         float((c - m) @ w)) < .30
 
 
+def _in_plan(bar) -> bool:
+    """Whether a bar is seen from above; the starters of a column, that only
+    have their feet there, are not, however long these are."""
+    x, y, z = np.ptp(_corners(bar), axis=0)
+    return max(x, y) > max(.25, z)
+
+
 # ---- foundations, walls and stairs -----------------------------------------------------------------------
 
 def outlines(g) -> tuple:
@@ -2668,8 +2675,7 @@ def base(whole, g, room=(560.0, 380.0), three: bool = True
     faces: dict = {False: {}, True: {}}
     half = 0.0 if stair else (g.of.z[0] + g.of.z[1]) / 2
     for n, r, bars in numbers:
-        if not _tied(r) and float(np.ptp(_corners(bars[0])[:, :2],
-                                         axis=0).max()) > .25:
+        if not _tied(r) and _in_plan(bars[0]):
             for x in bars:
                 faces[not stair and _level(_corners(x)) > half].setdefault(
                     n, []).append(x)
