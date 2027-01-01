@@ -178,6 +178,21 @@ class Whole:
         its own, that of the typical one first."""
         return self.typical.get(g.pieces[0], [g]) if g.pieces else [g]
 
+    @cached_property
+    def called(self) -> dict:
+        """What the sheets call a beam or a slab of a storey tied to a
+        typical one: as that of the typical one, which is drawn for all."""
+        from core.typical import matched
+        out: dict = {}
+        for rows in {id(r): r for r in self.typical.values()}.values():
+            first = rows[0]
+            for o in rows[1:]:
+                out.setdefault(o.name, first.name)
+                if o.kind == "slabs":
+                    out.update((b.name, a.name) for a, b in zip(
+                        first.of.fields, matched(first.of, o.of)))
+        return out
+
     def beside(self, g: Group) -> list[Group]:
         """The stacks of columns that are to have the same bars, by the word
         of the user: this one alone, when it is in none or its sizes are not

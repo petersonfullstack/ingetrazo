@@ -107,7 +107,7 @@ class SheetsDialog(WholeDialog):
             return
         busy = self._working is not None
         groups = self.whole.groups
-        there = {"forms", "cuts", "foundation", "loads", "details"} | {
+        there = {"general", "forms", "cuts", "foundation", "loads", "details"} | {
             g.kind for g in groups}
         if "slabs" in there:
             there.add("isolines")

@@ -64,11 +64,11 @@ def alike(a: Group, b: Group) -> bool:
                     f.at is None or len(f.at) == len(g.at) and np.allclose(
                         f.at, g.at, atol=.02))
                 and len(f.joists) == len(g.joists) and f.deck is None
-                for f, g in zip(p.fields, _matched(p, q)))
+                for f, g in zip(p.fields, matched(p, q)))
     return True
 
 
-def _matched(first, floor) -> list:
+def matched(first, floor) -> list:
     """The panels of a floor in the order of the same ones of ``first``, by
     where they are: each storey has names of its own."""
     return [min(floor.fields, key=lambda g: f.area.centroid.distance(
@@ -147,7 +147,7 @@ def floors(rows: list):
         keep=max(p.keep for p in same)) for same in zip(*(
             r.posts for r in rows))]
     return replace(first, fields=[field(some) for some in zip(*(
-        _matched(first, r) for r in rows))], posts=posts, asks={
+        matched(first, r) for r in rows))], posts=posts, asks={
             k: max(r.asks.get(k, 0.0) for r in rows)
             for k in {k for r in rows for k in r.asks}})
 
@@ -161,7 +161,7 @@ def given_beam(run, d):
 
 
 def given_floor(first, floor, d, criteria):
-    pairs = list(zip(first.fields, _matched(first, floor)))
+    pairs = list(zip(first.fields, matched(first, floor)))
     host = {a.piece: b.piece for a, b in pairs}
     name = {a.name: b.name for a, b in pairs}
     return calc_slab_bars.completed(floor, [

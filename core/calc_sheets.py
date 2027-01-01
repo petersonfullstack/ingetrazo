@@ -561,7 +561,7 @@ def _scaled(comp) -> None:
     scales = sorted({x for d in comp.drawings if d.scale
                      for x in d.scale.split(" / ")},
                     key=lambda t: float(t[2:]))
-    comp.cajetin.campos[4][1] = " / ".join(scales)
+    comp.cajetin.campos[4][1] = " / ".join(scales) or tr("not to scale")
 
 
 def over_the_paper(comps) -> list[str]:
@@ -612,7 +612,7 @@ def empty(paper: str, prefix: str, n: int, words: str, by=("", ""),
         layout="structure", drawn={k: v for k, v in (sheet.get(
             "block") or {}).items() if k in ("marks", "w", "h")}, campos=[
             [tr("Structural Design").upper(), ""], [tr("PROJECT"),
-                                                    "{proyecto}"],
+                                                    "{archivo}"],
             [tr("SHEET"), number], [tr("DRAWING"), words], [tr("SCALE"), ""],
             [tr("RESPONSIBLE ENGINEER"), by[0]], ["CREA", by[1]],
             [tr("REVISION"), "00"], [tr("DATE"), "{fecha}"]])

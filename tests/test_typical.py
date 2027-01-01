@@ -69,6 +69,14 @@ def test_a_typical_storey_is_drawn_once_with_the_steel_of_all(tower):
     on = {n for d in by["beams"] for n in d.pieces}
     assert on == {n for g in whole.groups if g.kind == "beams"
                   for n in g.pieces}
+    # In the cuts those of the other storeys have the names drawn.
+    names = {g.name for g in whole.groups if g.kind == "beams"
+             and whole.same(g)[0] is g}
+    cuts = [d for _k, _f, d in calc_sheets.drawings(whole, s, ("cuts",),
+                                                    "A1")]
+    said = {m[3] for d in cuts for m in d.marks if m[0] == "text"
+            and m[3].startswith("V")}
+    assert said and said <= names
 
 
 def test_a_sheet_has_the_margins_and_the_title_block_of_the_code(tower):
@@ -200,7 +208,8 @@ def test_the_first_sheet_has_the_model_and_what_it_is_made_of(tower):
     words = [m[3] for m in table.marks if m[0] == "text"]
     steel = drafting.num(kilos(whole, "beams", "slabs", "columns"), 0)
     assert steel in words
-    left, top, right, bottom = first.sides_mm()
+    _left, _top, right, _bottom = first.sides_mm()
+    assert first.cajetin.campos[4][1] == calc_sheets.tr("not to scale")
     for f in first.frames:
         assert f.y_mm + f.h_mm < table.y_mm
         assert f.x_mm + f.w_mm < 841 - right - first.cajetin.w_mm

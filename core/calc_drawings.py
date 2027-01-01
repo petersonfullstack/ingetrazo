@@ -1728,7 +1728,7 @@ def _through(shape, axis: int, place: float) -> list:
 def _cut_through(whole, s, axis: int, place: float) -> dict:
     """What a plane cuts and what is beyond it, ``(u, z)`` outlines."""
     cut, seen, words, bases, shafts = [], [], [], [], []
-    names = s.names()
+    names = {k: whole.called.get(v, v) for k, v in s.names().items()}
 
     def spot(u) -> tuple:
         return (u, place) if axis == 0 else (place, u)
@@ -1760,6 +1760,7 @@ def _cut_through(whole, s, axis: int, place: float) -> dict:
             panel = next((x.name for x in s.panels if x.piece == p.id
                           and _through(x.area, axis, place)), None) or (
                               called[0] if called else "")
+            panel = whole.called.get(panel, panel)
             words.append(("slab", (u0 + u1) / 2, max(z0, z1),
                           f"{panel}  h={num(h * 100)}".strip()))
     for b in s.read.beams:
@@ -2586,7 +2587,7 @@ def _of_foundation(b) -> list[str]:
     return out
 
 
-def _of_stair(piece) -> list[str]:
+def _of_stair(piece, called: dict) -> list[str]:
     out = []
     climbs = _climbs(piece)
     foot = next((f for f, _z in climbs.values() if len(f) > 1), None)
@@ -2601,7 +2602,8 @@ def _of_stair(piece) -> list[str]:
                       r=num(piece.riser * 100, 1)))
     out.append(tr("Slab h={h}, from {a} to {b}", h=num(piece.waist * 100),
                   a=_height(piece.z[0]), b=_height(piece.z[1])))
-    held = list(dict.fromkeys(e.on for e in piece.edges if e.on))
+    held = list(dict.fromkeys(called.get(e.on, e.on)
+                              for e in piece.edges if e.on))
     if held:
         out.append(tr("It leans on: {names}", names=", ".join(held)))
     return out
@@ -2609,24 +2611,26 @@ def _of_stair(piece) -> list[str]:
 
 def alike_bases(whole, groups) -> list[list]:
     """The footings of one size, height and bars, together."""
-    out: dict = {}
-    for g in groups:
-        b = g.of
-        rows: tuple = (id(g),)
-        if getattr(b, "kind", "") == "footing" and not b.straps \
-                and len(b.posts) == 1:
-            c = np.array(b.plan.centroid.coords[0])
+    def steel(g) -> list:
+        return sorted((s.grade, round(s.diameter, 4), len(s.bars), sum(
+            x.length for x in s.bars)) for n in g.pieces
+            for s in whole.sets.get(n, ()))
 
-            def shape(p, c=c):
-                at = np.array(p.exterior.coords)[:-1] - c
-                return tuple(sorted(map(tuple, (at.round(2) + 0.0).tolist())))
-            rows = (shape(b.plan), shape(b.posts[0].plan), tuple(
-                round(v, 2) for v in b.z), tuple(sorted(
-                    (s.grade, round(s.diameter, 4), len(s.bars), round(sum(
-                        x.length for x in s.bars), 1))
-                    for n in g.pieces for s in whole.sets.get(n, ()))))
-        out.setdefault(rows, []).append(g)
-    return list(out.values())
+    def same(g, o) -> bool:
+        p, q = steel(g), steel(o)
+        return calc_footings.alike(g.of, o.of) and len(p) == len(q) and all(
+            a[:3] == b[:3] and abs(a[3] - b[3]) < .005 * max(a[3], 1.0)
+            for a, b in zip(p, q))
+    out: list = []
+    for g in groups:
+        some = next((r for r in out if getattr(g.of, "kind", "")
+                     == getattr(r[0].of, "kind", "") == "footing"
+                     and same(r[0], g)), None)
+        if some is None:
+            out.append([g])
+        else:
+            some.append(g)
+    return out
 
 
 def base(whole, g, room=(560.0, 380.0), three: bool = True
@@ -2716,7 +2720,7 @@ def base(whole, g, room=(560.0, 380.0), three: bool = True
     _heading(d, 0, -9, tr("From above, bottom bars") if faces[True]
              else tr("From above"), f"1:{scale}")
     x_, y_, right, under = d.bounds
-    for i, words in enumerate(_of_stair(b.piece) if stair
+    for i, words in enumerate(_of_stair(b.piece, whole.called) if stair
                               else _of_foundation(b)):
         d.text(0, under + 5 + 3.4 * i, words, 2.0, INK)
         right = max(right, text_width(words, 2.0))
