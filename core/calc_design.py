@@ -92,6 +92,9 @@ class Whole:
     alike: list = field(default_factory=list)
     #: The forces each group was last designed for (:func:`forces`).
     designed: dict = field(default_factory=dict)
+    #: How the user wants the sheets (core/calc_sheets.py): the section of
+    #: the document, always the one it has now.
+    sheet: dict = field(default_factory=dict)
     _looking: object = field(default=None, repr=False)
 
     @cached_property
@@ -382,7 +385,9 @@ def read(scene) -> Whole | None:
                                "together", "designed")],
         sort_keys=True))
     kept = getattr(link, "design", None)
+    sheet = calc_store.section(scene, "sheets") or {}
     if kept is not None and kept.now == now:
+        kept.sheet = sheet
         return kept
     members = bim_members.read(link)
     groups = kept.groups if kept is not None and kept.now[2] == of \
@@ -408,7 +413,7 @@ def read(scene) -> Whole | None:
             int(n) for n, was in (calc_store.section(
                 scene, "reviewed") or {}).items() if marks.get(int(n)) == was),
         alike=calc_store.section(scene, "together") or [],
-        designed=calc_store.section(scene, "designed") or {})
+        designed=calc_store.section(scene, "designed") or {}, sheet=sheet)
     return link.design
 
 

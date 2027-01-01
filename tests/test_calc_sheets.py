@@ -13,9 +13,12 @@ import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from shapely.geometry import Polygon
+
 from core import (calc_criteria, calc_design, calc_drawings, calc_lifts,
-                  calc_loads, calc_report, calc_run, calc_sheets,
-                  composition, drafting, form_code)
+                  calc_loads, calc_plans, calc_report, calc_run, calc_sheets,
+                  calc_slabs, calc_store, composition, drafting, form_code,
+                  nbr6118)
 from core.calc_checks import FAIL
 from tests.test_calc_footings import raft_house
 from tests.test_calc_model import House, room, solid, solved
@@ -968,3 +971,320 @@ def test_a_report_in_the_files_of_others(small, tmp_path):
     assert len(rows[head]) == len(rows[head + 1]) > 5
     told = calc_report.problems(s, s.problems, "List")
     assert all(p.text.split("<")[0][:20] in told for p in s.problems)
+
+
+# ---- how the user wants them --------------------------------------------------------------
+
+def said_of(h, **said):
+    """The design with something said of the sheets."""
+    h.run(calc_store.set_sections(h.scene, sheets=said or None))
+    return calc_design.read(h.scene)
+
+
+@pytest.fixture
+def house(small):
+    h = small[0]
+    yield h
+    said_of(h)
+
+
+def rows_of(whole, *kinds, paper="A1"):
+    return [d for _k, _f, d in calc_sheets.drawings(
+        whole, whole.structure, kinds, paper)]
+
+
+def test_the_scale_and_the_pieces_are_those_asked(house):
+    whole = said_of(house, scales={"beams": 25, "section": 20, "forms": 100},
+                    only={"pieces": ["v101", "V103"]})
+    beams = rows_of(whole, "beams", "columns")
+    assert [d.key[1] for d in beams] == ["V101", "V103"]
+    assert {d.scale for d in beams} == {"1:25 / 1:20"}
+    assert rows_of(whole, "forms")[0].scale == "1:100"
+    # One that does not fit goes to the next that does.
+    whole = said_of(house, scales={"forms": 10})
+    assert rows_of(whole, "forms", paper="A3")[0].scale != "1:10"
+    # Nothing is missed of what was left out on purpose.
+    whole = said_of(house, only={"pieces": ["V101"]})
+    comps = calc_sheets.laid(calc_sheets.drawings(
+        whole, whole.structure, ("beams",), "A2"), "A2", whole)
+    house.scene.compositions = comps
+    assert not calc_sheets.left_out(house.scene, whole)
+    whole = said_of(house)
+    assert sorted(calc_sheets.left_out(house.scene, whole)) == [
+        "V102", "V103", "V104"]
+    house.scene.compositions = []
+
+
+def test_bars_in_a_table_have_their_shape_and_their_weight(house):
+    whole = said_of(house, pulled=False)
+    kinds = ("beams", "columns")
+    items = [calc_sheets.item_of(whole, d) for d in rows_of(whole, *kinds)]
+    assert calc_sheets.weight(items) == pytest.approx(
+        kilos(whole, *kinds), rel=.01)
+    for d in rows_of(whole, *kinds):
+        words = words_of(d)
+        for r in d.steel:                 # each in a row of its own
+            assert f"N{r['n']}" in words
+            assert str(r["cut"]) in words
+    # Without the length of its bends a bar says its whole length alone.
+    full = rows_of(said_of(house), "beams")[0]
+    less = rows_of(said_of(house, bends=False), "beams")[0]
+    assert len(words_of(less)) < len(words_of(full))
+
+
+def test_the_formwork_from_below(house):
+    (d,) = rows_of(said_of(house), "forms")
+    (b,) = rows_of(said_of(house, below=True, coordinates=True), "forms")
+
+    def at(d, name):
+        return next(m[1] for m in d.marks if m[0] == "text" and m[3] == name)
+    assert at(d, "P1") < at(d, "P2") and at(b, "P1") > at(b, "P2")
+    assert "X (m)" in words_of(b) and "X (m)" not in words_of(d)
+
+
+def test_what_is_asked_otherwise_is_out_of_date(house):
+    whole = said_of(house)
+    house.scene.compositions = calc_sheets.laid(calc_sheets.drawings(
+        whole, whole.structure, ("forms", "beams"), "A1"), "A1", whole)
+    assert not calc_sheets.stale(house.scene, whole)
+    whole = said_of(house, scales={"beams": 20}, no_lists=["concrete"])
+    late = [d for _c, d in calc_sheets.stale(house.scene, whole)]
+    assert {d.key[0] for d in late if d.role == "drawing"} == {"beams"}
+    assert sum(d.role == "lists" for d in late) == 2
+    house.run(calc_sheets.SheetsCommand(**calc_sheets.renewed(
+        house.scene, whole, whole.structure)))
+    assert not calc_sheets.stale(house.scene, whole)
+    comps = house.scene.compositions
+    assert all(d.scale.startswith("1:20") for c in comps for d in c.drawings
+               if d.key and d.key[0] == "beams")
+    some = next(c for c in comps if c.drawings[0].key[0] == "beams")
+    words = [m[3] for m in calc_sheets.strokes(some, some.drawings[-1])
+             if m[0] == "text"]
+    assert "CA-50" in words and "fck" not in words
+    house.scene.compositions = []
+
+
+def test_the_loads_of_a_storey_by_hand(house):
+    """What is drawn is what the analysis took: the slab's own weight, its
+    use, and a wall put by hand on a beam."""
+    s = house.now()
+    st = s.storeys[0]
+    beam = next(b for b in st.beams if abs(b.path[0][1] - b.path[-1][1])
+                < .01)
+    a, e = beam.path[0], beam.path[-1]
+    house.run(calc_loads.put_item(house.scene, {
+        "name": "Wall", "kind": "line", "level": st.level, "value": 5.0,
+        "points": [list(a[:2]), list(e[:2])], "nature": "dead"}))
+    try:
+        s = house.now()
+        st = s.storeys[0]
+        got = calc_plans.on_beams(s, st)[beam.id]
+        assert got["g"] == pytest.approx(5.0, rel=.02) and not got["q"]
+        whole = SimpleNamespace(structure=s, sheet={})
+        (d,) = calc_plans.loads(whole, s, st)
+        words = words_of(d)
+        assert "g = 3" in words and "q = 1.5" in words   # .12 x 25
+        assert any("5 kN/m" in w for w in words)
+    finally:
+        house.history.undo()
+
+
+def test_lines_of_equal_value():
+    """Of a slope they are straight, where the value is; of a dish, round."""
+    x, y = np.meshgrid(np.linspace(0, 4, 17), np.linspace(0, 3, 13))
+    at = np.column_stack([x.ravel(), y.ravel()])
+    area = Polygon([(0, 0), (4, 0), (4, 3), (0, 3)])
+    mesh = calc_plans.meshed(at, at[:, 0] * 2, area)
+    (line,) = calc_plans.contours(*mesh, 3.1)
+    assert line[:, 0] == pytest.approx(1.55)
+    assert np.ptp(line[:, 1]) == pytest.approx(3)
+    far = np.hypot(at[:, 0] - 2, at[:, 1] - 1.5)
+    (ring,) = calc_plans.contours(*calc_plans.meshed(at, far, area), 1.0)
+    assert np.hypot(ring[:, 0] - 2, ring[:, 1] - 1.5) == pytest.approx(
+        1.0, abs=.03)
+    # None goes through a hole.
+    hole = Polygon([(0, 0), (4, 0), (4, 3), (0, 3)], [[
+        (1, 1), (2, 1), (2, 2), (1, 2)]])
+    parts = calc_plans.contours(*calc_plans.meshed(at, at[:, 0], hole), 1.6)
+    assert sum(float(np.ptp(p[:, 1])) for p in parts) == pytest.approx(
+        2, abs=.3)
+    assert calc_plans.levels_of(0, 1.93) == pytest.approx(
+        [.25, .5, .75, 1, 1.25, 1.5, 1.75])
+    assert calc_plans.levels_of(-3, 5) == [-3, -2, -1, 1, 2, 3, 4, 5]
+
+
+def test_the_maps_drawn_are_those_asked(house):
+    whole = said_of(house, maps=["mx", "sag"])
+    got = rows_of(whole, "isolines")
+    assert [d.key[3] for d in got] == ["mx", "sag"]
+    (f, _at, v), = calc_slabs.mapped(next(
+        g for g in whole.groups if g.kind == "slabs").of, None, "mx")
+    top = v[np.abs(v).argmax()]
+    assert f"{f.name}: {drafting.num(float(top), 2)}" in words_of(got[0])
+    # Another map asked later does not come by itself to the sheets made.
+    house.scene.compositions = calc_sheets.laid([
+        ("isolines", "", got[0])], "A2", whole)
+    whole = said_of(house, maps=["low_x"], scales={"isolines": 100})
+    change = calc_sheets.renewed(house.scene, whole, whole.structure)
+    assert not change["more"] and not change["new"]
+    assert [c["scale"] for _d, c in change["changes"]] == ["1:100"]
+    house.scene.compositions = []
+
+
+def test_the_typical_details_follow_the_criteria(house):
+    whole = said_of(house, details={"off": ["edge"], "own": [{
+        "name": "Mine", "w": 40.0, "h": 20.0, "scale": "1:5", "marks": [
+            ["line", [[0, 0], [40, 20]], "#1a1a1a", .2, False, None, ""]]}]})
+    got = {d.key[2] or d.key[1]: d for d in rows_of(whole, "details")}
+    assert list(got) == ["hooks", "laps", "cover", "opening", "starter",
+                         "Mine"]
+    c = whole.criteria
+    lb = nbr6118.basic_anchorage(c.concrete("beam"), "CA-50", .010, True)
+    assert drafting.num(lb * 100, 0) in words_of(got["laps"])
+    assert got["Mine"].scale == "1:5"
+    item = calc_sheets.item_of(whole, got["cover"])
+    was = item.sign
+    assert calc_sheets.sign(whole, item) == was
+    other = replace(whole, criteria=replace(c, data={
+        **c.data, "cover": {"beam": .06}}))
+    assert calc_sheets.sign(other, item) != was
+
+
+def test_a_paper_of_the_user_and_its_margins(house):
+    whole = said_of(house, margins=[25.0, 10.0, 10.0, 10.0])
+    rows = calc_sheets.drawings(whole, whole.structure, (
+        "forms", "beams", "columns"), "900x420")
+    comps = calc_sheets.laid(rows, "900x420", whole)
+    # A title block along the foot leaves the drawings over it.
+    strip = {"block": {"marks": [], "w": 500, "h": 60, "name": "x"}}
+    assert calc_sheets.has_room("A1", strip)
+    assert calc_sheets.room_of("A1", strip)[1] == pytest.approx(
+        calc_sheets.room_of("A1")[1] - 64)
+    for c in comps:
+        assert c.page_size_mm() == (900, 420)
+        assert c.sides_mm() == (25, 10, 10, 10)
+        assert calc_sheets.paper_of(c) == "900x420"
+        assert min(d.x_mm for d in c.drawings) >= 25
+        assert c.cajetin.x_mm + c.cajetin.w_mm == pytest.approx(890)
+        again = composition.Composicion.from_dict(c.to_dict())
+        assert again.sides_mm() == c.sides_mm()
+        assert again.page_size_mm() == (900, 420)
+    assert not calc_sheets.over_the_paper(comps)
+    assert not calc_sheets.has_room("A3", {"margins": [100] * 4})
+
+
+def a_block(path, units=6, size=.18):
+    """A title block as an office draws it: in metres, its fields written or
+    as attributes."""
+    import ezdxf
+    doc = ezdxf.new("R2010", units=units)
+    m = doc.modelspace()
+    k = size / .18
+    m.add_lwpolyline([(0, 0), (.18 * k, 0), (.18 * k, .06 * k), (
+        0, .06 * k)], close=True, dxfattribs={"lineweight": 50})
+    m.add_circle((.15 * k, .045 * k), .01 * k, dxfattribs={"color": 1})
+    m.add_text("{DESENHO}", height=.004 * k).set_placement(
+        (.004 * k, .036 * k))
+    m.add_mtext("{\\fArial|b1;Obra}: \\{PROJETO\\}\\PResp. \\{ENGENHEIRO\\}",
+                dxfattribs={"char_height": .003 * k,
+                            "insert": (.004 * k, .027 * k)})
+    b = doc.blocks.new("SELO")
+    b.add_attdef("NUMERO", (0, 0), dxfattribs={"height": .008 * k})
+    b.add_attdef("REVISÃO", (0, -.012 * k), dxfattribs={"height": .004 * k})
+    m.add_blockref("SELO", (.125 * k, .015 * k)).add_auto_attribs(
+        {"NUMERO": "", "REVISÃO": ""})
+    doc.saveas(path)
+    return path
+
+
+def test_a_title_block_of_a_cad(tmp_path):
+    from formats import draft_in
+    marks, w, h, unit = draft_in.strokes_of(a_block(tmp_path / "selo.dxf"))
+    assert (w * unit, h * unit) == pytest.approx((180, 60), rel=1e-3)
+    mm = drafting.scaled(marks, unit)
+    ring = next(m for m in mm if m[0] == "line" and len(m[1]) > 20)
+    assert np.ptp(np.array(ring[1])[:, 0]) == pytest.approx(20, abs=.1)
+    assert ring[2] == "#ff0000" and mm[0][3] == .5
+    rows = [["", v] for v in ("", "House", "EST-07", "Beams", "1:50",
+                              "Someone", "1", "02", "")]
+    words = {m[3]: m for m in calc_sheets.title_block(
+        rows, 180, 60, {"marks": mm, "w": 180, "h": 60}) if m[0] == "text"}
+    assert set(words) == {"Beams", "Obra: House", "Resp. Someone", "EST-07",
+                          "02"}
+    assert words["EST-07"][4] == pytest.approx(8)
+    assert words["Beams"][2] == pytest.approx(24)        # its line, from above
+    # On a block half as big all of it is half as big.
+    half = calc_sheets.title_block(rows, 90, 30, {
+        "marks": mm, "w": 180, "h": 60})
+    assert next(m[4] for m in half if m[3] == "EST-07") == pytest.approx(4)
+    empty = tmp_path / "nothing.dxf"
+    import ezdxf
+    ezdxf.new().saveas(empty)
+    with pytest.raises(draft_in.Unread):
+        draft_in.strokes_of(empty)
+
+
+def test_the_layers_and_the_lines_of_the_user(house, tmp_path):
+    import ezdxf
+
+    from formats import draft_dxf
+    whole = said_of(house, pens={"bars": 2.0})
+    plain = calc_sheets.item_of(said_of(house), rows_of(whole, "beams")[0])
+    whole = said_of(house, pens={"bars": 2.0})
+    thick = calc_sheets.item_of(whole, rows_of(whole, "beams")[0])
+
+    def most(item, ink):
+        return max(m[3] for m in item.marks if m[0] == "line" and m[2] == ink)
+    assert most(thick, drafting.BAR) == 2 * most(plain, drafting.BAR)
+    assert most(thick, drafting.INK) == most(plain, drafting.INK)
+    comps = calc_sheets.laid(calc_sheets.drawings(
+        whole, whole.structure, ("beams",), "A2"), "A2", whole)
+    draft_dxf.save(comps, tmp_path / "e.dxf", {"bars": ["S-REBAR", 30]})
+    doc = ezdxf.readfile(tmp_path / "e.dxf")
+    assert doc.layers.get("S-REBAR").dxf.color == 30
+    assert "EST-ARMADURA" not in doc.layers and "EST-ESTRIBO" in doc.layers
+    assert draft_dxf.good_name("A-1") and not draft_dxf.good_name("A/1")
+
+
+def test_the_window_takes_what_is_asked(tmp_path):
+    from tests.test_calc_design import _wait
+    from tests.test_calc_dialogs import _Views
+    from views import structure_sheets
+    h = House(lambda link, level: room(link, level, **solid(link, .12)),
+              (0, 3))
+    armed(h)
+    h.app, h.window = QApplication.instance(), _Views(h.scene, h.history)
+    h.window._refresh_sheet_tabs = lambda: None
+    d = structure_sheets.SheetsDialog(h.window)
+    d._paper = "A2"
+    for k in range(d.tabs.count()):
+        d.tabs.setCurrentIndex(k)
+    d.take_block(*d.drawn(a_block(tmp_path / "selo.dxf")))
+    d.take_detail(*d.drawn(a_block(tmp_path / "laje.dxf")))
+    d.refresh()
+    said = calc_store.section(h.scene, "sheets")
+    assert (said["block"]["w"], said["block"]["name"]) == (180, "selo")
+    d._block_wide(150)
+    assert calc_store.section(h.scene, "sheets")["block"][
+        "h"] == pytest.approx(50, abs=.1)
+    # A whole sheet is no title block.
+    d.take_block(*d.drawn(a_block(tmp_path / "folha.dxf", size=.59)))
+    assert "folha" not in str(calc_store.section(
+        h.scene, "sheets")["block"]["name"]) and d._told[0]
+    d._kinds = {"beams", "details"}
+    d.refresh()
+    d._make()
+    _wait(h, lambda: d._working is None, 60)
+    d.refresh()
+    comps = calc_sheets.ours(h.scene)
+    assert all(c.cajetin.drawn["w"] == 150 for c in comps)
+    assert any(x.title == "laje" for c in comps[1:] for x in c.drawings)
+    words = [m[3] for m in calc_sheets.sheet_marks(comps[0])
+             if m[0] == "text"]
+    assert "EST-01" in words
+    d.write_each(tmp_path, "dxf")
+    assert sorted(p.stem for p in tmp_path.glob("EST*.dxf")) == sorted(
+        c.name for c in comps)
+    d._say(block=None, details=None)
+    assert not calc_store.section(h.scene, "sheets")
+    d.close()

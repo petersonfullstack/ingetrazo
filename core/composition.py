@@ -585,6 +585,10 @@ class Cajetin:
     text_color: str = "#1e242c"
     line_color: str = "#1e242c"
     label_mm: float = 0.0        # label sub-column width; 0 = automatic
+    #: A title block drawn in a CAD, in place of the grid: its strokes
+    #: (:mod:`core.drafting`) in mm and how big they are, ``{"marks", "w",
+    #: "h"}``; its ``{fields}`` are filled from the rows.
+    drawn: dict = field(default_factory=dict)
 
     #: Look-only fields — what a design preset sets and copy/paste style
     #: carries; never the rows, the size or the place on the page.
@@ -1964,6 +1968,9 @@ class Composicion:
     paper_w_mm: float = 0.0
     paper_h_mm: float = 0.0
     margin_mm: float = 10.0
+    #: The margin of each side when they are not all alike: left, top, right,
+    #: bottom.
+    margins_mm: list = field(default_factory=list)
     frames: list = field(default_factory=list)
     texts: list = field(default_factory=list)
     images: list = field(default_factory=list)
@@ -2022,6 +2029,12 @@ class Composicion:
         w, h = self.paper_size_mm()
         return (h, w) if self.landscape else (w, h)
 
+    def sides_mm(self) -> tuple[float, float, float, float]:
+        """The margins: left, top, right and bottom."""
+        if len(self.margins_mm) == 4:
+            return tuple(float(v) for v in self.margins_mm)
+        return (float(self.margin_mm),) * 4
+
     def set_custom_page_mm(self, width: float, height: float) -> None:
         """Make this a hand-sized sheet of ``width × height`` mm as it lies
         on the screen: the wider side across sets ``landscape``, so an older
@@ -2037,18 +2050,18 @@ class Composicion:
     def default_frame(self) -> MarcoVista:
         """A frame filling the page inside the margins (the C1 starter)."""
         pw, ph = self.page_size_mm()
-        m = self.margin_mm
-        return MarcoVista(x_mm=m, y_mm=m, w_mm=pw - 2 * m, h_mm=ph - 2 * m,
+        a, b, c, d = self.sides_mm()
+        return MarcoVista(x_mm=a, y_mm=b, w_mm=pw - a - c, h_mm=ph - b - d,
                           style=NEW_FRAME_STYLE)
 
     def default_cajetin(self) -> Cajetin:
         """A title block sized to the page, docked to the bottom-right
         margin corner (where every drawing office expects it)."""
         pw, ph = self.page_size_mm()
-        m = self.margin_mm
-        w = min(180.0, pw - 2 * m)
+        a, _b, c, d = self.sides_mm()
+        w = min(180.0, pw - a - c)
         h = 33.0
-        return Cajetin(x_mm=pw - m - w, y_mm=ph - m - h, w_mm=w, h_mm=h)
+        return Cajetin(x_mm=pw - c - w, y_mm=ph - d - h, w_mm=w, h_mm=h)
 
     def all_items(self) -> list:
         out = (list(self.frames) + list(self.texts) + list(self.images)
@@ -2082,6 +2095,8 @@ class Composicion:
                 "name": (self.paper if self.paper in PAPER_SIZES_MM
                          else CUSTOM_PAPER),
                 "w_mm": round(w, 3), "h_mm": round(h, 3)}
+        if self.margins_mm:
+            d["margins_mm"] = [float(v) for v in self.margins_mm]
         if self.border:
             d["border"] = {"on": True, "mm": self.border_mm,
                            "color": self.border_color,
@@ -2111,7 +2126,8 @@ class Composicion:
             if lst:
                 d[key] = [asdict(it) for it in lst]
         if self.cajetin is not None:
-            d["cajetin"] = asdict(self.cajetin)
+            d["cajetin"] = {k: v for k, v in asdict(self.cajetin).items()
+                            if k != "drawn" or v}
         if self.guides_v or self.guides_h:
             d["guides"] = {"v": [float(x) for x in self.guides_v],
                            "h": [float(y) for y in self.guides_h]}
@@ -2135,6 +2151,7 @@ class Composicion:
                 landscape=bool(d.get("landscape", True)),
                 margin_mm=float(d.get("margin_mm", 10.0)))
         _load_paper(c, d)
+        c.margins_mm = [float(v) for v in d.get("margins_mm") or ()]
         b = d.get("border")
         if isinstance(b, dict) and b.get("on"):
             c.border = True

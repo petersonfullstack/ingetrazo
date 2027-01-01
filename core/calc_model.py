@@ -200,6 +200,10 @@ class Structure:
     walls_take: list = field(default_factory=list)
     #: What each panel is used for: keys of :data:`core.nbr6120.USES`.
     uses: dict = field(default_factory=dict)
+    #: What is said of the loads of each place, and those put by hand
+    #: (:func:`core.calc_loads.uses`, :func:`core.calc_loads.by_hand`).
+    kept: dict = field(default_factory=dict)
+    hand: dict = field(default_factory=dict)
 
     @property
     def ready(self) -> bool:
@@ -1667,7 +1671,7 @@ def build(link, scene, criteria) -> Structure:
         make.problems, carry.table(), tuple(make.on_ground), read,
         carry.hits, carry.sideways.report, make.sway, make.plates,
         make.where, frozenset(make.propped), make.shells, make.feet,
-        held, make.walls_take, carry.over)
+        held, make.walls_take, carry.over, kept, hand)
 
 
 def now(scene) -> Structure | None:

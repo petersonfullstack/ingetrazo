@@ -453,7 +453,8 @@ def house():
     h.window = _Views(h.scene, h.history)
     yield h
     for w in app.topLevelWidgets():
-        if isinstance(w, load_dialogs.ModelDialog):
+        # Not those another file left: one of them may ask before it goes.
+        if isinstance(w, load_dialogs.ModelDialog) and w._window is h.window:
             w.close()
 
 

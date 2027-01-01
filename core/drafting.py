@@ -259,6 +259,21 @@ def moved(marks, dx: float, dy: float) -> list:
     return out
 
 
+def scaled(marks, k: float) -> list:
+    """Strokes ``k`` times as big; the lines keep their width."""
+    out = []
+    for m in marks:
+        m = list(m)
+        if m[0] in ("circle", "text"):
+            m[1], m[2] = round(m[1] * k, 3), round(m[2] * k, 3)
+            at = 3 if m[0] == "circle" else 4
+            m[at] = round(m[at] * k, 3)
+        else:
+            m[1] = [[round(x * k, 3), round(y * k, 3)] for x, y in m[1]]
+        out.append(m)
+    return out
+
+
 def _inside(x: float, y: float, ring) -> bool:
     got = False
     for (x1, y1), (x2, y2) in zip(ring, [*ring[1:], ring[0]]):

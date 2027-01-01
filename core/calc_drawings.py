@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -25,8 +26,28 @@ from core.units import localized
 
 #: The scales a drawing may have.
 SCALES = (10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500)
+#: How the sheets are drawn, where the user says nothing else: the scale of
+#: each kind (of ``section`` too; none: the one that fits), the formwork seen
+#: from ``below``, where the centre of each column is (``coordinates``), the
+#: bars pulled out of their piece (``pulled``; without, they are in the list
+#: alone) and the length of their ``bends``.
+USUAL = {"scales": {}, "below": False, "coordinates": False, "pulled": True,
+         "bends": True}
+LOOK: ContextVar = ContextVar("look", default={})
 #: How many lengths a set of bars has before it is said to vary.
 MANY = 8
+
+
+def said(key: str):
+    """How the drawings being made are to be (:data:`USUAL`)."""
+    return LOOK.get().get(key, USUAL[key])
+
+
+def scales_of(kind: str, usual: tuple) -> tuple:
+    """The scales to try: the one the user has for a kind of drawing, and
+    those after it where that one does not fit; else the ``usual`` ones."""
+    n = said("scales").get(kind)
+    return (n, *(s for s in SCALES if s > n)) if n else usual
 
 
 @dataclass
@@ -228,6 +249,8 @@ def _bent_dims(d: Draft, at, points, width=.5, color=BAR) -> None:
     d.path(at, color, width)
     middle = np.mean(at, 0)
     lengths = np.linalg.norm(np.diff(points, axis=0), axis=1)
+    if not said("bends"):
+        return
     k = int(lengths.argmax())
     for i, (a, b, v) in enumerate(zip(at, at[1:], lengths)):
         if i == k or v < .02:
@@ -354,7 +377,8 @@ def beam(whole, g, room=(560.0, 380.0), three: bool = True) -> list[Drawing]:
     high = max(flat(s.ends[1]) for s in run.stretches)
     low = min([low, *(h.low for h in holds)])
     high = max([high, *(h.high for h in holds)])
-    scale = fitted(high - low, 0, (room[0] - 40, room[1]), (50, 75)) or 75
+    scale = said("scales").get("beams") or fitted(high - low, 0, (
+        room[0] - 40, room[1]), (50, 75)) or 75
     k = 1000.0 / scale
     tops, bottoms, rows = [], [], []
 
@@ -449,7 +473,8 @@ def beam(whole, g, room=(560.0, 380.0), three: bool = True) -> list[Drawing]:
             long_[side] += [(n, len(v), v[0]) for v in alike.values()]
     # Those pulled out, over it and under it.
     called: list = []
-    _pulled(d, marks, long_[2], X, k, -past - 5.0, -1, called)
+    if said("pulled"):
+        _pulled(d, marks, long_[2], X, k, -past - 5.0, -1, called)
     dims = base + past + 5.0
     _chain(d, run, holds, flat, X, dims, base + past)
     y = dims + 8.0
@@ -474,7 +499,8 @@ def beam(whole, g, room=(560.0, 380.0), three: bool = True) -> list[Drawing]:
         else:
             d.text(mid, at, words, 1.9, HOOP, "center")
     under = y + len(lanes) * 5.0 + 5.0
-    under = _pulled(d, marks, long_[1], X, k, under, 1, called)
+    if said("pulled"):
+        under = _pulled(d, marks, long_[1], X, k, under, 1, called)
     # Its height and the level of its top.
     first = min(bottoms, key=lambda b: min(b[0][0], b[1][0]))
     x = min(first[0][0], first[1][0])
@@ -491,7 +517,8 @@ def beam(whole, g, room=(560.0, 380.0), three: bool = True) -> list[Drawing]:
     cuts = _cuts(run, numbers)
     for c in cuts:
         c["x"] = flat(c["x"])
-    size = 20 if max(c["h"] for c in cuts) > .80 else 10
+    size = said("scales").get("section") or (
+        20 if max(c["h"] for c in cuts) > .80 else 10)
     bits: list = []
     for name, c in zip("ABCDEFGH", cuts):
         for at in (Y(_at(tops, c["x"])) - 3.6,
@@ -505,12 +532,19 @@ def beam(whole, g, room=(560.0, 380.0), three: bool = True) -> list[Drawing]:
     for n in sorted({n for n, _xs in hoops}):
         s, b = next((s, f[n][0]) for s, _r, _q, f in numbers if n in f)
         p = s.member.local(b.points)[:, 1:]
-        if not b.closed:
+        if not b.closed or not said("pulled"):
             continue
         bit = Draft()
         _heading(bit, 0, 0, tr("Stirrup") + f" N{n}", f"1:{size}")
         _ring(bit, 5, 9, p, 1000.0 / size, marks.words(
             n, marks.rows[n - 1]["count"], cut=True))
+        bits.append(bit)
+    if not said("pulled"):
+        firsts = {n: bars[0] for *_r, found in numbers
+                  for n, bars in found.items()}
+        bit = Draft()
+        _shapes(bit, 0, 0, [(marks.rows[n - 1], b) for n, b
+                            in sorted(firsts.items())])
         bits.append(bit)
     if three and run.holds:
         d3 = _joint(whole, run, [r for _s, r in rows])
@@ -902,7 +936,8 @@ def column(whole, groups, room=(560.0, 380.0), three: bool = True
     g = groups[0]
     lifts = g.of
     out = []
-    scale = next((s for s in (25, 50, 75) if max(
+    scale = said("scales").get("columns") or next((s for s in (
+        25, 50, 75) if max(
         k.member.height for k in lifts) * 1000 / s <= room[1] - 40), 100)
     k = 1000.0 / scale
     parts, tall = [[]], 0.0
@@ -920,9 +955,9 @@ def column(whole, groups, room=(560.0, 380.0), three: bool = True
     for p, some in enumerate(parts):
         before = [dict(r) for r in marks.rows]
         d = Draft()
-        _stack(d, whole, some, marks, k, three,
-               parts[p - 1][-1] if p else None,
-               parts[p + 1][0] if p + 1 < len(parts) else None)
+        firsts = _stack(d, whole, some, marks, k, three,
+                        parts[p - 1][-1] if p else None,
+                        parts[p + 1][0] if p + 1 < len(parts) else None)
         rows = []
         for r in marks.rows:              # what this part adds
             old = next((b for b in before if b["n"] == r["n"]), None)
@@ -931,6 +966,9 @@ def column(whole, groups, room=(560.0, 380.0), three: bool = True
             if new["count"]:
                 rows.append({**new, "count": new["count"] * len(groups),
                              "total": new["total"] * len(groups)})
+        if not said("pulled"):
+            _x0, y0, x1, _y1 = d.bounds
+            _shapes(d, x1 + 8, y0, [(r, firsts[r["n"]]) for r in rows])
         sizes = sorted({tuple(round(v * 100, 1) for v in lift.size)
                         for lift in some})
         text = ", ".join(f"ø{num(a)}" if some[0].member.round
@@ -953,8 +991,8 @@ def column(whole, groups, room=(560.0, 380.0), three: bool = True
 
 
 def _stack(d: Draft, whole, lifts, marks: Marks, k: float, three,
-           under=None, over=None) -> None:
-    """One lift on another; ``under`` and ``over`` are those that come before
+           under=None, over=None) -> dict:
+    """One lift on another, and the first bar of each number of them; ``under`` and ``over`` are those that come before
     and after them on other drawings, whose laps are seen on both."""
     top = lifts[-1].member.z[1]
     wide = max(lift.size[0] for lift in lifts) * k
@@ -1027,6 +1065,9 @@ def _stack(d: Draft, whole, lifts, marks: Marks, k: float, three,
             by.setdefault((round(float(b.points[:, 2].min()), 2), round(
                 float(b.points[:, 2].max()), 2)), []).append(b)
         for (z0, z1), some in by.items():
+            if not said("pulled"):        # in a table, by their shape
+                ends.append((z0, z1, x))
+                continue
             row = _lane(lanes, Y(z1), Y(z0), -.01)
             at = x + row * 9
             p = _corners(some[0])
@@ -1084,7 +1125,7 @@ def _stack(d: Draft, whole, lifts, marks: Marks, k: float, three,
     known = set()
     for lift, here in sections:
         for n, s, bars in here:
-            if n in known or not _tied(s):
+            if n in known or not _tied(s) or not said("pulled"):
                 continue
             known.add(n)
             p = lift.member.local(bars[0].points)[:, :2]
@@ -1128,6 +1169,7 @@ def _stack(d: Draft, whole, lifts, marks: Marks, k: float, three,
             x, y = right + 8, 6.0
         _heading(d, x, y, tr("Lap in 3D"), tr("not to scale"))
         d.add(d3, x + 6, y + 7)
+    return {n: bars[0] for _lift, here in sections for n, _s, bars in here}
 
 
 def _column_cut(m, here) -> dict:
@@ -1195,20 +1237,23 @@ def _rings(shape) -> list:
 class _Plan:
     """A plan of a storey on paper."""
 
-    def __init__(self, whole, s, st, shape, room, scales=(50, 75, 100, 125)
-                 ) -> None:
+    def __init__(self, whole, s, st, shape, room, kind: str = "forms",
+                 below: bool = False) -> None:
         self.whole, self.s, self.st = whole, s, st
         x0, y0, x1, y1 = shape.bounds
         self.scale = fitted(x1 - x0, y1 - y0, (room[0] - 40, room[1] - 40),
-                            (*scales, 150, 200, 250)) or 500
+                            scales_of(kind, (50, 75, 100, 125, 150, 200,
+                                             250))) or 500
         self.k = 1000.0 / self.scale
-        self.x0, self.y1 = x0, y1
+        #: Seen from under it, left and right change places.
+        self.below = below
+        self.x0, self.x1, self.y1 = x0, x1, y1
         self.w, self.h = (x1 - x0) * self.k, (y1 - y0) * self.k
         self.d = Draft()
 
     def at(self, p) -> tuple:
-        return (float(p[0]) - self.x0) * self.k, (self.y1 - float(p[1])) \
-            * self.k
+        x = self.x1 - float(p[0]) if self.below else float(p[0]) - self.x0
+        return x * self.k, (self.y1 - float(p[1])) * self.k
 
     def ring(self, points, *look, **more) -> None:
         self.d.path([self.at(p) for p in points], *look, closed=True, **more)
@@ -1225,6 +1270,7 @@ class _Plan:
             out.append(c)
             if called:
                 x, y = self.at(ring.max(0))
+                x = max(self.at(q)[0] for q in ring)
                 self.d.text(x + .8, y - .6, names.get(c.id, ""), 2.0, INK,
                             bold=True, backed=True)
         return out
@@ -1335,7 +1381,7 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
     shape = _outline(s, st)
     if shape.is_empty:
         return []
-    p = _Plan(whole, s, st, shape, room)
+    p = _Plan(whole, s, st, shape, room, below=said("below"))
     d = p.d
     holes = [h for x in s.panels if x.storey == st.key
              for h in x.slab.outline.interiors]
@@ -1407,8 +1453,11 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
         x0, y0, x1, y1 = shape.bounds
         ends = ((x0, place), (x1, place)) if axis == 0 else (
             (place, y0), (place, y1))
+        if p.below and axis == 0:
+            ends = ends[::-1]
         if not (y0 < place < y1 if axis == 0 else x0 < place < x1):
             continue
+        to = 1 if p.below else -1         # which way the cut looks
         for (u, v), out in zip(map(p.at, ends), (-1, 1)):
             if axis == 0:
                 d.line(u + out * 2, v, u + out * 7, v, INK, .5)
@@ -1417,23 +1466,29 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
                 d.text(u + out * 5, v + 3.2, name, 2.6, INK, "center", True)
             else:
                 d.line(u, v - out * 2, u, v - out * 7, INK, .5)
-                d.path([(u, v - out * 7), (u - 3, v - out * 7), (
-                    u - 1.6, v - out * 7 - .8)], INK, .25)
-                d.text(u + 2.6, v - out * 4.5 + 1, name, 2.6, INK, "center",
+                d.path([(u, v - out * 7), (u + to * 3, v - out * 7), (
+                    u + to * 1.6, v - out * 7 - .8)], INK, .25)
+                d.text(u - to * 2.6, v - out * 4.5 + 1, name, 2.6, INK, "center",
                        True)
     d.level(p.w + 14, 4, _height(st.z))
     names = s.names()
     first = {names.get(c.id, ""): c for c in sorted(
         columns, key=lambda c: -c.z[0])}
+    where = said("coordinates")
     rows = [[name, f"ø{num(c.section.size[0] * 100)}"
-             if c.round else "x".join(num(v * 100) for v in c.section.size)]
+             if c.round else "x".join(num(v * 100) for v in c.section.size),
+             *([num(c.at[0], 3), num(c.at[1], 3)] if where else ())]
             for name, c in sorted(first.items(), key=lambda r: _order(
                 r[0]))]
     if rows:
-        d.table(p.w + 8, 14, tr("Structural columns").upper(), [tr("Name"), tr(
-            "Size (cm)")], rows, [20, 24])
+        d.table(p.w + 8, 14, tr("Structural columns").upper(), [
+            tr("Name"), tr("Size (cm)"), *(["X (m)", "Y (m)"]
+                                           if where else ())], rows, [
+            20, 24, *([18, 18] if where else ())])
     return [_drawing(("forms", st.name, st.key, 0), tr(
-        "Formwork of {storey}", storey=st.name), f"1:{p.scale}", d)]
+        "Formwork of {storey}", storey=st.name) + (
+            f", {tr('seen from below')}" if p.below else ""),
+        f"1:{p.scale}", d)]
 
 
 # ---- the formwork cut ---------------------------------------------------------------------
@@ -1633,7 +1688,8 @@ def _sectioned(whole, s, name: str, got: dict, room) -> Drawing:
     high = max(q.bounds[3] for q in every)
     out_ = max((e[2] for e in got["earth"]), default=ground)
     scale = fitted(x1 - x0 + 3.0, high - low, (room[0] - 50, room[1] - 45),
-                   (50, 75, 100, 125, 150, 200, 250)) or 500
+                   scales_of("cuts", (50, 75, 100, 125, 150, 200, 250))
+                   ) or 500
     k = 1000.0 / scale
     d = Draft()
 
@@ -1885,7 +1941,7 @@ def slab(whole, g, s, room=(560.0, 380.0)) -> list[Drawing]:
         if not some:
             continue
         before = {r["n"]: dict(r) for r in marks.rows}
-        p = _Plan(whole, s, st, shape, room)
+        p = _Plan(whole, s, st, shape, room, "slabs")
         d = p.d
         p.edges()
         p.beams(names=False, width=.2)
@@ -1946,7 +2002,7 @@ def mat(whole, g, s, room=(560.0, 380.0)) -> list[Drawing]:
         if not some:
             continue
         before = {r["n"]: dict(r) for r in marks.rows}
-        p = _Plan(whole, s, None, b.plan, room)
+        p = _Plan(whole, s, None, b.plan, room, "footings")
         d, taken = p.d, []
         for ring in _rings(b.plan):
             p.ring(ring, INK, .4)
@@ -2136,10 +2192,9 @@ def outlines(g) -> tuple:
     return rings, way, sides
 
 
-def _figure(d: Draft, marks: Marks, x, y, bar, n: int, size: float = 34.0
-            ) -> tuple:
-    """A bar by itself in its own plane with the length of each part; how big
-    it is."""
+def _flat(bar) -> tuple:
+    """A bar in its own plane, its longest part level, and how long each part
+    is, m."""
     p = _corners(bar)
     if bar.closed:
         p = np.vstack([p, p[:1]])
@@ -2155,8 +2210,15 @@ def _figure(d: Draft, marks: Marks, x, y, bar, n: int, size: float = 34.0
     up = c[:, 2] @ flat[:, 1]
     if up < 0:
         flat[:, 1] *= -1
-    parts = np.linalg.norm(np.diff(p, axis=0), axis=1)
-    k = min(size / max(float(np.ptp(flat[:, 0])), 1e-6), 16.0 / max(float(
+    return flat, np.linalg.norm(np.diff(p, axis=0), axis=1)
+
+
+def _figure(d: Draft, marks: Marks, x, y, bar, n: int, size: float = 34.0,
+            tall: float = 16.0, words: bool = True) -> tuple:
+    """A bar by itself in its own plane with the length of each part; how big
+    it is."""
+    flat, parts = _flat(bar)
+    k = min(size / max(float(np.ptp(flat[:, 0])), 1e-6), tall / max(float(
         np.ptp(flat[:, 1])), 1e-6))
     flat = (flat - flat.min(0)) * k
     # What is too short to be seen is made longer.
@@ -2168,6 +2230,8 @@ def _figure(d: Draft, marks: Marks, x, y, bar, n: int, size: float = 34.0
     d.path(at, color, .5)
     mid = at.mean(0)
     round_ = bar.closed and len(parts) > 8
+    if words and not said("bends"):
+        parts = ()
     if round_:
         d.text(*(mid + (0, .7)), "ø" + num(float(np.ptp(flat[:, 0])) / k
                                           * 100, 0), 1.7, DIM, "center")
@@ -2183,6 +2247,8 @@ def _figure(d: Draft, marks: Marks, x, y, bar, n: int, size: float = 34.0
             left = m[0] < mid[0]
             d.text(m[0] + (-.8 if left else .8), m[1] + .7, num(
                 v * 100, 0), 1.7, DIM, "right" if left else "left")
+    if not words:
+        return float(flat[:, 0].max()) + 12, high + 8
     words = marks.words(n, marks.rows[n - 1]["count"], cut=True)
     d.text(x, top + high + 5.6, words, 2.0, color, bold=True)
     return max(float(flat[:, 0].max()) + 12, text_width(words, 2.0, True)
@@ -2191,6 +2257,10 @@ def _figure(d: Draft, marks: Marks, x, y, bar, n: int, size: float = 34.0
 
 def _figures(d: Draft, marks: Marks, x, y, firsts: dict, wide: float) -> None:
     """Every bar of a piece by itself, in rows."""
+    if not said("pulled"):
+        _shapes(d, x, y, [(marks.rows[n - 1], bar) for n, bar
+                          in sorted(firsts.items())])
+        return
     at, high = x, 0.0
     for n, bar in sorted(firsts.items()):
         trial = Draft()
@@ -2200,6 +2270,24 @@ def _figures(d: Draft, marks: Marks, x, y, firsts: dict, wide: float) -> None:
         d.add(trial, at, y)
         at += w + 4
         high = max(high, h)
+
+
+def _shapes(d: Draft, x, y, rows) -> None:
+    """The bars of a piece in a table, each ``(row, bar)`` with its shape: in
+    place of bars drawn out of it."""
+    if not rows:
+        return
+    wide, high = (12.0, 14.0, 14.0, 58.0, 30.0), 13.0
+    cells = [["N" + str(r["n"]), num(r["d"]), r["count"], "", cut_text(r)]
+             for r, _b in rows]
+    d.table(x, y, tr("Bars").upper(), ["N", "ø (mm)", tr("COUNT"), tr(
+        "SHAPE (cm)"), tr("EACH (cm)")], cells, wide, row=high)
+    for k, (_r, bar) in enumerate(rows):
+        one = Draft()
+        _figure(one, None, 0, 0, bar, 0, 40.0, 5.0, False)
+        x0, y0, x1, y1 = one.bounds
+        d.add(one, x + sum(wide[:3]) + (wide[3] - x0 - x1) / 2,
+              y + 5.6 + high * (k + 1.5) - (y0 + y1) / 2)
 
 
 def _seen(d: Draft, marks: Marks, numbers, axis, normal, place, sides,
@@ -2353,7 +2441,8 @@ def base(whole, g, room=(560.0, 380.0)) -> list[Drawing]:
     # Turned so that it is seen along the sheet.
     u, v = plan @ way, plan @ side
     heights = np.vstack([r for some in sides for r in some])[:, 1]
-    scale = next((x for x in (20, 25, 50, 75, 100, 125, 150, 200) if (
+    scale = next((x for x in scales_of(g.kind, (
+        20, 25, 50, 75, 100, 125, 150, 200)) if (
         3 * np.ptp(u) + np.ptp(v) + .5) * 1000 / x < room[0] - 100 and (
             np.ptp(v) + np.ptp(heights)) * 1000 / x < room[1] - 60), 250)
     k = 1000.0 / scale
@@ -2773,7 +2862,8 @@ def wall(whole, g, room=(560.0, 380.0)) -> list[Drawing]:
         d = Draft()
         scale = fitted(2 * s.long + 2.0, p.high + 1.0, (room[0] - 60,
                                                         room[1] - 60),
-                       (25, 50, 75, 100, 125, 150, 200)) or 250
+                       scales_of("walls", (25, 50, 75, 100, 125, 150, 200))
+                       ) or 250
         k = 1000.0 / scale
         x = 0.0
         for face, title in ((1, tr("Outer face")), (-1, tr("Inner face"))):
@@ -2877,7 +2967,7 @@ def foundation(whole, s, room=(560.0, 380.0)) -> list[Drawing]:
         return []
     shapes = [Polygon(outlines(g)[0][0]) for g in groups]
     p = _Plan(whole, s, s.storeys[0] if s.storeys else None, unary_union(
-        shapes), room)
+        shapes), room, "foundation")
     d = p.d
     xs, ys, rows = [], [], []
     for g, shape in zip(groups, shapes):

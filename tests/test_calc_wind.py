@@ -1118,11 +1118,11 @@ def window():
     made = []
 
     def open_(h):
-        made.append(h)
-        return _Views(h.scene, h.history)
+        made.append(_Views(h.scene, h.history))
+        return made[-1]
     yield open_
     for w in app.topLevelWidgets():
-        if isinstance(w, load_dialogs.ModelDialog):
+        if isinstance(w, load_dialogs.ModelDialog) and w._window in made:
             w.close()
 
 

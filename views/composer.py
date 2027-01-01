@@ -2970,8 +2970,8 @@ def paint_sheet_border_mm(painter: QPainter, comp) -> None:
     if not getattr(comp, "border", False):
         return
     pw, ph = comp.page_size_mm()
-    m = comp.margin_mm
-    r = QRectF(m, m, pw - 2 * m, ph - 2 * m)
+    a, b, c, d = comp.sides_mm()
+    r = QRectF(a, b, pw - a - c, ph - b - d)
     width = max(0.1, float(comp.border_mm))
     radius = max(0.0, float(comp.border_radius_mm))
     pen = QPen(QColor(comp.border_color), width)
@@ -3278,7 +3278,8 @@ def paint_cajetin_mm(painter: QPainter, c: Cajetin) -> None:
     if layout == "structure":
         from core import calc_sheets
         from views import draft_paint
-        draft_paint.paint(painter, calc_sheets.title_block(campos, w, h))
+        draft_paint.paint(painter, calc_sheets.title_block(
+            campos, w, h, c.drawn))
         return
     painter.save()
     painter.setPen(Qt.NoPen)
@@ -11160,8 +11161,8 @@ class ComposerWindow(QMainWindow):
                                    QBrush(QColor(255, 255, 255)))
         page.setZValue(-100002)
         self._add_guide_items()
-        m = self.comp.margin_mm
-        margin = self.canvas.addRect(m, m, pw - 2 * m, ph - 2 * m,
+        a, b, c, d = self.comp.sides_mm()
+        margin = self.canvas.addRect(a, b, pw - a - c, ph - b - d,
                                      QPen(QColor(190, 196, 202), 0.2,
                                           Qt.DashLine))
         margin.setZValue(-100001)
@@ -11690,8 +11691,8 @@ class ComposerWindow(QMainWindow):
     # ---- snapping ------------------------------------------------------------
     def snap_targets_x(self, exclude=None) -> list[float]:
         pw, _ = self.comp.page_size_mm()
-        m = self.comp.margin_mm
-        out = [0.0, m, pw / 2, pw - m, pw] + list(self.comp.guides_v)
+        a, _b, c, _d = self.comp.sides_mm()
+        out = [0.0, a, pw / 2, pw - c, pw] + list(self.comp.guides_v)
         for it in self.canvas.items():
             if isinstance(it, _SheetItem) and it is not exclude:
                 w, _h = it.size_mm()
@@ -11700,8 +11701,8 @@ class ComposerWindow(QMainWindow):
 
     def snap_targets_y(self, exclude=None) -> list[float]:
         _, ph = self.comp.page_size_mm()
-        m = self.comp.margin_mm
-        out = [0.0, m, ph / 2, ph - m, ph] + list(self.comp.guides_h)
+        _a, b, _c, d = self.comp.sides_mm()
+        out = [0.0, b, ph / 2, ph - d, ph] + list(self.comp.guides_h)
         for it in self.canvas.items():
             if isinstance(it, _SheetItem) and it is not exclude:
                 _w, h = it.size_mm()

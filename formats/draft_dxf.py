@@ -13,35 +13,49 @@ from pathlib import Path
 from core import calc_sheets, drafting
 
 #: The layer of each colour of the strokes, with its colour in the CAD.
-LAYERS = {drafting.INK: ("EST-CONTORNO", 7), drafting.DIM: ("EST-COTA", 1),
-          drafting.BAR: ("EST-ARMADURA", 5), drafting.HOOP: ("EST-ESTRIBO", 3),
-          drafting.THIN: ("EST-FINO", 8)}
-OTHER, FILL, CUT = ("EST-OUTROS", 8), ("EST-FUNDO", 9), ("EST-CONCRETO", 252)
+LAYERS = {"outline": ("EST-CONTORNO", 7), "dimensions": ("EST-COTA", 1),
+          "bars": ("EST-ARMADURA", 5), "stirrups": ("EST-ESTRIBO", 3),
+          "thin": ("EST-FINO", 8), "words": ("EST-TEXTO", 7),
+          "others": ("EST-OUTROS", 8), "fills": ("EST-FUNDO", 9),
+          "concrete": ("EST-CONCRETO", 252)}
+_BY_INK = {ink: role for role, ink in calc_sheets.ROLES.items()}
 #: Between one sheet and the next, mm.
 APART = 50.0
 
 
-def _layer(doc, color, words=False) -> str:
-    name, index = LAYERS.get(color, OTHER)
-    if words and name == "EST-CONTORNO":
-        name = "EST-TEXTO"
-    if name not in doc.layers:
-        doc.layers.add(name, color=index)
-    return name
+class _Names:
+    """The layers of a drawing: those of :data:`LAYERS`, by the names and the
+    colours the user gave them, ``{role: [name, colour]}``."""
+
+    def __init__(self, doc, own: dict | None) -> None:
+        self.doc, self.own = doc, {**LAYERS, **{
+            k: v for k, v in (own or {}).items() if k in LAYERS and v}}
+
+    def role(self, role: str) -> str:
+        name, index = self.own[role]
+        if name not in self.doc.layers:
+            self.doc.layers.add(name, color=int(index))
+        return name
+
+    def ink(self, color, words: bool = False) -> str:
+        role = _BY_INK.get(color, "others")
+        return self.role("words" if words and role == "outline" else role)
 
 
-def _fill(msp, doc, points, color) -> None:
+def good_name(name: str) -> bool:
+    """Whether a CAD takes it as the name of a layer."""
+    return bool(name.strip()) and not set(name) & set('<>/\\":;?*|=`,')
+
+
+def _fill(msp, names, points, color) -> None:
     from ezdxf.colors import rgb2int
-    name, index = FILL
-    if name not in doc.layers:
-        doc.layers.add(name, color=index)
-    hatch = msp.add_hatch(dxfattribs={"layer": name})
+    hatch = msp.add_hatch(dxfattribs={"layer": names.role("fills")})
     hatch.dxf.true_color = rgb2int(tuple(int(color[i:i + 2], 16)
                                          for i in (1, 3, 5)))
     hatch.paths.add_polyline_path(points, is_closed=True)
 
 
-def write_marks(msp, doc, marks, x: float, top: float) -> None:
+def write_marks(msp, names: _Names, marks, x: float, top: float) -> None:
     """Strokes with their corner at ``(x, top)``, ``y`` turned up."""
     from ezdxf.enums import TextEntityAlignment as Align
     align = {"left": Align.LEFT, "center": Align.CENTER,
@@ -54,35 +68,33 @@ def write_marks(msp, doc, marks, x: float, top: float) -> None:
         if kind == "line":
             _k, points, color, width, closed, fill, dash = m
             if fill:
-                _fill(msp, doc, [at(p) for p in points], fill)
+                _fill(msp, names, [at(p) for p in points], fill)
             if color and width > 0:
                 msp.add_lwpolyline([at(p) for p in points], close=closed,
                                    dxfattribs={
-                    "layer": _layer(doc, color), "lineweight": _weight(width),
+                    "layer": names.ink(color), "lineweight": _weight(width),
                     "linetype": {"dash": "DASHED", "axis": "CENTER"}.get(
                         dash, "BYLAYER"), "ltscale": .25})
         elif kind == "circle":
             _k, u, v, r, color, width, fill = m
             if fill and r > .25:
-                hatch = msp.add_hatch(dxfattribs={"layer": _layer(
-                    doc, color)})
+                hatch = msp.add_hatch(dxfattribs={
+                    "layer": names.ink(color)})
                 hatch.paths.add_edge_path().add_arc(at((u, v)), r, 0, 360)
             msp.add_circle(at((u, v)), r, dxfattribs={
-                "layer": _layer(doc, color), "lineweight": _weight(width)})
+                "layer": names.ink(color), "lineweight": _weight(width)})
         elif kind == "text":
             _k, u, v, words, height, color, side, _b, angle, _w = m
             msp.add_text(words, height=height, rotation=-angle, dxfattribs={
-                "layer": _layer(doc, color, True), "style": "EST"}
+                "layer": names.ink(color, True), "style": "EST"}
                 ).set_placement(at((u, v)), align=align[side])
         elif kind == "hatch":
             for a, b in drafting.strokes(m):
-                msp.add_line(at(a), at(b), dxfattribs={"layer": _layer(
-                    doc, m[2])})
+                msp.add_line(at(a), at(b), dxfattribs={
+                    "layer": names.ink(m[2])})
         elif kind == "cut":
-            name, index = CUT
-            if name not in doc.layers:
-                doc.layers.add(name, color=index)
-            hatch = msp.add_hatch(dxfattribs={"layer": name})
+            hatch = msp.add_hatch(dxfattribs={
+                "layer": names.role("concrete")})
             hatch.set_pattern_fill("AR-CONC", scale=.02)
             hatch.paths.add_polyline_path([at(p) for p in m[1]],
                                           is_closed=True)
@@ -93,16 +105,16 @@ def _weight(width: float) -> int:
     return min(VALID_DXF_LINEWEIGHTS, key=lambda w: abs(w - width * 100))
 
 
-def document(comps):
-    """The sheets as a drawing."""
+def document(comps, layers: dict | None = None):
+    """The sheets as a drawing, on the ``layers`` of the user."""
     import ezdxf
     doc = ezdxf.new("R2010", setup=True, units=4)     # millimetres
     doc.styles.add("EST", font="arialn.ttf")
     msp = doc.modelspace()
-    x = 0.0
+    names, x = _Names(doc, layers), 0.0
     for comp in comps:
         w, h = comp.page_size_mm()
-        write_marks(msp, doc, calc_sheets.sheet_marks(comp), x, h)
+        write_marks(msp, names, calc_sheets.sheet_marks(comp), x, h)
         x += w + APART
     return doc
 
@@ -112,10 +124,10 @@ def dxf2dwg() -> Path | None:
     return _find_tool("dxf2dwg")
 
 
-def save(comps, path: str | Path) -> None:
+def save(comps, path: str | Path, layers: dict | None = None) -> None:
     """The sheets as a DXF or a DWG, by the name of the file."""
     path = Path(path)
-    doc = document(comps)
+    doc = document(comps, layers)
     if path.suffix.lower() != ".dwg":
         doc.saveas(path)
         return
