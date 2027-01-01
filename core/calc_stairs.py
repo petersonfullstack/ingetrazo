@@ -53,6 +53,14 @@ class Plate:
     way: np.ndarray
     #: Whether it has steps on it.
     steps: bool
+    #: As it is analysed, where it is another: the flights of a free stair
+    #: meet its landings along their whole edges, at the height of these;
+    #: empty: it is of another plate.
+    model: np.ndarray | None = None
+
+    @property
+    def analysed(self) -> np.ndarray:
+        return self.ring if self.model is None else self.model
 
     @property
     def area(self) -> float:
@@ -195,63 +203,132 @@ def read(link, n: int, row: dict, kind: dict, criteria) -> StairPiece | str:
 
 
 def _flights(s: StairPiece, told: dict) -> None:
-    """A free stair by the flights the engine says it has, one after another:
-    the steps between two flights are taken out of the landing, which is
-    level."""
-    half, tread, z = s.width / 2, told["tread"], s.z[0] + s.waist / 2
-    runs = told["runs"]
+    """A free stair by the flights the engine says it has, one after another,
+    each by the middle of its slab: a flight goes on a tread or so under the
+    landing it rises to, until it is as high as the middle of that. It is
+    analysed with the two joined where the landing begins."""
+    half, tread, rise = s.width / 2, told["tread"], s.riser
+    steep = math.hypot(tread, rise) / tread * s.waist / 2
+    bit = (steep - s.waist / 2) * tread / rise
+    floor, runs = s.z[0], told["runs"]
+    begin = 2 * steep * tread / rise      # where its soffit leaves the floor
     for k, r in enumerate(runs):
         at, way = np.array(r["origin"]), np.array(r["dir"])
-        n, left = r["treads"], np.array((-way[1], way[0]))
-        up, first = z + n * s.riser, len(s.plates)
-        ends = [np.array([[*(at + left * v), z] for v in (-half, half)])]
-        if r["center"] is not None:
-            c, bend = np.array(r["center"]), math.radians(r["bend_deg"])
-            far = float(np.hypot(*(at - c)))
-            begin = math.atan2(*(at - c)[::-1])
-            angles = begin + np.linspace(0, bend, n + 1)
-            high = np.linspace(z, up, n + 1)
-            lines = [np.array([[*(c + v * np.array((
-                math.cos(a), math.sin(a)))), h] for v in (
-                    far - half, far + half)]) for a, h in zip(angles, high)]
-            side = math.copysign(1.0, bend)
-            for a, b, t in zip(lines, lines[1:], (
-                    angles[1:] + angles[:-1]) / 2):
-                go = side * np.array((-math.sin(t), math.cos(t)))
-                for ring in ((a[0], a[1], b[1]), (a[0], b[1], b[0])):
-                    s.plates.append(Plate(np.array(ring), go, True))
-            s.arcs.append((first, len(s.plates), c, far - half, far + half,
-                           angles, high))
-            way = side * np.array((-math.sin(angles[-1]), math.cos(
-                angles[-1])))
-            ends.append(lines[-1])
+        n, lands = r["treads"], r["landing"] is not None
+        long = n * tread
+        end = long + (tread + bit if lands else 0.0)
+
+        def z(u, floor=floor) -> float:
+            return floor + u * rise / tread - steep
+
+        def line(o, go, u, high) -> np.ndarray:
+            left = np.array((-go[1], go[0]))
+            return np.array([[*(o + go * u + left * v), high]
+                             for v in (-half, half)])
+        begin = min(begin, max(end - .05, 0.0))
+        starts = begin if not k else 0.0
+        low = z(begin) if not k or begin else z(0.0)
+        high = z(end)
+        if r["center"] is None:
+            o, go = at, way
+            first, last = (line(o, go, u, z(u)) for u in (begin, end))
+            a, b = line(o, go, starts, low), line(o, go, max(
+                long, starts + .05), high)
+            s.plates.append(Plate(np.array([
+                first[0], last[0], last[1], first[1]]), go, True, np.array([
+                    a[0], b[0], b[1], a[1]])))
         else:
-            on = at + way * n * tread
-            ends.append(np.array([[*(on + left * v), up]
-                                  for v in (-half, half)]))
-            if n:
+            first, o, go = _bend_of(
+                s, r, n, begin / max(long, 1e-9), z, long, (
+                    starts / max(long, 1e-9), low, high))
+            last = line(o, go, end - long, z(end))
+            if lands:                     # on under the landing, straight
+                near = line(o, go, 0.0, z(long))
                 s.plates.append(Plate(np.array([
-                    ends[0][0], ends[1][0], ends[1][1], ends[0][1]]), way,
-                    True))
-        z = up
+                    near[0], last[0], last[1], near[1]]), go, True,
+                    np.zeros((0, 3))))
         if not k:
-            s.edges.append(Edge(*ends[0], "foot"))
-        if r["landing"] is not None:
-            ring = np.array(r["landing"])
-            at3 = np.column_stack([ring, np.full(len(ring), z)])
-            s.plates.append(Plate(at3, way, False))
+            s.edges.append(Edge(*first, "foot"))
+        floor, begin = floor + rise * (n + lands), 0.0
+        if lands:
             after = runs[k + 1]
-            go, a = np.array(after["dir"]), np.array(after["origin"])
-            over = np.array((-go[1], go[0])) * half
-            joined = [LineString(e) for e in (
-                ends[-1][:, :2], (a - over, a + over))]
-            for p, q in zip(at3, np.roll(at3, -1, 0)):
-                mid = Point((p[:2] + q[:2]) / 2)
-                if math.dist(p, q) > .30 and all(
-                        j.distance(mid) > .03 for j in joined):
-                    s.edges.append(Edge(p, q, "landing"))
+            begin = bit
+            _flat_part(s, r, (o, go, end, long), after, bit, floor
+                       - s.waist / 2)
         elif k == len(runs) - 1:
-            s.edges.append(Edge(*ends[-1], "top"))
+            s.edges.append(Edge(*last, "top"))
+
+
+def _bend_of(s: StairPiece, r: dict, n: int, start: float, z, long: float,
+             model: tuple) -> tuple:
+    """The facets of a flight that turns: its first edge, and where it ends
+    and the way it goes there. ``model``: where it starts, of its length, and
+    how high its two ends are as it is analysed."""
+    c, bend = np.array(r["center"]), math.radians(r["bend_deg"])
+    at, side = np.array(r["origin"]), math.copysign(1.0, bend)
+    far = float(np.hypot(*(at - c)))
+    radii = (far - s.width / 2, far + s.width / 2)
+
+    def across(parts, high) -> tuple:
+        turned = math.atan2(*(at - c)[::-1]) + bend * parts
+        return turned, [np.array([[*(c + v * np.array((
+            math.cos(a), math.sin(a)))), h] for v in radii])
+            for a, h in zip(turned, high)]
+    parts = np.linspace(start, 1, n + 1)
+    high = np.array([z(u * long) for u in parts])
+    angles, lines = across(parts, high)
+    _a, joined = across(np.linspace(model[0], 1, n + 1), np.linspace(
+        *model[1:], n + 1))
+    first = len(s.plates)
+    for a, b, p, q, t in zip(lines, lines[1:], joined, joined[1:], (
+            angles[1:] + angles[:-1]) / 2):
+        go = side * np.array((-math.sin(t), math.cos(t)))
+        for ring, as_ in (((a[0], a[1], b[1]), (p[0], p[1], q[1])), (
+                (a[0], b[1], b[0]), (p[0], q[1], q[0]))):
+            s.plates.append(Plate(np.array(ring), go, True, np.array(as_)))
+    s.arcs.append((first, len(s.plates), c, *radii, angles, high))
+    last = angles[-1]
+    return lines[0], c + far * np.array((math.cos(last), math.sin(
+        last))), side * np.array((-math.sin(last), math.cos(last)))
+
+
+def _flat_part(s: StairPiece, r: dict, came: tuple, after: dict, bit: float,
+               z: float) -> None:
+    """A landing less what the flight that rises to it takes of it, and its
+    edges that no flight meets."""
+    half = s.width / 2
+
+    def strip(o, go, a, b) -> Polygon:
+        left = np.array((-go[1], go[0])) * half
+        return Polygon([o + go * a - left, o + go * b - left,
+                        o + go * b + left, o + go * a + left])
+    o, way, end, long = came
+    there = end - long
+    under = strip(o, way, -.5, there) if r["center"] is not None else strip(
+        o, way, end - .5, end)
+    a, go = np.array(after["origin"]), np.array(after["dir"])
+
+    def outline(shape) -> np.ndarray:
+        """Of its greatest part, at the height of the landing."""
+        part = max(shapely.get_parts(shape.difference(under.buffer(1e-6))),
+                   key=lambda g: g.area).simplify(.001)
+        ring = np.array(shapely.geometry.polygon.orient(Polygon(
+            part.exterior)).exterior.coords)[:-1]
+        return np.column_stack([ring, np.full(len(ring), z)])
+    flat = Polygon(r["landing"])
+    if flat.difference(under).area < .02:
+        return
+    at = outline(flat.union(strip(a, go, -1e-4, bit)))
+    whole = np.array(r["landing"])
+    s.plates.append(Plate(at, way, False, np.column_stack([
+        whole, np.full(len(whole), z)])))
+    beside = [under.buffer(.01), strip(a, go, -.02, .5)]
+    at = outline(flat)
+    for p, q in zip(at, np.roll(at, -1, 0)):
+        mid = Point((p[:2] + q[:2]) / 2)
+        if math.dist(p, q) > .30 and not any(
+                g.buffer(.01).contains(mid) for g in beside):
+            s.edges.append(Edge(p, q, "landing"))
 
 
 def _folded(s: StairPiece, faces, tread: float, low: float) -> None:
@@ -412,6 +489,11 @@ def carry(make, on) -> None:
                         name=s.name, storey=st.name), (s.id,), a, st.key)
         if s.free:
             _pulled(make, on, s, ((dead, s.dead), (case, lambda _p: s.q)))
+        if s.clamped:
+            make.tell("stair-held", tr(
+                "{name}: its two ends are held against turning; what that "
+                "asks of the beams there is not put on them", name=s.name), (
+                    s.id,), weight="tells")
 
 
 def _pulled(make, on, s: StairPiece, loads) -> None:
@@ -429,11 +511,44 @@ def _pulled(make, on, s: StairPiece, loads) -> None:
         for p in s.plates:
             c = np.array(Polygon(p.ring[:, :2]).centroid.coords[0]) - a
             turns += load(p) * p.area * (c - (c @ line) * line)
+        if np.hypot(*turns) < .05:        # it is over the line of its ends
+            continue
         for e, sign in ((top, 1.0), (foot, -1.0)):
             st = next((st for st in make.storeys if st.key == e.storey), None)
-            if st is not None and np.hypot(*turns) > 1e-6:
-                u, v = _onto(make, st, e)
-                on.push(case, st, u, v, sign * turns / high / math.dist(u, v))
+            if e.kind == "foot" and st is None:
+                continue                  # on the ground
+            if e.wall and _along_the_wall(make, on, e, case, sign * turns
+                                          / high):
+                continue
+            if st is None or not on.push(case, st, *(ends := _onto(
+                    make, st, e)), sign * turns / high / math.dist(*ends)):
+                make.tell("stair-loose", tr(
+                    "{name}: its free landing pulls what holds its {end} with "
+                    "{kn} kN along the ground, and nothing in the analysis "
+                    "takes it", name=s.name, end=tr("top") if e is top
+                    else tr("foot"), kn=localized(
+                        f"{np.hypot(*turns) / high:.1f}")), (s.id,), tuple(
+                            map(float, e.a[:2])))
+
+
+def _along_the_wall(make, on, e: Edge, case: str, f) -> bool:
+    """A force along the ground (x and y, kN) on a concrete wall, at the
+    height of the edge; whether there is one in the analysis."""
+    shells = [w for w in make.shells if w.piece == e.wall]
+    if not shells:
+        return False
+    a, b = e.a[:2], e.b[:2]
+    w = min(shells, key=lambda w: LineString([w.a, w.b]).distance(
+        Point((a + b) / 2)))
+    u = sorted(float(np.clip((p - w.a) @ w.way, 0, w.long)) for p in (a, b))
+    z = min(max(float(e.a[2]), w.z[0]), w.z[1])
+    n = max(math.ceil((u[1] - u[0]) / .25), 1)
+    for k in range(n + 1):
+        part = (.5 if k in (0, n) else 1.0) / n
+        on.put(case, {"type": "node", "node": make.node(*w.at(
+            u[0] + (u[1] - u[0]) * k / n, z)), "f": [
+                float(f[0]) * part, float(f[1]) * part, 0, 0, 0, 0]})
+    return True
 
 
 def _down_the_wall(make, on, e: Edge, loads) -> None:
@@ -634,32 +749,45 @@ def stairs_of(s, criteria) -> list[Stair]:
 
 def _analysed(g: Stair, criteria) -> None:
     """The stair as it stands, on the edges that hold it: its foot stays, the
-    others only do not go down. With its landing free it is the two ends
-    that stay, and one about a centre is held there against turning too."""
+    others only do not go down. With its landing free the top stays square to
+    the line between the two ends, which is what keeps it from turning over
+    that line and no more (it is analysed turned to have that line along x);
+    one about a centre is held at both against turning too."""
     from core.calc_engine import Calc
     from core.calc_walls import steel_for
     p = g.piece
+    c, d = 1.0, 0.0
+    if p.free and not p.clamped:
+        foot, top = ((e.a + e.b)[:2] / 2 for e in (next(
+            e for e in p.edges if e.kind == k) for k in ("foot", "top")))
+        long = math.dist(foot, top)
+        c, d = (top - foot) / long if long > .05 else (1.0, 0.0)
+    turn = np.array(((c, d, 0), (-d, c, 0), (0, 0, 1.0)))
     nodes, supports, seen = [], [], {}
     for e in p.held:
         n = max(math.ceil(e.long / MESH), 1)
         for k in range(n + 1):
-            at = tuple(round(float(v), 6) for v in e.a + (e.b - e.a) * k / n)
+            at = tuple(round(float(v), 6) for v in turn @ (
+                e.a + (e.b - e.a) * k / n))
             if at in seen:
                 continue
             seen[at] = f"n{len(seen)}"
             nodes.append({"id": seen[at], "at": list(at)})
-            stays = e.kind == "foot" or p.clamped or p.free
+            stays = e.kind == "foot" or p.clamped
             supports.append({"node": seen[at], "fix": [
-                stays, stays, True, *[p.clamped] * 3]})
-    rows = [{"id": f"r{k}", "outline": [[round(float(v), 6) for v in q]
+                stays, stays or p.free, True, *[p.clamped] * 3]})
+    # Each as it is analysed, by its place among the plates.
+    plates = {k: Plate(x.analysed, x.way, x.steps)
+              for k, x in enumerate(p.plates) if len(x.analysed)}
+    rows = [{"id": f"r{k}", "outline": [[round(float(v), 6) for v in turn @ q]
                                         for q in x.ring], "t": p.waist,
              "e": p.concrete.ecs, "nu": .2, "axis": [
-                 *(float(v) for v in x.way), 0.0]}
-            for k, x in enumerate(p.plates)]
+                 *(float(v) for v in turn @ (*x.way, 0.0))]}
+            for k, x in plates.items()]
     loads = {"dead": [{"type": "area", "slab": f"r{k}", "q": [
-        0, 0, -p.dead(x) / x.climb]} for k, x in enumerate(p.plates)],
+        0, 0, -p.dead(x) / x.climb]} for k, x in plates.items()],
         "use": [{"type": "area", "slab": f"r{k}", "q": [
-            0, 0, -p.q / x.climb]} for k, x in enumerate(p.plates)]}
+            0, 0, -p.q / x.climb]} for k, x in plates.items()]}
     calc = Calc()
     try:
         got = calc.analyse({
@@ -671,7 +799,7 @@ def _analysed(g: Stair, criteria) -> None:
     finally:
         calc.close()
     sets = got["analyses"][0]["sets"]
-    at = got["points"].reshape(-1, 3)
+    at = got["points"].reshape(-1, 3) @ turn
     of = sets[0]["slabs"]["point"]
     dead, use = (r["slabs"]["m"].reshape(-1, 8) for r in sets)
     margin = float(criteria["margin"]["slab"]) / criteria["target"]
@@ -710,7 +838,7 @@ def _analysed(g: Stair, criteria) -> None:
     g.sag = float((u[0] + p2 * u[1]).max())
     g.sag_use = float(u[1].max())
     g.fields = {
-        "plate": sets[0]["slabs"]["slab"], "at": at[of][:, :2],
+        "plate": np.array(list(plates))[sets[0]["slabs"]["slab"]], "at": at[of][:, :2],
         "along": f[:, 0], "across": f[:, 1], "shear": q,
         "sag": (u[0] + p2 * u[1]) * 1000}
     mids = [(e.a + e.b)[:2] / 2 for e in p.held]
@@ -979,6 +1107,9 @@ def _past(p: StairPiece, k: int, end, way, normal, off: float, top: bool,
         # Below, a fold that goes down from here opens the face; above, one
         # that goes up.
         opens = (on[2] < go[2] - .02) != top
+        if o.steps and p.plates[k].steps and any(
+                a[0] <= i < a[1] for a in p.arcs for i in (j, k)):
+            opens = False                 # one goes on in the other
         side = (1 if top else -1) * (-1 if opens else 1)
         base = np.array((*end[:2], s2[0] * end[0] + s2[1] * end[1] + s2[2]))
         arc = next((a for a in p.arcs if a[0] <= j < a[1]), None)

@@ -447,7 +447,9 @@ def _top(floor: Floor, criteria, first=None) -> tuple:
             continue
         steel, d, apart = got[0]
         hold = code.basic_anchorage(thin.concrete, steel, d, thin.h <= .60)
-        leg = _leg(host, d)
+        # Down to the cover of the slab each end is in.
+        legs = [_leg(p or host, d) for p in (item and item[0]
+                                             for item in reach)]
         ends = []
         for k, item in enumerate(reach):
             if item is None:              # turned down into the beam
@@ -480,8 +482,12 @@ def _top(floor: Floor, criteria, first=None) -> tuple:
         use = "support" if goes else "edge"
         name = " | ".join(f.name for f in plates)
         deep = host.cover[1] + d / 2
+        # They run to where ``turn`` looks.
+        far, near = legs if across @ (math.cos(math.radians(turn)), math.sin(
+            math.radians(turn))) > 0 else legs[::-1]
         out.append(Sheet("high", steel, d, apart, turn, region, deep,
-                         host.piece, use, leg, name))
+                         host.piece, use, near, name, leg_far=None
+                         if abs(near - far) < 1e-4 else far))
         s2, d2, apart2 = HOLD
         if hangs:                         # those of a cantilever count
             hung = next(f for f in plates if f.hangs)
@@ -1339,12 +1345,17 @@ def resized(floor: Floor, s: Sheet, along: tuple, across: tuple
                 whole = unary_union([whole, Polygon(at + go), *[
                     Polygon([p, q, q + go, p + go]).buffer(0)
                     for p, q in zip(at, at[1:])]])
-    solid = unary_union([floor.whole.buffer(1e-4), *[
-        h.plan for h in floor.holders]])
+    # Into a slab beside it only where the face is as high.
+    face = s.face == "high"
+    solid = unary_union([s.region, *[
+        f.area.buffer(1e-3) for f in floor.fields if f.piece == s.host
+        or abs(floor.z[f.piece][face] - floor.z[s.host][face]) < 5e-3], *[
+            h.plan for h in floor.holders]]).intersection(unary_union([
+                floor.whole.buffer(1e-3), *[h.plan for h in floor.holders]]))
     cover = max(next(f for f in floor.fields if f.piece == s.host).cover)
     got = [g for g in shapely.get_parts(whole.intersection(_rect(
         s.turn, along, across)).intersection(solid.buffer(
-            -cover, join_style="mitre"))) if g.geom_type == "Polygon"]
+            -cover - 1e-3, join_style="mitre"))) if g.geom_type == "Polygon"]
     if not got:
         return None
     region = Polygon(max(got, key=lambda g: g.area).exterior).simplify(.002)
@@ -1352,7 +1363,8 @@ def resized(floor: Floor, s: Sheet, along: tuple, across: tuple
 
 
 def parted(s: Sheet) -> tuple | None:
-    """Two bands of those bars, side by side, each to be changed by itself."""
+    """Two bands of those bars, side by side, each to be changed by itself;
+    of an outline a band cuts in pieces, each of them."""
     along, (low, high) = s.spans()
     half = math.ceil((high - low) / s.apart - 1e-6) // 2 * s.apart
     if s.lines is not None or half < s.apart - 1e-6:
@@ -1360,8 +1372,8 @@ def parted(s: Sheet) -> tuple | None:
     bands = []
     for band in ((low, low + half), (low + half, high)):
         cut = s.region.intersection(_rect(s.turn, along, band))
-        part = max(shapely.get_parts(cut), key=lambda g: g.area)
-        bands.append(replace(s, region=Polygon(part.exterior)))
+        bands += [replace(s, region=Polygon(part.exterior))
+                  for part in shapely.get_parts(cut) if part.area > .005]
     return tuple(bands)
 
 
@@ -1416,14 +1428,17 @@ def mate(sheets, k: int) -> int | None:
 
 def mixed(s: Sheet, other: tuple) -> tuple | None:
     """Those bars with one of another size in the place of every second:
-    ``(the ones that stay, those of the other)``."""
+    ``(the ones that stay, those of the other)``; None when they are too few
+    or their outline would not stay whole."""
     along, (low, high) = s.spans()
     if s.lines is not None or high - low < 2 * s.apart + .05:
         return None
     steel, d = other
     inner = s.region.intersection(_rect(s.turn, along, (
         low + s.apart, high - s.apart)))
-    part = max(shapely.get_parts(inner), key=lambda g: g.area)
+    part, *more = [g for g in shapely.get_parts(inner) if g.area > .005]
+    if more:
+        return None
     return replace(s, apart=2 * s.apart), replace(
         s, steel=steel, d=d, apart=2 * s.apart, deep=s.deep + (d - s.d) / 2,
         region=Polygon(part.exterior))

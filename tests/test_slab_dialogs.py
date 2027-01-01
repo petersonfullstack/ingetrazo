@@ -423,3 +423,15 @@ def test_a_stair_is_set_out_flight_by_flight(shown):
     assert len(d.check["runs"]) == 3
     assert len(h.now().read.stairs[0].plates) == 5
     d.close()
+
+
+def test_a_foundation_whose_column_is_gone_is_listed_too():
+    h = raft_house(((-1, -1), (11, -1), (11, 6), (-1, 6)), spring=20000,
+                   pressure=150)
+    w = None
+    keep(h)
+    w = calc_design.read(h.scene)
+    for g in w.groups:
+        if g.kind == "footings":
+            g.of.posts = []
+            assert isinstance(calc_design.forces(g), str)

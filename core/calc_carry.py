@@ -202,9 +202,10 @@ class Carry:
         c = complex(*a) + way * u
         return c.real, c.imag
 
-    def push(self, case: str, st, a, b, f) -> None:
+    def push(self, case: str, st, a, b, f) -> bool:
         """A load along the ground from ``a`` to ``b``, ``f`` (x and y) kN on
-        a metre, on the beam it runs along, else on the slab."""
+        a metre, on the beam it runs along, else on the slab; of joists, whole
+        on the nearest beam. Whether something took it."""
         long = math.dist(a, b)
         middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
         for bar in self.beams[st.key]:
@@ -217,7 +218,7 @@ class Carry:
                 for k in range(n):
                     self.on_spot(case, bar, u + long * ((k + .5) / n - .5),
                                  0.0, aside=[x * long / n for x in f])
-                return
+                return True
         for p in self.panels[st.key]:
             if p.angle is None and p.area.buffer(NEAR).contains(
                     LineString([a, b])):
@@ -225,7 +226,16 @@ class Carry:
                 self.put(case, {"type": "strip", "slabs": [p.id],
                                 "from": list(a), "to": list(b),
                                 "f": [row, row]})
-                return
+                return True
+        if any(p.angle is not None and p.area.buffer(NEAR).contains(
+                Point(middle)) for p in self.panels[st.key]):
+            near = min(self.beams[st.key], default=None, key=lambda bar:
+                       LineString([bar.a, bar.b]).distance(Point(middle)))
+            if near is not None:
+                u, _v = _along(near.a, near.b, middle)
+                self.on_spot(case, near, u, 0.0, aside=[x * long for x in f])
+                return True
+        return False
 
     def _turn(self, case, bar, u, v, couple) -> None:
         """A couple along a bar, a point at a time."""

@@ -809,7 +809,7 @@ def _free_in(lift: Lift, arm: Arm, sets) -> tuple:
         p = np.array(shape.points)
         ring = shapely.MultiPoint(p).convex_hull.buffer(.004)
         inside = np.flatnonzero(shapely.contains_xy(ring, *at.T))
-        if not shape.closed or min(np.ptp(p, axis=0)) < 3 * r:
+        if not shape.closed:
             # A tie: the two farthest apart of those it reaches.
             line = np.hypot(*(at[:, None] - p[None]).transpose(2, 0, 1))
             near = np.flatnonzero(line.min(1) < 2.5 * r)

@@ -636,3 +636,61 @@ def test_the_stiffness_the_user_says():
     f.stiff = .5
     got = calc_slabs.verify(floor, mats).sags["L1"]
     assert got["now"] == pytest.approx(.008)
+
+
+def _two(h):
+    """A panel of 12 and, beside it, one of ``h`` with its top as high."""
+    floor = plate(4, 3, .12, lambda x, y: (0, 0, 0))
+    other = plate(4, 3, h, lambda x, y: (0, 0, 0)).fields[0]
+    other.name, other.piece = "L2", 2
+    other.area = other.clear = box(4, 0, 8, 3)
+    floor.fields.append(other)
+    floor.whole = box(0, 0, 8, 3)
+    floor.z = {1: (2.88, 3.0), 2: (3.0 - h, 3.0)}
+    return floor
+
+
+def test_a_mesh_goes_into_the_next_slab_where_its_face_is_as_high():
+    for h, far in ((.12, 7.98), (.08, 3.98)):
+        floor = _two(h)
+        s = _sheet(floor, region=box(1, 1, 3, 2))
+        got = calc_slab_bars.resized(floor, s, (1, 9), (1, 2))
+        assert got.region.bounds[2] == pytest.approx(far, abs=2e-3), h
+        top = calc_slab_bars.resized(floor, calc_slab_bars.replace(
+            s, face="high"), (1, 9), (1, 2))
+        assert top.region.bounds[2] == pytest.approx(7.98, abs=2e-3)
+
+
+def test_an_outline_cut_in_pieces_loses_no_bars():
+    floor = plate(6, 4, .12, lambda x, y: (0, 0, 0))
+    c = box(0, 0, 6, 4).difference(box(2, 1, 6, 3))
+    s = _sheet(floor, region=c, turn=0.0)
+    along, across = s.spans()
+    bands = calc_slab_bars.parted(calc_slab_bars.replace(s, turn=90.0))
+    assert len(bands) == 3
+    assert sum(b.region.area for b in bands) == pytest.approx(c.area)
+    wide = _sheet(floor, region=box(0, 0, 6, 4).difference(
+        box(2, 0, 4, 3.95)), turn=0.0)
+    assert calc_slab_bars.mixed(wide, ("CA-50", .010)) is None
+
+
+@real
+@solved
+def test_bars_over_a_beam_turn_down_no_farther_than_each_slab():
+    def make(link, level):
+        out = beams(link, level, (0, 4, 8), (0, 4))
+        for (a, b), h in (((0, 4), .18), ((4, 8), .10)):
+            link.run("floor_create", level=level[1], structural=True,
+                     boundary=((a, 0), (b, 0), (b, 4), (a, 4)),
+                     **solid(link, h))
+        return out
+    floor, criteria, _h = floor_of(make)
+    d = calc_slab_bars.design(floor, criteria)
+    thin = next(f for f in floor.fields if f.h < .12)
+    for s in d.sheets:
+        if s.use == "support":
+            z = floor.z[s.host][1] - s.deep
+            for (p, q) in s.bars():
+                for end, leg in zip((p, q), s.legs):
+                    if thin.area.buffer(.2).contains(shapely.Point(end)):
+                        assert z - leg > floor.z[thin.piece][0] + .01

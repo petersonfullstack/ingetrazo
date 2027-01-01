@@ -226,41 +226,48 @@ def test_the_tool_makes_one_the_calculation_reads():
     assert len(kinds) == 1                # one type for all three
 
 
+def by_a_wall(shape, concrete: bool, waist=.14) -> tuple:
+    """A stair beside a room, its top on a wall where there is no storey:
+    the house and the stair."""
+    def make(link, level):
+        own = [t for t in link.types("wall")
+               if t["name"].startswith("Concrete") == concrete]
+        kind = next(t["id"] for t in link.types("stair"))
+        build = link.query("type_get", type=kind)["params"]["build"]
+        link.run("type_set", type=kind, params={"build": {
+            **build, "construction": "CastInPlace", "waist": waist}})
+        out = {"s": link.run(
+            "stair_create", level=level[0], start=(0, 0), direction=90,
+            top_level=level[1], shape=shape)["id"], "lv": level}
+        ring = ((10, 0), (14, 0), (14, 4), (10, 4))
+        for p, q in zip(ring, (*ring[1:], ring[0])):
+            for at in level[:2]:
+                link.run("column_create", position=p, level=at, height=3)
+            link.run("beam_create", start=p, end=q, level=level[2],
+                     top_offset=0)
+        link.run("floor_create", boundary=ring, level=level[2],
+                 structural=True)
+        return {**out, "wall": own[0]["id"]}
+    h = House(make)
+    (s,) = calc_read.read(h.link, calc_criteria.of(h.scene),
+                          WALLS).stairs
+    e = next(e for e in s.edges if e.kind == "top")
+    a, b = (np.array(q[:2]) for q in (e.a, e.b))
+    way = (b - a) / np.hypot(*(b - a))
+    h.run(bim_link.BimCommand(lambda link, _s, a=a, b=b, w=way: link.run(
+        "wall_create", start=tuple(map(float, a - w)), end=tuple(
+            map(float, b + w)), level=h.ids["lv"][0], height=3.0,
+        type=h.ids["wall"])))
+    return h
+
+
 @solved
 def test_what_leans_on_a_wall_goes_down_with_it():
     """A straight stair whose top is on a wall where there is no storey: of
     masonry, its foot has what the edge took; of concrete, the analysis
     carries it."""
     for name, concrete in (("masonry", False), ("concrete", True)):
-        def make(link, level, concrete=concrete):
-            own = [t for t in link.types("wall")
-                   if t["name"].startswith("Concrete") == concrete]
-            kind = next(t["id"] for t in link.types("stair"))
-            build = link.query("type_get", type=kind)["params"]["build"]
-            link.run("type_set", type=kind, params={"build": {
-                **build, "construction": "CastInPlace", "waist": .14}})
-            out = {"s": link.run(
-                "stair_create", level=level[0], start=(0, 0), direction=90,
-                top_level=level[1], shape="straight")["id"], "lv": level}
-            ring = ((10, 0), (14, 0), (14, 4), (10, 4))
-            for p, q in zip(ring, (*ring[1:], ring[0])):
-                for at in level[:2]:
-                    link.run("column_create", position=p, level=at, height=3)
-                link.run("beam_create", start=p, end=q, level=level[2],
-                         top_offset=0)
-            link.run("floor_create", boundary=ring, level=level[2],
-                     structural=True)
-            return {**out, "wall": own[0]["id"]}
-        h = House(make)
-        (s,) = calc_read.read(h.link, calc_criteria.of(h.scene),
-                              WALLS).stairs
-        e = next(e for e in s.edges if e.kind == "top")
-        a, b = (np.array(q[:2]) for q in (e.a, e.b))
-        way = (b - a) / np.hypot(*(b - a))
-        h.run(bim_link.BimCommand(lambda link, _s, a=a, b=b, w=way: link.run(
-            "wall_create", start=tuple(map(float, a - w)), end=tuple(
-                map(float, b + w)), level=h.ids["lv"][0], height=3.0,
-            type=h.ids["wall"])))
+        h = by_a_wall("straight", concrete)
         now = h.now()
         (s,) = now.read.stairs
         held = next(e for e in s.held if e.kind == "top")
@@ -430,3 +437,88 @@ def test_a_stair_that_begins_off_the_floor():
         foot = next(e for e in s.edges if e.kind == "foot")
         assert bool(foot.on and foot.storey) == held, up
     assert "foot" in s.why
+
+
+def _out_of_it(h, rods) -> float:
+    """How far over or under the concrete of the model the bars go, m, where
+    there is concrete in plan and they are not in what holds the stair."""
+    held = [shapely.LineString([e.a, e.b]) for e in piece(h).held]
+    faces = []
+    for f in h.link.shown[h.link.id_of(h.ids["s"])].group.mesh.faces:
+        r = np.array([v.toTuple() for v in f.vertices], float)
+        n = np.cross(r - r[0], np.roll(r, -1, 0) - r[0]).sum(0)
+        n = n / max(np.linalg.norm(n), 1e-9)
+        if abs(n[2]) > .05:
+            faces.append((Polygon(r[:, :2]).buffer(1e-3), r[0], n))
+    worst = 0.0
+    points = [a + (b - a) * t for r in rods for v in r.lines for a, b in zip(
+        np.array(v), np.array(v)[1:]) for t in (0, .5)]
+    for x, y, z in points:
+        if any(np.linalg.norm(np.array(line.interpolate(line.project(Point(
+                x, y))).coords[0]) - (x, y, z)) < .45 for line in held):
+            continue
+        at = [(o[2] - ((x - o[0]) * n[0] + (y - o[1]) * n[1]) / n[2], n[2] > 0)
+              for g, o, n in faces if shapely.contains_xy(g, x, y)]
+        off = [max(low - z, z - min(u for u, up in at if up and u > low), 0)
+               for low, top in at if not top
+               and any(up and u > low for u, up in at)]
+        worst = max(worst, min(off, default=0.0))
+    return worst
+
+
+@solved
+@pytest.mark.parametrize("legs", [
+    [{"turn": 90}, {"turn": 90}, {}], [{"turn": 180}] * 2 + [{}],
+    [{"risers": 7, "turn": 90}, {"risers": 5, "bend": 60, "joined": True},
+     {}]])
+def test_a_free_stair_is_where_it_is_drawn(legs):
+    """Its landings are as high as the engine has them, and its bars are in
+    its concrete, up and down too."""
+    h = stair("free", waist=.15, legs=legs, gap=.2)
+    s = piece(h)
+    told = h.link.query("stair_check", id=h.ids["s"])
+    flat = [p.ring[0, 2] + s.waist / 2 for p in s.plates if not p.steps]
+    assert flat == pytest.approx(np.cumsum(told["flights"])[:-1], abs=1e-3)
+    top = next(e for e in s.edges if e.kind == "top")
+    under = s.waist / 2 * np.hypot(told["tread"], s.riser) / told["tread"]
+    assert top.a[2] == pytest.approx(3.0 - s.riser - under, abs=1e-3)
+    keep(h)
+    g = next(g.of for g in calc_design.read(h.scene).groups
+             if g.kind == "stairs")
+    assert not g.why
+    assert _out_of_it(h, calc_stairs.design(g, calc_criteria.of(
+        h.scene)).rods) < .025
+
+
+@solved
+def test_a_landing_in_line_is_free_with_no_thrust():
+    """It is over the line of its two ends: nothing is pulled along the
+    ground, and it bends as much as with its top free to slide."""
+    moments = []
+    for free in (None, True):
+        h = stair("straight_landing", landings=False, split=4)
+        h.run(calc_model.keep_held(h.scene, "stairs", h.ids["s"], free=free))
+        keep(h)
+        g = next(g.of for g in calc_design.read(h.scene).groups
+                 if g.kind == "stairs")
+        moments.append(g.m["low", "along"])
+    assert moments[1] == pytest.approx(moments[0], rel=.01)
+
+
+@solved
+def test_a_free_landing_pulls_the_wall_that_holds_the_top():
+    """The top of a U on a wall: of concrete, what the landing asks along the
+    ground goes on it at the height of the stair; of masonry nothing takes it,
+    and it is told."""
+    for concrete in (True, False):
+        h = by_a_wall("u_shaped", concrete, .18)
+        h.run(calc_model.keep_held(h.scene, "stairs", h.ids["s"], free=True))
+        now = h.now()
+        s = now.read.stairs[0]
+        assert next(e for e in s.held if e.kind == "top").wall and not s.why
+        loads = next(c for c in now.model["cases"] if c["id"] == "dead")[
+            "loads"]
+        pull = sum((np.array(v["f"][:2]) for v in loads
+                    if v["type"] == "node"), np.zeros(2))
+        said = [p for p in now.problems if "along the ground" in p.text]
+        assert (np.hypot(*pull) > 10) == concrete == (not said)

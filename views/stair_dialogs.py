@@ -79,7 +79,9 @@ class StairDialog(EngineDialog):
                  "turn": turn, "landing": lay.get("landing", 0.0)
                  if lay["shape"] != "LShaped" else 0.0} for k in range(many)]
         if lay["shape"] == "Spiral":
-            legs = [{"bend": 180.0}]
+            far = lay["inner_radius"] + self.kind["width"] / 2
+            legs = [{"bend": round(min(float(np.degrees(
+                self.check["run"] / far)), 720.0), 1)}]
         return legs
 
     def _shaped(self, shape: str) -> None:
