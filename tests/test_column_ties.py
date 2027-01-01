@@ -54,7 +54,7 @@ def test_the_forms_of_a_tie():
     for form in column_ties.FORMS:
         main, tie = laid((.20, .40), p, .016, .005, {"form": form})
         assert main.main and main.closed and tie.closed == (form == "closed")
-        assert tie.legs(0) == (2 if form == "closed" else 1)
+        assert column_ties.legs([tie], 0) == (2 if form == "closed" else 1)
         got[form] = tie
         # It goes round both bars: past them and on both sides of each.
         q = np.array(tie.points)
@@ -65,6 +65,45 @@ def test_the_forms_of_a_tie():
     # In S its ends are on opposite sides of it.
     tips = [np.array(got[f].points)[[0, -1], 1] - 0 for f in ("S", "180")]
     assert tips[0][0] * tips[0][1] < 0 < tips[1][0] * tips[1][1]
+
+
+def test_the_legs_that_take_a_shear():
+    """Those a cut anywhere meets: of two that lap, one alone; the short side
+    of a loop, none."""
+    p = bars(.20, .80, 2, 6)
+    over = laid((.20, .80), p, .016, .005, {"over": True, "each": 0})
+    assert column_ties.legs([s for s in over if s.main], 1) == 2
+    assert column_ties.legs([s for s in over if s.main], 0) == 4
+    p = bars(.30, 1.20, 2, 9)
+    loops = laid((.30, 1.20), p, .016, .0063, {"loops": True})
+    assert any(s.closed and not s.main for s in loops)
+    assert column_ties.legs(loops, 1) == 2
+    assert column_ties.legs(loops, 0) > 2
+
+
+def test_bars_of_two_sizes_touch_the_same_stirrup():
+    """25 at the corners and 10 between, 30 mm of cover and a stirrup of 6.3:
+    its line is 3.3 cm from the face, and the corners are told apart."""
+    w, h, c, t = .30, .60, .030, .0063
+    rows = []
+    for d, spots in ((.032, [(-1, -1), (1, -1), (1, 1), (-1, 1)]), (
+            .010, [(-1, -.3), (1, -.3), (-1, .3), (1, .3)])):
+        x, y = w / 2 - c - t - d / 2, h / 2 - c - t - d / 2
+        rows += [(a * x, b * y, np.pi * d * d / 4) for a, b in spots]
+    at = corners(rows)
+    assert at.tolist() == [True] * 4 + [False] * 4
+    got = laid((w, h), rows, .032, t, {})
+    far = np.abs([q for s in got for q in s.points]).max(0)
+    assert far == pytest.approx((w / 2 - c - t / 2, h / 2 - c - t / 2),
+                                abs=1e-6)
+    assert column_ties.holds(got, rows, 20 * t).all()
+
+
+def test_a_stirrup_round_the_bars_the_user_picks():
+    p = bars(.40, .40, 4, 4)
+    free = laid((.40, .40), p, .016, .005, {"each": 0}, [(1, 2, 5, 6), (1, 5)])
+    ring, tie = free[-2:]
+    assert ring.closed and len(ring.points) == 4 and not tie.closed
 
 
 def test_a_stirrup_comes_back_from_its_line():
@@ -94,7 +133,7 @@ def test_two_stirrups_that_lap_and_a_diamond_and_loops():
                                     .005, {"over": True})) == 1
     p = bars(.50, .50, 3, 3)
     main, ring = laid((.50, .50), p, .020, .0063, {"diamond": True})
-    assert ring.closed and ring.legs(0) == 0
+    assert ring.closed and column_ties.legs([ring], 0) == 0
     assert not ends(laid((.20, .60), bars(.20, .60, 3, 3), .016, .005, {
         "diamond": True}))[0].closed
     p = bars(.60, .60, 4, 4)

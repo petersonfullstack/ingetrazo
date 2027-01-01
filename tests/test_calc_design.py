@@ -670,7 +670,21 @@ def test_bars_that_go_on_through_two_lifts(tall):
             6 - .025, abs=.02)
     (_l, a, _c), (_h, b, _d) = w.look(g).lifts
     assert len(a[0]) == len(b[0])
-    w = _columns(tall, join=0)
+    # The upper one by hand: the lower bars stop at its foot again.
+    arm = calc_lifts.by_hand(high, w.criteria, calc_lifts.Arm(
+        "CA-50", .016, (2, 4), ("CA-60", .005), .15))[0]
+    tall.run(calc_design.put(tall.scene, w, Plan(columns=[(g, [
+        (high, arm)])]), True))
+    w = calc_design.read(tall.scene)
+    assert high.piece not in w.lent
+    (_l, a, _c), (_h, b, _d) = w.look(g).lifts
+    assert len(b[0]) == 8 and max(
+        q.points[:, 2].max() for s in _sets(w, low.piece)[
+            "Longitudinal", None] for q in s.bars) < 4.2
+    # No longer than a bar may be.
+    w = _columns(tall, join=6.2, long=5.0)
+    assert not w.lent
+    w = _columns(tall, join=0, long=0.0)
     assert ("Longitudinal", None) in _sets(w, high.piece)
 
 
@@ -726,3 +740,18 @@ def test_starter_bars_with_no_foundation_and_those_that_are_the_column(tall):
     assert sets["starter", None][0].bars[0].points[:, 2].max() > 3.2
     lent = foot.of.posts[0].piece
     assert ("Longitudinal", None) not in _sets(w, lent) and w.lent[lent]
+    # And through the two lifts, which were one.
+    w = _columns(tall, ("columns", "footings"), join=6.2)
+    top = _sets(w, foot.pieces[0])["starter", None][0].bars[0].points[:, 2]
+    assert top.max() == pytest.approx(6 - .025, abs=.02)
+    g = next(g for g in w.groups if g.kind == "columns" and lent in g.pieces)
+    assert {k.piece for k in g.of} <= set(w.lent)
+    # The first by hand: the foundation has starter bars that lap again.
+    arm = calc_lifts.by_hand(g.of[0], w.criteria, calc_lifts.Arm(
+        "CA-50", .016, (2, 4), ("CA-60", .005), .15))[0]
+    tall.run(calc_design.put(tall.scene, w, Plan(columns=[(g, [
+        (g.of[0], arm)])]), True))
+    w = calc_design.read(tall.scene)
+    assert lent not in w.lent
+    top = _sets(w, foot.pieces[0])["starter", None][0].bars[0].points[:, 2]
+    assert top.max() < 1.5

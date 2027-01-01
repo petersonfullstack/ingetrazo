@@ -423,7 +423,7 @@ def put_column(link, m: Column, criteria: Criteria, arm, top: float = 0.0
     dense = rules["dense"]
     usual = not arm.thin and (m.round or rules["ties"] == calc_criteria.SUGGESTED[
         "column"]["ties"]) and not (dense["long"] and dense["apart"])
-    if usual and not top and not arm.from_below:
+    if usual and not top and not arm.from_below and not arm.free:
         return typical_column(link, m, criteria, (
             (arm.steel, arm.d, arm.count), arm.hold, arm.spacing))
     given = {"count": arm.count[0]} if m.round else {
@@ -485,6 +485,25 @@ def put_starters(link, m: Column, criteria: Criteria, arm, rows, lap: float,
         sets.append({"host": m.id, "layout": "drawn", "type": bar_type(
             link, arm.steel, round(d, 5)), "cover": cover, "spacing": 0.0,
             "partition": "starter", "bars": lines})
+    from core import calc_footings, column_ties
+    rules = criteria["column"]["starter"]
+    own = np.sqrt(4 * at[:, 2] / math.pi)
+    steel, t, apart, many = calc_footings.starter_hoops(
+        rules, float(own.max()), float(own.min()), min(m.size), arm.steel)
+    low, high = -stub + cover + .06, -.05
+    if rules["hoops"] != "none" and high - low > .05:
+        n = many or max(int((high - low) / apart + 1e-6) + 1, 2)
+        half = np.abs(at[:, :2]).max(0) - own.max() / 2
+        ring = [(a * half[0], b * half[1]) for a, b in (
+            (-1, -1), (1, -1), (1, 1), (-1, 1))] if not m.round else [
+                (half[0] * math.cos(k * math.tau / 24),
+                 half[0] * math.sin(k * math.tau / 24)) for k in range(24)]
+        sets.append({
+            "host": m.id, "layout": "drawn", "type": bar_type(link, steel, t),
+            "cover": cover, "spacing": round(apart, 3), "partition": "ring",
+            "bars": [m.model([(*q, z) for q in column_ties.Shape(
+                tuple(ring), True).drawn(t)]).round(4).tolist()
+                for z in np.linspace(low, high, n)]})
     link.run("rebar_place", sets=sets)
 
 
@@ -1018,13 +1037,6 @@ def set_layout(criteria: Criteria, bars: BarSet, **change) -> BimCommand:
             starters(link, criteria, members, [m, *members.under(m)],
                      ask=False)
     return BimCommand(work)
-
-
-def set_faces(bars: BarSet, faces: list[int]) -> BimCommand:
-    """The main bars of a column, so many on each face."""
-    return BimCommand(lambda link, _s: link.run(
-        "element_set", id=int(bars.id), params={"faces": [
-            {"count": n} for n in faces]}))
 
 
 def remove(bars: BarSet) -> BimCommand:

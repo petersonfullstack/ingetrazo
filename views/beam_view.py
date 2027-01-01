@@ -485,10 +485,17 @@ class BeamView(QWidget):
 
 
 class SectionView(QWidget):
-    """The section of a beam at a place, or of a column, with its bars."""
+    """The section of a beam at a place, or of a column, with its bars; those
+    clicked are picked. ``shapes``: what goes round them, in place of a
+    stirrup along its sides."""
+
+    changed = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self.pickable = False
+        self.picked: set = set()
+        self.shapes: list = []
         self.setMinimumSize(150, 150)
         self.size_ = (0.0, 0.0)
         self.round = False
@@ -525,19 +532,44 @@ class SectionView(QWidget):
         inner = box.adjusted(t, t, -t, -t)
         if self.round:
             p.drawEllipse(inner)
+        elif self.shapes:
+            for line in self.shapes:
+                p.drawPolyline([QPointF(cx + x * k, cy - y * k)
+                                for x, y in line])
         else:
             p.drawRoundedRect(inner, 4, 4)
         p.setPen(Qt.NoPen)
-        for x, y, d, ink in self.dots:
+        for i, (x, y, d, ink) in enumerate(self.dots):
             p.setBrush(QColor(ink))
             r = max(d * k / 2, 2.4)
             p.drawEllipse(QPointF(cx + x * k, cy - y * k), r, r)
+            if i in self.picked:
+                p.setPen(QPen(QColor(look["text"]), 1.4))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(QPointF(cx + x * k, cy - y * k), r + 3, r + 3)
+                p.setPen(Qt.NoPen)
         small = QFont(self.font())
         small.setPointSizeF(8)
         p.setFont(small)
         p.setPen(QColor(look["muted"]))
         p.drawText(QRectF(0, self.height() - 16, self.width(), 14),
                    Qt.AlignCenter, self.words)
+
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 — Qt override
+        w, h = self.size_
+        if not w or not h or not self.dots or not self.pickable:
+            return
+        k = min((self.width() - 60) / w, (self.height() - 44) / h)
+        at = event.position()
+        x = (at.x() - self.width() / 2) / k
+        y = ((self.height() - 14) / 2 - at.y()) / k
+        near = [math.hypot(a - x, b - y) for a, b, _d, _i in self.dots]
+        i = min(range(len(near)), key=near.__getitem__)
+        if near[i] * k < 12:
+            self.picked ^= {i}
+            self.update()
+            self.changed.emit()
 
 
 class InteractionView(QWidget):

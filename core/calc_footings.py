@@ -953,16 +953,26 @@ def _starters(b: Base) -> list[Rods]:
         d = float(p.bars[:, 2].max())
         thin = float(p.bars[:, 2].min())
         side = min(p.sides((1.0, 0.0)))
-        t, apart = {"code": (max(.005, d / 4), code.column_stirrups(
-            side, thin, p.steel)), "own": (rules["d"], rules["apart"])}.get(
-                rules["hoops"], (.005, .20))
-        t = next(v for v in (.005, .0063, .008, .010, .0125) if v >= t - 1e-6)
-        rings = [] if rules["hoops"] == "none" else _rings(
-            p, b, d, apart, 3 if rules["hoops"] == "three" else 0)
+        steel, t, apart, many = starter_hoops(rules, d, thin, side, p.steel)
+        rings = [] if rules["hoops"] == "none" else _rings(p, b, d, apart,
+                                                           many)
         if rings:
-            out.append(Rods("ring", "CA-60" if t < .0055 else "CA-50", t,
+            out.append(Rods("ring", steel, t,
                             rings, b.pieces[0], round(apart, 3)))
     return out
+
+
+def starter_hoops(rules: dict, d: float, thin: float, side: float, steel: str
+                  ) -> tuple:
+    """The stirrups of starter bars by the criteria: ``(steel, diameter, how
+    far apart, how many of them or 0)``. ``d`` and ``thin`` are the thickest
+    and the thinnest of the bars, ``side`` the least of the column."""
+    t, apart = {"code": (max(.005, d / 4), code.column_stirrups(
+        side, thin, steel)), "own": (rules["d"], rules["apart"])}.get(
+            rules["hoops"], (.005, .20))
+    t = next(v for v in (.005, .0063, .008, .010, .0125) if v >= t - 1e-6)
+    return "CA-60" if t < .0055 else "CA-50", t, apart, 3 if rules[
+        "hoops"] == "three" else 0
 
 
 def _rings(p: Post, b: Base, d: float, apart: float, many: int) -> list:

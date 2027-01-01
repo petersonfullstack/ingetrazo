@@ -175,6 +175,16 @@ class Beam(Member):
             u, z = (u + z * self.rise) / size, (z - u * self.rise) / size
         return np.stack([u, out[:, 1] * a - out[:, 0] * b, z], 1)
 
+    def model(self, points) -> np.ndarray:
+        """Where points of :meth:`local` are in the model."""
+        u, v, z = np.array(points, dtype=float).reshape(-1, 3).T
+        if self.rise:
+            size = math.hypot(1.0, self.rise)
+            u, z = (u - z * self.rise) / size, (z + u * self.rise) / size
+        a, b = self.along
+        return np.stack([self.at[0] + u * a - v * b, self.at[1] + u * b
+                         + v * a, self.at[2] + z], 1)
+
     def plan_of(self, u: float, z: float) -> float:
         """How far along in plan, from its start, a point of :meth:`local`
         is: what the engine places bars by."""

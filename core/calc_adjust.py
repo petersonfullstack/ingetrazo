@@ -64,6 +64,8 @@ class Case:
     #: A size known to be too small, and why.
     floor: tuple | None = None
     stops: str = ""
+    #: The size it had before the last step.
+    was: tuple | None = None
     #: m³ of concrete and m² of formwork for each size: by height or side.
     long: float = 0.0
     #: Of steel, whose size is what a metre weighs: the profiles of its series
@@ -630,7 +632,7 @@ class Adjusting(threading.Thread):
             raise RuntimeError(self.history.last_rejected
                                or self.history.last_error)
         for c, new in steps:
-            c.size = new
+            c.was, c.size = c.size, new
 
     def _pick(self, whole, cases) -> None:
         """The profile each of steel goes to: a lighter one while it passes, a
@@ -686,6 +688,8 @@ class Adjusting(threading.Thread):
                 c.size) < sum(c.now) - 1e-6:
             c.floor = c.size
             c.stops = c.rules
+            if c.kind != "steel" and c.was and sum(c.was) > sum(c.size):
+                new = c.was               # where it passed
         return new
 
     @staticmethod

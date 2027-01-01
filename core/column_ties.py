@@ -48,16 +48,6 @@ class Shape:
                                       else ())])
         return float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum())
 
-    def legs(self, way: int) -> int:
-        """How many of its sides go along x (0) or along y (1)."""
-        p = np.array([*self.points, *(self.points[:1] if self.closed
-                                      else ())])
-        d = np.abs(np.diff(p, axis=0))
-        long = np.ptp(p[:, way])
-        return int(((d[:, way] > .8 * long) & (d[:, 1 - way] < .35 * d[
-            :, way])).sum()) if long > .05 else 0
-
-
     def drawn(self, t: float) -> list:
         """Its line with the hooks that close it at its first corner."""
         if not self.closed:
@@ -80,11 +70,47 @@ def read(points, closed: bool) -> Shape:
     return Shape(tuple(p), closed)
 
 
-def holds(shapes, spots, d: float, reach: float) -> np.ndarray:
-    """Which of the bars ``spots`` the ``shapes`` keep from buckling: those at
-    the corners of what is closed and those near them, and those a tie goes
-    round."""
-    p = np.asarray(spots, float)[:, :2]
+def legs(shapes, way: int) -> int:
+    """How many legs take a shear along x (0) or y (1): the fewest that any
+    cut across the section meets, as of two stirrups that lap one alone is in
+    most of it, and the short side of a loop in none of it."""
+    rows = []
+    for s in shapes:
+        p = np.array([*s.points, *(s.points[:1] if s.closed else ())])
+        for a, b in zip(p, p[1:]):
+            long = abs(b[way] - a[way])
+            if long > .05 and abs(b[1 - way] - a[1 - way]) < .35 * long:
+                rows.append(sorted((a[way], b[way])))
+    if not rows:
+        return 0
+    low, high = min(r[0] for r in rows), max(r[1] for r in rows)
+    return min(sum(a <= x <= b for a, b in rows) for x in np.linspace(
+        low + .1 * (high - low), high - .1 * (high - low), 33))
+
+
+def level(spots, d: float | None = None) -> np.ndarray:
+    """The bars ``spots``, rows of ``x, y`` and their area, as if all were as
+    thick as ``d``, the thickest of them: those at a side touch the same
+    stirrup, and stand there in one line."""
+    rows = np.asarray(spots, float)
+    p = rows[:, :2].copy()
+    if rows.shape[1] < 3:
+        return p
+    own = np.sqrt(4 * rows[:, 2] / math.pi)
+    d = float(own.max()) if d is None else d
+    out = np.abs(p) + own[:, None] / 2
+    edge = out.max(0)
+    near = out > edge - .004
+    return np.where(near, np.sign(p) * (edge - d / 2), p)
+
+
+def holds(shapes, spots, reach: float) -> np.ndarray:
+    """Which of the bars ``spots``, rows of ``x, y`` and their area, the
+    ``shapes`` keep from buckling: those at the corners of what is closed and
+    those near them, and those a tie goes round."""
+    rows = np.asarray(spots, float)
+    d = float(np.sqrt(4 * rows[:, 2].max() / math.pi))
+    p = level(rows)
     out, at = np.zeros(len(p), bool), []
     for s in shapes:
         q = np.array(s.points)
@@ -101,9 +127,10 @@ def holds(shapes, spots, d: float, reach: float) -> np.ndarray:
 
 
 def corners(spots) -> np.ndarray:
-    """Which of the bars stand at a corner."""
-    p = np.abs(np.asarray(spots, float)[:, :2])
-    return (p[:, 0] > p[:, 0].max() - .01) & (p[:, 1] > p[:, 1].max() - .01)
+    """Which of the bars, rows of ``x, y`` and their area, stand at a
+    corner."""
+    p = np.abs(level(spots))
+    return (p > p.max(0) - .005).all(1)
 
 
 def held(spots, at, reach: float) -> np.ndarray:
@@ -193,11 +220,13 @@ def _ring(x0, x1, y0, y1, main=False) -> Shape:
     return Shape(((x0, y0), (x1, y0), (x1, y1), (x0, y1)), True, main)
 
 
-def laid(size, spots, d: float, t: float, rules: dict) -> list[Shape]:
-    """What goes round the bars ``spots`` of a section of ``size`` at each
-    level, by the ``rules`` of the criteria: ``d`` is the thickest of them
-    and ``t`` the stirrup."""
-    p = np.asarray(spots, float)[:, :2]
+def laid(size, spots, d: float, t: float, rules: dict, free=()
+         ) -> list[Shape]:
+    """What goes round the bars ``spots``, rows of ``x, y`` and their area, of
+    a section of ``size`` at each level, by the ``rules`` of the criteria:
+    ``d`` is the thickest of them and ``t`` the stirrup. ``free``: those the
+    user wants besides, each by the numbers of its bars, two for a tie."""
+    p = level(spots, d)
     far = np.abs(p).max(0)
     r = (d + t) / 2
     x, y = far + r
@@ -246,7 +275,23 @@ def laid(size, spots, d: float, t: float, rules: dict) -> list[Shape]:
             tied = _loops(shapes, tied, bare, spot, r, way, reach)
         shapes += [_tie(spot(v, -1), spot(v, 1), rules.get("form", "hooks"),
                         r, t) for v in tied]
+    for some in free:
+        q = p[[k for k in some if k < len(p)]]
+        if len(q) == 2:
+            shapes.append(_tie(q[0], q[1], rules.get("form", "hooks"), r, t))
+        elif len(q) > 2:
+            shapes.append(_round(q, r))
     return shapes
+
+
+def _round(q, r: float) -> Shape:
+    """A closed stirrup round some bars, its sides as far from them as the
+    others are."""
+    import shapely
+    ring = shapely.MultiPoint(q).convex_hull.buffer(r, join_style="mitre",
+                                                    mitre_limit=2.0)
+    return Shape(tuple(tuple(map(float, v)) for v in
+                       ring.exterior.coords[:-1]), True)
 
 
 def _lapping(at: list, far: float, r: float) -> tuple | None:

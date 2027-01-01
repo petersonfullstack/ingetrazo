@@ -64,6 +64,9 @@ MORTARS = {"cement": "Cement and sand, all of it",
 HOOPS = {"usual": "ø 5 every 20 cm", "code": "As those of the column",
          "three": "Three of ø 5", "own": "As it is said here",
          "none": "None"}
+#: How far into what holds a beam its stirrups go.
+INTO = {"face": "To its face", "axis": "To its axis", "out": "To its far "
+        "side"}
 #: How the work goes up, for what weighs all along (NBR 6118, 11.4.1.4): each
 #: floor laid level on columns that have shortened already, with all that is
 #: permanent or with its own weight alone; or the whole at once.
@@ -142,6 +145,27 @@ SUGGESTED = {
                "join": 0.0, "walls": 1.0,
                "starter": {"whole": False, "bend": 0.0, "hoops": "usual", "d": .005,
                            "apart": .20}},
+    # Of the bars of the beams, over what the code asks. The bars along the
+    # top go from end to end, ``whole``, or only hold the stirrups between the
+    # bars over the supports (``lapped``), that go ``overlap`` beside them and
+    # are no shorter than ``shortest``. Top bars of a single span alike at its
+    # two ends when they differ by no more than ``alike``. The hooks of the
+    # ``top`` and of the ``low`` bars, 0: of the code; the low ones bent at the
+    # last supports always or where they have to (``bend``); what reinforces a
+    # span ``centred`` in it. How far into columns and into beams the stirrups
+    # go (:data:`INTO`), the shortest stretch of one distance (``run``), the
+    # same from both ends of a span (``even``), ties that hold every bar
+    # (``tied``), more than one size in a line (``sizes``). The part of the
+    # steel of each face the bars from end to end have to be (``part_top``,
+    # ``part_low``), the clear ``gap`` between bars, and, by the bar that goes
+    # from end to end, those that may reinforce it. What the moments are
+    # multiplied by: all along, or their peaks alone (``peaks``).
+    "beam": {"hangers": "whole", "overlap": .20, "shortest": 4.0,
+             "alike": 0.0, "top": 0.0, "low": 0.0, "bend": True,
+             "centred": False, "column": "face", "beam": "face", "run": .50,
+             "even": False, "tied": False, "sizes": False, "part_top": 0.0,
+             "part_low": 0.0, "gap": 0.0, "with_top": {}, "with_low": {},
+             "more_top": 1.0, "more_low": 1.0, "peaks": False},
     # In a fire (NBR 15200): the time the structure is asked to stand, minutes
     # (None: not said; 0: exempt), of the storeys under the ground when it is
     # another; whether the floors keep the fire in one storey; the plaster
@@ -181,7 +205,7 @@ class Criteria:
         kept = self.data.get(key, SUGGESTED[key])
         # What came later than a document has its usual value there.
         return {**SUGGESTED[key], **kept} if key in (
-            "margin", "design", "metal", "fire", "column") else kept
+            "margin", "design", "metal", "fire", "column", "beam") else kept
 
     def own(self, piece) -> dict:
         """What the piece (the engine's number) has of its own."""
@@ -303,9 +327,14 @@ def refusal(criteria: Criteria) -> str | None:
         return tr("The bars of a column stand 40 cm apart at the most "
                   "(NBR 6118, 18.4.2.2)")
     if k["most"] > code.COLUMN_MOST + 1e-9 or k["most"] and k[
-            "most"] < max(k["least"], 2 * code.COLUMN_LEAST):
-        return tr("The steel of a column goes from 0.4 % to 8 %, laps counted "
-                  "(NBR 6118, 17.3.5.3)")
+            "most"] < 2 * max(k["least"], code.COLUMN_LEAST):
+        return tr("The steel of a column goes from 0.4 % to 8 %, laps counted, "
+                  "which double it (NBR 6118, 17.3.5.3)")
+    b = criteria["beam"]
+    if b["more_top"] < 1 or b["more_low"] < 1:
+        return tr("The margin of the engineer is never under 1")
+    if not 0 <= b["alike"] <= 1 or max(b["part_top"], b["part_low"]) > 1:
+        return tr("A part goes from 0 to 100 %")
     if not .9 - 1e-9 <= k["walls"] <= 1 + 1e-9:
         return tr("At least 90 % of the points of a wall have to do")
     if any(k < 1 for k in criteria["margin"].values()):
@@ -333,7 +362,7 @@ def _merged(kept: dict, change: dict) -> dict:
     out = copy.deepcopy(kept)
     for key, value in change.items():
         if key in ("grade", "cover", "bars", "margin", "design",
-                   "standard", "metal", "fire", "column"):
+                   "standard", "metal", "fire", "column", "beam"):
             out[key] = {**out.get(key, {}), **value}
         else:
             out[key] = copy.deepcopy(value)

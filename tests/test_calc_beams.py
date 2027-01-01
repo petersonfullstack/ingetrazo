@@ -641,3 +641,139 @@ def test_the_flange_over_a_support_is_as_wide_as_what_it_pulls():
     assert wide[k.at(.2)] < .99
     least = calc_beams._least(k, "CA-50", False, .55)
     assert least[k.at(.2)] > code.least_ratio(k.concrete) * .19 * .60
+
+
+# ---- what the criteria say of the bars ------------------------------------------------------------
+
+def bent(r, **rules):
+    """The beam given its bars by those rules, which pass but for what hangs
+    on its section."""
+    r.rules = {**r.rules, **rules}
+    d = calc_beam_bars.design(r, Criteria())
+    assert d is not None and not calc_beam_bars.short(d), [
+        c.name for c in d.verdict.fails]
+    return d
+
+
+def tops(d, base=None):
+    return sorted((b for b in d.bars if b.face == "high" and base in (
+        None, b.base)), key=lambda b: b.a)
+
+
+def test_bars_that_only_hold_the_stirrups(vs1):
+    """Between those over the supports, 20 cm beside them and no shorter than
+    they are asked to be."""
+    d = bent(vs1, hangers="lapped", shortest=2.0)
+    over, hang = tops(d, False), tops(d, True)
+    assert over and hang and all(b.count >= 2 for b in over if not b.layer)
+    first = [b for b in over if not b.layer]
+    for h in hang:
+        assert h.b - h.a >= 2.0 - 1e-6
+        ends = [q for b in first for q in (b.a, b.b)]
+        assert h.legs[0] or min(abs(h.a + .20 - q) for q in ends) < .011 \
+            or h.b - h.a < 2.02
+    # Something is at the top all along.
+    x = np.linspace(.2, 14.1, 200)
+    assert all(any(b.a <= u <= b.b for b in (*over, *hang)) for u in x)
+
+
+def test_the_part_the_bars_from_end_to_end_take(vs1):
+    few = bent(vs1)
+    many = bent(vs1, part_low=1.0, part_top=.5)
+    assert not [b for b in many.bars if b.face == "low" and not b.base
+                and b.b - b.a < 5]
+    assert max(b.count for b in many.bars if b.base and b.face == "low"
+               ) > max(b.count for b in few.bars if b.base and b.face
+                       == "low") or few.bars != many.bars
+    for b in many.bars:
+        if b.face == "low" and not b.layer:
+            assert len(set(b.across or range(b.count))) == b.count
+
+
+def test_bars_between_those_from_end_to_end(vs1):
+    """Three from corner to corner: what is put between goes in the gaps."""
+    got = calc_beam_bars.spots(vs1, .30, .005, .016, 3, 3)
+    half = .15 - vs1.cover - .005 - .008
+    assert got == pytest.approx((-2 * half / 3, -half / 3, half / 2), abs=1e-3)
+    assert calc_beam_bars.spots(vs1, .30, .005, .016, 2, 2) == pytest.approx(
+        (-half / 3, half / 3), abs=1e-3)
+
+
+def test_a_single_span_alike_at_its_ends_and_what_reinforces_it_centred():
+    r = run((7.0,), 30, (-80, -95))
+    d = bent(r)
+    e = bent(run((7.0,), 30, (-80, -95)), alike=.30, centred=True)
+    ends = [[(round(b.b - b.a, 2), b.count, b.d) for b in tops(e, False)
+             if (b.a + b.b > 7.0) == k] for k in (False, True)]
+    assert ends[0] == ends[1] and ends[0]
+    for b in e.bars:
+        if b.face == "low" and not b.base and not any(b.legs):
+            assert (b.a + b.b) / 2 == pytest.approx(3.5, abs=.02)
+    assert e.kg >= d.kg - .5
+
+
+def test_hooks_and_bends_of_the_criteria(vs1):
+    d = bent(vs1, top=.75, low=.25)
+    assert max(b.legs[0] for b in tops(d)) == pytest.approx(.75)
+    low = [b for b in d.bars if b.face == "low" and b.legs[0]]
+    assert low and all(b.legs[0] >= .25 - 1e-9 for b in low)
+
+
+def test_stirrups_by_the_criteria():
+    def made(**rules):
+        r = run((6.0,), 60, (-60, -160), b=.25, h=.50)
+        r.rules = {**r.rules, **rules}
+        d = calc_beam_bars.design(r, Criteria())
+        return r, d
+    _r, d = made()
+    _r, even = made(even=True)
+    gaps = [round(q.spacing, 2) for q in even.loops]
+    assert gaps[0] == pytest.approx(gaps[-1], abs=.011)
+    # Into the supports: to their axis, and to near their far side.
+    reach = {}
+    for how in ("face", "axis", "out"):
+        r, e = made(column=how)
+        reach[how] = e.loops[0].a
+    hold = r.spans[0].left
+    assert reach["face"] > hold.high > reach["axis"] > hold.x - 1e-6 \
+        > reach["out"] > hold.low
+    # A stretch may be as short as it is let.
+    assert len(made(run=.10)[1].loops) >= len(made(run=1.5)[1].loops)
+    # Thicker ones where thin ones would stand too near.
+    r = run((6.0,), 85, (-60, -260), b=.25, h=.60)
+    r.rules = {**r.rules, "sizes": True}
+    want = calc_beams.asked(r, [], ("CA-60", .005))
+    loops = calc_beam_bars.stirrups(r, want, "CA-60", .005, [
+        ("CA-50", .008), ("CA-50", .010)])
+    assert len({q.d for q in loops}) > 1
+    assert all(q.spacing >= .10 - 1e-6 for q in loops if q.d > .005)
+
+
+def test_side_by_side_ties_and_clips():
+    """Two stirrups at a place are worth two; each bar with no leg beside it
+    gets a tie; a clip holds as two bars with hooks."""
+    r = run((6.0,), 40, (-60, -60), b=.40, h=.50)
+    one = calc_beam_bars.hoops_of(r, [Loops("CA-60", .005, 2, .20, .1, 5.9,
+                                            1.7)])
+    two = calc_beam_bars.hoops_of(r, [Loops("CA-60", .005, 2, .20, .1, 5.9,
+                                            1.7, group=2)])
+    a, b = (calc_beams.stirrups_at(r, h)[0][r.at(3.0)] for h in (one, two))
+    assert b == pytest.approx(2 * a)
+    d = calc_beam_bars.Design([Bars("low", "CA-50", .016, 4, 0, 6)], [
+        Loops("CA-60", .005, 2, .20, .1, 5.9, 1.7)])
+    d.ties = calc_beam_bars.tied(r, d, .005)
+    assert len(d.ties) == 2 * d.loops[0].count
+    clip = Bars("clip", "CA-50", .010, 2, 0, .60, (.3, 0.0), base=False)
+    rods = calc_beam_bars.rods_of(r, [clip], .005)
+    assert len(rods) == 4 and all(q.legs[0] > 0 == q.legs[1] for q in rods)
+    assert clip.length == pytest.approx(1.5)
+
+
+def test_the_moments_multiplied_apart():
+    m = np.array([[-100.0, -50, 0, 40, 80]])
+    rules = {**calc_criteria.SUGGESTED["beam"], "more_top": 1.2,
+             "more_low": 1.1}
+    got = calc_beams._amplified(m, rules)
+    assert got == pytest.approx(np.array([[-120, -60, 0, 44, 88]]))
+    got = calc_beams._amplified(m, {**rules, "peaks": True})
+    assert got == pytest.approx(np.array([[-120, -55, 0, 42, 88]]))

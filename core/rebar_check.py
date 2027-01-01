@@ -412,6 +412,13 @@ def _column(m: Column, sets, criteria: Criteria, below, above=(),
                 code.area(b.diameter) for b in drawn), _steel_area(
                     places, .10), unit="cm²", slack=1e-6))
         below = [*below, *drawn]
+        d = max(b.diameter for b in drawn)
+        # Bent at the foot, as in a foundation (22.6.4.1.2).
+        out.append(compared(
+            "Bars of the column held in the foundation", "22.6.4.1.2",
+            -min(b.start for b in drawn), .7 * code.basic_anchorage(
+                criteria.concrete("foundation"), drawn[0].steel, d, True),
+            slack=5e-3))
     elif not stands:
         out.append(Check(
             "Starter bars at the base of the column", "9.5.2.3", UNVERIFIED,
@@ -485,10 +492,11 @@ def _column_stirrups(m: Column, places, stirrups, ties, criteria) -> list:
     if m.round:
         return out
     # Held against buckling: at a corner, near one, or by a tie (18.2.4).
-    spots = np.array([(g[0].v, g[0].z) for g in places])
+    spots = np.array([(g[0].v, g[0].z, code.area(g[0].diameter))
+                      for g in places])
     loose = int((~column_ties.holds(
         [s for some in shapes_in(m, stirrups + ties).values() for s in some],
-        spots, thick, code.buckling_reach(least))).sum())
+        spots, code.buckling_reach(least))).sum())
     out.append(compared("Bars not held against buckling", "18.2.4",
                         float(loose), 0.0, False, "n", note=tr(
                             "add ties") if loose else ""))

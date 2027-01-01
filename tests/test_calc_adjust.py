@@ -215,4 +215,9 @@ def test_a_column_no_method_reaches_goes_back_when_it_was_made_smaller():
     assert made.used == 1.0 and calc_adjust.stepped(made, .75) is None
     made.size = (.20, .25)
     calc_adjust._read([made], used)
-    assert made.used > 1 and calc_adjust.stepped(made, .75) is not None
+    made.was = (.25, .25)
+    assert made.used > 1
+    finder = calc_adjust.Adjusting.__new__(calc_adjust.Adjusting)
+    finder.goal, finder._picks = .75, {}
+    # To the size that passed, not to another.
+    assert finder._next(made) == (.25, .25) and made.floor == (.20, .25)

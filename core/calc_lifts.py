@@ -350,6 +350,9 @@ class Arm:
     #: Whether its main bars are those of the lift under it, or of the
     #: foundation, that go on through it.
     from_below: bool = False
+    #: The stirrups and the ties the user puts besides, each by the numbers of
+    #: the bars it goes round (:func:`stands`).
+    free: tuple = ()
 
     @property
     def many(self) -> int:
@@ -672,12 +675,12 @@ def shaped(lift: Lift, arm: Arm, rules: dict) -> tuple:
     """What goes round the bars of ``arm`` at each level."""
     return () if lift.member.round else tuple(column_ties.laid(
         lift.size, stands(lift, arm), max(arm.d, arm.thin), arm.hold[1],
-        rules["ties"]))
+        rules["ties"], arm.free))
 
 
 def legs_of(shapes) -> tuple:
     """How many legs take the shear each way."""
-    return tuple(sum(s.legs(way) for s in shapes) for way in (0, 1)
+    return tuple(column_ties.legs(shapes, way) for way in (0, 1)
                  ) if shapes else (2, 2)
 
 
@@ -803,8 +806,9 @@ def as_arm(lift: Lift, got: tuple | None) -> Arm:
     if lift.member.round:
         return Arm(steel, float(d.max()), (len(rows),), **more)
     at = column_ties.corners(rows)
-    far = np.abs(rows[:, :2]).max(0)
-    between = [max(int(((abs(rows[:, 1 - way] - s * far[1 - way]) < .012)
+    line = column_ties.level(rows)
+    far = np.abs(line).max(0)
+    between = [max(int(((abs(line[:, 1 - way] - s * far[1 - way]) < .005)
                         & ~at).sum()) for s in (-1, 1)) for way in (0, 1)]
     big = float(d[at].max()) if at.any() else float(d.max())
     thin = float(d[~at].max()) if (~at).any() else big
@@ -819,6 +823,22 @@ def by_hand(lift: Lift, criteria, arm: Arm) -> tuple[Arm, list[Check]]:
     bars = stands(lift, arm)
     checks = verify(lift, bars, arm.steel, (
         *arm.hold, arm.spacing, legs_of(arm.shapes)))
+    thin, side = arm.thin or arm.d, min(lift.size)
+    checks += [
+        compared("Thickest main bar (side / 8)", "18.4.2.1", arm.d, side / 8,
+                 False, "mm", slack=1e-5),
+        compared("Diameter of the stirrups", "18.4.3", arm.hold[1], max(
+            .005, arm.d / 4), unit="mm", slack=1e-5),
+        compared("Distance between stirrups", "18.4.3", arm.spacing,
+                 code.column_stirrups(side, thin, arm.steel), False),
+        compared("Most main steel, laps counted (8 %)", "17.3.5.3.2",
+                 2 * arm.area, code.COLUMN_MOST * lift.area, False, "cm²",
+                 slack=1e-6)]
+    if not lift.member.round:
+        loose = int((~column_ties.holds(arm.shapes, bars, code.buckling_reach(
+            arm.hold[1]))).sum())
+        checks.append(compared("Bars not held against buckling", "18.2.4",
+                               float(loose), 0.0, False, "n"))
     arm.used = max((c.used or 0.0 for c in checks), default=0.0)
     return weigh(lift, arm, criteria["column"]["dense"]), checks
 
@@ -923,9 +943,16 @@ def stacked(rows: list, criteria, prices: dict | None = None) -> list:
         low, high = rows[k:k + 2]
         a, b = out[k:k + 2]
         k += 1
+        both = low.member.height + high.member.height
         if not a or not b or low.size != high.size or low.concrete \
-                != high.concrete or low.member.height + high.member.height \
-                > criteria["column"]["join"] + 1e-6:
+                != high.concrete or both > criteria["column"]["join"] + 1e-6:
+            continue
+        # With the lap into the third, no longer than what may be had.
+        past = lap_at_foot(rows[k + 1], stands(rows[k + 1], out[
+            k + 1]), out[k + 1].steel) if k + 1 < len(rows) and out[
+                k + 1] else 0.0
+        if both + past > min(criteria["stock"], criteria["column"][
+                "long"] or 99) + 1e-6:
             continue
         # The lower bars, which are no fewer, go on through both.
         arm, checks = by_hand(high, criteria, replace(

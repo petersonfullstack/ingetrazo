@@ -259,3 +259,19 @@ def test_the_columns_of_a_building():
         assert low.d >= high.d and all(
             p >= q for p, q in zip(low.count, high.count))
     assert all(a.used <= 1.002 for a in arms)
+
+
+@pytest.mark.parametrize("arm, bad", [
+    (("CA-50", .032, (2, 4), ("CA-60", .005), .15), "Diameter of the stirrups"),
+    (("CA-50", .010, (2, 3), ("CA-60", .005), .20), "Distance between stirrups"),
+    (("CA-50", .025, (2, 3), ("CA-50", .0063), .15),
+     "Most main steel, laps counted (8 %)")])
+def test_bars_by_hand_are_held_to_the_detailing_too(arm, bad):
+    k = lift((.20, .30), 200, (0, 0), (0, 0), 2.8)
+    _arm, checks = calc_lifts.by_hand(k, Criteria(), calc_lifts.Arm(*arm))
+    assert bad in {c.name for c in checks if c.result == FAIL}
+
+
+def test_the_least_and_the_most_steel_agree():
+    with pytest.raises(calc_criteria.Refused):
+        calc_criteria.changed(Criteria(), column={"least": .02, "most": .03})

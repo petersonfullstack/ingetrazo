@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from shapely.geometry import LineString, Point
 
-from core import calc_fire
+from core import calc_criteria, calc_fire
 from core import concrete_strength as cs
 from core import nbr6118 as code
 from core.bim_members import Beam
@@ -250,6 +250,9 @@ class Run:
     fires: dict = field(default_factory=dict)
     #: The combinations without wind, which it is taken from.
     calm: np.ndarray | None = None
+    #: What its bars keep to over the code (:data:`core.calc_criteria`).
+    rules: dict = field(default_factory=lambda: dict(
+        calc_criteria.SUGGESTED["beam"]))
 
     def __post_init__(self) -> None:
         if self.braced is None:
@@ -420,6 +423,7 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
     cuts, x = _fine(of)
     names, rows = a.combos("ultimate")
     f = _read(of, rows, cuts) * margin
+    f[:, :, MY] = _amplified(f[:, :, MY], criteria["beam"])
     if set(line.nodes) <= s.propped:
         return _on_wall(a, line, of, stretches, cuts, x, f, names,
                         concrete, criteria, pieces, margin)
@@ -484,7 +488,8 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
         criteria["aggregate"], float(criteria["hook"]), how, told_,
         dead=_read(of, dead, cuts)[0, :, VZ], braced=braced, pull=pull,
         steady=uses_over(s, line), points=_points(of, rows, margin),
-        calm=a.calm(), fires=_fires(s, criteria, line, pieces))
+        calm=a.calm(), fires=_fires(s, criteria, line, pieces),
+        rules=criteria["beam"])
     if margin > 1 + 1e-9:
         run.notes.append(told(margin))
     if how["short"]:
@@ -495,6 +500,20 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
     _redistribute(run, s)
     _round(run)
     return run
+
+
+def _amplified(m, rules: dict) -> np.ndarray:
+    """The moments with what the engineer multiplies them by, those that pull
+    the bottom and those that pull the top apart: all along, or the more the
+    nearer they are to the peak."""
+    out = m.copy()
+    for k, here in ((rules["more_low"], m > 0), (rules["more_top"], m < 0)):
+        if k > 1 and here.any():
+            size = np.abs(m)
+            near = size / max(float(size[here].max()), 1e-9) \
+                if rules["peaks"] else 1.0
+            out = np.where(here, m * (1 + (k - 1) * near), out)
+    return out
 
 
 def _fires(s, criteria, line, pieces) -> dict:
@@ -1856,11 +1875,23 @@ def _flange(run, rows) -> None:
 
 # ---- the bars of the model -----------------------------------------------------------------------
 
+#: Stirrups nearer than this to one another are side by side, m.
+BESIDE = .016
+
+
 def bars_in(run: Run, sets: dict) -> tuple:
     """The rods and the stirrups the model has in the pieces of the line:
     ``sets`` are the sets of bars by the number of their piece."""
     from core.rebar_check import _lines, layout_of, stirrup_legs
     rods, hoops = [], []
+
+    def beside() -> list:
+        """The stirrups one after another, those side by side at one place."""
+        out: list = []
+        for h in sorted(hoops, key=lambda h: h.x):
+            near = out and h.x - out[-1].x < BESIDE
+            out.append(replace(h, x=out[-1].x) if near else h)
+        return out
     for s in run.stretches:
         own = sets.get(s.member.id, ())
         for bars in own:
@@ -1879,7 +1910,18 @@ def bars_in(run: Run, sets: dict) -> tuple:
                 hoops += [Hoop(s.x(u), bars.diameter, bars.grade, n, apart,
                                hook=hook)
                           for u, n in legs.items()]
-    return rods, sorted(hoops, key=lambda h: h.x)
+            elif what == "Drawn" and bars.set.get("partition") == "clip":
+                for b in bars.bars:
+                    p = s.member.local(b.points)
+                    for q in (p[:2], p[-2:]):
+                        a, b_ = sorted(s.x(float(u)) for u in q[:, 0])
+                        end = s.x(float(p[1, 0])) > (a + b_) / 2
+                        leg = code.hook_leg(bars.grade, bars.diameter)
+                        rods.append(Rod(
+                            float(q[:, 1].mean()) * s.way, float(
+                                q[:, 2].mean()), a, b_, (0.0, leg) if end
+                            else (leg, 0.0), bars.diameter, bars.grade))
+    return rods, beside()
 
 
 def by_piece(verdict: Verdict) -> dict:

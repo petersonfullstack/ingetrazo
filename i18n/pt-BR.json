@@ -10359,7 +10359,7 @@
  "This project was made with one load for all its piles, {n} kN, which counts for none now: each kind has its own.": "Este projeto tinha uma carga só para todas as estacas, {n} kN, que não vale mais: cada tipo tem a sua.",
  "Give it to the kinds that have none": "Usar nos tipos sem carga",
  "The bars of a column stand 40 cm apart at the most (NBR 6118, 18.4.2.2)": "As barras do pilar ficam a no máximo 40 cm uma da outra (NBR 6118, 18.4.2.2)",
- "The steel of a column goes from 0.4 % to 8 %, laps counted (NBR 6118, 17.3.5.3)": "A armadura do pilar vai de 0,4 % a 8 %, com as emendas (NBR 6118, 17.3.5.3)",
+ "The steel of a column goes from 0.4 % to 8 %, laps counted, which double it (NBR 6118, 17.3.5.3)": "A armadura do pilar vai de 0,4 % a 8 %, com as emendas, que a dobram (NBR 6118, 17.3.5.3)",
  "Hooks of 135° and 180°": "Ganchos de 135° e 180°",
  "Hooks of 135°": "Ganchos de 135°",
  "Hooks of 180°": "Ganchos de 180°",
@@ -10422,5 +10422,8 @@
  "The bars of the column begin in the foundation, with no lap at its foot": "As barras do pilar nascem na fundação, sem emenda no pé",
  "Height of its support, for the starter bars": "Altura do apoio, para o arranque",
  "that of the foundation drawn": "a da fundação desenhada",
- "Bars by hand": "Armação à mão"
+ "Bars by hand": "Armação à mão",
+ "Stirrup or tie round the bars picked": "Estribo ou grampo nas barras marcadas",
+ "Click the bars in the section: two for a tie, more for a closed stirrup": "Clique nas barras da seção: duas para um grampo, mais para um estribo fechado",
+ "Take away the last one": "Tirar o último"
 }

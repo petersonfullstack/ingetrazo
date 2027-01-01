@@ -118,13 +118,17 @@ class Whole:
                     continue
                 bars, steel = got[:2]
             top = 0.0
-            if arm.from_below if arm is not None else n in self.lent:
-                # They begin in the foundation and go up through the lift.
+            if self.passed(n, arms or {}):
+                # They begin in the foundation and go up through the lift, and
+                # through the one over it that has the same.
                 g = next(g for g in self.groups if n in g.pieces)
                 k = next(i for i, o in enumerate(g.of) if o.piece == n)
+                while k + 1 < len(g.of) and self.passed(
+                        g.of[k + 1].piece, arms or {}):
+                    k += 1
                 third = g.of[k + 1] if k + 1 < len(g.of) else None
-                top = lift.member.z[1] + _past(self, third, arms or {},
-                                               self.criteria)
+                top = g.of[k].member.z[1] + _past(self, third, arms or {},
+                                                  self.criteria)
             out[n] = (lift.member, bars, steel, calc_lifts.pulled(
                 lift, bars, steel), calc_lifts.handed(lift, bars, steel), top)
         return out
@@ -135,9 +139,24 @@ class Whole:
         (:func:`core.rebar_check.lent`)."""
         return lent(self.members, self.sets)
 
+    def passed(self, piece: int, arms: dict) -> bool:
+        """Whether the main bars of a lift are those of what is under it, by
+        what was just worked out or as the model has it."""
+        arm = arms.get(piece)
+        return arm.from_below if arm is not None else piece in self.lent
+
     def bars(self, piece: int) -> list:
         """The sets of a piece, with those that go on through it."""
         return [*self.sets.get(piece, ()), *self.lent.get(piece, ())]
+
+    def fellows(self, g: Group) -> list[Group]:
+        """The stacks of columns that may have the same bars as one: of the
+        same sizes, heights and concrete; itself too."""
+        def sizes(o) -> list:
+            return [(k.size, k.member.round, round(k.member.height, 2),
+                     k.concrete) for k in o.of]
+        return [o for o in self.groups if o.kind == "columns" and o.of
+                and sizes(o) == sizes(g)]
 
     def beside(self, g: Group) -> list[Group]:
         """The stacks of columns that are to have the same bars, by the word
@@ -145,12 +164,8 @@ class Whole:
         those of the others any more."""
         for some in self.alike:
             if set(g.pieces) & set(some):
-                def sizes(o) -> list:
-                    return [(k.size, k.member.round, round(
-                        k.member.height, 2), k.concrete) for k in o.of]
-                return [o for o in self.groups if o.kind == "columns"
-                        and o.of and set(o.pieces) & set(some)
-                        and sizes(o) == sizes(g)]
+                return [o for o in self.fellows(g)
+                        if set(o.pieces) & set(some)]
         return [g]
 
     def held(self, g: Group) -> bool:
@@ -714,7 +729,8 @@ class Arming(threading.Thread):
         for other, d in done:
             if not like(run, other):
                 continue
-            same = calc_beam_bars.Design(d.bars, d.loops)
+            same = calc_beam_bars.Design(d.bars, d.loops, ties=d.ties,
+                                         tie=d.tie)
             calc_beam_bars.judge(run, same)
             steel = [c.used for c in same.verdict.checks if c.used is not None
                      and c.unit in ("cm²", "cm²/m")]
@@ -731,6 +747,7 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
     does not make them again unasked."""
     from core.storeys import _Step
     criteria = whole.criteria
+    plan = _parted(whole, plan)
     hosts = [n for g, _d in plan.beams for n in g.pieces] + [
         k.piece for _g, rows in plan.columns for k, _a in rows] + [
         n for g, _d in (*plan.slabs, *plan.footings, *plan.others)
@@ -748,6 +765,8 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
         for g, d in plan.beams:
             for s in (*d.bars, *d.loops):
                 kind(s.steel, s.d)
+            if d.ties:
+                kind(d.loops[0].steel, d.tie)
             for size in d.lattice.sizes[1:] if d.lattice else ():
                 kind("CA-60", size)
             rows += calc_beam_bars.placed(g.of, d, types)
@@ -783,7 +802,8 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
                 on = high is not None and (
                     new[high.piece].from_below if high.piece in new
                     else high.piece in whole.lent)
-                _column(link, lift, arm, criteria, on and (
+                _column(link, lift, arm, criteria, on and not arm.from_below
+                        and (
                     lift.member.height + high.member.height + _past(
                         whole, third, new, criteria)))
                 columns.append(lift.member)
@@ -833,6 +853,48 @@ def _column(link, lift, arm, criteria, top: float = 0.0) -> None:
     """The bars of a lift: its main ones, the stirrups and the ties. How far
     they lap into the next one is of :func:`core.rebar_code.starters`."""
     rebar_code.put_column(link, lift.member, criteria, arm, top or 0.0)
+
+
+def _parted(whole: Whole, plan: Plan) -> Plan:
+    """The plan with what has to be made again for a lift that had the bars of
+    what is under it and has its own now: the lift under it, or the
+    foundation they begin in."""
+    arms = {k.piece: a for _g, rows in plan.columns for k, a in rows}
+    own = [n for n, a in arms.items() if n in whole.lent and not a.from_below]
+    if not own:
+        return plan
+    columns, feet = [], list(plan.footings)
+    done = {n for g, _d in feet for n in g.pieces}
+    for g, rows in plan.columns:
+        rows = list(rows)
+        for low, high in zip(g.of, g.of[1:]):
+            if high.piece in own and low.piece not in arms and low.piece \
+                    not in whole.lent:
+                got = calc_lifts.bars_in(low, whole.bars(low.piece))
+                rows.append((low, calc_lifts.by_hand(
+                    low, whole.criteria, calc_lifts.as_arm(low, got))[0]))
+        order = [k.piece for k in g.of]
+        columns.append((g, sorted(rows, key=lambda r: order.index(
+            r[0].piece))))
+        # Those that began in the foundation stop at its lap.
+        if any(n in own for n in order) and order[0] in whole.lent:
+            for f in whole.groups:
+                if f.kind == "footings" and f.of is not None and not f.of.why \
+                        and not done & set(f.pieces) and any(
+                            p.piece == order[0] for p in getattr(
+                                f.of, "posts", ())):
+                    if order[0] not in arms:
+                        low = g.of[0]
+                        got = calc_lifts.bars_in(low, whole.bars(low.piece))
+                        arm = calc_lifts.by_hand(
+                            low, whole.criteria, calc_lifts.as_arm(low, got))[
+                                0]
+                        arms[low.piece] = arm
+                        columns[-1] = (g, [(low, arm), *columns[-1][1]])
+                    feet.append((f, calc_footings.design(
+                        calc_footings.reached(copy.deepcopy(f.of), whole.feet(
+                            arms)), whole.criteria)))
+    return replace(plan, columns=columns, footings=feet)
 
 
 def _past(whole: Whole, lift, arms: dict, criteria) -> float:

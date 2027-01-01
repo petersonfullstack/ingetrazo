@@ -869,7 +869,7 @@ class BeamDialog(WholeDialog):
     @staticmethod
     def _copied(d):
         return calc_beam_bars.Design(copy.deepcopy(d.bars), copy.deepcopy(
-            d.loops), copy.deepcopy(d.lattice))
+            d.loops), copy.deepcopy(d.lattice), ties=list(d.ties), tie=d.tie)
 
     def _changed(self) -> None:
         self._dirty = True
@@ -1188,10 +1188,7 @@ class ColumnsDialog(WholeDialog):
     def _beside(self, g) -> QWidget:
         """The columns that are to have the same bars as this one."""
         mine = self.whole.beside(g)
-        sizes = [(k.size, k.member.round) for k in g.of]
-        others = [q for q in self.whole.groups if q.kind == "columns"
-                  and q.of and q not in mine and [
-                      (k.size, k.member.round) for k in q.of] == sizes]
+        others = [q for q in self.whole.fellows(g) if q not in mine]
 
         def add(name) -> None:
             if name:
@@ -1256,6 +1253,8 @@ class ColumnsDialog(WholeDialog):
             arm.spacing * 100, lambda v: put(spacing=v / 100), 5, 20, " cm",
             0, tr("Every"))]
         box.addWidget(self.row(*parts, None))
+        if not lift.member.round:
+            self._free(box, arm, put)
         why = calc_lifts.fits(lift, self.criteria, arm)
         text, tone, fine = why, RED, False
         if not why:
@@ -1277,6 +1276,22 @@ class ColumnsDialog(WholeDialog):
             tr("Take these bars"), lambda: self._take(some, arm), tr(
                 "They stay when all are designed again, also when they do "
                 "not pass"), not why), None))
+
+    def _free(self, box, arm, put) -> None:
+        """Stirrups and ties round the bars picked in the section."""
+        view, picked = self._section, self._section.picked
+
+        def add() -> None:
+            put(free=(*arm.free, tuple(sorted(picked))))
+        self._add_free = self.button(tr("Stirrup or tie round the bars "
+                                        "picked"), add, tr(
+            "Click the bars in the section: two for a tie, more for a closed "
+            "stirrup"), len(picked) > 1)
+        view.changed.connect(lambda: self._add_free.setEnabled(
+            len(view.picked) > 1))
+        box.addWidget(self.row(self._add_free, self.button(tr(
+            "Take away the last one"), lambda: put(free=arm.free[:-1]), "",
+            bool(arm.free)), None))
 
     def _schedule(self, box, groups, chosen) -> None:
         table = self.grid(box, [
@@ -1340,14 +1355,23 @@ class ColumnsDialog(WholeDialog):
 
     def _drawn(self, box, lift, got) -> None:
         section, ring = SectionView(), InteractionView()
+        self._section = section
+        section.pickable = not lift.member.round
+        key = (lift.piece, self.whole.marks.get(lift.piece))
+        own = self._own[1] if self._own[0] == key else calc_lifts.as_arm(
+            lift, got)
         if got is not None:
-            bars, steel = got[0], got[1]
+            bars, steel = calc_lifts.stands(lift, own), got[1]
             d = _size(bars)
             section.show_section(lift.size, [
                 (x, y, math.sqrt(4 * a / math.pi), LOW) for x, y, a in bars
                 ], lift.cover, tr(
                 "{n} bars, {area} cm²", n=len(bars), area=number_text(
                     bars[:, 2].sum() * 1e4)), lift.member.round)
+            section.shapes = [s.points + s.points[:1] * s.closed for s in
+                              calc_lifts.shaped(lift, own, self.criteria[
+                                  "column"])]
+            bars = got[0]
             cut = calc_lifts.cut_of(lift, bars, steel)
             points, _t = calc_lifts.points(lift)
             n = lift.most
