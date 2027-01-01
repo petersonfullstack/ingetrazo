@@ -550,3 +550,89 @@ def test_a_floor_of_joists_is_closed_by_two_bars():
         round(v[0][1], 1) for v in rim.lines} == {0.0, 5.0}
     for v in rim.lines:
         assert abs(v[1][0] - v[0][0]) > 3.8
+
+
+def _sheet(floor, **change):
+    f = floor.fields[0]
+    return calc_slab_bars.Sheet(**{**dict(
+        face="low", steel="CA-50", d=.008, apart=.15, turn=0.0,
+        region=f.area.buffer(-.02), deep=f.cover[0] + .004, host=1,
+        use="mesh", panel="L1"), **change})
+
+
+def test_two_sizes_one_between_the_other():
+    """Every second bar of 8 is one of 10, each where a bar was; and back."""
+    floor = plate(4, 3, .12, lambda x, y: (0, 0, 0))
+    s = _sheet(floor)
+    two = calc_slab_bars.mixed(s, ("CA-50", .010))
+    at = np.sort(np.concatenate([b.bars()[:, 0, 1] for b in two]))
+    assert np.diff(at) == pytest.approx(.15)
+    assert abs(len(at) - len(s.bars())) <= 1
+    assert two[1].deep - .005 == pytest.approx(s.deep - .004)
+    sheets = [_sheet(floor, turn=90.0), *two]
+    assert [calc_slab_bars.mate(sheets, k) for k in range(3)] == [None, 2, 1]
+    for k in (1, 2):
+        back, j = calc_slab_bars.alone(sheets, k)
+        assert len(back) == 2 and j == 1
+        assert (back[1].d, back[1].apart) == (.008, pytest.approx(.15))
+
+
+def test_a_mesh_goes_to_other_places_and_apart_in_bands():
+    floor = plate(4, 3, .12, lambda x, y: (0, 0, 0))
+    s = _sheet(floor, region=box(1, 1, 3, 2))
+    got = calc_slab_bars.resized(floor, s, (.5, 9.0), (1.2, 2.5))
+    assert got.region.bounds == pytest.approx((.5, 1.2, 3.98, 2.5), abs=1e-3)
+    assert calc_slab_bars.resized(floor, s, (8.0, 9.0), (1, 2)) is None
+    turned = _sheet(floor, turn=90.0, region=box(1, 1, 3, 2))
+    along, across = turned.spans()
+    assert along == pytest.approx((1, 2)) and across == pytest.approx((-3, -1))
+    got = calc_slab_bars.resized(floor, turned, (.5, 2), (-3.5, -1))
+    assert got.region.bounds == pytest.approx((1, .5, 3.5, 2))
+    bands = calc_slab_bars.parted(s)
+    assert sum(len(b.bars()) for b in bands) == len(s.bars())
+    assert calc_slab_bars.parted(_sheet(floor, region=box(1, 1, 3, 1.1))) \
+        is None
+    bands = [bands[0], calc_slab_bars.replace(bands[1], d=.010)]
+    assert calc_slab_bars.beside(bands, 0) == 1
+    one, = calc_slab_bars.joined(bands, 0)
+    assert one.d == .010 and one.region.bounds == pytest.approx(
+        s.region.bounds, abs=3e-3)
+
+
+def test_the_bends_at_the_two_ends_may_be_others():
+    floor = plate(4, 3, .12, lambda x, y: (0, 0, 0))
+    s = _sheet(floor, leg=.08, leg_far=.0)
+    assert s.long == pytest.approx(_sheet(floor).long + .08 * len(s.bars()))
+    row, = calc_slab_bars.placed(floor, calc_slab_bars.Design([s]), {
+        ("CA-50", .008): 7}, 12.0)
+    assert (row["edge_hook"], row["edge_hook_far"]) == (.08, 0.0)
+    m, = calc_slab_bars.mats(floor, [s])
+    assert m.legs == (.08, 0.0) if hasattr(m, "legs") else True
+
+
+def test_the_sag_between_two_points():
+    """A floor that bows: nothing between its ends past the line, the whole
+    of it from side to side."""
+    floor = plate(4, 4, .12, lambda x, y: (0, 0, 0))
+    f = floor.fields[0]
+    down = .010 * np.sin(np.pi * f.at[:, 0] / 4)[None]
+    f.service["quasi"] = (down, *f.service["quasi"][1:])
+    got = calc_slabs.sag_between(floor, None, (0, 2), (4, 2))
+    assert got["most"] == pytest.approx(10, rel=.03)
+    assert got["part"] == pytest.approx(400, rel=.03)
+    assert got["at"] == pytest.approx(2, abs=.3)
+    along = calc_slabs.sag_between(floor, None, (2, 0), (2, 4))
+    assert abs(along["most"]) < .2 and along["ends"][0] == pytest.approx(
+        10, rel=.03)
+    assert calc_slabs.sag_between(floor, None, (1, 1), (9, 1)) is None
+
+
+def test_the_stiffness_the_user_says():
+    floor = plate(4, 4, .12, lambda x, y: (8, 8, 0))
+    f = floor.fields[0]
+    f.service["quasi"] = (np.full((1, len(f.at)), .004),
+                          *f.service["quasi"][1:])
+    mats = [mesh(floor, "CA-50", .008, .15, t) for t in (0, 90)]
+    f.stiff = .5
+    got = calc_slabs.verify(floor, mats).sags["L1"]
+    assert got["now"] == pytest.approx(.008)

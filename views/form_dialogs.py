@@ -122,6 +122,11 @@ class SlabsDialog(SortsDialog):
             bool(self.sizes.get("twin")),
             lambda on: self._set("twin", bool(on)), tr("Twin joists"))] if "foot_width" in (
                 SLABS[self._sort].fields) else []
+        if SLABS[self._sort].engine == "joists":
+            twin += [tr("Between them"), self.choice(
+                self.sizes["sort"], [(k, tr(v)) for k, v in
+                                     form_code.FILLERS.items()],
+                self._between, tr("Between them"))]
         if SLABS[self._sort].engine not in ("joists", "panels") or (
                 self._sort == "box") or "foot_width" not in SLABS[
                     self._sort].fields and self._sort != "panels" or (
@@ -130,6 +135,13 @@ class SlabsDialog(SortsDialog):
         return [*twin, tr("Lattice girder"), self.edit(
             self.sizes.get("lattice") or "",
             lambda v: self._set("lattice", v), tr("Lattice girder"))]
+
+    def _between(self, sort: str) -> None:
+        """Blocks come in lengths; foam and moulds as they are cut."""
+        was = self.sorts[self._sort].sizes
+        self._set("block", (was["block"] or .20) if sort in (
+            "clay", "concrete") else 0.0)
+        self._set("sort", sort)
 
     def checked(self) -> tuple:
         return (form_code.slab_checks(self._sort, self.sizes),

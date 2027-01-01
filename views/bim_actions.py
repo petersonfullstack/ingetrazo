@@ -165,6 +165,10 @@ FORMS = {
     "foundation_kinds": ("footing", "Kinds of Foundation", "Footings alone, "
                          "under several columns or at the boundary, caissons "
                          "and caps from one to seven piles."),
+    "stair_flights": ("stair", "Stair, Flight by Flight", "The width, the "
+                      "treads, the risers of each flight, the landings and "
+                      "the well of a stair; and one of flights of any kind, "
+                      "straight or turning."),
     "slab_list": ("schedule", "Slab List", "Joists, panels, blocks, forms, "
                   "concrete and own weight."),
     "foundation_list": ("schedule", "Foundation List", "Footings, caps, piles "
@@ -355,8 +359,9 @@ class BimActions:
     def form(self, key: str) -> None:
         if self._link() is None:
             return
-        from views import form_dialogs
+        from views import form_dialogs, stair_dialogs
         window = {"slab_kinds": form_dialogs.SlabsDialog,
+                  "stair_flights": stair_dialogs.StairDialog,
                   "beam_slab": form_dialogs.BeamsDialog,
                   "foundation_kinds": form_dialogs.FoundationsDialog}.get(key)
         (window(self._window) if window else form_dialogs.ListDialog(

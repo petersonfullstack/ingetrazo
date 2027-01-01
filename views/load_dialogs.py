@@ -10,7 +10,7 @@ import math
 
 from PySide6.QtCore import QItemSelectionModel
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QHeaderView, QLabel, QLineEdit, QSplitter,
+from PySide6.QtWidgets import (QHeaderView, QLabel, QLineEdit,
                                QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
@@ -147,15 +147,6 @@ class ModelDialog(CalcDialog):
             self.later()
             return False
         return self.apply(command)
-
-    def halves(self, box, left, right, sizes=(420, 640)) -> None:
-        halves = QSplitter()
-        halves.setChildrenCollapsible(False)
-        for part in (left, right):
-            halves.addWidget(part)
-        halves.setStretchFactor(1, 1)
-        halves.setSizes(list(sizes))
-        box.addWidget(halves, 1)
 
 
 # ---- the loads -----------------------------------------------------------------------
@@ -418,8 +409,10 @@ class LoadsDialog(ModelDialog):
                 "the water are in Project Criteria › Foundation soil."))
         stairs = s.read.stairs
         if stairs:
-            table = self.grid(box, [tr("Stair"), tr("Use"), "kN/m²", tr(
-                "Finish (kN/m²)")], (0, 1))
+            table = self.grid(box, [
+                tr("Stair"), tr("Use"), "kN/m²", tr("Finish (kN/m²)"), tr(
+                    "Its steps"), tr("Railing, each side (kN/m)"), tr(
+                        "Landings")], (0, 1))
         uses = [(k, tr(u.name)) for k, u in nbr6120.USES.items()
                 if u.place == "stairs"]
         for p in stairs:
@@ -432,7 +425,21 @@ class LoadsDialog(ModelDialog):
                               p.q, 1), self.number(
                                   p.finish, lambda v, n=p.id: kept(
                                       n, finish=v), 0, 10, "", 2,
-                                  f"{p.name} · {tr('Finish (kN/m²)')}"))
+                                  f"{p.name} · {tr('Finish (kN/m²)')}"),
+                      self.choice("brick" if p.brick else "cast", [
+                          ("cast", tr("cast with the slab")), (
+                              "brick", tr("of solid brick"))],
+                          lambda v, n=p.id: kept(n, steps=v if v == "brick"
+                                                 else None),
+                          f"{p.name} · {tr('Its steps')}"), self.number(
+                              p.rail, lambda v, n=p.id: kept(
+                                  n, rail=v or None), 0, 10, "", 2,
+                              f"{p.name} · {tr('Railing, each side (kN/m)')}",
+                              none="—"), self.choice(p.free, [
+                                  (False, tr("on what is under them")),
+                                  (True, tr("free, held by the two ends"))],
+                                  lambda v, n=p.id: kept(n, free=v or None),
+                                  f"{p.name} · {tr('Landings')}"))
         if not walls and not stairs:
             self.hint(box, tr("There are neither concrete walls nor concrete "
                               "stairs in the structure."))
@@ -817,6 +824,9 @@ class StructureDialog(ModelDialog):
         #: The columns being looked at, and what of them stays in place.
         self._stacks: list = []
         self._keep = "middle"
+        #: While the way of a slab is being shown: ``along`` or ``across`` a
+        #: beam, or the ``points`` so far.
+        self._way: str | list | None = None
         super().__init__(window, tr("Check the Structure"), (1300, 780), [
             (tr("What is wrong"), "problems"), (tr("Beams"), "beams"),
             (tr("Slabs"), "slabs"), (tr("Structural columns"), "columns"),
@@ -1056,7 +1066,8 @@ class StructureDialog(ModelDialog):
         side = QVBoxLayout(table)
         side.setContentsMargins(0, 0, 6, 0)
         rows = self.grid(side, [tr("Slab panel"), tr("Area"), tr("Thickness"), tr(
-            "It goes in as"), tr("Which way"), tr("Its edges")], (0,))
+            "It goes in as"), tr("Which way"), tr("Its edges"), tr(
+                "Sag with")], (0,))
         kept = (calc_store.section(self._scene, "restraints") or {}).get(
             "slabs") or {}
 
@@ -1072,6 +1083,7 @@ class StructureDialog(ModelDialog):
         for p in s.panels:
             if p.storey != self._storey:
                 continue
+            own = kept.get(str(p.piece)) or {}
             self.line(
                 rows, p.name, number_text(p.area.area, 2) + " m²",
                 number_text(p.slab.thickness * 100, 1) + " cm",
@@ -1080,7 +1092,11 @@ class StructureDialog(ModelDialog):
                 self.number(p.angle, lambda v, p=p: self.do(
                     "element_set", id=p.piece, params={"span_deg": v}),
                     -180.0, 180.0, "°", 1, tr("Which way"))
-                if p.angle is not None else "—",
+                if p.angle is not None else "—" if p.slab.system else
+                self.choice(own.get("turn"), [(None, tr("as its longest side"))] + [
+                    (v, number_text(v, 1) + "°") for v in (own.get("turn"),)
+                    if v is not None], lambda v, p=p: hold(p.piece, turn=v),
+                    tr("Which way")),
                 self.choice(
                     (kept.get(str(p.piece)) or {}).get("edges"),
                     [(None, tr("go on")), ("hinged", tr("only rest"))],
@@ -1088,7 +1104,12 @@ class StructureDialog(ModelDialog):
                 if p.angle is None else self.check(
                     (kept.get(str(p.piece)) or {}).get("cantilever"),
                     lambda on, p=p: hold(p.piece, cantilever=on or None),
-                    tr("may cantilever")))
+                    tr("may cantilever")),
+                self.number((own.get("stiff") or 0) * 100, lambda v, p=p: hold(
+                    p.piece, stiff=v / 100 or None), 0, 100, "%", 0, tr(
+                        "How much of its whole stiffness it keeps for its "
+                        "sag; empty: what its bars and its cracks leave"),
+                    none=tr("as it cracks")))
         rest = [(n, "ground") for n in s.on_ground]
         rest += [(c.id, "weight") for c in s.read.covers
                  if (kept.get(str(c.id)) or {}).get("as") == "weight"]
@@ -1096,8 +1117,66 @@ class StructureDialog(ModelDialog):
             row = self.link.project["elements"].get(str(n))
             if row is not None:
                 self.line(rows, row["mark"] or f"[{n}]", "—", "—",
-                          goes(n, how), "—", "—")
-        self.halves(box, table, self.plan(), (640, 520))
+                          goes(n, how), "—", "—", "—")
+        self._ways(side)
+        plan = self.plan()
+        if isinstance(self._way, list):
+            plan.placing = self._way
+            plan.placed.connect(self._shown_way)
+        self.halves(box, table, plan, (820, 420))
+
+    def _ways(self, box) -> None:
+        """The way of the slab picked, shown in the plan."""
+        p = next((p for p in self.structure.panels if p.piece == self.picked
+                  and p.storey == self._storey and (
+                      p.angle is not None or not p.slab.system)), None)
+        if p is None:
+            self._way = None
+            self.hint(box, tr("Pick a slab in the plan to show which way it "
+                              "runs by a beam or by two points."))
+            return
+
+        def ask(way) -> None:
+            self._way = None if self._way == way else way
+            self.later()
+        box.addWidget(self.row(
+            f"<b>{p.name}</b>", self.button(tr("Along a beam"), lambda: ask(
+                "along")), self.button(tr("Across a beam"), lambda: ask(
+                    "across")), self.button(tr("By two points"), lambda: ask(
+                        [])), None))
+        if self._way is not None:
+            self.hint(box, tr("Click the first point, then the second.")
+                      if isinstance(self._way, list) else
+                      tr("Click the beam in the plan."))
+
+    def pick(self, piece: int) -> None:
+        beam = next((b for b in self.structure.bars.values() if b.piece
+                     == piece and b.kind == "beam"), None)
+        if isinstance(self._way, str) and beam is not None:
+            self._turn_to(beam.a, beam.b, 90.0 * (self._way == "across"))
+            return
+        self._way = None
+        super().pick(piece)
+
+    def _shown_way(self, x: float, y: float) -> None:
+        self._way.append((x, y))
+        if len(self._way) == 2 and math.dist(*self._way) > .05:
+            self._turn_to(*self._way)
+        else:
+            del self._way[1:]
+            self.later()
+
+    def _turn_to(self, a, b, more: float = 0.0) -> None:
+        """The slab picked runs from one point to the other."""
+        self._way = None
+        p = next(p for p in self.structure.panels if p.piece == self.picked)
+        turn = round((math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+                      + more) % 180, 3)
+        if p.angle is not None:
+            self.do("element_set", id=p.piece, params={"span_deg": turn})
+        else:
+            self.apply(calc_model.keep_held(self._scene, "slabs", p.piece,
+                                            turn=turn))
 
     def _split(self) -> None:
         command = calc_model.split_slabs(self.structure, self._scene)

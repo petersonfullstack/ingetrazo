@@ -313,6 +313,7 @@ TABS = (
                 "tool:bim_slab_slope",
                 "tool:bim_slab_three",
                 "tool:bim_ramp",
+                "do:stair_flights",
                 "do:slab_list",
                 "do:slab_plan")),
             (LIST, "beam", "Beam and Slab", (

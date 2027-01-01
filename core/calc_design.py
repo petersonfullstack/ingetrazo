@@ -173,9 +173,10 @@ class Whole:
     def moved(self, g: Group) -> bool:
         """Whether the forces or the section of a group are not those it was
         designed for, or are not known to be."""
-        return bool(g.pieces) and g.of is not None and any(
-            self.marks.get(n) for n in g.pieces) and self.designed.get(
-                str(g.pieces[0])) != forces(g)
+        if not any(self.marks.get(n) for n in g.pieces):
+            return False
+        now = forces(g)
+        return bool(now) and self.designed.get(str(g.pieces[0])) != now
 
     def unknown(self, g: Group) -> bool:
         """Whether it has bars and nothing says what they were designed
@@ -265,13 +266,25 @@ def forces(g: Group) -> str:
                                 np.abs(r.t).max(0), r.width, r.height),
             "columns": lambda some: [v for k in some for v in (
                 k.n, k.ends.ravel(), k.size)],
-            "slabs": lambda f: [v for p in f.fields for v in (
-                np.ravel(p.shifted[False][0]), np.ravel(p.shifted[True][0]),
-                [p.h])]}.get(g.kind)
+            "slabs": lambda f: [v for p in f.fields for v in _of_panel(p)],
+            "footings": lambda b: [v for p in (b.posts or [b]) for v in (
+                p.ultimate, p.rare)] + [b.z],
+            "walls": lambda w: [v for p in w.parts for v in (
+                p.f.max(0), p.f.min(0))] + [[w.t]],
+            "stairs": lambda s: [list(s.m.values()), [s.shear, s.h]],
+            }.get(g.kind)
     if rows is None or g.of is None:
         return ""
     return hashlib.sha1(b"".join((np.round(np.asarray(v, float), 1)
                                   + 0.0).tobytes() for v in rows(g.of))).hexdigest()[:12]
+
+
+def _of_panel(p) -> list:
+    """What a panel of a slab has, by points or by joists."""
+    if p.m is not None:
+        return [p.shifted[False][0], p.shifted[True][0], [p.h]]
+    return [v for j in p.joists for v in (j.m.max(0), j.m.min(0), np.abs(
+        j.v).max(0))] + [[p.h]]
 
 
 def signs(link, hosts) -> dict:
@@ -877,7 +890,8 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
         else:
             kept.update(signs(scene.bim, hosts))
         now = {str(g.pieces[0]): forces(g) for g, _d in (
-            *plan.beams, *plan.columns, *plan.slabs)}
+            *plan.beams, *plan.columns, *plan.slabs, *plan.footings,
+            *plan.others)}
         return calc_store.set_sections(scene, armed=kept or None, designed={
             **(calc_store.section(scene, "designed") or {}), **now} or None)
     return _Step(BimCommand(work), after)

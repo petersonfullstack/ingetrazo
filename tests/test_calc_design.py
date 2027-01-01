@@ -14,7 +14,7 @@ import pytest
 from PySide6.QtWidgets import QApplication, QComboBox, QTableWidget
 
 from core import (bim_link, calc_beam_bars, calc_beams, calc_criteria, calc_design,
-                  calc_lifts, calc_memo, calc_model, calc_store, rebar_check,
+                  calc_lifts, calc_memo, calc_model, calc_store, form_code, rebar_check,
                   rebar_code)
 from core import nbr6118 as code
 from core.calc_checks import FAIL, FORCE, PASS, UNVERIFIED
@@ -887,3 +887,22 @@ def test_what_moved_is_designed_again_by_itself(house):
         w.designed[str(beams[1].pieces[0])] = kept
     finally:
         beams[0].of.m = was
+
+
+def test_what_every_kind_was_designed_for_is_kept():
+    """Columns, beams and a floor of joists: nothing has moved once they have
+    their bars, and all of them are known."""
+    def make(link, level):
+        return room(link, level, type=form_code.slab_type(
+            link, "clay", form_code.sizes_of("clay")))
+    h = House(make)
+    keep(h)
+    arm(h)
+    w = calc_design.read(h.scene)
+    seen = {g.kind for g in w.groups if any(w.marks.get(n)
+                                            for n in g.pieces)}
+    assert "slabs" in seen and "beams" in seen
+    for g in w.groups:
+        assert not w.moved(g), g.name
+        if g.kind != "steel" and g.of is not None:
+            assert calc_design.forces(g), g.name

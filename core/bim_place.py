@@ -272,6 +272,17 @@ _STAIR_ANY = Option("shape", "Shape", "choice", "straight", (
     ("straight", "Straight"), ("straight_landing", "Straight with landing"),
     ("l_shaped", "L-shaped"), ("u_shaped", "U-shaped"),
     ("three_flight", "Three flights"), ("spiral", "Spiral")))
+#: The shapes of a stair of concrete: those, and many flights that always turn
+#: to one side.
+_STAIR_CAST = Option("shape", "Shape", "choice", "straight", (
+    *_STAIR_ANY.choices, ("half_turns", "Many flights, half turns"),
+    ("quarter_turns", "Many flights, quarter turns")))
+
+
+def flights(turn: float, many: int) -> list[dict]:
+    """``many`` flights with a landing that turns as much after each but the
+    last."""
+    return [*({"turn": float(turn)} for _k in range(max(many, 2) - 1)), {}]
 
 PLACES = {
     # ---- Steel
@@ -305,8 +316,12 @@ PLACES = {
         Option("rails", "Guardrail", "check", True)), rises=True,
         typed=False),
     "concrete_stair": Place("way", "stair_create", "stair", ("start",), (
-        _STAIR_ANY, _TURN, Option("width", "Width", "length", 1.20),
+        _STAIR_CAST, _TURN, Option("width", "Width", "length", 1.20),
         Option("waist", "Slab", "length", .12),
+        Option("tread", "Tread"), Option("risers", "Risers", "count"),
+        Option("landing", "Depth of the landing"),
+        Option("gap", "Well between the flights"),
+        Option("flights", "Flights", "count", 3),
         Option("inner_radius", "Inner radius (spiral)", "length", 1.0),
         Option("winders", "Turning steps (L-shaped)", "count", 0)),
         rises=True, typed=False),
@@ -503,6 +518,18 @@ def place(what: Place, points, z: float, values: dict, *, angle: float = 0.0,
         cast = {k: given.pop(k, None) for k in ("width", "waist")} if (
             what is PLACES["concrete_stair"]) else {}
         if cast:                          # each shape takes only its own
+            many = int(given.pop("flights", None) or 3)
+            turn = {"half_turns": 180.0, "quarter_turns": 90.0}.get(
+                given.get("shape"))
+            if turn:
+                given.update(shape="free", legs=flights(turn, min(many, 12)))
+                if given.get("landing"):
+                    for leg in given["legs"][:-1]:
+                        leg["landing"] = given["landing"]
+            if given.get("shape") not in ("straight_landing", "u_shaped"):
+                given.pop("landing", None)
+            if given.get("shape") not in ("u_shaped", "free"):
+                given.pop("gap", None)
             if given.get("shape") != "spiral":
                 given.pop("inner_radius", None)
             if given.get("shape") != "l_shaped" or not given.get("winders"):

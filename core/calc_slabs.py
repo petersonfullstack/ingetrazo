@@ -108,6 +108,9 @@ class Field:
     more: float = 1.0
     #: Permanent load, kN/m², for the bars under a cantilever.
     lasting: float = 0.0
+    #: How much of its whole stiffness it keeps for its sag, as the user has
+    #: it (0 to 1); 0: what its bars and its cracks leave.
+    stiff: float = 0.0
     steady: tuple = ()
     #: What it is used for: keys of :data:`core.nbr6120.USES`.
     uses: tuple = ()
@@ -354,12 +357,16 @@ def floor_of(s, a, st, members, criteria) -> Floor | None:
         high = low
         if criteria["screed"] and m.covered:
             high = min(low, code.UNDER_SCREED)
-        turn = p.angle % 180 if p.angle is not None else _turn(p.area)
+        own = (s.held.get("slabs") or {}).get(str(p.piece)) or {}
+        turn = p.angle % 180 if p.angle is not None else own["turn"] % 180 \
+            if p.slab.system is None and own.get("turn") is not None \
+            else _turn(p.area)
         f = Field(p.name, p.id, p.piece, p.area, p.area.difference(grip),
                   p.slab.thickness, criteria.concrete(group, m.id),
                   (low, high), turn, p.slab.system,
                   spans=_spans(p.area, turn), steady=steady_uses(
                       s.uses.get(p.id, ())))
+        f.stiff = own.get("stiff") or 0.0
         f.uses = tuple(sorted(s.uses.get(p.id, ())))
         f.load = 1.4 * margin * (p.slab.weight + p.slab.laid + max(
             (nbr6120.USES[u].q for u in f.uses), default=0.0))
@@ -883,6 +890,33 @@ def mapped(floor: Floor, verdict, what: str, k: int | None = None) -> list:
     return out
 
 
+def sag_between(floor: Floor, verdict, a: tuple, b: tuple) -> dict | None:
+    """How much the floor goes down between two points past the line from one
+    to the other, mm, with its cracks and in time: ``{most, at, ends, long,
+    part}``; ``part`` is the distance over it. None where it is not known."""
+    long = math.dist(a, b)
+    if long < .30:
+        return None
+    u = np.linspace(0, 1, max(int(long / .10), 8) + 1)
+    points = np.array(a) + np.outer(u, np.subtract(b, a))
+    down = np.full(len(u), np.nan)
+    for f, at, values in mapped(floor, verdict, "sag"):
+        kept = verdict.sags.get(f.name) if verdict is not None else None
+        on = shapely.contains_xy(f.area.buffer(.02), *points.T)
+        if on.any() and len(at):
+            peak = float(np.max(values, initial=0.0)) / 1000
+            grows = kept["whole"] / peak if kept and peak > 1e-9 else 1.0
+            down[on] = near(at, values, points[on]) * grows
+    if np.isnan(down[[0, -1]]).any():
+        return None
+    bow = down - (down[0] + (down[-1] - down[0]) * u)
+    k = int(np.nanargmax(np.abs(bow)))
+    most = float(bow[k])
+    return {"most": most, "at": float(u[k] * long), "ends": (
+        float(down[0]), float(down[-1])), "long": long, "part": long * 1000
+        / abs(most) if abs(most) > 1e-3 else math.inf}
+
+
 def _mapped_joists(f: Field, what: str, most) -> list:
     """What a floor of joists has along them, on a metre."""
     points, values = [], []
@@ -1167,6 +1201,8 @@ def _softer(f: Field, mats, z, m, at) -> float:
     most: each way by its moment there (17.3.2.1.1, 19.3.1), over a strip
     half its span wide, as at the corner of a column it says nothing of the
     plate."""
+    if f.stiff:
+        return 1 / f.stiff
     gross = f.h ** 3 / 12
     if f.system:
         _a, i, _w = ribbed(f.system, f.h, 1.0)
@@ -1216,6 +1252,9 @@ def _sag_rows(floor, f, rows, now, use, own, grows, note) -> dict:
     """The sag against Table 13.3."""
     long = f.spans[0] * (2 if f.hangs else 1)
     whole, limit, lift = now * (1 + grows), long / SEEN, 0.0
+    if f.stiff:
+        note += "; " + tr("with {n}% of its whole stiffness, as chosen",
+                          n=f"{f.stiff * 100:.0f}")
     if whole > limit:
         lift = min(math.ceil((whole - limit) * 200) / 200, long / CAMBER)
         note += "; " + tr("with a camber of {lift} mm",
@@ -1629,8 +1668,8 @@ def _joist_sag(floor, f, mats, z, rows, out) -> None:
         y = _middle(rib, web)
         cracks = cs.cracking(f.concrete, gross, f.h - y if top else y,
                              "foot" if top else "tee", for_sag=True)
-        soft = f.concrete.ecs * gross / cs.stiffness(
-            f.concrete, v, cracks, gross, second)
+        soft = 1 / f.stiff if f.stiff else f.concrete.ecs * gross \
+            / cs.stiffness(f.concrete, v, cracks, gross, second)
         now = float(down[c, k]) * soft
         if best is None or now > best[0]:
             best = (now, float(j.downs["use"][0].max()) * soft, float(

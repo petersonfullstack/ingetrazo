@@ -8,7 +8,7 @@ from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
                                QDialog, QHBoxLayout,
-                               QHeaderView, QLabel, QLineEdit, QPushButton,
+                               QHeaderView, QLabel, QLineEdit, QPushButton, QSplitter,
                                QTableWidget, QTabWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
@@ -293,6 +293,16 @@ class EngineDialog(QDialog):
         button.setEnabled(on)
         button.clicked.connect(lambda _on=False: act())
         return button
+
+    def halves(self, box, left, right, sizes=(420, 640)) -> None:
+        """Two parts side by side, parted where the user wants."""
+        halves = QSplitter()
+        halves.setChildrenCollapsible(False)
+        for part in (left, right):
+            halves.addWidget(part)
+        halves.setStretchFactor(1, 1)
+        halves.setSizes(list(sizes))
+        box.addWidget(halves, 1)
 
     def small(self, icon: str, tip: str, act, on: bool = True):
         button = QToolButton()

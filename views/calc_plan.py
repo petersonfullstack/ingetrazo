@@ -232,7 +232,10 @@ class PlanView(QWidget):
         c = panel.area.representative_point()
         at, k = self.to(c.x, c.y), 22
         turns = [0.0, 90.0] if panel.angle is None else [panel.angle]
-        base = 0.0 if panel.angle is not None else (panel.slab.span or 0.0)
+        own = (self.structure.held.get("slabs") or {}).get(str(
+            panel.piece)) or {}
+        base = 0.0 if panel.angle is not None else (own.get(
+            "turn") or panel.slab.span or 0.0)
         p.setPen(QPen(QColor(look["muted"]), 1))
         for turn in turns:
             way = math.radians(base + turn if panel.angle is None else turn)

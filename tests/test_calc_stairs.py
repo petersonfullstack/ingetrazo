@@ -6,12 +6,13 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from shapely.geometry import Polygon
+import shapely
+from shapely.geometry import LineString, Point, Polygon
 
 from core import (bim_link, calc_criteria, calc_design, calc_model, calc_read,
                   calc_stairs, nbr6120)
 from core.calc_checks import FAIL, PASS
-from tests.test_calc_model import House, solved, tried
+from tests.test_calc_model import House, solid, solved, tried
 from tests.test_calc_run import keep
 from tests.test_steel_code import real
 
@@ -74,7 +75,10 @@ def piece(h):
 @pytest.mark.parametrize("shape,more,flights,flat", [
     ("straight", {}, 1, 0), ("straight_landing", {}, 2, 1),
     ("l_shaped", {}, 2, 1), ("u_shaped", {}, 2, 1),
-    ("three_flight", {}, 3, 2), ("l_shaped", {"winders": 3}, 2, 1)])
+    ("three_flight", {}, 3, 2), ("l_shaped", {"winders": 3}, 2, 1),
+    ("free", {"legs": [{"risers": 6, "turn": 90}, {"risers": 6, "turn": -90},
+                       {}]}, 3, 2),
+    ("free", {"legs": [{"turn": 180}, {}], "gap": .2}, 2, 1)])
 def test_every_shape_is_read(shape, more, flights, flat):
     s = piece(stair(shape, **more))
     level = [np.ptp(p.ring[:, 2]) < 1e-6 for p in s.plates]
@@ -157,7 +161,10 @@ def test_a_flight_is_a_beam_between_its_ends():
 @solved
 @pytest.mark.parametrize("shape,more", [
     ("straight", {}), ("straight_landing", {}), ("l_shaped", {}),
-    ("u_shaped", {}), ("three_flight", {}), ("l_shaped", {"winders": 3})])
+    ("u_shaped", {}), ("three_flight", {}), ("l_shaped", {"winders": 3}),
+    ("free", {"legs": [{"risers": 8, "turn": 60}, {}]}),
+    ("free", {"legs": [{"risers": 8, "turn": 90}, {
+        "risers": 5, "bend": 45, "joined": True}, {}]})])
 def test_every_shape_gets_bars_that_pass(shape, more):
     h = stair(shape, waist=.15, **more)
     keep(h)
@@ -298,3 +305,128 @@ def test_a_curved_one_is_worked_out(waist, ends):
     d = calc_stairs.design(g.of, whole.criteria)
     assert (FAIL if d.left or d.verdict.fails else PASS) == ends, [
         (c.name, c.value, c.limit) for c in d.verdict.fails]
+
+
+def test_a_flight_that_turns_is_read_by_its_facets():
+    """A quarter turn of six treads, straight on into the next: twelve
+    facets from one flight to the other, with no landing between."""
+    s = piece(stair("free", legs=[
+        {"risers": 6, "joined": True}, {"risers": 6, "bend": 90,
+                                        "joined": True}, {}]))
+    (first, last, _c, r0, r1, angles, z), = s.arcs
+    assert last - first == 12 and len(s.plates) == 14
+    assert np.degrees(angles[-1] - angles[0]) == pytest.approx(90)
+    assert r1 - r0 == pytest.approx(s.width)
+    assert np.hypot(*(s.plates[-1].way - (-1, 0))) < 1e-6
+    for p, q in zip(s.plates, s.plates[1:]):
+        a, b = (Polygon(x.ring[:, :2]).buffer(.002) for x in (p, q))
+        assert a.intersection(b).area > 0
+    assert s.clamped and not s.why
+
+
+@solved
+def test_the_bars_stay_in_a_flight_that_turns():
+    """All of them, from one flight into the other, inside its plan but where
+    they end in what holds it."""
+    h = stair("free", waist=.15, legs=[
+        {"risers": 7, "turn": 90}, {"risers": 5, "bend": 60, "joined": True},
+        {}])
+    keep(h)
+    g = next(g.of for g in calc_design.read(h.scene).groups
+             if g.kind == "stairs")
+    d = calc_stairs.design(g, calc_criteria.of(h.scene))
+    assert not d.verdict.fails
+    c, r0, r1 = g.piece.arcs[0][2:5]
+    ends = shapely.union_all([LineString([e.a[:2], e.b[:2]]).buffer(.40)
+                              for e in g.piece.held])
+    plan = shapely.union_all([Polygon(p.ring[:, :2]).buffer(1e-4)
+                              for p in g.piece.plates])
+    # The facets cut the curve short: it is the round one that is made.
+    about = Point(c)
+    plan = plan.union(about.buffer(r1, 64).difference(about.buffer(
+        r0, 64)).intersection(plan.buffer(.06)))
+    for r in d.rods:
+        for v in r.lines:
+            out = LineString(np.array(v)[:, :2]).difference(plan).difference(
+                ends)
+            assert out.length < .03, r.use
+
+
+def test_flights_over_one_another_are_two_lots():
+    s = piece(stair("free", legs=[{"turn": 180}] * 2 + [{}]))
+    lots = calc_stairs.turns_of(s)
+    assert len(lots) == 2 and len(lots[0][2]) + len(lots[1][2]) == len(
+        s.plates)
+    assert lots[1][0] > lots[0][0] + .5
+
+
+def test_steps_of_brick_and_the_railings_weigh():
+    h = stair("straight")
+    s = piece(h)
+    was = s.dead(s.plates[0])
+    h.run(calc_model.keep_held(h.scene, "stairs", h.ids["s"], steps="brick",
+                               rail=.5))
+    s = piece(h)
+    p = s.plates[0]
+    assert s.dead(p) - was == pytest.approx(
+        (18 - 25) * s.riser / 2 + 2 * .5 * p.climb / s.width)
+
+
+@solved
+def test_a_landing_held_by_nothing():
+    """It has to be said free; then the top is pulled towards it and the foot
+    pushed away with what the couple of its weight asks, and it is given bars
+    that pass."""
+    h = stair("u_shaped", waist=.18, landings=False)
+    assert "landing" in piece(h).why
+    h.run(calc_model.keep_held(h.scene, "stairs", h.ids["s"], free=True))
+    now = h.now()
+    s = now.read.stairs[0]
+    assert not s.why and {e.kind for e in s.held} == {"foot", "top"}
+    parts = np.array(calc_stairs.shares(s))
+    whole = sum(s.dead(p) * p.area for p in s.plates)
+    assert parts[:, 0].sum() == pytest.approx(whole)
+    aside = np.sum([v["f"][:2] for v in now.model["cases"] and next(
+        c for c in now.model["cases"] if c["id"] == "dead")["loads"]
+        if v["type"] == "point" and abs(v["f"][1]) > 1e-9], axis=0)
+    # About the foot: the weight, the top's part of it and the pull there.
+    foot, top = ((e.a + e.b)[:2] / 2 for e in s.held)
+    turns = sum(s.dead(p) * p.area * (np.array(Polygon(
+        p.ring[:, :2]).centroid.coords[0]) - foot) for p in s.plates)
+    left = turns - parts[1, 0] * (top - foot)
+    assert [e.kind for e in s.held] == ["foot", "top"]
+    assert aside * 3.0 == pytest.approx(left, rel=.02, abs=.05)
+    assert aside[1] > 10
+    keep(h)
+    g = next(g for g in calc_design.read(h.scene).groups
+             if g.kind == "stairs")
+    assert np.ptp(g.of.fields["sag"]) > 0
+    d = calc_stairs.design(g.of, calc_criteria.of(h.scene))
+    assert not d.left and not d.verdict.fails
+
+
+def test_a_stair_that_begins_off_the_floor():
+    """Twenty centimetres over the floor it still leans on it; a metre over
+    it nothing holds it."""
+    def make(link, level):
+        out = {"lv": level}
+        kind = next(t["id"] for t in link.types("stair"))
+        own = link.query("type_get", type=kind)["params"]["build"]
+        link.run("type_set", type=kind, params={"build": {
+            **own, "construction": "CastInPlace", "waist": .14}})
+        out["f"] = [link.run("floor_create", level=lv, boundary=[
+            (-3, -3), (3, -3), (3, y), (-3, y)], **solid(link, .12))["id"]
+            for lv, y in zip(level[1:3], (6, 0))]
+        for p in ((-3, -3), (3, -3), (3, 6), (-3, 6)):
+            link.run("column_create", position=p, level=level[0], height=3.0)
+        out["s"] = link.run("stair_create", level=level[1], start=(0, 0),
+                            direction=90, height=2.5)["id"]
+        return out
+    h = House(make)
+    for up, held in ((.0, True), (.20, True), (1.0, False)):
+        h.run(bim_link.BimCommand(lambda link, _s, up=up: link.run(
+            "element_set", id=h.ids["s"], params={"base_offset": up})))
+        s = piece(h)
+        foot = next(e for e in s.edges if e.kind == "foot")
+        assert bool(foot.on and foot.storey) == held, up
+    assert "foot" in s.why

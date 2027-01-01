@@ -202,6 +202,31 @@ class Carry:
         c = complex(*a) + way * u
         return c.real, c.imag
 
+    def push(self, case: str, st, a, b, f) -> None:
+        """A load along the ground from ``a`` to ``b``, ``f`` (x and y) kN on
+        a metre, on the beam it runs along, else on the slab."""
+        long = math.dist(a, b)
+        middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        for bar in self.beams[st.key]:
+            u, v = _along(bar.a, bar.b, middle)
+            own = (complex(*bar.b) - complex(*bar.a)) / bar.length
+            way = (complex(*b) - complex(*a)) / long
+            if abs(v) <= bar.width / 2 + .03 and 0 <= u <= bar.length \
+                    and abs((way.conjugate() * own).imag) < .17:
+                n = max(int(math.ceil(long / STEP)), 1)
+                for k in range(n):
+                    self.on_spot(case, bar, u + long * ((k + .5) / n - .5),
+                                 0.0, aside=[x * long / n for x in f])
+                return
+        for p in self.panels[st.key]:
+            if p.angle is None and p.area.buffer(NEAR).contains(
+                    LineString([a, b])):
+                row = [float(f[0]), float(f[1]), 0.0, 0.0, 0.0, 0.0]
+                self.put(case, {"type": "strip", "slabs": [p.id],
+                                "from": list(a), "to": list(b),
+                                "f": [row, row]})
+                return
+
     def _turn(self, case, bar, u, v, couple) -> None:
         """A couple along a bar, a point at a time."""
         if not any(couple) or v - u < 1e-6:

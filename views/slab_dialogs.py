@@ -6,22 +6,27 @@ concrete walls and the stairs, with their bars drawn and changed."""
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 
 import numpy as np
+import shapely
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QHeaderView, QLabel, QMessageBox, QSplitter,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
+from shapely.geometry import Polygon
+
 from core import (calc_design, calc_drawings, calc_footings, calc_raft,
-                  calc_slab_bars, calc_slabs)
+                  calc_slab_bars, calc_slabs, calc_stairs)
 from core.calc_checks import FAIL, PASS
 from core.calc_design import Plan
 from core.i18n import tr
 from views.calc_dialogs import COLORS, bar_text, number_text
 from views.design_dialogs import (WholeDialog, Working, checks_table, fitted,
                                   narrow, percent, pick_bar)
-from views.field_view import FieldView, RodsView
+from views.field_view import FieldView, RodsView, size_colour
+from views.result_dialogs import swatch
 
 #: What each bar of a slab, a foundation, a wall or a stair is for.
 WORDS = {
@@ -41,6 +46,8 @@ WORDS = {
     "head", "end": "More at the end", "tie": "Ties between the faces",
     "top_across": "Top, across"}
 SIGNED = ("mx", "my")
+#: The bars shown in the place of a map: which face, and which way.
+SHOWN = {"all": "All of them", "low": "Below", "high": "On top"}
 
 
 class _Held(WholeDialog):
@@ -152,6 +159,10 @@ class SlabsDialog(_Held):
     def __init__(self, window) -> None:
         self._what, self._which = "low_x", None
         self._panel = ""
+        #: Of the bars shown, the face and the way, None for the two.
+        self._face, self._turned_to = "all", None
+        #: The two points between which the sag is measured.
+        self._points: list | None = None
         self._base: dict = {}
         self._offers: list | None = None
         self._working: Working | None = None
@@ -167,7 +178,7 @@ class SlabsDialog(_Held):
         return g.of if g.kind == "slabs" else g.of.floor
 
     def go(self, key) -> None:
-        self._panel, self._offers = "", None
+        self._panel, self._offers, self._points = "", None, None
         super().go(key)
 
     # ---- what is drawn and changed --------------------------------------------------------------
@@ -214,13 +225,17 @@ class SlabsDialog(_Held):
                 (o.key, o.name) for o in self._groups()], self.go,
                 tr("Slabs of")), self.button(tr("Report…"), lambda:
                                              self.report(g)),
+            self.button(tr("Sag between two points"), self._sag_line, tr(
+                "Click the two in the map")),
             None, tr("Show"), self.choice(self._what, [
                 (k, tr(words)) for k, (words, _u) in
-                calc_slabs.MAPS.items()], self._show, tr("Show")),
-            tr("Combination"), self.choice(self._which, [
-                (None, tr("The greatest of all"))] + [
-                    (k, n) for k, n in enumerate(self._names(floor))],
-                self._of, tr("Combination"))))
+                calc_slabs.MAPS.items()] + [("bars", tr(
+                    "The bars, by their size"))], self._show, tr("Show")),
+            *(self._which_bars() if self._what == "bars" else (
+                tr("Combination"), self.choice(self._which, [
+                    (None, tr("The greatest of all"))] + [
+                        (k, n) for k, n in enumerate(self._names(floor))],
+                    self._of, tr("Combination"))))))
         self._stands(box, verdict)
         left, right = QWidget(), QWidget()
         side = QVBoxLayout(left)
@@ -229,14 +244,27 @@ class SlabsDialog(_Held):
         view.holders = [h.plan for h in floor.holders]
         maps = verdict if g.kind == "slabs" or verdict is None else \
             _Maps(verdict.told["maps"])
-        parts = [(f.name, f.area, at, values) for f, at, values in
-                 calc_slabs.mapped(floor, maps, self._what, self._which)]
+        if self._what == "bars":
+            view.rods = [(s.d, s.bars(), k == self._chosen) for k, s in
+                         enumerate(self._design.sheets) if self._face in (
+                             "all", s.face) and self._runs(s, floor)
+                         and (not self._panel or self._panel in
+                              s.panel.split(" | "))]
+            parts = [(f.name, f.area, np.zeros((1, 2)), np.zeros(1))
+                     for f in floor.fields if not f.why]
+        else:
+            parts = [(f.name, f.area, at, values) for f, at, values in
+                     calc_slabs.mapped(floor, maps, self._what, self._which)]
         view.chosen = self._panel
+        view.asking = self._points is not None and len(self._points) < 2
+        view.line = list(self._points or ())
+        view.pointed.connect(self._pointed)
         view.meshes = [(s.region, bar_text(s.steel, s.d) + " " + tr(
             "every {cm} cm", cm=number_text(s.apart * 100, 1)),
             k == self._chosen) for k, s in enumerate(self._design.sheets)
-            if k == self._chosen or s.use == "more"]
-        view.show_map(parts, calc_slabs.MAPS[self._what][1],
+            if k == self._chosen or s.use == "more"
+            and self._what != "bars"]
+        view.show_map(parts, calc_slabs.MAPS.get(self._what, ("", ""))[1],
                       self._what in SIGNED, 100.0 if self._what.startswith(
                           "used") else None)
         view.picked.connect(self._pick_panel)
@@ -246,6 +274,8 @@ class SlabsDialog(_Held):
         view.told.connect(told.setText)
         side.addWidget(view, 1)
         side.addWidget(told)
+        if self._points is not None:
+            self.hint(side, self._sagged(floor, verdict))
         side = QVBoxLayout(right)
         side.setContentsMargins(6, 0, 0, 0)
         self._meshes(side, g, floor)
@@ -270,6 +300,55 @@ class SlabsDialog(_Held):
     def _show(self, what) -> None:
         self._what = what
         self.later()
+
+    # ---- the bars in the place of a map, and the sag between two points -------------------------
+    def _which_bars(self) -> tuple:
+        def take(name):
+            def put(v) -> None:
+                setattr(self, name, v)
+                self.later()
+            return put
+        return (self.choice(self._face, [(k, tr(v)) for k, v in
+                                         SHOWN.items()], take("_face"),
+                            tr("Face")),
+                self.choice(self._turned_to, [
+                    (None, tr("both ways")), (0, tr("along")), (
+                        1, tr("across"))], take("_turned_to"), tr("Way")))
+
+    def _runs(self, s, floor) -> bool:
+        """Whether bars run the way that is shown, of that of their panel."""
+        if self._turned_to is None:
+            return True
+        f = next((f for f in floor.fields if f.name in s.panel.split(
+            " | ")), floor.fields[0])
+        off = abs((s.turn - f.turn + 90) % 180 - 90)
+        return (off > 45) == bool(self._turned_to)
+
+    def _sag_line(self) -> None:
+        self._points = [] if self._points is None else None
+        if self._points is not None and self._what == "bars":
+            self._what = "sag"
+        self.later()
+
+    def _pointed(self, x: float, y: float) -> None:
+        self._points.append((x, y))
+        self.later()
+
+    def _sagged(self, floor, verdict) -> str:
+        if len(self._points) < 2:
+            return tr("Click the first point, then the second.")
+        got = calc_slabs.sag_between(floor, verdict if hasattr(
+            verdict, "sags") else None, *self._points)
+        if got is None:
+            return tr("The sag is not known between those two points.")
+        part = "—" if got["part"] > 99999 else f"l/{got['part']:.0f}"
+        return tr("In {long} m it goes down {most} mm past the line between "
+                  "the two ({part}), {at} m from the first; the two go down "
+                  "{a} and {b} mm. In time, with its cracks.",
+                  long=number_text(got["long"]), most=number_text(
+                      got["most"], 1), part=part, at=number_text(got["at"]),
+                  a=number_text(got["ends"][0], 1), b=number_text(
+                      got["ends"][1], 1))
 
     def _of(self, which) -> None:
         self._which = which
@@ -409,7 +488,10 @@ class SlabsDialog(_Held):
                     bar_text(s.steel, s.d), number_text(s.apart * 100, 1)
                     + " cm", number_text(s.turn, 0) + "°", number_text(
                         s.kg, 1))):
-                table.setItem(r, c, QTableWidgetItem(text))
+                item = QTableWidgetItem(text)
+                if c == 3:
+                    item.setIcon(swatch(size_colour(s.d)))
+                table.setItem(r, c, item)
             if k == self._chosen:
                 table.selectRow(r)
         fitted(table, (0, 1))
@@ -432,15 +514,144 @@ class SlabsDialog(_Held):
                                     "Every")), 58), "cm")
                         if s.lines is None else ()), None, self.button(
                             tr("Remove"), self._remove)))
+        ends = list(s.legs)
+
+        def bend(end: int):
+            def put(v) -> None:
+                ends[end] = v / 100
+                self._change(leg=ends[0], leg_far=None if abs(
+                    ends[0] - ends[1]) < 1e-4 else ends[1])
+            return put
+        bends = (tr("Bent ends"), *(narrow(self.number(
+            v * 100, bend(k), 0, 60, "", 0, name, none="—"), 52)
+            for k, (v, name) in enumerate(zip(ends, (
+                tr("Bend at the start"), tr("Bend at the end"))))), "cm")
+        if s.lines is not None:
+            box.addWidget(self.row(*bends, None))
+            return
+        sheets = self._design.sheets
+        pair = calc_slab_bars.mate(sheets, self._chosen)
+        box.addWidget(self.row(
+            tr("With another size between"), self.choice(
+                None if pair is None else (
+                    sheets[pair].steel, sheets[pair].d),
+                [(None, tr("none"))] + [(b, bar_text(*b)) for b in kinds
+                                        if b != (s.steel, s.d)],
+                self._mix, tr("With another size between")), *bends, None))
+        along, across = s.spans()
+        places = []
+        for name, (a, b), which in ((tr("Along"), along, 0), (
+                tr("Width"), across, 1)):
+            for k, (v, word) in enumerate(((a, tr("from")), (b, tr("to")))):
+                places += [f"{name} {word}" if not k else word, narrow(
+                    self.number((v - self._zero(s)[which]) * 100, self._limit(
+                        which, k), -2000, 9999, "", 0, f"{name} {word}"), 62)]
+        two = calc_slab_bars.beside(sheets, self._chosen)
+        box.addWidget(self.row(*places, "cm", None, self.button(
+            tr("Part in two"), self._part, tr("In two bands, each to be changed by "
+                                       "itself")), self.button(
+            tr("Join"), self._join, tr("With the ones beside them, with the "
+                                       "heavier of the two"),
+            two is not None and pair is None)))
+
+    def _zero(self, s) -> tuple:
+        """Where its places are counted from: the first corner of its
+        panel."""
+        floor = self._floor(self._group())
+        f = next((f for f in floor.fields if f.name in s.panel.split(
+            " | ")), floor.fields[0])
+        at = np.array(f.area.exterior.coords)[:, :2]
+        return tuple(float((at @ w).min()) for w in s.ways)
+
+    def _limit(self, which: int, end: int):
+        """What takes where the bars begin or end, along them or across."""
+        def put(v) -> None:
+            sheets, k = calc_slab_bars.alone(self._design.sheets,
+                                             self._chosen)
+            pair = self._other()
+            s = sheets[k]
+            places = [list(p) for p in s.spans()]
+            places[which][end] = v / 100 + self._zero(s)[which]
+            got = None if places[which][1] - places[which][0] < .05 else \
+                calc_slab_bars.resized(self._floor(self._group()), s, *map(
+                    tuple, places))
+            if got is None:
+                self.wrong.setText(tr("No bars are left between those "
+                                      "places."))
+                self.later()
+                return
+            sheets[k] = got
+            self._again(sheets, k, pair)
+        return put
+
+    def _other(self) -> tuple | None:
+        """The size that goes between the outer ones, of the bars picked and
+        their mates."""
+        sheets, k = self._design.sheets, self._chosen
+        pair = calc_slab_bars.mate(sheets, k)
+        if pair is None:
+            return None
+        inner = min(sheets[k], sheets[pair], key=lambda s: s.region.area)
+        return inner.steel, inner.d
+
+    def _again(self, sheets, k: int, pair) -> None:
+        """The bars ``k`` in the place of those picked, with their ``pair``
+        between them when they had one."""
+        two = calc_slab_bars.mixed(sheets[k], pair) if pair else None
+        if pair and two is None:
+            self.wrong.setText(tr("They are too few to take another size "
+                                  "between them."))
+        if two:
+            sheets[k:k + 1] = two
+        self._chosen = k
+        self._set(sheets)
+
+    def _mix(self, other) -> None:
+        sheets, k = list(self._design.sheets), self._chosen
+        pair = calc_slab_bars.mate(sheets, k)
+        if other and pair is not None:    # in the place of its mate
+            old = sheets[pair]
+            sheets[pair] = replace(old, steel=other[0], d=other[1],
+                                   deep=old.deep + (other[1] - old.d) / 2)
+            self._set(sheets)
+            return
+        self._again(*calc_slab_bars.alone(self._design.sheets, self._chosen),
+                    other)
+
+    def _part(self) -> None:
+        sheets, k = calc_slab_bars.alone(self._design.sheets, self._chosen)
+        two = calc_slab_bars.parted(sheets[k])
+        if two is None:
+            self.wrong.setText(tr("They are too few to part."))
+            return
+        sheets[k:k + 1] = two
+        self._chosen = k
+        self._set(sheets)
+
+    def _join(self) -> None:
+        one = self._design.sheets[self._chosen]
+        sheets = calc_slab_bars.joined(self._design.sheets, self._chosen)
+        self._chosen = next((k for k, s in enumerate(sheets) if s.region
+                             .buffer(.02).contains(one.region)
+                             and s.face == one.face and s.use == one.use
+                             and abs(s.turn - one.turn) < .1), -1)
+        self._set(sheets)
 
     def _pick(self, k: int) -> None:
         self._chosen = -1 if k == self._chosen else k
         self.later()
 
     def _change(self, **change) -> None:
-        from dataclasses import replace
         sheets = list(self._design.sheets)
         old = sheets[self._chosen]
+        pair = calc_slab_bars.mate(sheets, self._chosen)
+        if pair is not None and "apart" in change:
+            # As many of each size, one between two of the other.
+            other = self._other()
+            sheets, k = calc_slab_bars.alone(sheets, self._chosen)
+            sheets[k] = replace(sheets[k], apart=change["apart"] / 2)
+            self._again(sheets, k, other)
+            return
         if "d" in change:                 # its face stays where it is
             change["deep"] = old.deep + (change["d"] - old.d) / 2
         sheets[self._chosen] = replace(old, **change)
@@ -469,6 +680,9 @@ class PiecesDialog(_Held):
 
     def __init__(self, window) -> None:
         self._part, self._face = 0, "used"
+        #: Of a stair, the map that is shown in the place of its bars, and
+        #: which of the flights that are over one another.
+        self._field, self._turn = "", 0
         super().__init__(window, tr("Foundations, Walls and Stairs"),
                          (1400, 860))
 
@@ -544,6 +758,9 @@ class PiecesDialog(_Held):
                 for k, r in enumerate(self._design.rods)]
         if g.kind == "walls":
             self._wall(box, views, g.of, rods)
+        elif g.kind == "stairs" and self._field_row(box, g.of):
+            self._stair_map(box, g.of)
+            return
         else:
             rings, way, sides = calc_drawings.outlines(g)
             side = np.array((-way[1], way[0]))
@@ -560,6 +777,54 @@ class PiecesDialog(_Held):
                 view.picked.connect(self._pick)
                 views.addWidget(view)
         box.addWidget(views, 1)
+
+    def _field_row(self, box, g) -> bool:
+        """What is shown of a stair; whether it is a map."""
+        if not g.fields:
+            return False
+
+        def take(name):
+            def put(v) -> None:
+                setattr(self, name, v)
+                self.later()
+            return put
+        turns = calc_stairs.turns_of(g.piece)
+        self._turn = min(self._turn, len(turns) - 1)
+        box.addWidget(self.row(tr("Show"), self.choice(self._field, [
+            ("", tr("The bars"))] + [(k, tr(words)) for k, (words, _u) in
+                                     calc_stairs.MAPS.items()], take(
+                "_field"), tr("Show")), *((tr("Flights"), self.choice(
+                    self._turn, [(k, tr("from {a} to {b} m", a=number_text(
+                        a), b=number_text(b))) for k, (a, b, _p) in
+                        enumerate(turns)], take("_turn"), tr("Flights")))
+                    if self._field and len(turns) > 1 else ()), None))
+        return bool(self._field)
+
+    def _stair_map(self, box, g) -> None:
+        """The forces or the sag of a stair, from above."""
+        view = self._view = FieldView()
+        words, unit = calc_stairs.MAPS[self._field]
+        _a, _b, plates = calc_stairs.turns_of(g.piece)[self._turn]
+        f = g.fields
+        # A flight that turns is one, whatever facets it is worked out by.
+        lots = {k: [k] for k in plates}
+        for first, last, *_arc in g.piece.arcs:
+            mine = [k for k in range(first, last) if lots.pop(k, None)]
+            if mine:
+                lots[first] = mine
+        parts = []
+        for n, (_k, lot) in enumerate(sorted(lots.items())):
+            on = np.isin(f["plate"], lot)
+            if on.any():
+                parts.append((str(n + 1), shapely.union_all([
+                    Polygon(g.piece.plates[k].ring[:, :2]).buffer(1e-4)
+                    for k in lot]), f["at"][on], f[self._field][on]))
+        view.show_map(parts, unit, self._field in ("along", "across", "sag"))
+        told = QLabel(tr("Move the mouse over it to read it."))
+        told.setObjectName("hint")
+        view.told.connect(told.setText)
+        box.addWidget(view, 1)
+        box.addWidget(told)
 
     def _wall(self, box, views, w, rods) -> None:
         self._part = min(self._part, len(w.parts) - 1)

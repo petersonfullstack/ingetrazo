@@ -18,8 +18,13 @@ CM = .01
 #: kilograms of each (Faulim, 1998, in P. S. Bastos, "Lajes de Concreto",
 #: Table 20).
 CLAY = {7: 2.3, 10: 3.0, 12: 3.8, 16: 4.8, 20: 5.2}
-#: Expanded polystyrene, kN/m³ (NBR 6120:2019, Table 7).
-FOAM = .3
+#: Expanded polystyrene and hollow blocks of concrete, kN/m³ (NBR 6120:2019,
+#: Tables 7 and 1).
+FOAM, HOLLOW = .3, 14.0
+#: What goes between the joists, by how the sizes tell it; ``mould`` is taken
+#: away and leaves nothing.
+FILLERS = {"clay": "Clay block", "foam": "Expanded polystyrene",
+           "concrete": "Concrete block", "mould": "Mould, taken away"}
 
 
 def clay_weight(height: float) -> float:
@@ -239,13 +244,13 @@ def _laid(sizes: dict) -> dict:
 def _system(sort: str, sizes: dict) -> dict:
     """The sizes as the engine takes them."""
     s = {k: v for k, v in _laid(sizes).items() if k not in ("block", "sort")}
-    if sizes.get("sort") and s.get("fill"):
-        clay = sizes["sort"] == "clay"
+    sort_ = sizes.get("sort")
+    if sort_ and sort_ != "mould" and s.get("fill"):
         s["filler"] = {
-            "material": tr("Clay block") if clay else tr("Expanded "
-                                                         "polystyrene"),
+            "material": tr(FILLERS[sort_]),
             "length": sizes.get("block") or 0.0,
-            "weight": clay_weight(s["fill"]) if clay else FOAM}
+            "weight": clay_weight(s["fill"]) if sort_ == "clay" else
+            HOLLOW if sort_ == "concrete" else FOAM}
     if sizes.get("lattice"):
         s["lattice"] = sizes["lattice"]
     return s
@@ -282,6 +287,9 @@ def slab_name(sort: str, sizes: dict) -> str:
              if sizes.get(k)]
     whole = cm(depth(sizes))
     twin = f", {tr('twin joists')}" if sizes.get("twin") else ""
+    kind = sizes.get("sort")
+    if kind and kind != SLABS[sort].sizes.get("sort"):
+        twin += f", {tr(FILLERS[kind]).lower()}"
     return f"{tr(SLABS[sort].name)} {whole}" + (
         f" ({'+'.join(parts)})" if len(parts) > 1 else "") + twin
 

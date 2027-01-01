@@ -50,19 +50,36 @@ class Sheet:
     #: ``mesh``, ``more``, ``support``, ``edge``, ``hold``, ``column``,
     #: ``keep``, ``joist`` or ``flange``.
     use: str
-    #: The leg at their two ends, m, into the slab.
+    #: The leg at their two ends, m, into the slab; at the far one — where
+    #: they run to — when it is another.
     leg: float = 0.0
     panel: str = ""
     #: The bars one by one, when they do not fill an outline.
     lines: np.ndarray | None = None
+    leg_far: float | None = None
+
+    @property
+    def legs(self) -> tuple:
+        return self.leg, self.leg if self.leg_far is None else self.leg_far
+
+    @property
+    def ways(self) -> tuple:
+        """Along the bars and across them, in plan."""
+        a = math.radians(self.turn)
+        way = np.array((math.cos(a), math.sin(a)))
+        return way, np.array((-way[1], way[0]))
+
+    def spans(self) -> tuple:
+        """From where to where it goes, along its bars and across them."""
+        at = np.array(self.region.exterior.coords)[:, :2]
+        return tuple((float(u.min()), float(u.max())) for u in (
+            at @ w for w in self.ways))
 
     def bars(self) -> np.ndarray:
         """The two ends of each bar, as the engine lays them."""
         if self.lines is not None:
             return self.lines
-        a = math.radians(self.turn)
-        way = np.array((math.cos(a), math.sin(a)))
-        across = np.array((-way[1], way[0]))
+        way, across = self.ways
         x0, y0, x1, y1 = self.region.bounds
         c = np.array(((x0 + x1) / 2, (y0 + y1) / 2))
         off = (np.array(self.region.exterior.coords) - c) @ across
@@ -84,7 +101,7 @@ class Sheet:
         """Metres of bar."""
         ends = self.bars()
         return float(np.hypot(*(ends[:, 1] - ends[:, 0]).T).sum()) + len(
-            ends) * 2 * self.leg
+            ends) * sum(self.legs)
 
     @property
     def kg(self) -> float:
@@ -168,7 +185,7 @@ def mats(floor: Floor, sheets, drawn=()) -> list[Mat]:
         low, high = floor.z[s.host]
         out.append(Mat(s.face == "high", s.d, s.steel, s.apart, lines,
                        high - s.deep if s.face == "high" else low + s.deep,
-                       (s.leg, s.leg), s.host))
+                       s.legs, s.host))
     return out
 
 
@@ -1136,22 +1153,25 @@ def placed(floor: Floor, d: Design, types: dict, stock: float) -> list:
         if s.lines is not None:
             low, high = floor.z[s.host]
             z = high - s.deep if s.face == "high" else low + s.deep
-            up = z + s.leg * (1 if s.face == "low" else -1)
+            up = [z + v * (1 if s.face == "low" else -1) for v in s.legs]
             out.append({**row, "layout": "drawn", "bars": drawn(s.host, [
-                [(*p, up), (*p, z), (*q, z), (*q, up)] if s.leg else
-                [(*p, z), (*q, z)] for p, q in s.lines])})
+                [*[(*p, up[0])] * bool(s.legs[0]), (*p, z), (*q, z),
+                 *[(*q, up[1])] * bool(s.legs[1])] for p, q in s.lines])})
             continue
         ends = s.bars()
         if len(ends) and np.hypot(*(ends[:, 1] - ends[:, 0]).T).max() \
-                + 2 * s.leg > stock:
+                + sum(s.legs) > stock:
             f = by[s.host]
             row["lap"] = math.ceil(code.tension_lap(code.basic_anchorage(
                 f.concrete, s.steel, s.d, s.face == "low" or f.h <= .60),
                 s.d, .5) * 100) / 100
-            row["most"] = stock - 2 * s.leg   # what is bent is of the bar too
+            # What is bent is of the bar too.
+            row["most"] = stock - 2 * max(s.legs)
         out.append({**row, "layout": "slab_top" if s.face == "high"
                     else "slab_bottom", "angle": round(s.turn, 4),
-                    "past_edge": True, "edge_hook": s.leg, "region": [
+                    "past_edge": True, "edge_hook": s.leg, **(
+                        {} if s.leg_far is None else {
+                            "edge_hook_far": s.leg_far}), "region": [
                         [round(float(v), 4) for v in p] for p in
                         s.region.exterior.coords[:-1]]})
     for s in d.drawn:
@@ -1182,8 +1202,8 @@ def read_back(floor: Floor, sets: dict) -> tuple:
                     out.append(Mat(
                         kept["top"], s.diameter, s.grade, kept["spacing"],
                         np.array([r[0] for r in rows]), float(np.mean(
-                            [r[1] for r in rows])), (abs(kept["hook"]),) * 2
-                        if (s.set.get("placement") or {}).get("past_edge")
+                            [r[1] for r in rows])), _hooks(kept) if (
+                            s.set.get("placement") or {}).get("past_edge")
                         else rows[0][2], n))
             elif what == "Drawn" and use == "ring":
                 studs.setdefault((s.diameter, s.grade), []).extend(
@@ -1227,7 +1247,8 @@ def sheets_in(floor: Floor, sets: dict) -> list[Sheet]:
                 sheet = Sheet("high" if own["top"] else "low", s.grade,
                               s.diameter, own["spacing"], own["angle_deg"]
                               % 180, region, s.set["cover"] + s.diameter / 2,
-                              n, use, abs(own["hook"]))
+                              n, use, _hooks(own)[0], leg_far=_hooks(own)[1]
+                              if own.get("hook_far") is not None else None)
             elif what == "Drawn" and use == "joist":
                 rows = [_run(b.points) for b in s.bars]
                 z = float(np.mean([r[1] for r in rows]))
@@ -1239,7 +1260,9 @@ def sheets_in(floor: Floor, sets: dict) -> list[Sheet]:
                 sheet = Sheet("high" if top else "low", s.grade, s.diameter,
                               s.set["layout"][what]["spacing"], turn, region,
                               high - z if top else z - low, n, use,
-                              rows[0][2][0], lines=lines)
+                              rows[0][2][0], lines=lines, leg_far=rows[0][
+                                  2][1] if rows[0][2][0] != rows[0][2][1]
+                              else None)
             else:
                 continue
             middle = sheet.region.centroid
@@ -1297,6 +1320,133 @@ def filled(floor: Floor, sheets, criteria) -> list[Sheet]:
     _mended(floor, d, {True: criteria.bars("slab_top"), False: criteria.bars(
         "slab_bottom")})
     return d.sheets
+
+
+def resized(floor: Floor, s: Sheet, along: tuple, across: tuple
+            ) -> Sheet | None:
+    """Those bars from and to other places, along them and across them, no
+    farther than there is concrete to cover them; None when nothing is left.
+    What it had of a shape of its own goes on with its sides."""
+    if s.lines is not None:
+        return None
+    whole = s.region
+    for way, now, then in zip(s.ways, s.spans(), (along, across)):
+        for k, sign in ((0, -1), (1, 1)):
+            more = (then[k] - now[k]) * sign
+            if more > 1e-6:
+                go = way * more * sign
+                at = np.array(whole.exterior.coords)[:, :2]
+                whole = unary_union([whole, Polygon(at + go), *[
+                    Polygon([p, q, q + go, p + go]).buffer(0)
+                    for p, q in zip(at, at[1:])]])
+    solid = unary_union([floor.whole.buffer(1e-4), *[
+        h.plan for h in floor.holders]])
+    cover = max(next(f for f in floor.fields if f.piece == s.host).cover)
+    got = [g for g in shapely.get_parts(whole.intersection(_rect(
+        s.turn, along, across)).intersection(solid.buffer(
+            -cover, join_style="mitre"))) if g.geom_type == "Polygon"]
+    if not got:
+        return None
+    region = Polygon(max(got, key=lambda g: g.area).exterior).simplify(.002)
+    return replace(s, region=region) if region.area > .01 else None
+
+
+def parted(s: Sheet) -> tuple | None:
+    """Two bands of those bars, side by side, each to be changed by itself."""
+    along, (low, high) = s.spans()
+    half = math.ceil((high - low) / s.apart - 1e-6) // 2 * s.apart
+    if s.lines is not None or half < s.apart - 1e-6:
+        return None
+    bands = []
+    for band in ((low, low + half), (low + half, high)):
+        cut = s.region.intersection(_rect(s.turn, along, band))
+        part = max(shapely.get_parts(cut), key=lambda g: g.area)
+        bands.append(replace(s, region=Polygon(part.exterior)))
+    return tuple(bands)
+
+
+def _alike(a: Sheet, b: Sheet) -> bool:
+    """Whether two lots of bars run the same way in the same face of a
+    slab."""
+    return a.lines is None and b.lines is None and (a.face, a.host) == (
+        b.face, b.host) and abs((a.turn - b.turn + 90) % 180 - 90) < .1
+
+
+def beside(sheets, k: int) -> int | None:
+    """The bars that touch those of ``k`` and could be one with them."""
+    a = sheets[k]
+    near = [(a.region.centroid.distance(b.region.centroid), j)
+            for j, b in enumerate(sheets) if j != k and _alike(a, b)
+            and b.use == a.use and j != mate(sheets, k)
+            and a.region.distance(b.region) < .02]
+    return min(near)[1] if near else None
+
+
+def joined(sheets, k: int) -> list[Sheet]:
+    """Those of ``k`` and the ones beside them as one, with the heavier of
+    the two."""
+    j = beside(sheets, k)
+    if j is None:
+        return list(sheets)
+    a, b = sheets[k], sheets[j]
+    best = max(a, b, key=lambda s: s.area * _strong(s.steel))
+    whole = unary_union([a.region.buffer(.011, join_style="mitre"),
+                         b.region.buffer(.011, join_style="mitre")]).buffer(
+                             -.011, join_style="mitre")
+    one = replace(best, region=Polygon(whole.exterior).simplify(.002),
+                  panel=a.panel)
+    return [one if i == k else s for i, s in enumerate(sheets) if i != j]
+
+
+def mate(sheets, k: int) -> int | None:
+    """The bars of another size that go between those of ``k``."""
+    a = sheets[k]
+    for j, b in enumerate(sheets):
+        if j == k or not _alike(a, b) or b.use != a.use or abs(
+                a.apart - b.apart) > 1e-4:
+            continue
+        (al, ac), (bl, bc) = a.spans(), b.spans()
+        ends = [abs(p - q) for p, q in zip(al, bl)]
+        sides = [abs(abs(p - q) - a.apart / 2) for p, q in zip(ac, bc)]
+        if max(*ends, *sides) < .02 and (ac[1] - ac[0] - bc[1] + bc[0]
+                                         ) != 0:
+            return j
+    return None
+
+
+def mixed(s: Sheet, other: tuple) -> tuple | None:
+    """Those bars with one of another size in the place of every second:
+    ``(the ones that stay, those of the other)``."""
+    along, (low, high) = s.spans()
+    if s.lines is not None or high - low < 2 * s.apart + .05:
+        return None
+    steel, d = other
+    inner = s.region.intersection(_rect(s.turn, along, (
+        low + s.apart, high - s.apart)))
+    part = max(shapely.get_parts(inner), key=lambda g: g.area)
+    return replace(s, apart=2 * s.apart), replace(
+        s, steel=steel, d=d, apart=2 * s.apart, deep=s.deep + (d - s.d) / 2,
+        region=Polygon(part.exterior))
+
+
+def alone(sheets, k: int) -> tuple:
+    """``(sheets, k)`` with the bars of ``k`` and their mates as one size
+    again, that of the outer ones."""
+    j = mate(sheets, k)
+    if j is None:
+        return list(sheets), k
+    out, inner = (k, j) if sheets[k].region.area > sheets[j].region.area \
+        else (j, k)
+    one = replace(sheets[out], apart=sheets[out].apart / 2)
+    left = [one if i == out else s for i, s in enumerate(sheets)
+            if i != inner]
+    return left, out - (inner < out)
+
+
+def _hooks(kept: dict) -> tuple:
+    """The legs at the two ends, as the engine keeps them."""
+    far = kept.get("hook_far")
+    return abs(kept["hook"]), abs(kept["hook"] if far is None else far)
 
 
 def _run(points: np.ndarray) -> tuple:

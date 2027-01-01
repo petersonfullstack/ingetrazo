@@ -29,9 +29,21 @@ SIGNS = ("#a32a2b", "#dc5152", "#f0a3a3", None, "#9dc8f7", "#338ced",
 OVER = "#dc3c3d"
 #: The bars, and those that go round others, as in the sheets.
 BAR, HOOP, PICKED = "#1f6feb", "#2e9d62", "#e08a1e"
+#: The sizes of the bars, mm, each always of its colour, on white and on black.
+SIZES = {4.2: ("#666666", "#9c9c9c"), 5: ("#257de0", "#338ced"),
+         6.3: ("#f47230", "#e76624"), 8: ("#00b894", "#00a888"),
+         10: ("#f2a600", "#d28e05"), 12.5: ("#ee7fac", "#e24d8b"),
+         16: ("#008a17", "#0aac23"), 20: ("#6a4ce2", "#9887ef"),
+         25: ("#ec4647", "#eb6263"), 32: ("#191919", "#efefef")}
 HOOPS = ("ring", "strap_hoop", "foot_hoop", "hoop", "pile_ring", "tie",
          "free", "hold")
 CELLS = 130
+
+
+def size_colour(d: float) -> str:
+    """The colour of the bars of ``d``, m."""
+    near = min(SIZES, key=lambda s: abs(s - d * 1000))
+    return SIZES[near][QColor(theme.tokens()["canvas"]).lightness() < 128]
 
 
 def shades(stops, values: np.ndarray) -> np.ndarray:
@@ -107,6 +119,8 @@ class FieldView(_Plane):
     picked = Signal(str)
     #: What the place under the mouse has, in words; "" off the drawing.
     told = Signal(str)
+    #: A point given while two are asked for, in metres.
+    pointed = Signal(float, float)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -120,6 +134,11 @@ class FieldView(_Plane):
         self.holders: list = []
         #: The outlines of the bars over it: ``(outline, words, picked)``.
         self.meshes: list = []
+        #: Instead of the map, the bars: ``(size, lines, picked)``.
+        self.rods: list | None = None
+        #: The points given so far, while two are asked for; and those shown.
+        self.asking = False
+        self.line: list = []
         self.chosen = ""
         self._images: list = []
         self._range = (0.0, 0.0)
@@ -134,7 +153,8 @@ class FieldView(_Plane):
             low = min(float(p[3].min(initial=0.0)) for p in parts)
             high = max(float(p[3].max(initial=0.0)) for p in parts)
             self._range = low, high
-        self._images = [self._image(*p[1:]) for p in parts]
+        self._images = [self._image(*p[1:]) for p in parts] \
+            if self.rods is None else []
         self.update()
 
     def _colours(self, values: np.ndarray) -> np.ndarray:
@@ -198,6 +218,10 @@ class FieldView(_Plane):
                 p.drawPath(path)
             c = area.representative_point()
             self._write(p, self.to(c.x, c.y), name, look)
+        for d, lines, chosen in sorted(self.rods or (), key=lambda r: r[2]):
+            p.setPen(QPen(QColor(size_colour(d)), 2.4 if chosen else 1.2))
+            for a, b in lines:
+                p.drawLine(self.to(*a[:2]), self.to(*b[:2]))
         for area, words, chosen in self.meshes:
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(PICKED if chosen else look["muted"]), 2
@@ -210,9 +234,30 @@ class FieldView(_Plane):
                 c = area.centroid
                 self._write(p, self.to(c.x, c.y) + QPointF(0, 16), words,
                             look)
-        if self.parts:
+        if self.line:
+            at = [self.to(*q) for q in self.line]
+            p.setPen(QPen(QColor(PICKED), 2))
+            p.setBrush(QColor(look["canvas"]))
+            if len(at) > 1:
+                p.drawLine(at[0], at[1])
+            for q in at:
+                p.drawEllipse(q, 4, 4)
+        if self.rods is not None:
+            self._sizes(p, look)
+        elif self.parts:
             self._legend(p, look)
         p.end()
+
+    def _sizes(self, p, look) -> None:
+        """What colour each size is."""
+        x, y = self.width() - 84, 40
+        for d in sorted({r[0] for r in self.rods}):
+            p.setPen(QPen(QColor(size_colour(d)), 3))
+            p.drawLine(QPointF(x, y), QPointF(x + 18, y))
+            p.setPen(QColor(look["text"]))
+            p.drawText(QPointF(x + 24, y + 4), "ø " + localized(
+                f"{d * 1000:g}"))
+            y += 18
 
     def _ring(self, area) -> QPolygonF:
         return QPolygonF([self.to(*c[:2]) for c in area.exterior.coords])
@@ -259,11 +304,15 @@ class FieldView(_Plane):
         super().mouseMoveEvent(event)
         x, y = self.back(event.position())
         got = self.value_at(x, y)
-        self.told.emit("" if got is None else localized(
-            f"{got[0]} · x {x:.2f} · y {y:.2f} m: ") + f"{said(got[1])} "
-            f"{self.unit}")
+        place = "" if got is None else localized(
+            f"{got[0]} · x {x:.2f} · y {y:.2f} m")
+        self.told.emit(place if got is None or self.rods is not None else
+                       f"{place}: {said(got[1])} {self.unit}")
 
     def clicked_at(self, x: float, y: float) -> None:
+        if self.asking:
+            self.pointed.emit(x, y)
+            return
         got = self.value_at(x, y)
         if got is not None:
             self.picked.emit(got[0])

@@ -289,3 +289,137 @@ def test_a_report_is_kept_as_a_pdf(shown, tmp_path):
     path = tmp_path / "laje.pdf"
     calc_memo.saved(d._html, str(path))
     assert path.read_bytes()[:4] == b"%PDF" and path.stat().st_size > 5000
+
+
+def test_what_walls_strips_and_rafts_were_designed_for_is_kept():
+    for h, kinds in (
+            (basement(floor=True, door=False), ("walls", "footings")),
+            (raft_house(((-1, -1), (11, -1), (11, 6), (-1, 6)), spring=20000,
+                        pressure=150), ("footings",))):
+        keep(h)
+        armed(h, *kinds)
+        w = calc_design.read(h.scene)
+        mine = [g for g in w.groups if g.kind in kinds and g.of is not None
+                and not g.why]
+        assert mine
+        for g in mine:
+            assert calc_design.forces(g) and not w.moved(g), g.name
+
+
+def test_a_mesh_is_changed_in_every_way_and_comes_back(shown):
+    """Another size between, other places, other bends, in two bands and one
+    again: what is put in the model is read as it was."""
+    h = House(lambda link, level: room(link, level, **solid(link, .12)))
+    keep(h)
+    armed(h, "slabs")
+    d = shown(h, slab_dialogs.SlabsDialog)
+
+    def pick(**want):
+        d._chosen = next(k for k, s in enumerate(d._design.sheets) if all(
+            getattr(s, n) == v for n, v in want.items()))
+        d.refresh()
+        return d._design.sheets[d._chosen]
+    s = pick(use="mesh", face="low")
+    many, apart = len(s.bars()), s.apart
+    d._mix(("CA-50", .010))
+    d.refresh()
+    sheets = d._design.sheets
+    k = calc_slab_bars.mate(sheets, d._chosen)
+    assert sheets[k].d == .010 and sheets[d._chosen].apart == 2 * apart
+    assert abs(len(sheets[k].bars()) + len(sheets[d._chosen].bars())
+               - many) <= 1
+    d._change(apart=.30)
+    d.refresh()
+    assert {d._design.sheets[j].apart for j in (d._chosen, calc_slab_bars.mate(
+        d._design.sheets, d._chosen))} == {.30}
+    d._mix(None)
+    d.refresh()
+    s = d._design.sheets[d._chosen]
+    assert s.apart == .15 and calc_slab_bars.mate(
+        d._design.sheets, d._chosen) is None
+    # Half a metre less at its start, and bent there alone.
+    was = s.spans()[0]
+    d._limit(0, 0)((was[0] - d._zero(s)[0] + .5) * 100)
+    d.refresh()
+    s = d._design.sheets[d._chosen]
+    assert s.spans()[0] == pytest.approx((was[0] + .5, was[1]), abs=2e-3)
+    d._change(leg=.0, leg_far=.07)
+    d.refresh()
+    n = len(d._design.sheets)
+    d._part()
+    d.refresh()
+    assert len(d._design.sheets) == n + 1
+    d._join()
+    d.refresh()
+    assert len(d._design.sheets) == n
+    s = d._design.sheets[d._chosen]
+    for what in ("bars", "sag"):
+        d._show(what)
+        d.refresh()
+    d._sag_line()
+    x0, y0, x1, y1 = d._floor(d._group()).fields[0].area.bounds
+    d._pointed(x0 + .2, (y0 + y1) / 2)
+    d._pointed(x1 - .2, (y0 + y1) / 2)
+    d.refresh()
+    assert "l/" in d._sagged(d._floor(d._group()), d._design.verdict)
+    d._put("slabs")
+    back = calc_slab_bars.sheets_in(d._floor(d._group()), {
+        n: calc_design.read(h.scene).sets.get(n, ())
+        for n in d._group().pieces})
+    assert any(b.legs == pytest.approx((0, .07)) and b.apart == s.apart
+               and b.region.bounds == pytest.approx(s.region.bounds, abs=.01)
+               for b in back)
+
+
+def test_the_way_of_a_slab_by_a_beam_and_by_two_points(shown):
+    from views import load_dialogs
+    h = House(lambda link, level: room(link, level, **solid(link, .12)))
+    d = shown(h, load_dialogs.StructureDialog)
+    d.tabs.setCurrentIndex(2)
+    p = d.structure.panels[0]
+    d.pick(p.piece)
+    d.refresh()
+    beam = next(b for b in d.structure.bars.values() if b.kind == "beam"
+                and abs(b.b[0] - b.a[0]) < .01)
+    d._way = "along"
+    d.pick(beam.piece)
+    d.refresh()
+
+    def turn():
+        return h.now().held["slabs"][str(p.piece)]["turn"]
+    assert turn() == pytest.approx(90)
+    d._way = []
+    d._shown_way(1, 1)
+    d._shown_way(3, 3)
+    assert turn() == pytest.approx(45)
+    keep(h)
+    f = next(g for g in calc_design.read(h.scene).groups
+             if g.kind == "slabs").of.fields[0]
+    assert f.turn == pytest.approx(45)
+    d.close()
+
+
+def test_a_stair_is_set_out_flight_by_flight(shown):
+    from tests.test_calc_stairs import stair
+    from views import stair_dialogs
+    h = shown(stair("u_shaped", landings=False))
+    d = stair_dialogs.StairDialog(h.window)
+    d._lay(tread=.28, risers=18, gap=.3)
+    d.refresh()
+    assert d.check["risers"] == 18 and d.check["tread"] == pytest.approx(.28)
+    d._to_type(width=1.5, waist=.16)
+    d.refresh()
+    assert (d.kind["width"], d.kind["build"]["waist"]) == (1.5, .16)
+    d._shaped("Free")
+    d.refresh()
+    assert [r["treads"] for r in d.check["runs"]] == [8, 8]
+    d._more()
+    d.refresh()
+    d._leg(1, bend=90.0, joined=True)
+    d.refresh()
+    assert len(d.check["runs"]) == 3 and d.check["runs"][1]["center"]
+    d._alike(90.0)
+    d.refresh()
+    assert len(d.check["runs"]) == 3
+    assert len(h.now().read.stairs[0].plates) == 5
+    d.close()

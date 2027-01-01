@@ -490,3 +490,16 @@ def test_plans_of_a_level_follow_the_model() -> None:
             "view_create", kind=k, level=level)["id"]))
         params = f.link.query("view_get", view=view)["params"]
         assert params["structure"][key]["level"] == level
+
+
+def test_what_goes_between_the_joists():
+    """A block of concrete weighs as the code says; a mould that is taken
+    away leaves nothing."""
+    sizes = {**form_code.sizes_of("clay"), "sort": "concrete"}
+    filler = form_code._system("clay", sizes)["filler"]
+    assert filler["weight"] == 14.0
+    assert "filler" not in form_code._system("clay", {**sizes,
+                                                      "sort": "mould"})
+    names = {form_code.slab_name("clay", {**sizes, "sort": k})
+             for k in form_code.FILLERS}
+    assert len(names) == len(form_code.FILLERS)

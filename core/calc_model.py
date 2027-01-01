@@ -1864,7 +1864,8 @@ def keep_held(scene, where: str, key, **change):
     width and the depth), of ``slabs`` what they go in ``as`` (``slab``, on the
     ``ground``, or only the ``weight`` of), whether their ``edges`` are
     ``hinged`` and whether their joists ``cantilever`` (None: as the program
-    has it)."""
+    has it), which way the bars of a solid one run (``turn``, degrees) and how
+    much of its stiffness it keeps for its sag (``stiff``)."""
     if where not in ("beams", "columns", "slabs", "walls", "stairs"):
         raise KeyError(where)
     kept = dict(calc_store.section(scene, "restraints") or {})
