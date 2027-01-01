@@ -233,7 +233,7 @@ class CriteriaDialog(CalcDialog):
             localized(f"{d * 1000:g}") + ("*" if s == "CA-60" else "")
             for s, d in known)])
         for use, (_group, name) in calc_criteria.USES.items():
-            there = [tuple(b) for b in c["bars"][use]]
+            there = [tuple(b) for b in c.bars(use)]
 
             def tick(on, bar, use=use, there=there) -> None:
                 self.change(bars={use: [list(b) for b in there if b != bar]
