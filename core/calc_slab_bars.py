@@ -1355,7 +1355,8 @@ def resized(floor: Floor, s: Sheet, along: tuple, across: tuple
     cover = max(next(f for f in floor.fields if f.piece == s.host).cover)
     got = [g for g in shapely.get_parts(whole.intersection(_rect(
         s.turn, along, across)).intersection(solid.buffer(
-            -cover - 1e-3, join_style="mitre"))) if g.geom_type == "Polygon"]
+            -cover - 1e-3, join_style="mitre")).buffer(
+                -.05, join_style="mitre").buffer(.05, join_style="mitre")) if g.geom_type == "Polygon"]
     if not got:
         return None
     region = Polygon(max(got, key=lambda g: g.area).exterior).simplify(.002)

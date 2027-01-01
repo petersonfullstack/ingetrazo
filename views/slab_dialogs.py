@@ -766,14 +766,34 @@ class PiecesDialog(_Held):
             "Plain concrete")) if b.kind == "footing" else self.check(
                 k["halves"], lambda on: put(halves=on), tr(
                     "Strap beam a tie past its half"))
-        bend = (tr("Bottom bars bent"), self.number(
-            min(k["bend"], b.h) * 100 if k["bend"] >= 0 else 0.0,
-            lambda v: put(bend=v / 100 if v else -1.0), 0, 200, " cm", 0,
-            tr("Bottom bars bent"), none=tr("the whole side")), self.check(
-                k["bend"] == 0, lambda on: put(bend=0.0 if on else -1.0), tr(
-                    "straight")))
+        each = isinstance(k["bend"], (list, tuple))
+        ends = list(k["bend"]) if each else [k["bend"]] * 4
+        kind = "each" if each else "whole" if k["bend"] < 0 else "none" \
+            if k["bend"] == 0 else "own"
+        bend = [tr("Bottom bars"), self.choice(kind, [
+            ("whole", tr("bent up the whole side")), ("none", tr(
+                "straight")), ("own", tr("bent by so much")), (
+                    "each", tr("each end by itself"))], lambda v: put(bend={
+                        "whole": -1.0, "none": 0.0, "own": .15,
+                        "each": ends}[v]), tr("Bottom bars"))]
+        if kind == "own":
+            bend.append(self.number(k["bend"] * 100, lambda v: put(
+                bend=v / 100), 1, 200, " cm", 0, tr("Their bend")))
         box.addWidget(self.row(plain, *(() if b.plain else (*ticks, *bend)),
                                None))
+        if each and not b.plain:
+            names = [f"{way} · {end}" for way in (tr("Along"), tr("Across"))
+                     for end in (tr("at the start"), tr("at the end"))]
+
+            def one(n: int):
+                return lambda v: put(bend=[v / 100 if i == n else e
+                                           for i, e in enumerate(ends)])
+            box.addWidget(self.row(*(w for n, name in enumerate(names)
+                                     for w in (name, self.number(
+                                         ends[n] * 100 if ends[n] >= 0
+                                         else -1, one(n), -1, 200, " cm", 0,
+                                         name))), None))
+            self.hint(box, tr("0 is straight and -1 up the whole side."))
 
     def _again(self) -> None:
         g = self._group()

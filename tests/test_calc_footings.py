@@ -654,7 +654,8 @@ def test_the_section_of_a_plain_footing_that_slopes():
     """Of a trapezoid on a rectangle, by its own middle."""
     b = _ruled(base([post(300, (.30, .30))], (1.2, 1.2), .80, edge=.40,
                     flat=box(-.2, -.2, .2, .2)), plain=True)
-    area, low, high = calc_footings._cut_through(b, np.array((1.0, 0.0)))
+    area, low, high = calc_footings._cut_through(b, np.array((1.0, 0.0)),
+                                                 .15)
     a, c = 1.2 * .4, (1.2 + .4) / 2 * .4
     up = .4 + .4 / 3 * (1.2 + .8) / 1.6
     y = (a * .2 + c * up) / (a + c)
@@ -784,3 +785,113 @@ def test_a_footing_of_the_building_is_made_plain():
     found = w.look(plain)
     assert {(x.name, x.note) for x in found.all if x.result != PASS} == set()
     assert any(x.name == "Pull in the concrete of the footing" for x in found.all)
+
+
+def test_a_plain_footing_by_the_width_at_each_face():
+    """Of an outline that narrows, the side where it is narrow is cut more;
+    and the column presses no more than the concrete under it takes."""
+    plan = Polygon([(-1.1, -1.1), (1.1, -.55), (1.1, .55), (-1.1, 1.1)])
+    b = _ruled(base([post(1200, (.40, .40), at=(-.1, 0))], plan, 1.9, soil={
+        "pressure": 500}), plain=True)
+    way = np.array((1.0, 0.0))
+    rows = calc_footings._at_faces(b, way, calc_footings._pressed(b))
+    wide = [area / 1.9 for *_f, (area, _u, _o) in rows]
+    assert wide == pytest.approx([1.1 + 1.1 * 1.0 / 2.2, 1.1 + 1.1 * 1.4
+                                  / 2.2], abs=1e-6)
+    small = _ruled(base([post(900, (.20, .20))], (1.1, 1.1), .80, grade=20,
+                        soil={"pressure": 900}), plain=True)
+    row = named(calc_footings.verify(small, []).rows,
+                "Concrete pressed under the column")[0]
+    assert row.value == pytest.approx(.04 * 3.3 * 20000 / 1.68, rel=1e-3)
+    assert row.limit == pytest.approx(1260) and row.result == PASS
+    small.posts[0].ultimate = small.posts[0].ultimate * 2
+    assert named(calc_footings.verify(small, []).rows,
+                 "Concrete pressed under the column")[0].result == FAIL
+
+
+@pytest.mark.parametrize("plan, edge, flat", [
+    ((2.6, 2.0), .15, box(-.25, -.20, .25, .20)),
+    ((2.6, 2.0), .20, box(-.25, -.20, .25, .20)),
+    (Point(0, 0).buffer(1.2, 2), .60, None)])
+def test_the_ends_and_the_bars_round_stay_in_the_concrete(plan, edge, flat):
+    c = calc_criteria.Criteria()
+    for rules in ({}, {"bend": .15}, {"belt": True, "top": True}, {
+            "bend": [0.0, .10, -1.0, .20]}):
+        b = _ruled(base([post(600, (.30, .30))], plan, .60, edge=edge,
+                        flat=flat), **rules)
+        d = calc_footings.design(b, c)
+        for r in d.rods:
+            if r.use in ("starter", "ring"):
+                continue
+            for x, y, z in (p for v in r.lines for p in v):
+                top = b.z[0] + calc_footings._top_at(b, x, y)
+                assert z + r.d / 2 <= top - b.cover + 2e-3, (rules, r.use)
+                assert z - r.d / 2 >= b.z[0] + b.cover - 2e-3
+    # Those round go inside the upright ends of the mesh.
+    b = _ruled(base([post(1250, (.80, .20))], (2.65, 2.05), .70), belt=True)
+    rods = calc_footings.design(b, c).rods
+    legs = {(round(x, 4), round(y, 4)) for r in rods if r.use == "mesh"
+            for v in r.lines for x, y, _z in v}
+    ring, = [r for r in rods if r.use == "side"]
+    big = max(r.d for r in rods if r.use == "mesh")
+    line = shapely.LineString([p[:2] for p in ring.lines[0]])
+    assert min(line.distance(Point(p)) for p in legs) >= (
+        big + ring.d) / 2 - 1e-4
+
+
+def test_each_end_of_the_bottom_bars_as_it_is_said():
+    b = _ruled(base([post(1250, (.80, .20))], (2.65, 2.05), .70),
+               bend=[0.0, .10, .20, 0.0])
+    rods = [r for r in calc_footings.design(b, calc_criteria.Criteria()).rods
+            if r.use == "mesh"]
+    got = []
+    for r in rods:
+        v = np.array(r.lines[0])
+        k = int(np.hypot(*np.diff(v[:, :2], axis=0).T).argmax())
+        got += [float(np.ptp(v[:k + 1, 2])), float(np.ptp(v[k + 1:, 2]))]
+    assert got == pytest.approx([0.0, .10, .20, 0.0])
+
+
+def test_the_first_size_of_a_plain_footing_stands():
+    from core import presize
+    rules = {**calc_criteria.SUGGESTED["footing"], "plain": True}
+    for kn in (150, 500, 900):
+        w, length, h = presize.footing(kn, 200, (.30, .30), rules)
+        b = _ruled(base([post(kn, (.30, .30))], (length, w), h, soil={
+            "pressure": 200}), plain=True)
+        assert not [x.name for x in calc_footings.verify(b, []).fails
+                    if x.name != "Sliding"], kn
+
+
+def test_the_adjustment_makes_a_plain_footing_higher():
+    """What lacks slope gets height and keeps its ground."""
+    from core import calc_adjust
+    from core.i18n import tr
+    c = calc_adjust.Case("footing", "P1", (1,), (1.2, 1.2, .6), (
+        1.2, 1.2, .6), used=1.3, rules=tr(calc_footings.BY_HEIGHT[0]),
+        column=(.3, .3))
+    new = calc_adjust._larger(c)
+    assert new[:2] == (1.2, 1.2) and new[2] >= .9 * 3 ** .5 / 2
+    c.size, c.used = (1.6, 1.6, 1.2), .5
+    less = calc_adjust._smaller(c, .9)
+    assert less[0] < 1.6 and less[2] >= (less[0] - .3) * 3 ** .5 / 2 - 1e-6
+
+
+def test_a_document_of_before_has_the_bars_of_its_beams():
+    """Its strap beams had those; the piles go into the cap as far as they
+    did."""
+    old = {**calc_criteria.SUGGESTED, "bars": {
+        k: v for k, v in calc_criteria.SUGGESTED["bars"].items()
+        if k != "foundation_beam"}}
+    old["bars"]["beam_main"] = [["CA-50", .016]]
+    c = calc_criteria.Criteria(old)
+    assert c.bars("foundation_beam") == [("CA-50", .016)]
+    assert c["bars"]["foundation_beam"] == [["CA-50", .016]]
+    own = calc_criteria.changed(c, bars={"foundation_beam": [
+        ["CA-50", .020]]})[0]
+    assert own.bars("beam_main") == [("CA-50", .016)]
+    assert own.bars("foundation_beam") == [("CA-50", .020)]
+    sizes = form_code.FOOTINGS["cap"].sizes
+    assert sizes["embedment"] == .10 and "embut" not in form_code.foot_name(
+        "cap", sizes, "pair") and "piles" not in form_code.foot_name(
+            "cap", sizes, "pair").lower().replace("2 piles", "")

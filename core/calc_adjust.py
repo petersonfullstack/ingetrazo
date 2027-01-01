@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from core import (calc_design, calc_drawings, calc_fire, calc_lifts,
+from core import (calc_design, calc_drawings, calc_fire, calc_footings, calc_lifts,
                   calc_lightest, calc_model, calc_run, calc_slab_bars, nbr6118, presize)
 from core import concrete_strength as cs
 from core.calc_checks import FAIL, PASS, UNVERIFIED
@@ -72,6 +72,9 @@ class Case:
     #: by that, and those known not to do.
     table: dict = field(default_factory=dict)
     tried: set = field(default_factory=set)
+    #: Of a footing of plain concrete, the sides of its column: it is as steep
+    #: as it has to be.
+    column: tuple = ()
     #: Whether a profile of it can keep the floor steady under who walks.
     walk: bool = True
 
@@ -227,6 +230,9 @@ def cases_of(whole, s, locked=frozenset()) -> list[Case]:
         put("footing", (rows[str(b.pieces[0])]["type"],), g.name, (
             b.posts[0].piece,), tuple(round(float(t[k]), 4) for k in (
                 "width", "length", "thickness")), 1.0)
+        mine = out.get(("footing", rows[str(b.pieces[0])]["type"]))
+        if b.plain and mine is not None:
+            mine.column = (min(b.posts[0].sides((1.0, 0.0))),) * 2
     return list(out.values())
 
 
@@ -443,7 +449,15 @@ def _smaller(c: Case, goal: float) -> tuple | None:
     # Lower as it is smaller, and stiff: a third of what it goes past a
     # column of 20 cm.
     tall = max(h * max(new) / max(w, length), (max(new) - .20) / 3, .30)
+    if c.column:
+        tall = _steep(new, c.column)
     return (*new, round(min(presize.up(tall), h), 4))
+
+
+def _steep(size, column) -> float:
+    """How high a footing of plain concrete is for its sides (NBR 6122,
+    7.8.2)."""
+    return max(max(v - s for v, s in zip(size, column)) * 3 ** .5 / 2, .25)
 
 
 def _larger(c: Case) -> tuple:
@@ -464,7 +478,15 @@ def _larger(c: Case) -> tuple:
         return tuple(round(v + STEP * (i == k), 4) for i, v in enumerate(
             c.size))
     w, length, h = c.size
+    if c.column and c.rules in {tr(n) for n in calc_footings.BY_HEIGHT}:
+        # What it lacks is height, not ground.
+        return w, length, round(max(presize.up(h * min(
+            c.used, 1.5)), presize.up(_steep((w, length), c.column)),
+            h + STEP), 4)
     factor = min(max(c.used ** .5, 1.02), 1.5)
+    if c.column:
+        new = tuple(round(presize.up(v * factor), 4) for v in (w, length))
+        return *new, round(max(presize.up(_steep(new, c.column)), h), 4)
     return (*(round(presize.up(v * factor), 4) for v in (w, length)), round(
         presize.up(h + max(w, length) * (factor - 1) / 3), 4))
 

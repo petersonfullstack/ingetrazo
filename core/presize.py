@@ -96,14 +96,21 @@ def footing(force: float, pressure: float, column: tuple, rules: dict
     """Width, length and height of a stiff pad under a column of those sides,
     its overhangs alike; of plain concrete, as steep as it has to be."""
     rules = rules or calc_criteria.SUGGESTED["footing"]
-    area = 1.05 * force / pressure
     b, a = min(column), max(column)
-    width = (b - a) / 2 + math.sqrt((b - a) ** 2 / 4 + area)
-    width = max(up(width), rules["side"])
-    length = max(up(width - b + a), rules["side"])
     # 22.6.1, or NBR 6122, 7.8.2
     part = math.sqrt(3) / 2 if rules["plain"] else 1 / 3
-    high = up(max((length - a) * part, (width - b) * part, .25))
+    own = .05 * force
+    for _k in range(12):                  # as much as it weighs itself
+        area = (force + own) / pressure
+        width = (b - a) / 2 + math.sqrt((b - a) ** 2 / 4 + area)
+        width = max(up(width), rules["side"])
+        length = max(up(width - b + a), rules["side"])
+        high = up(max((length - a) * part, (width - b) * part, .25))
+        now = max(.05 * force, 25.0 * width * length * high
+                  if rules["plain"] else 0.0)
+        if now <= own + 1e-6:
+            break
+        own = now
     return (width, length, high) if column[0] <= column[1] else (
         length, width, high)
 

@@ -171,7 +171,8 @@ SUGGESTED = {
              "more_top": 1.0, "more_low": 1.0, "peaks": False},
     # Of the footings, over what the code asks: a mesh on ``top`` and bars
     # round their sides (``belt``) in all of them, how the bars of the bottom
-    # are ``bend``ed at their ends (-1: up the whole side; 0: not; m), the
+    # are ``bend``ed at their ends (-1: up the whole side; 0: not; m; or four
+    # of them, of the two ends of each way), the
     # least ``side`` and the sharpest ``corner``, degrees, of one of a free
     # outline; whether they are ``plain``, of concrete with no bars (NBR 6118,
     # 24); and whether a strap beam has its bars cut where its moment has
@@ -215,6 +216,10 @@ class Criteria:
 
     def __getitem__(self, key: str):
         kept = self.data.get(key, SUGGESTED[key])
+        if key == "bars":
+            # Strap beams had the bars of the beams before they had their own.
+            return {**SUGGESTED[key], "foundation_beam": kept["beam_main"],
+                    **kept}
         # What came later than a document has its usual value there.
         return {**SUGGESTED[key], **kept} if key in (
             "margin", "design", "metal", "fire", "column", "beam",
@@ -263,9 +268,7 @@ class Criteria:
     def bars(self, use: str) -> list[tuple[str, float]]:
         """The bars the work uses for ``use``: steel and diameter, the
         thinnest first."""
-        rows = self["bars"]
-        # Strap beams had the bars of the beams before they had their own.
-        return sorted(((s, d) for s, d in rows.get(use) or rows["beam_main"]),
+        return sorted(((s, d) for s, d in self["bars"][use]),
                       key=lambda bar: (bar[1], bar[0]))
 
 
