@@ -146,7 +146,8 @@ def fit(beams):
         if not mine:
             raise CommandRejected(tr("Give the beams a ledge first"))
         slabs = [(Polygon(m.boundary), m.z[0]) for m in known.values()
-                 if isinstance(m, bim_members.Slab) and not m.why]
+                 if isinstance(m, bim_members.Slab) and not any(link.query(
+                     "element_get", id=m.id)["params"].get("slope") or ())]
         done = []
         for n in mine:
             m = known[n]
@@ -355,6 +356,13 @@ def into_columns(s, runs, lifts) -> None:
             continue
         twist = run.ledge.twists(run)
         for h in run.holds:
+            if h.kind == "beam" and any(
+                    held_by is not None and abs(held_by.x - h.x) < 1e-6
+                    for span in run.spans for held_by in (
+                        span.left, span.right)):
+                run.notes.append(tr(
+                    "its end turns {name}, on which it rests: that is not "
+                    "counted there, add it by hand", name=h.name))
             if h.kind != "column":
                 continue
             # At a support in the middle the turns of its two spans add up.

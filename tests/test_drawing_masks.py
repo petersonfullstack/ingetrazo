@@ -157,6 +157,13 @@ def test_it_goes_up_and_down_with_its_level(doc):
     assert doc.one.xform.column(3).z() == 3
 
 
+def test_one_that_says_no_height_is_where_it_stands(doc):
+    del doc.one.ext[drawing_masks.KEY]["z"]
+    assert drawing_masks.follow(doc.scene) == []
+    doc.run(drawing_masks.to_level(doc.scene, doc.one, "n2"))
+    assert doc.one.xform.column(3).z() == 6
+
+
 def test_it_is_kept_in_the_document(doc, tmp_path):
     doc.run(drawing_masks.show(doc.one, {"AXES"}))
     path = tmp_path / "a.igz"

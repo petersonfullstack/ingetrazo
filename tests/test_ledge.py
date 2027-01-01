@@ -305,3 +305,23 @@ def test_ledges_at_both_sides_pass_as_they_were_designed():
     assert min(run.ledge.load) > 5 and run.ledge.turn > .3
     assert not [c.name for _x, c in w.look(w.of_piece(b)).verdict.rows
                 if c.result == FAIL]
+
+
+@real
+@pytest.mark.parametrize("sort", ["clay", "hollow"])
+def test_slabs_of_other_kinds_lie_on_the_ledge_too(sort):
+    from core import form_code
+
+    def of_kind(link, level):
+        out = house(link, level)
+        link.run("element_set", id=out["s"], type=form_code.slab_type(
+            link, sort, form_code.SLABS[sort].sizes))
+        return out
+    h = House(of_kind, (0, 3))
+    two = [h.ids["a"], h.ids["b"]]
+    h.run(ledge.make(two, Shape(.15, 0.0, .18)))
+    assert h.run(ledge.fit(two)) == {"changed": two, "no_slab": []}
+    members = bim_members.read(h.link).all
+    for n in two:
+        assert members[n].at[2] + .18 == pytest.approx(
+            members[h.ids["s"]].z[0])

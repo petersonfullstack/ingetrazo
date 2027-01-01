@@ -10893,5 +10893,6 @@
  "the ledge of {beam} turns it by {q} kN.m more: added to its moments, and not to what its foundation takes": "a aba de {beam} o gira com mais {q} kN.m: somado aos momentos do pilar, e não ao que a fundação recebe",
  "an outline at {at} is no section of a column": "um contorno em {at} não é seção de pilar",
  "it is at the coordinates of a survey: {x} and {y} m were taken off X and Y": "está em coordenadas de levantamento: {x} e {y} m foram descontados de X e Y",
- "{n} slabs written in layers were made one, solid: give them their kind if they have joists": "{n} lajes escritas em camadas viraram uma só, maciça: escolha o tipo delas se tiverem vigotas"
+ "{n} slabs written in layers were made one, solid: give them their kind if they have joists": "{n} lajes escritas em camadas viraram uma só, maciça: escolha o tipo delas se tiverem vigotas",
+ "its end turns {name}, on which it rests: that is not counted there, add it by hand": "a ponta dela torce {name}, onde se apoia: isso não entra lá, some à mão"
 }

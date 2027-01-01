@@ -116,6 +116,31 @@ def test_two_beams_side_by_side_are_two(wide, apart):
         apart, wide)]
 
 
+@pytest.mark.parametrize("wide, apart, n", [
+    (.2, .5, 3), (.12, .5, 5), (.15, .25, 3), (.2, .4, 4)])
+def test_beams_alike_at_the_same_distance(wide, apart, n):
+    """What is between them repeats, too."""
+    lines = [f for k in range(n) for f in faces((0, k * apart), (
+        5, k * apart), wide)]
+    out, _left = structure_in.beams_of(lines, [], .4, 3.0)
+    assert sorted((round(b.a[1], 3), b.size[0]) for b in out) == [
+        (round(k * apart, 3), wide) for k in range(n)]
+
+
+def test_beams_flush_with_the_columns_close_their_slab():
+    """An L at a corner, and columns whose middle no beam goes through."""
+    columns = ring([(0, 0), (.6, 0), (.6, .2), (.2, .2), (.2, .6), (0, .6)])
+    for x, y in ((5, .2), (.1, 4), (5, 4)):
+        columns += box(x, y, .2, .4)
+    beams = faces((.6, .075), (4.9, .075)) + faces((.2, 4.125), (4.9, 4.125))
+    beams += faces((.075, .6), (.075, 3.8)) + faces((5, .4), (5, 3.8))
+    f = from_lines(columns, beams, (0, 3), .4, .1)
+    assert (len(f.columns), len(f.beams)) == (4, 4) and not f.left
+    (slab,) = f.slabs
+    area = structure_in.Polygon(slab.ring).area
+    assert area == pytest.approx(4.925 * 4.05, rel=.01)
+
+
 def test_beams_that_cross_with_no_column_are_whole():
     """Each is cut where the other goes by."""
     columns = [c for x, y in ((0, 2), (10, 2), (5, 0), (5, 4))
@@ -182,6 +207,29 @@ def test_an_ifc_at_the_coordinates_of_a_survey():
         0].at == (5, 5)
 
 
+def test_two_files_of_one_survey_stay_apart(tmp_path):
+    from core.scene import Scene
+    from tests.test_drawing_masks import plan as sketch
+    scene = Scene()
+    scene.plugin_data = {}
+
+    def block(x):
+        return structure_in._near(structure_in.Found([structure_in.Column(
+            (350000.0 + x, 7400000.0), 0.0, (.2, .4), (0, 3))]), scene)
+    first = block(0)
+    assert first.columns[0].at == (0, 0)
+    scene.plugin_data = {drawing_masks.SURVEY: list(first.off)}
+    assert block(37.4).columns[0].at == (37.4, 0)
+    # And a drawing of it that comes after.
+    from core.levels import KEY, payload
+    scene.plugin_data[KEY] = payload([{"id": "n", "name": "N", "z": 0.0}])
+    path = sketch(tmp_path / "b.dxf", far=(350050e3, 7400010e3))
+    m = drawing_masks.AddMask(scene, "n", path, path, .001)
+    m.do(scene)
+    p = np.concatenate(drawing_masks.lines(scene, "n")).reshape(-1, 2)
+    assert p.min(0) == pytest.approx((50, 10), abs=.01)
+
+
 @real
 def test_sections_of_one_name_and_pieces_that_come_twice():
     def ell(w, d, x):
@@ -214,6 +262,13 @@ def test_sections_of_one_name_and_pieces_that_come_twice():
     h.run(step)
     assert (structure_in.told(step)["beams"], structure_in.told(step)[
         "there"]) == (1, 2)
+    # One over several in line is there; one that goes on past them is not.
+    step = structure_in.put(h.scene, structure_in.Found([], [
+        Beam((0.0, 5.0), (14.0, 5.0), (.2, .4), (3.0, 3.0)),
+        Beam((0.0, 5.0), (16.0, 5.0), (.2, .4), (3.0, 3.0))]))
+    h.run(step)
+    assert (structure_in.told(step)["beams"], structure_in.told(step)[
+        "there"]) == (1, 1)
 
 
 def drawn(path: Path) -> Path:
@@ -334,6 +389,10 @@ def test_slabs_in_layers_are_one():
     assert structure_in._in_one(slabs) == 1
     assert sorted((s.top, s.thick) for s in slabs) == [
         (2.95, .10), (3.0, .15), (6.0, .12)]
+    hole = [(1, 1), (3, 1), (3, 3), (1, 3)]
+    slabs = [Slab(ring, [], 3.0, .05), Slab(ring, [hole], 2.95, .10)]
+    structure_in._in_one(slabs)
+    assert structure_in.Polygon(slabs[0].holes[0]).area == 4
 
 
 @real

@@ -96,6 +96,8 @@ class Found:
     #: What was not understood, and what was taken for granted, told.
     left: list = field(default_factory=list)
     notes: list = field(default_factory=list)
+    #: What was taken off the X and Y of a survey.
+    off: tuple = ()
 
 
 def _at(x: float, y: float) -> str:
@@ -233,19 +235,21 @@ def _strips(lines, wide: float | None) -> list[_Strip]:
     their axis, ``wide`` across."""
     out = []
     ways = _directions(lines)
-    # How much each distance between two lines repeats: between two beams side
-    # by side it does not, as the width of beams does.
+    # How much each distance from a line to the next one repeats: the widths
+    # of beams side by side are one more than what is between them.
     often: dict = {}
     for _way, by in [] if wide else ways:
         places = sorted(by)
         for i, p in enumerate(places):
+            rest = [list(r) for r in by[p]]
             for q in places[i + 1:]:
-                if q - p > FACES[1]:
+                if q - p > FACES[1] or not rest:
                     break
-                both = sum(max(0.0, min(b, e) - max(a, c))
-                           for a, b in by[p] for c, e in by[q])
                 key = round(q - p, 2)
-                often[key] = often.get(key, 0.0) + both
+                for c, e in by[q]:
+                    often[key] = often.get(key, 0.0) + sum(max(
+                        0.0, min(b, e) - max(a, c)) for a, b in rest)
+                    rest = _less(rest, c, e)
     for way, by in ways:
         if wide:
             out += [_Strip(way, o, wide, a, b) for o, rows in by.items()
@@ -258,7 +262,7 @@ def _strips(lines, wide: float | None) -> list[_Strip]:
         pairs = [(q - p, p, q) for i, p in enumerate(places)
                  for q in places[i + 1:] if FACES[0] <= q - p <= FACES[1]]
         for w, p, q in sorted(pairs, key=lambda r: (
-                -round(often.get(round(r[0], 2), 0.0), 2), r)):
+                -round(often.get(round(r[0], 2), 0.0), 2), round(r[0], 3), r[1])):
             for a, b in list(free[p]):
                 for c, e in list(free[q]):
                     t0, t1 = max(a, c), min(b, e)
@@ -352,9 +356,37 @@ def beams_of(lines, columns, deep: float, z: float,
     return out, left
 
 
-def slabs_of(beams, top: float, thick: float) -> list[Slab]:
+def _meetings(beams, columns) -> list:
+    """Where the axes of beams that come to one column cross, each taken up
+    to there: flush with its faces, they do not meet at its middle."""
+    out = []
+    axes = [LineString([b.a, b.b]) for b in beams]
+    tree = shapely.STRtree(axes)
+    for c in columns:
+        shape = c.outline().buffer(NEAR)
+        here = [beams[k] for k in tree.query(shape)
+                if axes[k].intersects(shape)]
+        for i, p in enumerate(here):
+            for q in here[i + 1:]:
+                u, v = np.subtract(p.b, p.a), np.subtract(q.b, q.a)
+                cross = float(u[0] * v[1] - u[1] * v[0])
+                if abs(cross) < .02 * np.hypot(*u) * np.hypot(*v):
+                    continue
+                w = np.subtract(q.a, p.a)
+                x = np.add(p.a, u * float(w[0] * v[1] - w[1] * v[0]) / cross)
+                if not shape.envelope.contains(Point(x)):
+                    continue
+                for b in (p, q):
+                    end = min((b.a, b.b), key=lambda e: math.dist(e, x))
+                    if shape.contains(Point(end)) and math.dist(end, x) > 1e-4:
+                        out.append(LineString([end, x]))
+    return out
+
+
+def slabs_of(beams, top: float, thick: float, columns=()) -> list[Slab]:
     """A slab over all that the axes of the beams close."""
-    axes = unary_union([LineString([b.a, b.b]) for b in beams])
+    axes = unary_union([LineString([b.a, b.b]) for b in beams]
+                       + _meetings(beams, columns))
     faces = polygonize_full(shapely.set_precision(axes, 1e-3))[0] \
         if beams else None
     if faces is None or faces.is_empty:
@@ -378,7 +410,7 @@ def from_lines(columns, beams, z: tuple, deep: float = .40,
     out.beams, left = beams_of(beams, out.columns, deep, z[1], wide)
     out.left += left
     if thick:
-        out.slabs = slabs_of(out.beams, z[1], thick)
+        out.slabs = slabs_of(out.beams, z[1], thick, out.columns)
         if not out.slabs and out.beams:
             out.left.append(tr("the beams close no slab"))
     return out
@@ -674,6 +706,10 @@ def _in_one(slabs: list) -> int:
             if low is None:
                 break
             s.thick = round(s.thick + low.thick, 4)
+            if low.holes:                 # a hole in either goes through
+                s.holes = [[tuple(q) for q in h.exterior.coords[:-1]]
+                           for h in shapely.get_parts(unary_union([
+                               Polygon(h) for h in (*s.holes, *low.holes)]))]
             slabs[:] = [o for o in slabs if o is not low]
             done += 1
     return done
@@ -702,14 +738,11 @@ def _near(found: Found, scene) -> Found:
     off = survey_offset(low, high)
     if off is None:
         return found
-    for g in drawing_masks.of(scene) if scene is not None else ():
-        own = g.ext[drawing_masks.KEY]["offset"]
-        if any(own[:2]) and survey_offset(
-                [a - b for a, b in zip(low, own)],
-                [a - b for a, b in zip(high, own)]) is None:
-            off = own
-            break
-    x, y = float(off[0]), float(off[1])
+    own = drawing_masks.survey(scene) if scene is not None else ()
+    if own and survey_offset([a - b for a, b in zip(low, (*own, 0.0))], [
+            a - b for a, b in zip(high, (*own, 0.0))]) is None:
+        off = own
+    x, y = found.off = float(off[0]), float(off[1])
 
     def to(p) -> tuple:
         return round(p[0] - x, 4) + 0.0, round(p[1] - y, 4) + 0.0
@@ -853,21 +886,30 @@ def _of_profile(link, category: str, size: Profile, kinds, like) -> int:
             "material"))["id"]
 
 
-def _along(path, b: Beam) -> bool:
-    """Whether a beam lies all along one that there is."""
-    line = LineString([p[:2] for p in path])
+def _along(paths, b: Beam) -> bool:
+    """Whether a beam lies all along those that there are, one or several in
+    line."""
     if b.bulge:
-        return min(math.dist(path[0], p) + math.dist(path[-1], q) for p, q in (
-            (b.a, b.b), (b.b, b.a))) < .10
-    return all(line.distance(Point(p)) < .05 for p in (b.a, b.b, tuple(
-        np.add(b.a, b.b) / 2))) and math.dist(b.a, b.b) > .10
+        return any(min(math.dist(path[0], p) + math.dist(path[-1], q)
+                       for p, q in ((b.a, b.b), (b.b, b.a))) < .10
+                   for path in paths)
+    line = LineString([b.a, b.b])
+    way = np.subtract(b.b, b.a) / line.length
+    beside = []
+    for path in paths:
+        d = np.subtract(path[-1][:2], path[0][:2])
+        if abs(way[0] * d[1] - way[1] * d[0]) < .02 * np.hypot(*d):
+            beside.append(LineString([p[:2] for p in path]).buffer(
+                .05, cap_style="flat"))
+    return bool(beside) and line.difference(unary_union(
+        beside)).length < max(.02 * line.length, .05)
 
 
 def put(scene, found: Found, columns: bool = True, beams: bool = True,
         slabs: bool = True) -> Command:
     """The step that makes what was found. Its result: how many were made of
     each, and how many were there already."""
-    from core import calc_loads, calc_read, form_code
+    from core import calc_loads, calc_read, drawing_masks, form_code
     from core.bim_link import BimCommand
     from core.calc_criteria import Criteria
     want = (found.columns if columns else [], found.beams if beams else [],
@@ -909,9 +951,10 @@ def put(scene, found: Found, columns: bool = True, beams: bool = True,
             done["columns"] += 1
             new[0].append(c)
         for b in want[1]:
-            if any(abs(max(z) - max(b.z)) < .05 and _along(path, b)
-                   for path, z in (*((m.path, m.z) for m in there.beams),
-                                   *(((m.a, m.b), m.z) for m in new[1]))):
+            if _along([path for path, z in (
+                    *((m.path, m.z) for m in there.beams),
+                    *(((m.a, m.b), m.z) for m in new[1]))
+                    if abs(max(z) - max(b.z)) < .05], b):
                 done["there"] += 1
                 continue
             at, z = level(b.z[0])
@@ -943,10 +986,14 @@ def put(scene, found: Found, columns: bool = True, beams: bool = True,
             new[2].append(p)
         return done
     step = BimCommand(work)
-    first = _new_levels(scene, found)
-    if first is None:
+    first = [s for s in (_new_levels(scene, found),) if s is not None]
+    if found.off and not drawing_masks.survey(scene, kept=True):
+        # The next file of the same work goes by it.
+        first.append(SetPluginDataCommand(drawing_masks.SURVEY,
+                                          list(found.off)))
+    if not first:
         return step
-    both = CompoundCommand([first, step])
+    both = CompoundCommand([*first, step])
     both.told = step
     return both
 

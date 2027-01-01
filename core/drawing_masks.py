@@ -19,12 +19,16 @@ from core.group import Group, copy_group, iter_placements, visible_placements
 from core.history import (Command, CommandRejected, CompoundCommand,
                           DeleteGroupCommand)
 from core.i18n import tr
+from formats.recenter import RECENTER_BEYOND_M
 
 #: What a mask says of itself, in ``group.ext``: ``level``, ``path``,
 #: ``unit`` (metres in a unit of the file), ``offset`` (what was taken off the
 #: coordinates of a survey), ``z`` (how high its level was when it was put
 #: there) and ``off`` (the layers put away).
 KEY = "mask"
+#: What is taken off the X and Y of the files of a work drawn at the
+#: coordinates of a survey, in ``scene.plugin_data``: one for them all.
+SURVEY = "survey_offset"
 
 
 def of(scene) -> list[Group]:
@@ -32,6 +36,21 @@ def of(scene) -> list[Group]:
     high = {lv["id"]: lv["z"] for lv in levels.levels_of(scene)}
     return sorted((g for g in scene.groups if (g.ext or {}).get(KEY)),
                   key=lambda g: (-high.get(g.ext[KEY]["level"], 0.0), g.name))
+
+
+def survey(scene, kept: bool = False) -> tuple:
+    """What is taken off the coordinates of a survey in a document, () where
+    no file had any; ``kept``: only what is written in it."""
+    own = (scene.plugin_data or {}).get(SURVEY)
+    if own or kept:
+        return tuple(own or ())
+    return next((tuple(g.ext[KEY]["offset"][:2]) for g in of(scene)
+                 if any(g.ext[KEY]["offset"][:2])), ())
+
+
+def _stood(group) -> float:
+    """How high the level of a mask was when it was put there."""
+    return float(group.ext[KEY].get("z", group.xform.column(3).z()))
 
 
 def _read(path, unit: float, name: str, doc=None) -> tuple[Group, list]:
@@ -76,6 +95,12 @@ class AddMask(Command):
         at = QMatrix4x4()
         z = _height(scene, level)
         at.translate(0, 0, z)
+        # Beside what came before it from the same survey.
+        first = survey(scene)
+        if first and any(off[:2]):
+            x, y = (a - b for a, b in zip(off, first))
+            if math.hypot(x, y) < RECENTER_BEYOND_M:
+                at.translate(x, y, 0)
         self.group.xform = at
         self.group.ext = {KEY: {"level": level, "path": str(path),
                                 "unit": float(unit), "offset": off, "z": z,
@@ -131,7 +156,7 @@ def visible(group, on: bool) -> SwapGroupCommand:
 def to_level(scene, group, level: str) -> SwapGroupCommand:
     """The mask under another level."""
     now = _height(scene, level)
-    before = group.ext[KEY]["z"]
+    before = _stood(group)
     new = _other(group, level=level, z=now)
     up = QMatrix4x4()
     up.translate(0, 0, now - before)
@@ -147,7 +172,8 @@ def follow(scene) -> list:
     out = []
     for g in [g for g in scene.groups if (g.ext or {}).get(KEY)]:
         own = g.ext[KEY]
-        if abs(high.get(own["level"], own["z"]) - own["z"]) > 1e-6:
+        was = _stood(g)
+        if abs(high.get(own["level"], was) - was) > 1e-6:
             step = to_level(scene, g, own["level"])
             step.do(scene)
             out.append(step)
