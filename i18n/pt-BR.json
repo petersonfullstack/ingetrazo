@@ -10347,7 +10347,6 @@
  "With the wind as the main action the ground may take up to 15 % more (NBR 6122, 6.3.2); the report of the soundings may say less.": "Com o vento como ação principal, o solo pode receber até 15 % a mais (NBR 6122, 6.3.2); o laudo pode dizer menos.",
  "Admissible pressure under it": "Tensão admissível sob ela",
  "of the project ({q} kN/m²)": "da obra ({q} kN/m²)",
- "say what the piles of {d} cm take: Calculation › Project Criteria › Foundation soil": "informe a carga das estacas de {d} cm: Cálculo › Critérios do Projeto › Solo",
  "Lean concrete, {t} cm": "Concreto magro, {t} cm",
  "Steel to buy, with {p} % lost in cutting: {kg} kg": "Aço a comprar, com {p} % de perda no corte: {kg} kg",
  "Beams and columns by their own height, slabs between them; steel without what is lost in cutting, and the whole without the lean concrete. Formwork: only what touches no other concrete of beams and slabs.": "Vigas e pilares pela altura própria, lajes entre eles; aço sem a perda no corte, e o total sem o concreto magro. Fôrma: só o que não encosta em outro concreto de vigas e lajes.",
@@ -10355,5 +10354,8 @@
  "Lean concrete of {t} cm under the foundations.": "Concreto magro de {t} cm sob as fundações.",
  "it leaves columns this wide to a study of their own": "deixa pilar dessa largura para avaliação específica",
  "no combination without wind": "nenhuma combinação sem vento",
- "Annex E asks for no less than {b} of side and {c} to the axis of the bars": "o Anexo E pede pelo menos {b} de lado e {c} até o eixo das barras"
+ "Annex E asks for no less than {b} of side and {c} to the axis of the bars": "o Anexo E pede pelo menos {b} de lado e {c} até o eixo das barras",
+ "say what these piles take: {name}: Calculation › Project Criteria › Foundation soil": "informe a carga destas estacas: {name}: Cálculo › Critérios do Projeto › Solo",
+ "This project was made with one load for all its piles, {n} kN, which counts for none now: each kind has its own.": "Este projeto tinha uma carga só para todas as estacas, {n} kN, que não vale mais: cada tipo tem a sua.",
+ "Give it to the kinds that have none": "Usar nos tipos sem carga"
 }

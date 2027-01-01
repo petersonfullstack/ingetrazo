@@ -690,10 +690,13 @@ class SheetsCommand(Command):
 
 def stale(scene, whole) -> list:
     """The drawings of the sheets that are not as the model is: their pieces
-    changed, or pass no more, or pass again."""
-    out = []
+    changed, or pass no more, or pass again; and the notes that no longer say
+    what the criteria do."""
+    out, notes = [], notes_of(whole.criteria)
     for comp in scene.compositions:
         for d in comp.drawings:
+            if d.role == "lists" and d.notes and d.notes != notes:
+                out.append((comp, d))
             if d.role != "drawing" or not d.key:
                 continue
             bad = _fails(whole, d.pieces) if d.pieces else None
@@ -777,6 +780,9 @@ def renewed(scene, whole, s, three: bool = True) -> dict:
                 more.append((where, item))
                 continue
             new += _another(scene, whole, paper, [(sort, words, d)], new)
+    notes = notes_of(whole.criteria)
+    said = [(d, {"notes": notes}) for c in comps for d in c.drawings
+            if d.role == "lists" and d.notes and d.notes != notes]
     # What grew over another, or over the edge of its sheet.
     for i, (d, change) in enumerate(changes):
         if not change:
@@ -804,7 +810,7 @@ def renewed(scene, whole, s, three: bool = True) -> dict:
         comp.drawings.insert(0, fresh)
         _scaled(comp)
         new.append(comp)
-    return {"changes": changes, "more": more, "new": new}
+    return {"changes": changes + said, "more": more, "new": new}
 
 
 def _numbered(scene, new) -> tuple[str, int]:

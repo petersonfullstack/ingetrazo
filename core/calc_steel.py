@@ -88,8 +88,8 @@ class Member:
     #: What is left of its stiffness in the analysis (4.10.7.1.2).
     stiff: float = 1.0
     storey: str = ""
-    #: How long it is taken for, by the user: along each axis.
-    beta: tuple = (None, None)
+    #: How long it is taken for, by the user: along each axis, by piece.
+    betas: dict = field(default_factory=dict)
     #: Where each piece starts and ends along it: ``{piece: (x, x, node,
     #: node)}``, the start as it is drawn.
     ends: dict = field(default_factory=dict)
@@ -103,6 +103,12 @@ class Member:
     @property
     def long(self) -> float:
         return float(self.of.x[-1] - self.of.x[0])
+
+    def beta(self, x: float) -> tuple:
+        """What the user says of its length for buckling at ``x``."""
+        return next((self.betas[n] for n, (a, b, *_more) in self.ends.items()
+                     if n in self.betas and a - 1e-6 <= x <= b + 1e-6),
+                    (None, None))
 
     @property
     def kg(self) -> float:
@@ -365,13 +371,12 @@ def members_of(s: Structure, answer, link, criteria, scene) -> list[Member]:
                 strong.append(z)
             if held(node, across, own):
                 weak.append(z)
-        beta = (said["columns"].get(str(lifts[0].piece)) or {}).get(
-            "length") or (None, None)
         mine = tuple(dict.fromkeys(k.piece for k in lifts))
         m = Member(stack.name, "column", mine, of, parts,
                    _merged(strong), _merged(weak), stiff=stiff,
-                   margin=criteria["margin"]["column"], beta=(
-                       beta[1], beta[0]))
+                   margin=criteria["margin"]["column"], betas={
+                       n: (v[1], v[0]) for n in mine if (v := (said[
+                           "columns"].get(str(n)) or {}).get("length"))})
         m.fy, m.fu = _steel(criteria, lifts[0].piece, parts[0].profile)
         m.answer = answer
         for piece in mine:
@@ -828,8 +833,9 @@ def _stretch(m, part, a, b, x, here, all_, odd, found, first, last,
     ga = np.where(odd, steel.GA1[1], steel.GA1[0])
     pull, press = f[:, :, N].max(1), -f[:, :, N].min(1)
     pull, press = (np.maximum(v, 0.0) for v in (pull, press))
-    lx, ax, bx = _bay(m.strong, (a + b) / 2, first, last, m.beta[0])
-    ly, ay, by = _bay(m.weak, (a + b) / 2, first, last, m.beta[1])
+    beta = m.beta((a + b) / 2)
+    lx, ax, bx = _bay(m.strong, (a + b) / 2, first, last, beta[0])
+    ly, ay, by = _bay(m.weak, (a + b) / 2, first, last, beta[1])
     lz = by - ay if by - ay > 0 else long
     angle = p.shape == "angle"
     top = 0.0
@@ -953,8 +959,9 @@ def _composite(m, part, a, b, x, here, all_, odd, found, first, last,
     c = part.mixed
     try:
         c.refuse()
-        lx, ax, bx = _bay(m.strong, (a + b) / 2, first, last, m.beta[0])
-        ly, ay, by = _bay(m.weak, (a + b) / 2, first, last, m.beta[1])
+        beta = m.beta((a + b) / 2)
+        lx, ax, bx = _bay(m.strong, (a + b) / 2, first, last, beta[0])
+        ly, ay, by = _bay(m.weak, (a + b) / 2, first, last, beta[1])
         got = c.pressed(lx, ly)
         takes = c.moment(), c.moment(True)
     except Unfit as why:

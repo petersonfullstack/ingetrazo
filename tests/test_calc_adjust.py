@@ -205,3 +205,14 @@ def test_the_window_finds_and_takes_them():
     if left[0].kind == "slab":
         assert s.panels[0].slab.thickness == pytest.approx(left[0].then[0])
     d.close()
+
+
+def test_a_column_no_method_reaches_goes_back_when_it_was_made_smaller():
+    """As it was at first it stays; smaller, it does not pass."""
+    made = calc_adjust.Case("column", "P1", (1,), (.25, .25), (.25, .25))
+    used = {1: (calc_adjust.UNSURE, "Fire", False)}
+    calc_adjust._read([made], used)
+    assert made.used == 1.0 and calc_adjust.stepped(made, .75) is None
+    made.size = (.20, .25)
+    calc_adjust._read([made], used)
+    assert made.used > 1 and calc_adjust.stepped(made, .75) is not None

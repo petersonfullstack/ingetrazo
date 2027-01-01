@@ -23,14 +23,17 @@ from pathlib import Path
 
 import numpy as np
 
-from core import (calc_design, calc_fire, calc_lifts, calc_lightest, calc_model,
-                  calc_run, calc_slab_bars, nbr6118, presize)
+from core import (calc_design, calc_drawings, calc_fire, calc_lifts,
+                  calc_lightest, calc_model, calc_run, calc_slab_bars, nbr6118, presize)
 from core import concrete_strength as cs
 from core.calc_checks import FAIL, PASS, UNVERIFIED
 from core.i18n import tr
 
 #: The goal the program suggests: the code gives none.
 GOAL = .75
+#: How much of a column is used that no method for the fire reaches: smaller,
+#: none would either.
+UNSURE = 1.0
 #: How many times at the most the whole is calculated.
 ROUNDS = 14
 STEP = .05
@@ -107,8 +110,8 @@ class Outcome:
     """What the search comes to."""
 
     cases: list
-    #: ``{"concrete": m³, "formwork": m², "steel": kg, "profile": kg}``
-    #: before and after.
+    #: ``{"concrete": m³, "lean": m³, "formwork": m², "steel": kg,
+    #: "profile": kg}`` before and after.
     before: dict
     after: dict
     rounds: int
@@ -126,13 +129,15 @@ class Outcome:
                 if c.size != c.now]
 
 
-def money(of: dict, prices: dict) -> float | None:
-    """What some amounts cost; None while a price is missing."""
+def money(of: dict, prices: dict, waste: float) -> float | None:
+    """What some amounts cost, with the steel lost in cutting; None while a
+    price is missing."""
     asked = [k for k in ("steel", "concrete", "formwork", "profile")
              if k != "profile" or of.get(k)]
     if not all(prices.get(k) for k in asked):
         return None
-    return sum(of[k] * prices[k] for k in asked)
+    return sum(of[k] * prices[k] for k in asked) + of["lean"] * prices[
+        "concrete"] + of["steel"] * waste * prices["steel"]
 
 
 def copied(scene):
@@ -241,8 +246,7 @@ def usage(whole, plan) -> dict:
             for c in rows:
                 _count(put, names[n] if names else n, c)
                 if g.kind == "columns" and c.result == UNVERIFIED:
-                    # Smaller, no method would reach it either.
-                    put(names[n] if names else n, 1.0, c.title(), False)
+                    put(names[n] if names else n, UNSURE, c.title(), False)
     for n, got in of_steel(whole).items():
         put(n, *got)
     left = {g.key: why for g, why in plan.left}
@@ -374,6 +378,8 @@ def _keys(c: Case) -> list:
 
 
 def _read(cases, used: dict) -> None:
+    """How much each case is used. One that no method reaches stays; one that
+    got there as it was made smaller does not pass."""
     for c in cases:
         mine = [used[n] for n in _keys(c) if n in used]
         if not mine:
@@ -381,6 +387,8 @@ def _read(cases, used: dict) -> None:
             continue
         most = max(mine, key=lambda u: (u[2], u[0]))
         c.used = max(most[0], 1.01) if most[2] else most[0]
+        if most[0] == UNSURE and sum(c.size) < sum(c.now) - 1e-6:
+            c.used = 1.01
         c.rules = most[1]
 
 
@@ -536,7 +544,8 @@ class Adjusting(threading.Thread):
             if turn == 0:
                 already = others
             others -= already
-            totals = self._totals(cases, plan)
+            totals = self._totals(cases, plan) | {
+                "lean": calc_drawings.lean(whole)}
             self._pick(whole, cases)      # before what each is is told
             if before is None:
                 before = totals

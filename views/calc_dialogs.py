@@ -566,12 +566,21 @@ class CriteriaDialog(CalcDialog):
             self.hint(box, tr("The load each kind of pile takes is asked here "
                               "once there are piles in the model."))
             return
+        old = calc_criteria.one_load(self._scene)
+        if old:
+            self.hint(box, tr("This project was made with one load for all "
+                              "its piles, {n} kN, which counts for none now: "
+                              "each kind has its own.", n=number_text(
+                                  old.get("pile", 0.0), 0)))
+            box.addWidget(self.row(self.button(
+                tr("Give it to the kinds that have none"), lambda: self.apply(
+                    calc_criteria.share_load(self._scene, [
+                        p for p, _n in kinds]))), None))
         table = self.grid(box, [tr("Piles of the model"), tr("How many"), tr(
             "Load of a pile"), tr("Load of a pile with the wind"), tr(
                 "Pull on a pile")], (0,))
         for pile, many in kinds:
-            name = f"{tr(calc_footings.PILES.get(pile.kind, pile.kind))} " \
-                f"ø {localized(f'{pile.size * 100:g}')} cm"
+            name = calc_footings.pile_name(pile)
             own = calc_criteria.of_pile(known, pile)
             most = own.get("pile", 0.0) * calc_footings.WIND
 

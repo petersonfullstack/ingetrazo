@@ -19,6 +19,7 @@ from shapely.geometry import LineString, MultiPoint, Point, Polygon
 from core import calc_criteria
 from core import concrete_strength as cs
 from core import footing_strength as foot
+from core import form_code
 from core import nbr6118 as code
 from core import slab_strength as slab
 from core.calc_beam_bars import HOUR_KG, HOURS, MARK_KG, STEEL
@@ -188,31 +189,50 @@ def _hull(shown, low: bool = True) -> Polygon:
 
 
 #: What the engine calls the kinds of pile, in words.
-PILES = {"Bored": "Bored", "ContinuousFlightAuger": "Continuous flight auger",
-         "PrecastDriven": "Precast, driven", "Steel": "Steel, driven",
-         "Micro": "Micropile", "Caisson": "Caisson"}
+PILES = dict(zip(("Bored", "ContinuousFlightAuger", "PrecastDriven", "Steel",
+                  "Micro"), (words for _k, words in form_code.PILES)))
+
+
+def pile_name(p: Pile) -> str:
+    """Its kind, its size and its length."""
+    return f"{tr(PILES.get(p.kind, p.kind))} {pile_size(p)} L " \
+        + localized(f"{p.long:.1f}") + " m"
+
+
+def pile_size(p: Pile) -> str:
+    size = localized(f"{p.size * 100:g}")
+    return f"ø {size} cm" if p.round else f"{size} x {size} cm"
+
+
+def _pile(link, n: int, kind: dict, at) -> Pile:
+    """The pile ``n`` of the document, of the type ``kind``."""
+    shape, size = next(iter(kind["section"].items()))
+    points = link.shown[link.id_of(n)].points[:, 2]
+    z = float(points.min()), float(points.max())
+    return Pile(n, tuple(at), size.get("diameter") or size.get("side")
+                or size["width"], shape == "Round", z[1] - z[0], kind["kind"],
+                (kind.get("bell") or {}).get("diameter", 0.0), z,
+                bell_=kind.get("bell"))
 
 
 def piles_in(link) -> list[tuple]:
-    """The kinds of pile of the document, one :class:`Pile` of each kind and
-    size with how many there are of it; caissons, which stand on their base,
-    are not among them."""
+    """The kinds of pile of the document, one :class:`Pile` of each kind,
+    size and length with how many there are of it; caissons, which stand on
+    their base, are not among them."""
     out: dict = {}
     types = {}
     for n, row in link.project["elements"].items():
-        if row["category"] != "pile":
+        if row["category"] != "pile" or link.id_of(int(n)) not in link.shown:
             continue
         if row["type"] not in types:
             types[row["type"]] = link.query("type_get", type=row["type"])[
                 "params"]
-        kind = types[row["type"]]
-        shape, size = next(iter(kind["section"].items()))
-        pile = Pile(int(n), (0, 0), size.get("diameter") or size.get("width"),
-                    shape == "Round", 0.0, kind["kind"])
+        pile = _pile(link, int(n), types[row["type"]], (0, 0))
         if pile.kind != "Caisson":
             first, many = out.get(calc_criteria.pile_key(pile), (pile, 0))
             out[calc_criteria.pile_key(pile)] = first, many + 1
-    return sorted(out.values(), key=lambda r: (r[0].kind, r[0].size))
+    return sorted(out.values(), key=lambda r: (r[0].kind, r[0].size,
+                                               r[0].long))
 
 
 def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
@@ -253,14 +273,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
         if row["category"] != "pile" or link.id_of(int(n)) not in link.shown:
             continue
         own = link.query("element_get", id=int(n))["params"]
-        kind = params(row["type"])
-        shape, size = next(iter(kind["section"].items()))
-        shown = link.shown[link.id_of(int(n))]
-        z = float(shown.points[:, 2].min()), float(shown.points[:, 2].max())
-        pile = Pile(int(n), tuple(own["position"]), size.get("diameter")
-                    or size.get("width"), shape == "Round", z[1] - z[0],
-                    kind["kind"], (kind.get("bell") or {}).get(
-                        "diameter", 0.0), z, bell_=kind.get("bell"))
+        pile = _pile(link, int(n), params(row["type"]), own["position"])
         if own.get("cap"):
             piles.setdefault(own["cap"]["cap"], []).append(pile)
         else:
@@ -1614,27 +1627,34 @@ def _carries(b: Base, piles, rows, rods) -> None:
     rare = _reactions(b, "rare")
     ult = _reactions(b, "ultimate")
     said = [calc_criteria.of_pile(b.soil, p) for p in piles]
-    k, j = np.unravel_index(rare.argmax(), rare.shape)
-    if not all(r.get("pile") for r in said):
+    known = [j for j, r in enumerate(said) if r.get("pile")]
+    if len(known) < len(piles):
+        j = max(set(range(len(piles))) - set(known), key=lambda j: rare[
+            :, j].max())
         rows.append(Check(
             "Load of a pile", "NBR 6122, 6.2.1.2", UNVERIFIED, float(
-                rare[k, j]), unit="kN", note=tr(
-                    "say what the piles of {d} cm take: Calculation › "
-                    "Project Criteria › Foundation soil", d=localized(
-                        f"{piles[j].size * 100:g}"))))
-    else:
-        limit = np.where(b.windy[:, None], [min(r.get("wind") or math.inf,
-                                                WIND * r["pile"])
-                                            for r in said], [
-                                                r["pile"] for r in said])
+                rare[:, j].max()), unit="kN", note=tr(
+                    "say what these piles take: {name}: Calculation › "
+                    "Project Criteria › Foundation soil", name=pile_name(
+                        piles[j]))))
+    if known:
+        limit = np.full(rare.shape, np.inf)
+        for j in known:
+            r = said[j]
+            limit[:, j] = np.where(b.windy, min(r.get(
+                "wind") or math.inf, WIND * r["pile"]), r["pile"])
         k, j = np.unravel_index((rare / limit).argmax(), rare.shape)
         rows.append(compared(
             "Load of a pile", "NBR 6122, 6.2.1.2", float(rare[k, j]), float(
                 limit[k, j]), False, "kN", slack=.01, used=float(
                     rare[k, j] / limit[k, j])))
-    low = float(rare.min())
+    # Of those that are pulled, the one with the least to spare.
+    lows = rare.min(0)
+    j = max(range(len(piles)), key=lambda j: (
+        max(-lows[j], 0) / (said[j].get("pull") or 1e-9)))
+    low = float(lows[j])
     if low < 0:
-        pull = said[int(rare.min(0).argmin())].get("pull")
+        pull = said[j].get("pull")
         rows.append(compared(
             "Pull on a pile", "NBR 6122, 6.2.1.2", -low, pull, False, "kN",
             slack=.01, used=-low / pull) if pull else Check(
@@ -1811,9 +1831,11 @@ def _cap(b: Base, rods) -> Verdict:
                 used=_used(need, have)))
     _held(b, rows)
     worst_first: dict = {}
+
+    def bad(c) -> tuple:
+        return c.result == FAIL, c.result == UNVERIFIED, c.used or 0
     for c in rows:                        # the worst of each
-        was = worst_first.get(c.name)
-        if was is None or (c.used or 0) > (was.used or 0):
+        if c.name not in worst_first or bad(c) > bad(worst_first[c.name]):
             worst_first[c.name] = c
     return Verdict(b, list(worst_first.values()), None, {
         "bands": bands, "struts": worst})

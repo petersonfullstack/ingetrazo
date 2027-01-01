@@ -45,8 +45,9 @@ def stretch(m, part, a, b, x, here, all_, found, first, last, tell) -> float:
     free = of._between(m.weak, (a + b) / 2, first, last)
     pull = np.maximum(f[:, :, N].max(1), 0.0)
     press = np.maximum(-f[:, :, N].min(1), 0.0)
-    lx, ax, bx = of._bay(m.strong, (a + b) / 2, first, last, m.beta[0])
-    ly, ay, by = of._bay(m.weak, (a + b) / 2, first, last, m.beta[1])
+    beta = m.beta((a + b) / 2)
+    lx, ax, bx = of._bay(m.strong, (a + b) / 2, first, last, beta[0])
+    ly, ay, by = of._bay(m.weak, (a + b) / 2, first, last, beta[1])
     # A free tip turns as it goes sideways: twice as long both ways.
     lz = (by - ay if by - ay > 0 else free[1] - free[0]) * (
         1 if free[2] else 2)

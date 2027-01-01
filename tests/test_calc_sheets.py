@@ -686,11 +686,13 @@ def test_what_the_ground_takes_is_of_each_kind_and_of_each_foundation(
     ((pile, many),) = calc_footings.piles_in(h.link)
     assert (pile.kind, round(pile.size, 2), many) == ("Bored", .30, 3)
     g, row = rows("Pile cap", "Load of a pile")
-    assert row.result == "unverified" and "30 cm" in row.note
+    name = calc_footings.pile_name(pile)
+    assert name.startswith("Bored ø 30 cm L ")
+    assert row.result == "unverified" and name in row.note
     for text, value in (("Load of a pile", "400"),
                         ("Load of a pile with the wind", "430")):
         window = calc_dialogs.CriteriaDialog(_Views(h.scene, h.history))
-        field, = _named(window, QLineEdit, f"Bored ø 30 cm · {text}")
+        field, = _named(window, QLineEdit, f"{name} · {text}")
         field.setText(value)
         field.editingFinished.emit()
     own = calc_criteria.of_pile(calc_criteria.soil(h.scene), pile)
@@ -709,6 +711,28 @@ def test_what_the_ground_takes_is_of_each_kind_and_of_each_foundation(
         pressure=180)))
     assert rows("P5", "Pressure on the ground")[1].limit == 180
     assert rows("boundary", "Pressure on the ground")[1].limit == 300
+    from core import presize
+    h.run(calc_criteria.keep(h.scene, calc_criteria.with_piece(
+        calc_criteria.of(h.scene), "foundation", pad.pieces[0],
+        pressure=25)))
+    firsts = {z.pieces[0]: z.then[0] * z.then[1] for z in presize.footings(
+        h.now(), h.scene)}
+    h.run(calc_criteria.keep(h.scene, calc_criteria.with_piece(
+        calc_criteria.of(h.scene), "foundation", pad.pieces[0],
+        pressure=None)))
+    after = {z.pieces[0]: z.then[0] * z.then[1] for z in presize.footings(
+        h.now(), h.scene)}
+    assert [n for n in firsts if firsts[n] > 1.2 * after[n]] and sum(
+        firsts[n] != after[n] for n in firsts) == 1
+    # One load for all of them, as it was before, is given by hand.
+    from core import calc_store
+    h.run(calc_store.set_sections(h.scene, soil={"pressure": 300, "pile": 600,
+                                                 "pull": 80}))
+    assert "pile" not in calc_criteria.of_pile(calc_criteria.soil(h.scene),
+                                               pile)
+    h.run(calc_criteria.share_load(h.scene, [pile]))
+    assert calc_criteria.of_pile(calc_criteria.soil(h.scene), pile) == {
+        "pile": 600, "pull": 80} and not calc_criteria.one_load(h.scene)
     whole = calc_design.read(h.scene)
     lean = .05 * sum(g.of.plan.area for g in whole.groups
                      if g.kind == "footings" and g.of is not None

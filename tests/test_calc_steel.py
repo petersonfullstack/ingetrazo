@@ -522,8 +522,11 @@ def test_the_adjustment_finds_lighter_profiles():
     assert not found.short and all(
         z.kind == "steel" and z.text[0] != z.text[1] for z in found.sizes)
     prices = {"steel": 8.0, "concrete": 600.0, "formwork": 90.0}
-    assert calc_adjust.money(found.after, prices) is None
-    assert calc_adjust.money(found.after, {**prices, "profile": 14.0}) > 0
+    assert calc_adjust.money(found.after, prices, .1) is None
+    assert calc_adjust.money(found.after, {**prices, "profile": 14.0}, .1) > 0
+    assert calc_adjust.money({"concrete": 2, "lean": 1, "formwork": 0,
+                              "steel": 100}, prices, .1) == pytest.approx(
+                                  3 * 600 + 110 * 8)
 
 
 # ---- what the review found -----------------------------------------------------------
@@ -911,3 +914,12 @@ def test_a_tube_slotted_on_its_plate():
     assert tell.rows["Net section of the brace"].value == pytest.approx(
         net * (1 + (ec / .12) ** 3.2) ** -10 * 400e3 / 1.35, rel=1e-3)
     assert tell.rows["Tube on the plate"].result == UNVERIFIED
+
+
+def test_each_lift_has_its_own_length_for_buckling():
+    """Two pieces of 3 m: what is said of the second is of it alone."""
+    from types import SimpleNamespace
+    m = SimpleNamespace(ends={7: (0.0, 3.0, 1, 2), 8: (3.0, 6.0, 2, 3)},
+                        betas={8: (2.0, None)})
+    assert calc_steel.Member.beta(m, 1.5) == (None, None)
+    assert calc_steel.Member.beta(m, 4.5) == (2.0, None)

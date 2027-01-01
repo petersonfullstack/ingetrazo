@@ -218,12 +218,34 @@ def cap(piles, n, side, h, spacing, size=.30, m=(0, 0), grade=25, embed=.05,
             at) > 2 else box(at[:, 0].min() - .35, -.25, at[:, 0].max()
                              + .35, .25)
     b = base([post(n, side, m=m)], plan, h, grade=grade, cover=.03,
-             kind="cap", soil={"piles": {f"{kind} {size * 1000:.0f}": {
-                 "pile": 400}}}, **more)
+             kind="cap", soil={}, **more)
     b.piles = [Pile(20 + k, tuple(p), size, True, 10.0, kind, 0.0, (
         -h - 10 + embed, -h + embed)) for k, p in enumerate(at)]
     b.embedment = embed
+    b.soil["piles"] = {calc_criteria.pile_key(b.piles[0]): {"pile": 400}}
     return b
+
+
+def test_each_pile_of_a_cap_by_its_own_load():
+    """One that is square is not the round one as wide; what is known of one
+    counts though nothing is known of the other."""
+    b = cap([(-.5, 0), (.5, 0)], 620, (.30, .20), .50, .80, m=(10, 0))
+    b.piles[1].round = False
+    round_, square = map(calc_criteria.pile_key, b.piles)
+    assert round_ != square
+    b.soil["piles"] = {square: {"pile": 250}}
+
+    def loads():
+        return named(calc_footings.verify(b, []).rows, "Load of a pile")
+    (row,) = loads()
+    assert (row.result, row.limit) == (FAIL, 250)
+    b.soil["piles"] = {square: {"pile": 500}}
+    (row,) = loads()
+    assert row.result == UNVERIFIED and "ø 30 cm" in row.note
+    b.soil["piles"] = {square: {"pile": 250}}
+    b.soil["piles"][round_] = {"pile": 400}
+    (row,) = loads()
+    assert (row.result, row.limit) == (FAIL, 250)
 
 
 def test_a_cap_on_two_piles():

@@ -8,7 +8,8 @@ from html import escape
 
 import numpy as np
 
-from core import calc_criteria, calc_fire, calc_lifts, calc_steel
+from core import (calc_criteria, calc_fire, calc_footings, calc_lifts,
+                  calc_steel)
 from core import concrete_strength as cs
 from core import nbr6118 as code
 from core.calc_checks import (FAIL, FORCE, PASS, RESULTS, UNVERIFIED, code_of)
@@ -430,14 +431,14 @@ def piece(name: str, of, verdict) -> str:
             rows.append((tr("Its own weight and the earth over it"),
                          f"{num(of.weight, 1)} kN"))
         if of.piles:
-            rows.append((tr("Piles"), f"{len(of.piles)} ø "
-                         f"{num(of.piles[0].size * 100, 0)} cm, "
+            rows.append((tr("Piles"), f"{len(of.piles)} "
+                         f"{calc_footings.pile_size(of.piles[0])}, "
                          f"{num(of.piles[0].long, 1)} m"))
     soil = getattr(of, "soil", None) or {}
     for p in {calc_criteria.pile_key(p): p for p in getattr(
             of, "piles", None) or ()}.values():
         own = calc_criteria.of_pile(soil, p)
-        rows += [(f"{tr(t)} (ø {num(p.size * 100, 0)} cm)",
+        rows += [(f"{tr(t)} ({calc_footings.pile_size(p)})",
                   f"{num(own[k], 0)} kN") for k, t in (
                       ("pile", "Load of a pile"),
                       ("wind", "Load of a pile with the wind"),

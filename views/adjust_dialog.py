@@ -124,8 +124,9 @@ class AdjustDialog(ModelDialog):
             a, b = found.before[key], found.after[key]
             parts.append(f"{name}: {number_text(a, places)} → "
                          f"<b>{number_text(b, places)}</b> {unit}")
-        a, b = (calc_adjust.money(x, prices) for x in (found.before,
-                                                      found.after))
+        waste = calc_criteria.shown(self._scene)["waste"]
+        a, b = (calc_adjust.money(x, prices, waste) for x in (
+            found.before, found.after))
         if a is not None and b is not None:
             parts.append(f"{tr('cost')}: {number_text(a, 0)} → "
                          f"<b>{number_text(b, 0)}</b>")

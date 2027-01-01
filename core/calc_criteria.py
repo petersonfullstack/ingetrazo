@@ -383,8 +383,9 @@ def soil(scene) -> dict:
 
 
 def pile_key(pile) -> str:
-    """What the piles of a kind and of a size are kept by."""
-    return f"{pile.kind} {round(pile.size * 1000)}"
+    """What the piles of a kind, of a size and of a length are kept by."""
+    return f"{pile.kind} {'ø' if pile.round else '□'}" \
+        f"{round(pile.size * 1000)} {pile.long:.1f}"
 
 
 def of_pile(known: dict, pile) -> dict:
@@ -404,6 +405,21 @@ def keep_pile(scene, of, **values):
     if own:
         piles[pile_key(of)] = own
     return keep_values(scene, "soil", piles=piles)
+
+
+def one_load(scene) -> dict:
+    """What documents of before have for all their piles together: ``pile``
+    and ``pull``, which count for none until they are given to a kind."""
+    return {k: v for k, v in soil(scene).items() if k in ("pile", "pull")}
+
+
+def share_load(scene, kinds):
+    """The step that gives those to each of the ``kinds`` that has none."""
+    known, old = soil(scene), one_load(scene)
+    piles = {**{pile_key(p): old for p in kinds}, **(known.get("piles")
+                                                     or {})}
+    return calc_store.set_sections(scene, soil={
+        **{k: v for k, v in known.items() if k not in old}, "piles": piles})
 
 
 def under(criteria: Criteria, known: dict, piece) -> dict:

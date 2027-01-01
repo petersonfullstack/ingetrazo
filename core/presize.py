@@ -364,10 +364,8 @@ def columns(s: Structure, criteria, weights=None) -> list[Size]:
 
 def footings(s: Structure, scene, weights=None) -> list[Size]:
     """A pad for each column on the ground, by the pressure the soundings
-    allow; none without it, nor where another kind of foundation is."""
-    pressure = calc_criteria.soil(scene).get("pressure")
-    if not pressure:
-        return []
+    allow, its own where it has one; none without it, nor where another kind of foundation is."""
+    known, criteria = calc_criteria.soil(scene), calc_criteria.shown(scene)
     forces, found = influence(s, weights), []
     held = {r["node"] for r in s.model["supports"]}
     for stack in s.stacks:
@@ -379,6 +377,10 @@ def footings(s: Structure, scene, weights=None) -> list[Size]:
         under = [g for g in s.read.ground if g.outline.buffer(.05).contains(
             Point(foot.a)) and abs(g.top - s.nodes[foot.i][2]) < .60]
         if any(g.sort != "Pad" for g in under):
+            continue
+        pressure = calc_criteria.under(criteria, known, under[
+            0].id if under else None).get("pressure")
+        if not pressure:
             continue
         size, now = foot.section.size, ()
         then = footing(forces[first][0], pressure, size)
