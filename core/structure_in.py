@@ -27,6 +27,8 @@ from core.units import localized
 SIDES, FACES = (.08, 5.0), (.08, .80)
 #: Lines nearer than this are one; a beam this near to what holds it is on it.
 SAME, NEAR = 2e-3, .05
+#: The slab of a stair that no landing tells how thick it is.
+WAIST = .12
 #: The longest part of a beam hidden under a column or by another beam.
 HIDDEN = 1.5
 
@@ -84,6 +86,83 @@ class Slab:
     holes: list
     top: float
     thick: float
+    #: How much it climbs along x and y; its ``top`` is where the engine has
+    #: it, and the sort and sizes of one with ribs
+    #: (:data:`core.form_code.SLABS`).
+    slope: tuple = (0.0, 0.0)
+    ribs: tuple = ()
+
+
+@dataclass
+class Wall:
+    """One of concrete: its axis, how thick, and where it stands and ends."""
+
+    a: tuple
+    b: tuple
+    thick: float
+    z: tuple
+    bulge: float = 0.0
+    #: The openings through it: ``(from its start to their middle, width,
+    #: height, from its foot up)``.
+    holes: list = field(default_factory=list)
+
+
+@dataclass
+class Foot:
+    """A pad, or a cap with its piles: its middle, its turn, degrees, its two
+    sides and its height, and its top."""
+
+    at: tuple
+    turn: float
+    size: tuple
+    top: float
+    #: The axes of its piles in plan, and ``(diameter or side, length under
+    #: the cap, how far into it, kind, whether square)``.
+    piles: list = field(default_factory=list)
+    pile: tuple = ()
+    #: Its outline as it was drawn, when it is no rectangle.
+    ring: object = None
+
+    def outline(self) -> Polygon:
+        if self.ring is not None:
+            return self.ring
+        w, d = self.size[:2]
+        return shapely.affinity.translate(shapely.affinity.rotate(shapely.box(
+            -w / 2, -d / 2, w / 2, d / 2), self.turn, origin=(0, 0)),
+            *self.at)
+
+
+@dataclass
+class Stair:
+    """As the engine draws one: where the first step begins, which way it
+    goes up, degrees, and how."""
+
+    at: tuple
+    way: float
+    z: tuple
+    width: float
+    tread: float
+    risers: int
+    waist: float
+    shape: str = "straight"
+    turn: str = "left"
+    split: int = 0
+    landing: float = 0.0
+    gap: float = 0.0
+
+
+@dataclass
+class _Flight:
+    """Steps one after another: the edge of the first, the way up, and its
+    first and its last tread."""
+
+    at: np.ndarray
+    way: np.ndarray
+    z: tuple
+    width: float
+    tread: float
+    rise: float
+    many: int
 
 
 @dataclass
@@ -91,6 +170,9 @@ class Found:
     columns: list = field(default_factory=list)
     beams: list = field(default_factory=list)
     slabs: list = field(default_factory=list)
+    walls: list = field(default_factory=list)
+    feet: list = field(default_factory=list)
+    stairs: list = field(default_factory=list)
     #: ``(name, z)`` of the levels the pieces stand on.
     levels: list = field(default_factory=list)
     #: What was not understood, and what was taken for granted, told.
@@ -432,7 +514,12 @@ def from_ifc(path, scene=None) -> Found:
         link.ready()
         told = link.write("ifc_import", path=str(path))
         link.project = link.ask("project")
-        return _near(_understood(link, told), scene)
+        found = _understood(link, told, _ribs_told(path), _caps_told(path))
+        if found.walls and (n := _empty(path)):
+            found.notes.append(tr(
+                "{n} openings of walls have neither a door nor a window in "
+                "the file: cut them in the walls", n=n))
+        return _near(found, scene)
     except (EngineError, EngineRefused) as why:
         raise CommandRejected(tr("The IFC could not be read: {reason}",
                                  reason=why)) from why
@@ -546,7 +633,7 @@ class _Geometry:
                 k].get("function", "Structure") == "Structure"),
                 key=lambda k: -layers[k]["thickness"])[:1]
             self.unsaid += len(core)
-        if not core or max(map(abs, params.get("slope") or (0, 0))) > 1e-4:
+        if not core:
             return None
         ring = [tuple(p[:2]) for p in params["boundary"]]
         if len(ring) < 3 or not Polygon(ring).is_valid:
@@ -555,8 +642,201 @@ class _Geometry:
         return Slab(ring, [[tuple(p[:2]) for p in h] for h in (
             *params.get("openings", ()), *params.get("cuts", ()))],
             self.levels[row["level"]] + params["height_offset"] - over,
-            sum(layers[k]["thickness"] for k in core))
+            sum(layers[k]["thickness"] for k in core), tuple(
+                params.get("slope") or (0.0, 0.0)))
 
+    def wall(self, row, params) -> Wall | None:
+        layers = self.kind(row["type"]).get("layers") or ()
+        core = [lay["thickness"] for lay in layers
+                if material_of(lay["material"]) == "concrete"]
+        if not core or params.get("spline") or params.get("profile"):
+            return None
+        a, b = (np.array(params[k], float) for k in ("start", "end"))
+        if math.dist(a, b) < .05:
+            return None
+        whole = sum(lay["thickness"] for lay in layers)
+        side = {"FinishExterior": -1, "FinishInterior": 1}.get(
+            params.get("location_line"), 0) * whole / 2
+        d = (b - a) / np.linalg.norm(b - a)
+        a, b = (p + side * np.array((-d[1], d[0])) for p in (a, b))
+        base = self.levels[row["level"]] + params["base_offset"]
+        top = params["top"]
+        top = self.levels[top["Level"]["level"]] + top["Level"]["offset"] \
+            if isinstance(top, dict) else base + params["height"]
+        return Wall(tuple(a.tolist()), tuple(b.tolist()), round(sum(core), 4),
+                    (base, top), float(params.get("bulge") or 0.0))
+
+    def foundation(self, row, params) -> Foot | None:
+        kind, shape = self.kind(row["type"]), params.get("shape") or {}
+        if kind["kind"] not in ("Pad", "PileCap") or "Pad" not in shape:
+            return None
+        return Foot(tuple(shape["Pad"]["position"]), shape["Pad"][
+            "rotation_deg"], (kind["width"], kind["length"], kind[
+                "thickness"]), self.levels[row["level"]] + params[
+                    "top_offset"])
+
+    def pile(self, row, params) -> tuple | None:
+        """``(at, head, toe, diameter, kind)``."""
+        kind, z = self.kind(row["type"]), self.levels[row["level"]]
+        d = (kind["section"].get("Round") or {}).get("diameter")
+        side = (kind["section"].get("Square") or {}).get("side")
+        return (d or side) and (
+            tuple(params["position"]), z + params["cut_off"], z + params[
+                "toe"], d or side, kind["kind"].lower(), not d)
+
+    def plate(self, row, params) -> Slab | None:
+        """A slab that came as a solid, as one that slopes does: its top one
+        plane, its bottom another along it."""
+        items = (self.kind(row["type"]).get("def") or {}).get("items") or ()
+        mesh = (items[0].get("shape") or {}).get("Mesh") if len(items) == 1 \
+            and isinstance(items[0].get("shape"), dict) else None
+        made = material_of(items[0].get("material") or "") if items else ""
+        if mesh is None or made != "concrete":
+            return None
+        turn = math.radians(params.get("rotation_deg") or 0.0)
+        c, s = math.cos(turn), math.sin(turn)
+        at = np.array(mesh["vertices"], float)
+        at = np.column_stack([
+            c * at[:, 0] - s * at[:, 1] + params["position"][0],
+            s * at[:, 0] + c * at[:, 1] + params["position"][1], at[:, 2]
+            + self.levels[row["level"]] + params["base_offset"]])
+        tops, lows = [], []
+        for f in mesh["faces"]:
+            p = at[f]
+            q = np.roll(p, -1, axis=0)
+            n = np.cross(p - p[0], q - p[0]).sum(0)
+            if abs(n[2]) > .5 * np.linalg.norm(n):
+                (tops if n[2] > 0 else lows).append(p)
+        if not tops or not lows:
+            return None
+        planes = []
+        for some in (tops, lows):
+            p = np.concatenate(some)
+            a = np.column_stack([p[:, :2], np.ones(len(p))])
+            fit = np.linalg.lstsq(a, p[:, 2], rcond=None)[0]
+            if np.abs(a @ fit - p[:, 2]).max() > .005:
+                return None
+            planes.append(fit)
+        (a, b, d), low = planes
+        shape = unary_union([Polygon(p[:, :2]).buffer(0) for p in tops])
+        thick = (d - low[2]) / math.sqrt(1 + a * a + b * b)
+        if shape.geom_type != "Polygon" or np.abs(planes[0][:2] - low[
+                :2]).max() > .005 or not .06 <= thick <= 2:
+            return None
+        ring = [tuple(map(float, p)) for p in shape.exterior.coords[:-1]]
+        return Slab(ring, [[tuple(map(float, p)) for p in h.coords[:-1]]
+                           for h in shape.interiors], float(
+                               a * ring[0][0] + b * ring[0][1] + d), round(
+                                   float(thick), 4), (round(float(a), 5),
+                                                      round(float(b), 5)))
+
+    def _extruded(self, row, params) -> tuple | None:
+        """The outline in plan of a piece that is one, its bottom and its
+        top."""
+        items = (self.kind(row["type"]).get("def") or {}).get("items") or ()
+        shape = items[0]["shape"].get("Extrusion") if len(items) == 1 \
+            and isinstance(items[0].get("shape"), dict) else None
+        if shape is None or material_of(items[0].get("material") or ""
+                                        ) in ("steel", "other"):
+            return None
+        try:
+            ring = Polygon([[float(v) for v in p] for p in shape["points"]])
+            low, high = float(shape["z"]), float(shape["height"])
+        except (TypeError, ValueError):
+            return None
+        if not ring.is_valid:
+            return None
+        ring = shapely.affinity.translate(shapely.affinity.rotate(
+            ring, params.get("rotation_deg") or 0.0, origin=(0, 0)),
+            *params["position"])
+        z = self.levels[row["level"]] + params["base_offset"] + low
+        return ring, z, z + high
+
+    def below(self, what: str, row, params) -> Foot | tuple | None:
+        """A footing or a pile that came as it was drawn."""
+        got = self._extruded(row, params)
+        if got is None:
+            return None
+        ring, low, high = got
+        c, turn, (w, d) = _box_of(ring)
+        if what == "IFCPILE":
+            # A round one comes with few sides.
+            out = 2 * max(c.distance(Point(q)) for q in ring.exterior.coords)
+            square = len(ring.exterior.coords) < 7
+            return (c.x, c.y), high, low, round(math.sqrt(
+                w * d) if square else out, 3), "precast" if square \
+                else "bored", square
+        return Foot((c.x, c.y), turn, (w, d, round(high - low, 4)), high,
+                    ring=ring)
+
+    def steps(self, row, params) -> list | None:
+        """The flights of a stair, or of a part of one, and its landings, each
+        ``(outline, top, thickness)``, 0 when it is not known."""
+        flat = self._extruded(row, params)
+        if flat is not None:
+            return [(flat[0], flat[2], flat[2] - flat[1])]
+        items = (self.kind(row["type"]).get("def") or {}).get("items") or ()
+        up: dict = {}
+        turn = math.radians(params.get("rotation_deg") or 0.0)
+        c, s = math.cos(turn), math.sin(turn)
+        base = self.levels[row["level"]] + params["base_offset"]
+        for item in items:
+            mesh = (item.get("shape") or {}).get("Mesh") if isinstance(
+                item.get("shape"), dict) else None
+            if mesh is None or material_of(item.get("material") or ""
+                                           ) in ("steel", "other"):
+                return None
+            at = np.array(mesh["vertices"], float)
+            for f in mesh["faces"]:
+                p = at[f]
+                if np.ptp(p[:, 2]) > 1e-4:
+                    continue
+                x, y = p[:, 0], p[:, 1]
+                area = float((x * np.roll(y, -1) - y * np.roll(x, -1)).sum())
+                if area > .01:            # it looks up
+                    q = np.column_stack([c * x - s * y, s * x + c * y]
+                                        ) + params["position"]
+                    up.setdefault(round(base + float(p[0, 2]), 3), []).append(
+                        Polygon(q))
+        treads = [(z, unary_union(r)) for z, r in sorted(up.items())]
+        if len(treads) < 3:
+            return None
+        usual = float(np.median([t.area for _z, t in treads]))
+        treads = [(z, t) for z, t in treads if t.area > .5 * usual]
+        # What levels the last of them with its landing is no step.
+        treads = [r for k, r in enumerate(treads) if not k or r[0]
+                  - treads[k - 1][0] > .05]
+        out, run = [], []
+        for z, t in [*treads, (0.0, None)]:
+            if t is not None and t.area < 1.6 * usual:
+                run.append((z, t))
+                continue
+            if run:
+                got = self._flight(run)
+                if got is None:
+                    return None
+                out.append(got)
+                run = []
+            if t is not None:
+                out.append((t, z, 0.0))
+        return out
+
+    @staticmethod
+    def _flight(treads) -> _Flight | None:
+        rises = np.diff([z for z, _t in treads])
+        if len(treads) < 2 or np.ptp(rises) > .015:
+            return None
+        mid = np.array([t.centroid.coords[0] for _z, t in treads])
+        way = mid[-1] - mid[0]
+        long = float(np.linalg.norm(way))
+        way = way / max(long, 1e-9)
+        side = np.array(treads[0][1].exterior.coords) @ (-way[1], way[0])
+        tread = long / (len(treads) - 1)
+        if not .15 <= tread <= .60:
+            return None
+        return _Flight(mid[0] - way * tread / 2, way, (treads[0][0], treads[
+            -1][0]), round(float(np.ptp(side)), 3), round(tread, 4), float(
+                np.mean(rises)), len(treads))
 
     def raised(self, row, params) -> Beam | Column | None:
         """A beam or a column the engine kept as it was drawn: an outline in
@@ -730,7 +1010,9 @@ def _near(found: Found, scene) -> Found:
     from formats.recenter import survey_offset
     pts = [c.at for c in found.columns] + [
         p for b in found.beams for p in (b.a, b.b)] + [
-            p for s in found.slabs for p in s.ring]
+            p for s in found.slabs for p in s.ring] + [
+                p for w in found.walls for p in (w.a, w.b)] + [
+                    f.at for f in (*found.feet, *found.stairs)]
     if not pts:
         return found
     pts = np.array(pts, float)
@@ -753,31 +1035,287 @@ def _near(found: Found, scene) -> Found:
     for s in found.slabs:
         s.ring = [to(p) for p in s.ring]
         s.holes = [[to(p) for p in h] for h in s.holes]
+    for w in found.walls:
+        w.a, w.b = to(w.a), to(w.b)
+    for f in (*found.feet, *found.stairs):
+        f.at = to(f.at)
+    for f in found.feet:
+        f.piles = [to(p) for p in f.piles]
+        f.ring = f.ring and shapely.affinity.translate(f.ring, -x, -y)
     found.notes.append(tr("it is at the coordinates of a survey: {x} and {y} "
                           "m were taken off X and Y", x=localized(f"{x:.0f}"),
                           y=localized(f"{y:.0f}")))
     return found
 
 
-def _understood(link, told: dict) -> Found:
+def _leaf(kind: dict) -> tuple | None:
+    """The width and the height of a door or a window by the values of its
+    component."""
+    said = {}
+    for p in (kind.get("def") or {}).get("params") or ():
+        v = p.get("default", p.get("value"))
+        v = next(iter(v.values()), None) if isinstance(v, dict) else v
+        if isinstance(v, (int, float)):
+            said[str(p.get("name", "")).lower()] = float(v)
+    for a, b in (("width", "height"), ("largura", "altura")):
+        if a in said and b in said:
+            return said[a], said[b]
+    return None
+
+
+def _with_piles(feet: list, piles: list) -> int:
+    """Gives each cap the piles under it; how many have none."""
+    left = list(piles)
+    for f in feet:
+        room, low = f.outline().buffer(.05), f.top - f.size[2]
+        mine = [p for p in left if room.contains(Point(p[0]))
+                and low - .10 < p[1] < f.top]
+        if not mine:
+            continue
+        left = [p for p in left if p not in mine]
+        _at, head, toe, d, kind, square = mine[0]
+        f.piles = [p[0] for p in mine]
+        f.pile = d, round(head - toe, 3), round(max(
+            head - low, 0.0), 3), kind, square
+    return len(left)
+
+
+def _cap(f: Foot) -> tuple | None:
+    """How the engine has the piles of a cap: ``(layout, count, rows, from one
+    to the next, from a pile to the edge, turn, from a row to the next)``."""
+    p = np.array(f.piles, float)
+    n, far = len(p), np.linalg.norm(p[:, None] - p[None], axis=2)
+    a = math.radians(f.turn)
+    frame = np.array(((math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))))
+    here = (p - f.at) @ frame.T
+    edge = round(min(f.outline().exterior.distance(Point(q)) for q in p), 3)
+    if n == 1:
+        return "single", 1, 1, 3 * f.pile[0], round(min(f.size[:2]) / 2, 3), \
+            f.turn, 0.0
+    near = float(np.sort(far + np.eye(n) * 99, axis=1)[:, 0].mean())
+    near = round(near, 3)
+    lined = np.linalg.matrix_rank(p - p.mean(0), tol=.03) == 1
+    i, j = np.unravel_index(far.argmax(), far.shape)
+    way = math.degrees(math.atan2(*(p[j] - p[i])[::-1]))
+    if lined:
+        return "pair" if n == 2 else "line", n, 1, near, edge, way \
+            % 180, 0.0
+    if n == 3 and np.ptp(far[np.triu_indices(3, 1)]) < .04:
+        tip = p - p.mean(0)
+        # Any of the three: the one the cap is turned to.
+        ways = np.degrees(np.arctan2(tip[:, 1], tip[:, 0]))
+        return "triangle", 3, 1, near, edge, float(ways[0]) % 360, 0.0
+    xs, ys = (1 + int((np.diff(np.sort(here[:, k])) > .1).sum())
+              for k in (0, 1))
+    if xs * ys != n:
+        return None
+    sides = [np.diff(sorted(here[:, k]))[np.diff(sorted(here[:, k])) > .1]
+             for k in (0, 1)]
+    if max(np.ptp(s) for s in sides) > .05:
+        return None
+    a, b = (round(float(s.mean()), 3) for s in sides)
+    if n == 4 and abs(a - b) < .01:
+        return "square", 4, 1, a, edge, f.turn, 0.0
+    return "grid", xs, ys, a, edge, f.turn, b
+
+
+def _stairs(parts: list, tops: list) -> tuple[list, int]:
+    """The flights that go on one from another, by their landings, made
+    stairs; and how many parts are of none."""
+    flights = sorted((p for p in parts if isinstance(p, _Flight)),
+                     key=lambda p: p.z[0])
+    flats = [p for p in parts if not isinstance(p, _Flight)]
+    out, left = [], 0
+
+    def level(z) -> float:
+        return min(tops, key=lambda v: abs(v - z), default=z)
+    while flights:
+        one = flights.pop(0)
+        foot, rest = one.z[0] - one.rise, one.z[1] + one.rise
+        waist = WAIST
+        flat = next((f for f in flats if abs(f[1] - rest) < .05
+                     and f[0].distance(Point(one.at + one.way * one.tread
+                                             * (one.many + .5))) < .60), None)
+        two = next((f for f in flights if flat is not None and abs(
+            f.z[0] - f.rise - rest) < .05 and flat[0].distance(Point(
+                f.at)) < .60), None)
+        if abs(foot - level(foot)) > .25:
+            left += 1
+            continue
+        if two is None:
+            if abs(rest - level(rest)) > .25:
+                left += 1
+                continue
+            out.append(Stair(tuple(one.at.tolist()), math.degrees(math.atan2(
+                *one.way[::-1])), (foot, rest), one.width, one.tread,
+                one.many + 1, waist))
+            continue
+        if abs(two.z[1] + two.rise - level(two.z[1] + two.rise)) > .25:
+            left += 1                     # it goes on, by a third flight
+            continue
+        flights.remove(two)
+        flats = [f for f in flats if f is not flat]
+        turn = one.way[0] * two.way[1] - one.way[1] * two.way[0]
+        same = float(one.way @ two.way)
+        across = np.array((-one.way[1], one.way[0]))
+        off = float((two.at - one.at) @ across)
+        shape = "u_shaped" if same < -.9 else "straight_landing" \
+            if same > .9 else "l_shaped"
+        ring = np.array(flat[0].exterior.coords) @ one.way
+        left_ = off > 0 if shape == "u_shaped" else turn > 0
+        out.append(Stair(
+            tuple(one.at.tolist()), math.degrees(math.atan2(
+                *one.way[::-1])), (foot, two.z[1] + two.rise), min(one.width, two.width),
+            one.tread, one.many + two.many + 2, round(flat[2], 3) or WAIST,
+            shape,
+            "left" if left_ else "right", one.many + 1, round(float(
+                np.ptp(ring)), 3), round(max(abs(off) - one.width, 0.0), 3)
+            if shape == "u_shaped" else 0.0))
+    return out, left + len(flats)
+
+
+#: What TQS says of a slab, in the property sets of its IFC: cm.
+_TOLD = re.compile(
+    r"^#(\d+)\s*=\s*(IFCSLAB|IFCPROPERTYSINGLEVALUE|IFCPROPERTYSET"
+    r"|IFCRELDEFINESBYPROPERTIES)\((.*)\);", re.IGNORECASE)
+
+
+def _ribs_told(path) -> dict:
+    """The ribs of the slabs of an IFC of TQS: ``{(storey, topping, ribs,
+    m): (sort, sizes) or None where two of them differ}``."""
+    from pathlib import Path
+    values, sets, of, slabs = {}, {}, {}, set()
+    with open(Path(path), encoding="latin-1") as lines:
+        for line in lines:
+            got = _TOLD.match(line)
+            if got is None:
+                continue
+            n, what, rest = got[1], got[2].upper(), got[3]
+            if what == "IFCSLAB":
+                slabs.add(n)
+            elif what == "IFCPROPERTYSINGLEVALUE":
+                v = re.match(r"'([^']*)',[^,]*,\w+\('?([^')]*)'?\)", rest)
+                if v:
+                    values[n] = v[1], v[2]
+            elif what == "IFCPROPERTYSET":
+                if "Pset_TQS" in rest:
+                    sets[n] = re.findall(r"#(\d+)", rest.rsplit("(", 1)[1])
+            else:
+                refs = re.findall(r"#(\d+)", rest)
+                for m in refs[1:-1]:
+                    of.setdefault(m, []).append(refs[-1])
+    out: dict = {}
+    for n in slabs:
+        said = dict(values[v] for k in of.get(n, ()) for v in sets.get(k, ())
+                    if v in values)
+
+        def size(key) -> float:
+            try:
+                return round(float(said.get(key) or 0) / 100, 4)
+            except ValueError:
+                return 0.0
+        top, deep = size("Capa_cm"), size("Altura_Nervura_cm")
+        web, gap = (size(f"{k}_inferior_X_cm") for k in (
+            "Largura", "Distancia"))
+        web2, gap2 = (size(f"{k}_inferior_Y_cm") for k in (
+            "Largura", "Distancia"))
+        if min(top, deep, web, gap) <= 0 or size("CapaInf_cm"):
+            continue
+        both = min(web2, gap2) > 0
+        sizes = {"fill": deep, "topping": top, "spacing": round(web + gap, 4),
+                 "rib": web}
+        sort = "waffle" if both else "cast"
+        if both:
+            sizes |= {"rib_top": web, "cross_spacing": round(web2 + gap2, 4),
+                      "cross_rib": web2, "solid_column": 0.0,
+                      "solid_edge": 0.0}
+        key = _plain(said.get("Planta", "")), top, deep
+        row = sort, tuple(sorted(sizes.items()))
+        out[key] = row if out.get(key, row) == row else None
+    return out
+
+
+def _caps_told(path) -> tuple[int, int]:
+    """How many footings of an IFC are caps of piles, and how many are not:
+    the engine makes a pad of a cap whose piles the file has not."""
+    caps = others = 0
+    with open(path, encoding="latin-1") as lines:
+        for line in lines:
+            if re.match(r"^#\d+\s*=\s*IFCFOOTING\(", line, re.IGNORECASE):
+                caps += ".PILE_CAP." in line.upper()
+                others += ".PILE_CAP." not in line.upper()
+    return caps, others
+
+
+def _empty(path) -> int:
+    """How many openings through walls an IFC has with neither a door nor a
+    window in them, which the engine does not bring."""
+    walls, voids, filled = set(), [], set()
+    row = re.compile(r"^#(\d+)\s*=\s*(IFCWALL\w*|IFCRELVOIDSELEMENT"
+                     r"|IFCRELFILLSELEMENT)\((.*)\);", re.IGNORECASE)
+    with open(path, encoding="latin-1") as lines:
+        for line in lines:
+            got = row.match(line)
+            if got is None:
+                continue
+            refs = re.findall(r"#(\d+)", got[3])
+            if got[2].upper().startswith("IFCWALL"):
+                walls.add(got[1])
+            elif "VOIDS" in got[2].upper():
+                voids.append(refs[-2:])
+            else:
+                filled.add(refs[-2])
+    return sum(w in walls and o not in filled for w, o in voids)
+
+
+def _plain(name: str) -> str:
+    """A name without what the two ways of writing it may differ in."""
+    name = re.sub(r"\\X2?\\[0-9A-F]+(\\X0\\)?", "", name)
+    return re.sub(r"[^A-Za-z0-9]", "", name.encode("ascii", "ignore").decode()
+                  ).upper()
+
+
+def _understood(link, told: dict, ribs: dict | None = None,
+                caps: tuple = (0, 0)) -> Found:
     out, read = Found(), _Geometry(link)
     names = {lv["id"]: (lv["name"], float(lv["z"]))
              for lv in link.project["levels"]}
     others: dict = {}
     raised: dict = {}
     on = set()
-    into = {"column": out.columns, "beam": out.beams, "floor": out.slabs}
+    piles, steps = [], []
+    into = {"column": out.columns, "beam": out.beams, "floor": out.slabs,
+            "wall": out.walls, "foundation": out.feet, "pile": piles}
+    floors: list = []                     # and the storey each slab is of
+    walls: dict = {}
     for key, row in link.project["elements"].items():
         what = row["category"]
         params = link.query("element_get", id=int(key))["params"] \
             if what in into or what == "component" else {}
+        entity = ((read.kind(row["type"]).get("def") or {}).get("ifc") or {}
+                  ).get("entity", "").upper() if what == "component" else ""
         made = getattr(read, what)(row, params) if what in into else \
+            read.below(entity, row, params) if entity in (
+                "IFCFOOTING", "IFCPILE") else read.steps(row, params) \
+            if entity in ("IFCSTAIR", "IFCSTAIRFLIGHT") else \
+            read.plate(row, params) if entity == "IFCSLAB" else \
             read.raised(row, params) if params else None
         if made is not None:
             if what == "component":       # no more told as left out
-                one = type(made).__name__
-                what = one.lower()
+                one = {"IFCFOOTING": "Footing", "IFCPILE": "Pile", "IFCSTAIR":
+                       "Stair", "IFCSTAIRFLIGHT": "StairFlight"}.get(
+                           entity) or type(made).__name__
+                what = {"Footing": "foundation", "Pile": "pile", "Slab":
+                        "floor"}.get(one, one.lower())
                 raised[f"Ifc{one}"] = raised.get(f"Ifc{one}", 0) + 1
+            if what.startswith("stair"):
+                steps += made
+                on.add(row["level"])
+                continue
+            if what == "wall":
+                walls[int(key)] = made
+            if what == "floor":
+                floors.append((made, _plain(names[row["level"]][0])))
             into[what].append(made)
             on.add(row["level"])
         elif what != "component":         # told by what they are in the IFC
@@ -798,19 +1336,77 @@ def _understood(link, told: dict) -> Found:
         if n := n - raised.get(what, 0):
             out.left.append(f"{n} × {what}")
     out.beams = _mended(out.beams, out.columns)
+    for key, row in link.project["elements"].items():
+        if row["category"] in ("door", "window", "wall_opening"):
+            p = link.query("element_get", id=int(key))["params"]
+            kind = read.kind(row["type"])
+            wall = walls.get(p.get("host"))
+            if wall is None:
+                continue
+            size = [next((float(kind[k]) for k in names_ if isinstance(
+                kind.get(k), (int, float))), None) for names_ in (
+                    ("width", "Largura", "Width"), (
+                        "height", "Altura", "Height"))]
+            if None in size:
+                size = _leaf(kind)
+            if size is None:
+                out.notes.append(tr("an opening of a wall came without its "
+                                    "size: look at it"))
+                continue
+            wall.holes.append((p["offset"], *size, p.get("sill_height") or p.get(
+                "sill") or 0.0))
+    was = {id(s): (s.thick, k) for s, k in floors}
     if n := _in_one(out.slabs):
-        out.notes.append(tr("{n} slabs written in layers were made one, solid: "
-                            "give them their kind if they have joists", n=n))
+        ribbed = 0
+        for s in out.slabs:
+            thick, storey = was[id(s)]
+            row = (ribs or {}).get((storey, round(thick, 4), round(
+                s.thick - thick, 4)))
+            if row:
+                s.ribs, ribbed = row, ribbed + 1
+        if ribbed:
+            out.notes.append(tr("{n} slabs with the ribs the file tells",
+                                n=ribbed))
+        if n > ribbed:
+            out.notes.append(tr(
+                "{n} slabs written in layers were made one, solid: give them "
+                "their kind if they have joists", n=n - ribbed))
+    if n := _with_piles(out.feet, piles):
+        out.left.append(tr("{n} piles under no cap", n=n))
+    bare = [f for f in out.feet if not f.piles]
+    if caps[0] and bare and not caps[1]:
+        out.feet = [f for f in out.feet if f.piles]
+        out.left.append(tr("{n} pile caps whose piles the file has not",
+                           n=len(bare)))
+    elif caps[0] > len(out.feet) - len(bare):
+        out.notes.append(tr(
+            "{n} footings of the file are pile caps with no piles in it: look "
+            "among the pads", n=caps[0] - len(out.feet) + len(bare)))
+    odd = [f for f in out.feet if f.piles and _cap(f) is None]
+    if odd:
+        out.feet = [f for f in out.feet if not any(f is o for o in odd)]
+        out.left.append(tr("{n} caps with their piles in no order the engine "
+                           "has", n=len(odd)))
+    if any(f.piles for f in out.feet):
+        out.notes.append(tr("the kind of the piles is not in the file where "
+                            "they came as drawn: they are taken as bored"))
+    out.stairs, n = _stairs(steps, [lv[1] for lv in names.values()] + [
+        s.top for s in out.slabs])
+    if n:
+        out.left.append(tr("{n} parts of stairs that make no stair", n=n))
+    if guessed := sum(s.waist == WAIST for s in out.stairs):
+        out.notes.append(tr("the slab of {n} stairs was taken 12 cm thick: "
+                            "the file does not say it", n=guessed))
     return out
 
 
 #: What an IFC has that is not made here, in words.
-KINDS = {"wall": "walls", "door": "doors", "window": "windows",
+KINDS = {"wall": "walls that are not of concrete", "door": "doors", "window": "windows",
          "roof": "roofs", "stair": "stairs", "foundation": "foundations",
          "pile": "piles", "room": "rooms", "ceiling": "ceilings",
          "column": "columns of other materials or hollow",
          "beam": "beams of other materials, hollow or of changing depth",
-         "floor": "floors that slope or have no concrete",
+         "floor": "floors that have no concrete",
          "railing": "railings", "grid": "grid lines"}
 
 
@@ -905,19 +1501,73 @@ def _along(paths, b: Beam) -> bool:
         beside)).length < max(.02 * line.length, .05)
 
 
+def _wall_type(link, thick: float) -> int:
+    """The type of a wall of concrete that thick, made when missing."""
+    like = None
+    for t in link.types("wall"):
+        layers = link.query("type_get", type=t["id"])["params"]["layers"]
+        if len(layers) != 1 or material_of(layers[0]["material"]
+                                           ) != "concrete":
+            continue
+        if abs(layers[0]["thickness"] - thick) < 1e-4:
+            return t["id"]
+        like = like or (t["id"], layers[0])
+    if like is None:
+        raise CommandRejected(tr("The project has no wall of concrete"))
+    made = link.run("type_duplicate", type=like[0], name=tr(
+        "Concrete wall {cm} cm", cm=localized(f"{100 * thick:g}")))["id"]
+    link.run("type_set", type=made, params={"layers": [{
+        **like[1], "thickness": thick}]})
+    return made
+
+
+def _put_foot(link, f: Foot, level: int, z: float) -> None:
+    from core import form_code
+    w, d, h = f.size
+    if not f.piles:
+        kind = link.run("footing_type_create", width=round(w, 3), length=round(
+            d, 3), thickness=round(h, 3))["type"]
+        link.run("footing_create", position=f.at, rotation=f.turn, type=kind,
+                 level=level, top_offset=round(f.top - z, 4))
+        return
+    layout, n, rows, apart, edge, turn, across = _cap(f)
+    size, long, into, kind, square = f.pile
+    kind = kind if kind in dict(form_code.PILES) else "bored"
+    sizes = {"diameter": size, "spacing": apart, "edge_distance": edge,
+             "thickness": round(h, 3), "pile_length": long, "embedment": into}
+    pile = form_code._named_type(
+        link, "pile", f"{tr(dict(form_code.PILES)[kind])} "
+        f"{'□' if square else 'Ø'}{form_code._cm(size)}", "pile_type_create",
+        kind=kind, **{"side" if square else "diameter": size})
+    wide = across and abs(across - apart) > .001
+    cap = form_code._named_type(
+        link, "foundation", form_code.foot_name("cap", sizes, layout, (
+            n, rows), kind) + (f", {tr('rows')} {form_code._cm(across)}"
+                               if wide else ""), "pile_cap_type_create", layout=layout,
+        pile_type=pile, **({"count": n} if layout == "line" else {
+            "count": n, "rows": rows, **({"row_spacing": across} if wide
+                                         else {})} if layout == "grid"
+            else {}), **{k: v for k, v in sizes.items() if k != "diameter"})
+    at = np.mean(f.piles, axis=0)
+    link.run("pile_cap_create", position=tuple(map(float, at)), rotation=turn,
+             type=cap, level=level, top_offset=round(f.top - z, 4))
+
+
 def put(scene, found: Found, columns: bool = True, beams: bool = True,
-        slabs: bool = True) -> Command:
+        slabs: bool = True, walls: bool = True, feet: bool = True,
+        stairs: bool = True) -> Command:
     """The step that makes what was found. Its result: how many were made of
     each, and how many were there already."""
     from core import calc_loads, calc_read, drawing_masks, form_code
     from core.bim_link import BimCommand
     from core.calc_criteria import Criteria
     want = (found.columns if columns else [], found.beams if beams else [],
-            found.slabs if slabs else [])
+            found.slabs if slabs else [], found.walls if walls else [],
+            found.feet if feet else [], found.stairs if stairs else [])
     if not any(want):
         raise CommandRejected(tr("There is nothing to create"))
 
-    def work(link, _scene):
+    def work(link, scene_):
         there = calc_read.read(link, Criteria(), calc_loads.WALLS)
         rows = [(link.level_ids[lv["id"]], float(lv["z"]))
                 for lv in levels.levels_of(scene)
@@ -928,7 +1578,8 @@ def put(scene, found: Found, columns: bool = True, beams: bool = True,
         def level(z):
             return min(rows, key=lambda r: abs(r[1] - z))
         kinds: dict = {}
-        done = {"columns": 0, "beams": 0, "slabs": 0, "there": 0}
+        done = dict.fromkeys(("columns", "beams", "slabs", "walls", "feet",
+                              "stairs", "there"), 0)
         new: tuple = ([], [], [])         # a file may have a piece twice
         for c in want[0]:
             if any(math.dist(m.at, c.at) < .05 and min(m.z[1], c.z[1]) - max(
@@ -967,7 +1618,8 @@ def put(scene, found: Found, columns: bool = True, beams: bool = True,
             new[1].append(b)
         for p in want[2]:
             shape = Polygon(p.ring)
-            if any(abs(top - p.top) < .02 and over.intersection(shape).area
+            # What is laid on it may be in the file with it.
+            if any(-.02 < p.top - top < .06 and over.intersection(shape).area
                    > .95 * shape.area for over, top in (
                        *((Polygon(m.outline.exterior), m.top)
                          for m in there.slabs),
@@ -975,15 +1627,77 @@ def put(scene, found: Found, columns: bool = True, beams: bool = True,
                 done["there"] += 1
                 continue
             at, z = level(p.top)
-            kind = kinds.setdefault(("floor", p.thick), None) or \
-                form_code.slab_type(link, "solid", {"thickness": round(
-                    p.thick, 4)})
-            kinds["floor", p.thick] = kind
-            link.run("floor_create", boundary=p.ring, openings=p.holes,
-                     level=at, offset=round(p.top - z, 4), structural=True,
-                     type=kind)
+            key = "floor", p.thick, p.ribs
+            if key not in kinds:
+                kinds[key] = form_code.slab_type(link, p.ribs[0], {
+                    **form_code.SLABS[p.ribs[0]].sizes, **dict(p.ribs[1])}) \
+                    if p.ribs else form_code.slab_type(link, "solid", {
+                        "thickness": round(p.thick, 4)})
+            made = link.run("floor_create", boundary=p.ring, openings=p.holes,
+                            level=at, offset=round(p.top - z, 4),
+                            structural=True, type=kinds[key])["id"]
+            if max(map(abs, p.slope)) > 1e-4:
+                link.run("element_set", id=made, params={"slope": list(
+                    p.slope)})
             done["slabs"] += 1
             new[2].append(p)
+        rest = {"wall": [], "foundation": [], "stair": []}
+        heights = dict(rows)
+        for n, row in link.project["elements"].items():
+            if row["category"] in rest and link.id_of(int(n)) in link.shown:
+                own = link.query("element_get", id=int(n))["params"]
+                rest[row["category"]].append((own, row))
+        for w in want[3]:
+            line = LineString([w.a, w.b])
+            if any(max(line.distance(Point(q)) for q in (
+                    o["start"], o["end"])) < .05 and abs(math.dist(
+                        o["start"], o["end"]) - line.length) < .05
+                   and abs(o["base_offset"] + heights[r["level"]] - w.z[0])
+                   < .05 for o, r in rest["wall"]):
+                done["there"] += 1
+                continue
+            at, z = level(w.z[0])
+            made = link.run(
+                "wall_create", level=at, start=w.a, end=w.b, height=round(
+                    w.z[1] - w.z[0], 4), base_offset=round(w.z[0] - z, 4),
+                bulge=w.bulge or None, structural=True,
+                type=_wall_type(link, w.thick))["id"]
+            for far, wide, high, sill in w.holes:
+                link.run("wall_opening_create", wall=made, offset=round(
+                    far, 4), width=round(wide, 4), height=round(high, 4),
+                    sill=round(sill, 4))
+            done["walls"] += 1
+        for f in want[4]:
+            if any(math.dist((o["shape"].get("Pad") or {"position": (
+                    1e9, 0)})["position"], f.at) < .20
+                   for o, _r in rest["foundation"]):
+                done["there"] += 1
+                continue
+            _put_foot(link, f, *level(f.top))
+            done["feet"] += 1
+        for t in want[5]:
+            at, z = level(t.z[0])
+            if any(math.dist(o["start"], t.at) < .20 and r["level"] == at
+                   for o, r in rest["stair"]):
+                done["there"] += 1
+                continue
+            from core.bim_place import concrete_stair_type
+            more = {} if t.shape == "straight" else {
+                "turn": t.turn, "split": t.split, "landing": t.landing}
+            if t.shape == "u_shaped":
+                more["gap"] = t.gap
+            top = level(t.z[1])
+            made = link.run(
+                "stair_create", start=t.at, direction=t.way, level=at,
+                **({"top_level": top[0]} if top[0] != at and abs(
+                    top[1] - t.z[1]) < .25 else {"height": round(
+                        t.z[1] - t.z[0], 4)}), shape=t.shape,
+                risers=t.risers, tread=t.tread, type=concrete_stair_type(
+                    link, scene_, t.width, t.waist), **more)["id"]
+            if abs(t.z[0] - z) > .005:
+                link.run("element_set", id=made, params={
+                    "base_offset": round(t.z[0] - z, 4)})
+            done["stairs"] += 1
         return done
     step = BimCommand(work)
     first = [s for s in (_new_levels(scene, found),) if s is not None]

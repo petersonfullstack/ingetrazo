@@ -88,7 +88,8 @@ class StructureInDialog(CalcDialog):
         self._base = None
         self._ifc: tuple | None = None
         self._level = None
-        self._want = {"columns": True, "beams": True, "slabs": True}
+        self._want = dict.fromkeys(("columns", "beams", "slabs", "walls",
+                                    "feet", "stairs"), True)
         self._told = ""
         #: What was found last, and for what: nothing is read twice.
         self._read: tuple | None = None
@@ -193,9 +194,10 @@ class StructureInDialog(CalcDialog):
         name = Path(self._ifc[0]).name if self._ifc else ""
         box.addWidget(self.row(self.button(tr("Choose the IFC…"),
                                            self._choose), name, None))
-        self.hint(box, tr("IFC 2x3 or 4. Its columns, beams and slabs come "
-                          "with their levels and sections; what the project "
-                          "has already stays as it is."))
+        self.hint(box, tr("IFC 2x3 or 4. Its columns, beams, slabs, walls of "
+                          "concrete, foundations and stairs come with their "
+                          "levels and sizes; what the project has already "
+                          "stays as it is."))
         if self._told:
             box.addWidget(QLabel(f"<b>{self._told}</b>"))
         if not self._ifc:
@@ -251,7 +253,9 @@ class StructureInDialog(CalcDialog):
         self._view, self._found = view, found
         box.addWidget(view, 1)
         rows = (("columns", "Structural columns"), ("beams", "Beams"),
-                ("slabs", "Slabs"))
+                ("slabs", "Slabs"), *((k, n) for k, n in (
+                    ("walls", "Concrete walls"), ("feet", "Foundations"), (
+                        "stairs", "Stairs")) if getattr(found, k)))
 
         def want(key):
             return lambda on: self._want.__setitem__(key, bool(on))
@@ -282,5 +286,10 @@ class StructureInDialog(CalcDialog):
             n = structure_in.told(step)
             self._told = tr("Created: {c} columns, {b} beams, {s} slabs",
                             c=n["columns"], b=n["beams"], s=n["slabs"])
+            for key, words in (("walls", tr("{n} walls")), (
+                    "feet", tr("{n} foundations")), (
+                        "stairs", tr("{n} stairs"))):
+                if n[key]:
+                    self._told += ", " + words.format(n=n[key])
             if n["there"]:
                 self._told += "  ·  " + tr("there already: {n}", n=n["there"])

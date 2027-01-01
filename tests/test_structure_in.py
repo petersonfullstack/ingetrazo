@@ -39,6 +39,12 @@ def faces(a, b, wide=.15) -> list:
                                                tuple(b - off)]]
 
 
+def _told(step) -> dict:
+    """What a step made, without what it made none of."""
+    return {k: v for k, v in structure_in.told(step).items() if v or k in (
+        "columns", "beams", "slabs", "there")}
+
+
 def plan() -> tuple[list, list]:
     """Six columns 20 x 40, the beams between their faces, one that rests on
     two others and one that goes out."""
@@ -253,7 +259,7 @@ def test_sections_of_one_name_and_pieces_that_come_twice():
     step = structure_in.put(h.scene, structure_in.Found([one, one], [
         long, long]))
     h.run(step)
-    assert structure_in.told(step) == {"columns": 1, "beams": 1, "slabs": 0,
+    assert _told(step) == {"columns": 1, "beams": 1, "slabs": 0,
                                        "there": 2}
     step = structure_in.put(h.scene, structure_in.Found([], [
         Beam((0.0, 5.0), (5.0, 5.0), (.2, .4), (3.0, 3.0)),
@@ -292,8 +298,9 @@ def test_from_the_layers_of_a_drawing_to_a_structure_that_stands(tmp_path):
     found = from_lines(by["PILARES"], by["VIGAS"], (0.0, 3.0), .45, .12)
     step = structure_in.put(h.scene, found)
     h.run(step)
-    assert structure_in.told(step) == {"columns": 6, "beams": 6, "slabs": 1,
-                                       "there": 0}
+    told = structure_in.told(step)
+    assert [told[k] for k in ("columns", "beams", "slabs", "there")] == [
+        6, 6, 1, 0]
     assert not h.codes()
     s = h.now()
     assert len(s.stacks) == 6 and len(s.panels) == 3
@@ -301,7 +308,7 @@ def test_from_the_layers_of_a_drawing_to_a_structure_that_stands(tmp_path):
     # Once more, all is there.
     step = structure_in.put(h.scene, found)
     h.run(step)
-    assert structure_in.told(step) == {"columns": 0, "beams": 0, "slabs": 0,
+    assert _told(step) == {"columns": 0, "beams": 0, "slabs": 0,
                                        "there": 13}
     h.history.undo()
     h.history.undo()
@@ -331,15 +338,16 @@ def test_an_ifc_comes_in_with_its_levels(tmp_path):
     assert (len(found.columns), len(found.beams), len(found.slabs)) == (
         12, 13, 2)
     assert found.levels == [("N0", 0), ("N1", 3), ("N2", 6)]
-    assert found.left == ["1 × walls"] and not found.notes
+    assert found.left == ["1 × walls that are not of concrete"]
+    assert not found.notes
     (steel,) = [b for b in found.beams if isinstance(b.size, Profile)]
     assert steel.size.steel and steel.size.name.startswith("I 300")
     # Into a project with the ground alone.
     new = House(lambda link, level: {}, (0,))
     step = structure_in.put(new.scene, found)
     new.run(step)
-    assert structure_in.told(step) == {"columns": 12, "beams": 13,
-                                       "slabs": 2, "there": 0}
+    assert _told(step) == {
+        "columns": 12, "beams": 13, "slabs": 2, "there": 0}
     assert [lv["z"] for lv in levels.levels_of(new.scene)] == [6, 3, 0]
     s, was = new.now(), h.now()
     assert sorted(b.section.size for b in s.read.beams) == pytest.approx(
@@ -352,6 +360,161 @@ def test_an_ifc_comes_in_with_its_levels(tmp_path):
     step = structure_in.put(h.scene, found)
     h.run(step)
     assert structure_in.told(step)["there"] == 27
+
+
+def whole(link, level) -> dict:
+    """Pads, caps, a wall of concrete, a stair of two flights and a slab that
+    slopes."""
+    c = [link.run("column_create", position=p, level=level[0], height=3)["id"]
+         for p in ((0, 0), (6, 0), (6, 5), (0, 5), (12, 0))]
+    link.run("footings_under_columns", columns=c[:2], type=min(
+        t["id"] for t in link.types("foundation") if t["sort"] == "Pad"))
+    pile = link.run("pile_type_create", diameter=.3)["id"]
+    sizes = {"pile_type": pile, "thickness": .6, "pile_length": 8,
+             "embedment": .05, "edge_distance": .45}
+    for column, more in ((c[2], {"layout": "triangle", "spacing": .9}), (
+            c[3], {"layout": "pair", "spacing": .9}), (
+                c[4], {"layout": "grid", "count": 2, "rows": 2, "spacing": .9,
+                       "row_spacing": .7})):
+        link.run("pile_caps_under_columns", columns=[column], type=link.run(
+            "pile_cap_type_create", **sizes, **more)["id"])
+    kind = next(t["id"] for t in link.types("wall")
+                if t["name"].startswith("Concrete wall 20"))
+    link.run("wall_create", level=level[0], start=(0, 0), end=(6, 0),
+             type=kind, top_level=level[1])
+    wall = link.run("wall_create", level=level[0], start=(0, 5), end=(6, 5),
+                    type=kind, top_level=level[1])["id"]
+    link.run("door_create", wall=wall, offset=3, type=link.types("door")[0][
+        "id"])
+    link.run("stair_create", level=level[0], start=(3, 1), direction=90,
+             top_level=level[1], shape="u_shaped", turn="right")
+    s = link.run("floor_create", boundary=((0, 0), (6, 0), (6, 5), (0, 5)),
+                 level=level[1], structural=True)["id"]
+    link.run("element_set", id=s, params={"slope": [.05, 0.0]})
+    return {"c": c, "s": s}
+
+
+@real
+def test_all_of_a_structure_comes_from_its_ifc(tmp_path):
+    h = House(whole, (0, 3))
+    path = tmp_path / "a.ifc"
+    h.link.write("ifc_export", path=str(path))
+    found = structure_in.from_ifc(path)
+    assert found.left == ["1 × doors"]
+    assert (len(found.walls), len(found.feet), len(found.stairs)) == (2, 5, 1)
+    (hole,) = [o for w in found.walls for o in w.holes]
+    assert hole == pytest.approx((3, .80, 2.10, 0))
+    (slab,) = found.slabs
+    assert slab.slope == pytest.approx((.05, 0)) and slab.thick == \
+        pytest.approx(.15, abs=.001)
+    (stair,) = found.stairs
+    assert stair.shape == "u_shaped" and stair.turn == "right"
+    assert stair.at == pytest.approx((3, 1), abs=.01)
+    new = House(lambda link, level: {}, (0,))
+    step = structure_in.put(new.scene, found)
+    new.run(step)
+    told = structure_in.told(step)
+    assert [told[k] for k in ("walls", "feet", "stairs", "slabs")] == [
+        2, 5, 1, 1]
+
+    def rows(house, what):
+        link, out = house.link, []
+        for n, row in link.project["elements"].items():
+            if row["category"] == what:
+                p = link.query("element_get", id=int(n))
+                out.append((p["params"], link.query("type_get", type=row[
+                    "type"])["params"]))
+        return out
+
+    def piles(house):
+        return sorted((*(round(float(v), 2) for v in p["position"]), round(
+            p["cut_off"], 2), round(p["toe"], 2)) for p, _t in rows(
+                house, "pile"))
+    assert len(piles(h)) == 9 and piles(new) == pytest.approx(piles(h))
+    (a, kind), (b, same) = (rows(q, "stair")[0] for q in (h, new))
+    assert b["layout"]["shape"] == a["layout"]["shape"]
+    assert same["width"] == pytest.approx(kind["width"], abs=.01)
+    assert rows(new, "floor")[0][0]["slope"] == pytest.approx([.05, 0])
+    assert [w.thickness for w in new.now().read.shells] == pytest.approx(
+        [.20, .20])
+    assert any(row["category"] not in ("wall", "door") and "opening" in row[
+        "category"] for row in new.link.project["elements"].values())
+    step = structure_in.put(h.scene, found)
+    h.run(step)
+    assert structure_in.told(step)["there"] == 14
+
+
+def test_the_flights_of_a_stair():
+    """One flight; two with a landing, in line and in L; three, which the
+    engine has no shape for, are told and not made in part."""
+    Flight, box_ = structure_in._Flight, structure_in.shapely.box
+
+    def flight(at, way, low, many=8):
+        return Flight(np.array(at, float), np.array(way, float), (
+            low + .15, low + .15 * many), 1.0, .30, .15, many)
+    one = flight((0, 0), (0, 1), 0.0, 19)
+    (s,), left = structure_in._stairs([one], [0.0, 3.0])
+    assert s.shape == "straight" and s.risers == 20 and not left
+    first = flight((0, 0), (0, 1), 0.0, 9)
+    flat = box_(-.5, 2.7, .5, 3.7), 1.5, .15
+    for at, way, shape, turn in (((0, 3.7), (0, 1), "straight_landing", None),
+                                 ((.5, 3.2), (1, 0), "l_shaped", "right")):
+        (s,), left = structure_in._stairs([first, flight(
+            at, way, 1.5, 9), flat], [0.0, 3.0])
+        assert (s.shape, s.risers, s.split, left) == (shape, 20, 10, 0)
+        assert turn in (None, s.turn) and s.waist == .15
+    got, left = structure_in._stairs([
+        flight((0, 0), (0, 1), 0.0, 7), flight((.5, 2.6), (1, 0), 1.2, 7),
+        flight((3.1, 2.1), (0, -1), 2.4, 7), (box_(-.5, 2.1, .5, 3.1), 1.2,
+                                               .15),
+        (box_(2.6, 2.1, 3.6, 3.1), 2.4, .15)], [0.0, 3.6])
+    assert not got and left == 5
+
+
+@real
+def test_caps_whose_piles_the_file_has_not(tmp_path):
+    h = House(whole, (0, 3))
+    path = tmp_path / "a.ifc"
+    h.link.write("ifc_export", path=str(path))
+    rows = [r for r in path.read_text(encoding="utf-8").splitlines()
+            if "=IFCPILE(" not in r]
+    rows = [r.replace(".PAD_FOOTING.", ".PILE_CAP.") if "IFCFOOTING(" in r
+            else r for r in rows]
+    path.write_text("\n".join(rows), encoding="utf-8")
+    assert structure_in._caps_told(path) == (5, 0)
+    found = structure_in.from_ifc(path)
+    assert not [f for f in found.feet if not f.piles]
+    assert any("whose piles" in words for words in found.left)
+
+
+def test_the_ribs_tqs_tells(tmp_path):
+    """Its sets of properties: a waffle slab of 5 + 10 cm, ribs of 6 every
+    58,1 cm; and two of one storey that differ say nothing."""
+    def slab(n, ribs, storey="TIPO-001") -> str:
+        said = {"Capa_cm": 5, "Altura_Nervura_cm": ribs, "CapaInf_cm": 0,
+                "Largura_inferior_X_cm": 6, "Distancia_inferior_X_cm": 52.1,
+                "Largura_inferior_Y_cm": 6, "Distancia_inferior_Y_cm": 52.1,
+                "Planta": storey}
+        lines = [f"#{n}=IFCSLAB('a',#5,'L1','Lajes',$,#1,#2,$,.FLOOR.);"]
+        for k, (name, v) in enumerate(said.items(), n + 1):
+            lines.append(f"#{k}=IFCPROPERTYSINGLEVALUE('{name}',$,"
+                         f"IFCLABEL('{v}'),$);")
+        k = n + len(said) + 1
+        refs = ",".join(f"#{i}" for i in range(n + 1, k))
+        return "\n".join([*lines, f"#{k}=IFCPROPERTYSET('b',#5,"
+                          f"'Pset_TQS_Geometria',$,({refs}));",
+                          f"#{k + 1}=IFCRELDEFINESBYPROPERTIES('c',#5,$,$,"
+                          f"(#{n}),#{k});"])
+    path = tmp_path / "t.ifc"
+    path.write_text("\n".join([slab(100, 10), slab(200, 10)]))
+    (key,), (row,) = zip(*structure_in._ribs_told(path).items())
+    assert key == ("TIPO001", .05, .10)
+    sort, sizes = row[0], dict(row[1])
+    assert sort == "waffle" and sizes["spacing"] == pytest.approx(.581)
+    assert sizes["rib"] == .06 and sizes["fill"] == .10
+    other = slab(300, 10).replace("'52.1'", "'60'")
+    path.write_text("\n".join([slab(100, 10), other]))
+    assert list(structure_in._ribs_told(path).values()) == [None]
 
 
 def test_beams_written_from_face_to_face():
