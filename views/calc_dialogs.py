@@ -453,7 +453,7 @@ class CriteriaDialog(CalcDialog):
         size(tr("Shortest stretch of stirrups at one distance"), "run", 10,
              300, none="")
         tick(tr("Stirrups the same from both ends of a span"), "even")
-        tick(tr("Ties that hold every bar of the bottom"), "tied")
+        tick(tr("Ties that hold every bar"), "tied")
         tick(tr("Thicker stirrups where thin ones stand too near"), "sizes")
         size(tr("Moments that pull the bottom, multiplied by"), "more_low", 1,
              2, unit=1.0, suffix="", places=2, none="")

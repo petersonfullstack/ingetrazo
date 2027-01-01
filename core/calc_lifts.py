@@ -14,6 +14,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+import shapely
 
 from core import calc_columns, calc_fire, column_ties
 from core import concrete_strength as cs
@@ -795,9 +796,35 @@ def options(lift: Lift, criteria, prices: dict | None = None) -> list[Arm]:
     return out
 
 
-def as_arm(lift: Lift, got: tuple | None) -> Arm:
+def _free_in(lift: Lift, arm: Arm, sets) -> tuple:
+    """The stirrups and ties of the user's among ``sets``, each by the numbers
+    of the bars of ``arm`` it goes round."""
+    from core.rebar_check import _drawn_as, shapes_in
+    rows = [s for s in sets if _drawn_as(s, "free")]
+    if not rows or lift.member.round:
+        return ()
+    at, out = stands(lift, arm)[:, :2], []
+    r = (max(arm.d, arm.thin) + arm.hold[1]) / 2
+    for shape in max(shapes_in(lift.member, rows).values(), key=len):
+        p = np.array(shape.points)
+        ring = shapely.MultiPoint(p).convex_hull.buffer(.004)
+        inside = np.flatnonzero(shapely.contains_xy(ring, *at.T))
+        if not shape.closed or min(np.ptp(p, axis=0)) < 3 * r:
+            # A tie: the two farthest apart of those it reaches.
+            line = np.hypot(*(at[:, None] - p[None]).transpose(2, 0, 1))
+            near = np.flatnonzero(line.min(1) < 2.5 * r)
+            pairs = [(np.hypot(*(at[a] - at[b])), a, b) for a in near
+                     for b in near if a < b]
+            inside = max(pairs)[1:] if pairs else ()
+        if len(inside) > 1:
+            out.append(tuple(int(k) for k in inside))
+    return tuple(out)
+
+
+def as_arm(lift: Lift, got: tuple | None, sets=()) -> Arm:
     """The bars the model has in a lift (:func:`bars_in`) as an arrangement:
-    of those that are not the same on opposite faces, the most."""
+    of those that are not the same on opposite faces, the most; and what the
+    user put round some of them, of the ``sets``."""
     if got is None:
         return Arm("CA-50", .010, (6,) if lift.member.round else (2, 2))
     rows, steel, hoop = got[:3]
@@ -812,8 +839,9 @@ def as_arm(lift: Lift, got: tuple | None) -> Arm:
                         & ~at).sum()) for s in (-1, 1)) for way in (0, 1)]
     big = float(d[at].max()) if at.any() else float(d.max())
     thin = float(d[~at].max()) if (~at).any() else big
-    return Arm(steel, big, tuple(n + 2 for n in between), thin=0.0 if abs(
+    arm = Arm(steel, big, tuple(n + 2 for n in between), thin=0.0 if abs(
         thin - big) < 1e-4 else thin, **more)
+    return replace(arm, free=_free_in(lift, arm, sets))
 
 
 def by_hand(lift: Lift, criteria, arm: Arm) -> tuple[Arm, list[Check]]:

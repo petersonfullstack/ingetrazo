@@ -450,9 +450,10 @@ def put_column(link, m: Column, criteria: Criteria, arm, top: float = 0.0
         shapes = [column_ties.Shape(tuple(zip(
             r * np.cos(turn), r * np.sin(turn))), True, True)]
     rows = []
-    for main, use in ((True, "hoop"), (False, "tie")):
+    for use in ("hoop", "tie", "free"):
         lines = [m.model([(*q, z) for q in s.drawn(t)]).round(4).tolist()
-                 for z in at for s in shapes if s.main == main]
+                 for z in at for s in shapes if use == (
+                     "hoop" if s.main else "free" if s.free else "tie")]
         if lines:
             rows.append({"host": m.id, "layout": "drawn", "type": bar_type(
                 link, held, t), "cover": cover, "spacing": round(

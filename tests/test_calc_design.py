@@ -5,6 +5,7 @@ what is read back of them, what was changed by hand, the report
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import time
 
@@ -640,6 +641,31 @@ def test_the_bars_between_the_corners_may_be_thinner(tall):
                if "Longitudinal" in s.set["layout"])
 
 
+def test_a_stirrup_of_the_users_comes_back(tall):
+    """A loop round four bars and a tie, put besides, are still there when
+    only the distance between them is changed."""
+    w = calc_design.read(tall.scene)
+    g = next(g for g in w.groups if g.kind == "columns")
+    some = next(c for c in itertools.combinations(range(10), 2) if np.ptp(
+        calc_lifts.stands(g.of[0], calc_lifts.Arm("CA-50", .016, (2, 5)))[
+            list(c), :2], axis=0).tolist()[1] < 1e-6 and min(c) > 3)
+    free = ((0, 1, 4, 7), tuple(some))
+    arm = calc_lifts.by_hand(g.of[0], w.criteria, calc_lifts.Arm(
+        "CA-50", .016, (2, 5), ("CA-50", .0063), .12, free=free))[0]
+    tall.run(calc_design.put(tall.scene, w, Plan(columns=[(g, [
+        (k, arm) for k in g.of])]), True))
+    w = calc_design.read(tall.scene)
+    g = next(g for g in w.groups if g.kind == "columns")
+    lift, got, _c = w.look(g).lifts[0]
+    back = calc_lifts.as_arm(lift, got, w.bars(lift.piece))
+    assert len(back.free) == 2
+    again = calc_lifts.shaped(lift, back, w.criteria["column"])
+    for a, b in zip(sorted(again, key=lambda s: s.long), sorted(
+            arm.shapes, key=lambda s: s.long)):
+        assert a.long == pytest.approx(b.long, abs=3e-3)
+    assert len(again) == len(arm.shapes)
+
+
 def test_what_goes_round_the_bars_of_a_column(tall):
     usual = calc_criteria.SUGGESTED["column"]["ties"]
     w = _columns(tall, apart=.30, ties={**usual, "over": True, "form": "S"})
@@ -854,5 +880,10 @@ def test_what_moved_is_designed_again_by_itself(house):
         d = design_dialogs.DesignDialog(house.window)
         d._kinds, d._rows = "moved", [(g, None) for g in beams]
         assert [g for g, _f in d._shown()] == [beams[0]]
+        # Of bars made before it was kept nothing is known: they are shown.
+        kept = w.designed.pop(str(beams[1].pieces[0]))
+        assert w.moved(beams[1]) and w.unknown(beams[1]) \
+            and not w.unknown(beams[0])
+        w.designed[str(beams[1].pieces[0])] = kept
     finally:
         beams[0].of.m = was

@@ -505,14 +505,23 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
 def _amplified(m, rules: dict) -> np.ndarray:
     """The moments with what the engineer multiplies them by, those that pull
     the bottom and those that pull the top apart: all along, or the more the
-    nearer they are to the peak."""
+    nearer they are to the peak of their span or of their support."""
     out = m.copy()
     for k, here in ((rules["more_low"], m > 0), (rules["more_top"], m < 0)):
         if k > 1 and here.any():
-            size = np.abs(m)
-            near = size / max(float(size[here].max()), 1e-9) \
-                if rules["peaks"] else 1.0
+            near = _near_peaks(np.abs(m), here) if rules["peaks"] else 1.0
             out = np.where(here, m * (1 + (k - 1) * near), out)
+    return out
+
+
+def _near_peaks(size, here) -> np.ndarray:
+    """How much of the peak of its own stretch ``here`` each place has, row by
+    row: from where the moment turns to where it turns again."""
+    out = np.zeros_like(size)
+    for row, on, got in zip(size, here, out):
+        edges = np.flatnonzero(np.diff(np.concatenate(([0], on, [0]))))
+        for a, b in zip(edges[::2], edges[1::2]):
+            got[a:b] = row[a:b] / max(float(row[a:b].max()), 1e-9)
     return out
 
 

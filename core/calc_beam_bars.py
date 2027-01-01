@@ -205,6 +205,18 @@ def per_layer(run: Run, width: float, t: float, d: float, top: bool) -> int:
     return max(many, 0)
 
 
+def _between_them(run: Run, width: float, t: float, d: float, base: float,
+                  inner: int, top: bool) -> int:
+    """How many bars of ``d`` go between ``inner`` ones of ``base`` that stand
+    over the width, as many in each gap as leave the clear distance."""
+    thick = max(d, base)
+    gap = max(code.clear_between(thick, run.aggregate), run.rules["gap"],
+              NEEDLE if top else 0.0)
+    gaps = max(inner, 2) - 1
+    wide = (width - 2 * (run.cover + t) - thick) / gaps - base
+    return gaps * max(int((wide - gap) / (d + gap) + 1e-6), 0)
+
+
 def spots(run: Run, width: float, t: float, d: float, many: int,
           inner: int = 0) -> tuple:
     """Where ``many`` bars stand across: over the whole width, or between
@@ -257,7 +269,7 @@ def rods_of(run: Run, bars, t: float) -> list[Rod]:
             leg = code.hook_leg(s.steel, s.d)
             for j, v in itertools.product(range(s.count), clip_legs(
                     run, w, t, s.d)):
-                out.append(Rod(v, clip_height(run, t, s.d, j), s.a, s.b, (
+                out.append(Rod(v, clip_height(run, bars, s, t, j), s.a, s.b, (
                     0.0, leg) if end else (leg, 0.0), s.d, s.steel))
             continue
         deep = height_of(run, t, s.d, s.layer)
@@ -277,9 +289,15 @@ def clip_legs(run: Run, w: float, t: float, d: float) -> tuple:
     return -half, half
 
 
-def clip_height(run: Run, t: float, d: float, k: int) -> float:
-    """How high the clip ``k`` lies, over the first layer of the bottom."""
-    return run.cover + t + .030 + d / 2 + k * (d + max(d, .03))
+def clip_height(run: Run, bars, s: Bars, t: float, k: int) -> float:
+    """How high the clip ``k`` of ``s`` lies, over the last layer of the
+    bottom there."""
+    under = [height_of(run, t, b.d, b.layer) + b.d / 2 for b in bars
+             if b.face == "low" and b.a < s.b and b.b > s.a]
+    gap = max(.02, s.d, .5 * run.aggregate, *(
+        b.d for b in bars if b.face == "low"))
+    return max(under, default=run.cover + t) + gap + s.d / 2 + k * (
+        s.d + max(s.d, .03))
 
 
 def reach_of(run: Run) -> tuple:
@@ -362,8 +380,38 @@ def judge(run: Run, d: Design) -> Verdict:
             "The girder reaches the top of the beam", "", gap, NEAR_TOP,
             False)))
         got.rows += _beside_chords(run, d, x)
+    got.rows += _too_near(run, rods)
     d.verdict = got
     return got
+
+
+def _too_near(run: Run, rods) -> list:
+    """The bars that leave less than the clear distance between them, side by
+    side or one over the other (18.3.2.2). Those that only lap may touch."""
+    rows = [r for r in rods if not r.side]
+    if len(rows) < 2:
+        return []
+    v, z, a, b, d = np.array([(r.v, r.z, r.a, r.b, r.d) for r in rows]).T
+    i, j = np.triu_indices(len(rows), 1)
+    over = np.minimum(b[i], b[j]) - np.maximum(a[i], a[j])
+    beside = over > .6 * np.minimum(b[i] - a[i], b[j] - a[j])
+    dv, dz, half = abs(v[i] - v[j]), abs(z[i] - z[j]), (d[i] + d[j]) / 2
+    thick = np.maximum(d[i], d[j])
+    level = beside & (dz < half)
+    stacked = beside & ~level & (dv < half)
+    out = []
+    for on, clear, want in (
+            (level, dv - half, np.maximum(np.maximum(.02, thick),
+                                          1.2 * run.aggregate)),
+            (stacked, dz - half, np.maximum(np.maximum(.02, thick),
+                                            .5 * run.aggregate))):
+        bad = np.flatnonzero(on & (clear < want - 1.5e-3))
+        if len(bad):
+            k = bad[int((clear - want)[bad].argmin())]
+            out.append((float(max(a[i[k]], a[j[k]])), compared(
+                "Clear distance between bars", "18.3.2.2", float(max(
+                    clear[k], 0.0)), float(want[k]))))
+    return out
 
 
 def _beside_chords(run: Run, d: Design, x: float) -> list:
@@ -682,7 +730,9 @@ def _reinforced(run: Run, want, base, hoop, steel, d, d_base, top: bool,
         thick = max(d, d_base)
         per = per_layer(run, width, t, d, top)
         there = along(base, "high" if top else "low", float(run.x[peak]))
-        first = per_layer(run, width, t, thick, top) - there
+        first = min(per_layer(run, width, t, thick, top) - there,
+                    _between_them(run, width, t, d, d_base, there, top)) \
+            if there else per_layer(run, width, t, thick, top)
         reach = []
         for end in (0, 1):
             edge = float(run.x[-1 if end else 0])
@@ -741,6 +791,7 @@ def _alike_ends(run: Run, tops) -> None:
     if len(run.spans) != 1:
         return
     a, b = float(run.x[0]), float(run.x[-1])
+    span = run.spans[0]
     ends = [[o for o in tops if (o.a + o.b > a + b) == bool(k)
              and not (o.a < run.spans[0].middle < o.b and all(o.legs))]
             for k in (0, 1)]
@@ -751,8 +802,17 @@ def _alike_ends(run: Run, tops) -> None:
         return
     for o in ends[1 - big]:
         tops.remove(o)
-    tops += [replace(o, a=round(a + b - o.b, 3), b=round(a + b - o.a, 3),
-                     legs=o.legs[::-1]) for o in ends[big]]
+    # As far into the span from the face, and held by what is at that end.
+    for o in ends[big]:
+        into = span.high - o.a if big else o.b - span.low
+        x, leg = _tip(run, 1 - big, o.d, True, o.steel)
+        if not o.legs[big]:
+            x, leg = (span.low + span.high - o.b, 0.0) if big else (
+                span.low + span.high - o.a, 0.0)
+        tops.append(replace(o, a=round(x, 3), b=round(
+            span.low + into, 3), legs=(leg, 0.0)) if big else replace(
+                o, a=round(span.high - into, 3), b=round(x, 3),
+                legs=(0.0, leg)))
 
 
 def _held_down(run: Run, want, bars, t) -> list:
@@ -1036,6 +1096,9 @@ def stirrups(run: Run, want, steel: str, t: float, thicker=()
         end += zones[-1][2] * max(math.floor(
             (ins[1] - end) / zones[-1][2] - 1e-6), 0) if ins[
                 1] > span.high + 1e-6 else 0
+        if run.rules["even"] and len(zones) > 1:
+            out += _mirrored(span, zones, a, legs, round_ + hooks)
+            continue
         for j, (p, q, s, (steel_, t_)) in enumerate(zones):
             stop = end if j == len(zones) - 1 else q
             if stop - a < 0:
@@ -1057,9 +1120,125 @@ def stirrups(run: Run, want, steel: str, t: float, thicker=()
     return out
 
 
+def _mirrored(span, zones, a: float, legs: int, long: float) -> list:
+    """The stirrups of a span the same from its two ends: the closer
+    stretches of the one that has more of them, and what is left of the
+    middle between."""
+    whole, middle = span.low + span.high, span.middle
+    k = next((k for k, z in enumerate(zones) if z[0] <= middle <= z[1]),
+             len(zones) // 2)
+    left, right = zones[:k], [[whole - q, whole - p, *rest] for p, q, *rest
+                              in reversed(zones[k + 1:])]
+    if len(left) < len(right):
+        left, right = right, left
+    left = [list(z) for z in left]
+    for one, other in zip(left, right):
+        one[1] = max(one[1], other[1])
+        one[2], one[3] = min((one[2], one[3]), (other[2], other[3]),
+                             key=lambda o: o[0])
+    _p, _q, wide, (steel, t) = zones[k]
+    out, b = [], a
+    for j, (_p, q, s, (steel_, t_)) in enumerate(left):
+        then = left[j + 1][2] if j + 1 < len(left) else wide
+        n = math.ceil((min(q, middle) - a) / s - 1e-6) if then >= s else int(
+            (min(q, middle) - a) / s + 1e-6)
+        b = a + max(n, 0) * s
+        if b + min(s, then) > middle:
+            break
+        out.append(Loops(steel_, t_, legs, s, round(a, 4), round(b, 4),
+                         long))
+        a = b + min(s, then)
+    stop = whole - a
+    s = wide
+    if out and stop - a < 1e-6 or not out and len(left):
+        # No middle is left: the closest all along.
+        a = out[0].a if out else a
+        s, (steel, t) = min(((z[2], z[3]) for z in zones), key=lambda o: o[0])
+        out, stop = [], whole - a
+    n = max(math.ceil((stop - a) / s - 1e-6), 1)
+    between = Loops(steel, t, legs, math.floor((stop - a) / n * 1e5) / 1e5,
+                    round(a, 4), round(stop, 4), long)
+    return [*out, between, *[replace(o, a=round(whole - o.b, 4), b=round(
+        whole - o.a, 4)) for o in reversed(out)]]
+
+
+def as_span(run: Run, bars, span, face: str) -> list:
+    """The bars besides those from end to end of a ``face`` with every other
+    span, or the top of every other support, as they are in ``span``: as far
+    from the faces of each, and held at the ends of the beam as the code
+    asks there."""
+    rows = [o for o in bars if o.face == face and not o.base]
+    rest = [o for o in bars if o not in rows]
+    last = len(run.spans) - 1
+    if face == "low":
+        mine = [o for o in rows if span.a <= (o.a + o.b) / 2 <= span.b]
+        out = list(mine)
+        for s in run.spans:
+            if s is span:
+                continue
+            k = (s.high - s.low) / (span.high - span.low)
+            for o in mine:
+                ends, legs = [], []
+                for end, (at, face_, here, hold, goes) in enumerate((
+                        (o.a, span.low, s.low, s.left, s.goes[0]),
+                        (o.b, span.high, s.high, s.right, s.goes[1]))):
+                    way = 1 if end else -1
+                    x, leg = here + (at - face_) * k, 0.0
+                    if (at - face_) * way >= -1e-3:    # into what holds it
+                        x, leg = (hold.x + way * .05, 0.0) if goes else _tip(
+                            run, end, o.d, False, o.steel)
+                    ends.append(round(x, 3))
+                    legs.append(leg)
+                out.append(replace(o, a=ends[0], b=ends[1],
+                                   legs=tuple(legs)))
+        return rest + out
+    holds = [run.spans[0].left, *(s.right for s in run.spans)]
+    faces = [(h.low, h.high) if h is not None else (e, e) for h, e in zip(
+        holds, [run.spans[0].low, *(s.high for s in run.spans)])]
+
+    def of(o) -> int:
+        return min(range(len(holds)), key=lambda j: abs(
+            sum(faces[j]) / 2 - (o.a + o.b) / 2))
+    i = run.spans.index(span)
+    at = {j: [o for o in rows if of(o) == j] for j in range(len(holds))}
+    out = at[i] + at[i + 1]
+    for j in range(len(holds)):
+        if j in (i, i + 1) or holds[j] is None:
+            continue
+        ends = (0, last + 1)
+        near = (i, i + 1) if j < i else (i + 1, i)
+        # An end as an end, what is between spans as what is.
+        k = next((n for n in near if at[n] and (n in ends) == (j in ends)),
+                 next((n for n in near if at[n]), None))
+        for o in at[k] if k is not None else ():
+            before, after = faces[k][0] - o.a, o.b - faces[k][1]
+            if k in ends:                 # as far to both sides, or turned
+                before = after = after if k == 0 else before
+            a, b, legs = faces[j][0] - before, faces[j][1] + after, [0.0, 0.0]
+            if j == 0:
+                a, legs[0] = _tip(run, 0, o.d, True, o.steel)
+            if j == last + 1:
+                b, legs[1] = _tip(run, 1, o.d, True, o.steel)
+            out.append(replace(o, a=round(a, 3), b=round(b, 3),
+                               legs=tuple(legs)))
+    return rest + out
+
+
+def cut(b: Bars, at: float, lap: float, how: str) -> tuple | None:
+    """A set in two that lap by ``lap`` near ``at``: with its ``middle``
+    there, or ``before`` it or ``after`` it; moved along to where the whole lap
+    fits, None when the bar is too short for it."""
+    low = at - {"middle": lap / 2, "before": lap, "after": 0.0}[how]
+    if b.b - b.a < lap + .40 - 1e-6:
+        return None
+    low = min(max(low, b.a + .20), b.b - .20 - lap)
+    return replace(b, b=round(low + lap, 3), legs=(b.legs[0], 0.0)), replace(
+        b, a=round(low, 3), legs=(0.0, b.legs[1]))
+
+
 def tied(run: Run, d: Design, t: float) -> list:
-    """The ties at each stirrup that hold the bars of the first layer of the
-    bottom no leg does: ``(x, v, from, to)``."""
+    """The ties at each stirrup that hold the bars of the first layer of each
+    face no leg does: ``(x, v, from, to)``."""
     out = []
     for q in d.loops:
         over = (q.b - q.a) - (q.count - 1) * q.spacing
@@ -1071,10 +1250,12 @@ def tied(run: Run, d: Design, t: float) -> list:
             legs = [-half + 2 * half * i / (q.legs - 1)
                     for i in range(q.legs)]
             z0 = run.cover + d.t / 2
-            for v in sorted({round(r.v, 3) for r in rods_of(run, [
-                    b for b in d.bars if b.face == "low" and not b.layer
-                    and b.a <= x <= b.b], d.t)}):
+            for v in [v for face in ("low", "high") for v in sorted({
+                    round(r.v, 3) for r in rods_of(run, [
+                        b for b in d.bars if b.face == face and not b.layer
+                        and b.a <= x <= b.b], d.t)})]:
                 if min(abs(v - leg) for leg in legs) > .035:
+                    legs.append(v)
                     out.append((round(x, 3), v, round(z0, 4), round(
                         h - z0, 4)))
     return out
@@ -1500,7 +1681,7 @@ def placed(run: Run, d: Design, types: dict, partition: str = "") -> list:
         out.append(drawn(k, s.steel, s.d, "clip", [[
             (far, legs[0], z), (near, legs[0], z), (near, legs[1], z), (
                 far, legs[1], z)] for z in (clip_height(
-                    run, d.t, s.d, j) for j in range(s.count))]))
+                    run, d.bars, s, d.t, j) for j in range(s.count))]))
     for k in run.stretches if d.ties else ():
         r = .010 + d.tie
         tail = code.stirrup_tail(d.tie, 135)

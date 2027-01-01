@@ -8,7 +8,7 @@ the section: x across its width, y along its depth."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -36,11 +36,13 @@ DIAMOND = {"ratio": 1.25, "from": .40, "to": 1.20}
 
 @dataclass(frozen=True)
 class Shape:
-    """One bent bar: ``main`` for what goes round the corners."""
+    """One bent bar: ``main`` for what goes round the corners, ``free`` for
+    one the user put besides."""
 
     points: tuple
     closed: bool
     main: bool = False
+    free: bool = False
 
     @property
     def long(self) -> float:
@@ -277,10 +279,10 @@ def laid(size, spots, d: float, t: float, rules: dict, free=()
                         r, t) for v in tied]
     for some in free:
         q = p[[k for k in some if k < len(p)]]
-        if len(q) == 2:
-            shapes.append(_tie(q[0], q[1], rules.get("form", "hooks"), r, t))
-        elif len(q) > 2:
-            shapes.append(_round(q, r))
+        if len(q) > 1:
+            shapes.append(replace(_tie(q[0], q[1], rules.get(
+                "form", "hooks"), r, t) if len(q) == 2 else _round(q, r),
+                free=True))
     return shapes
 
 

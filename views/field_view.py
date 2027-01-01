@@ -30,7 +30,7 @@ OVER = "#dc3c3d"
 #: The bars, and those that go round others, as in the sheets.
 BAR, HOOP, PICKED = "#1f6feb", "#2e9d62", "#e08a1e"
 HOOPS = ("ring", "strap_hoop", "foot_hoop", "hoop", "pile_ring", "tie",
-         "hold")
+         "free", "hold")
 CELLS = 130
 
 

@@ -337,7 +337,7 @@ def _tied(s) -> bool:
     kind = layout if isinstance(layout, str) else next(iter(layout or {}), "")
     use = str((s.set or {}).get("partition") or "")
     return s.bars[0].closed or kind in ("Stirrups", "Ties") or use in (
-        "tie", "ring", "hoop", "pile_ring", "strap_hoop", "foot_hoop")
+        "tie", "free", "ring", "hoop", "pile_ring", "strap_hoop", "foot_hoop")
 
 
 # ---- a line of beams -----------------------------------------------------------------------------------

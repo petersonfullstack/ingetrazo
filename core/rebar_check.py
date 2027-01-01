@@ -44,7 +44,8 @@ def _is_stirrup(bars: BarSet) -> bool:
 
 
 def _is_tie(bars: BarSet) -> bool:
-    return layout_of(bars) == "Ties" or _drawn_as(bars, "tie")
+    return layout_of(bars) == "Ties" or _drawn_as(bars, "tie") \
+        or _drawn_as(bars, "free")
 
 
 def _drawn_as(bars: BarSet, use: str) -> bool:

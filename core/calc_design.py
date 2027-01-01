@@ -172,9 +172,15 @@ class Whole:
 
     def moved(self, g: Group) -> bool:
         """Whether the forces or the section of a group are not those it was
-        designed for."""
-        was = self.designed.get(str(g.pieces[0])) if g.pieces else None
-        return was is not None and g.of is not None and was != forces(g)
+        designed for, or are not known to be."""
+        return bool(g.pieces) and g.of is not None and any(
+            self.marks.get(n) for n in g.pieces) and self.designed.get(
+                str(g.pieces[0])) != forces(g)
+
+    def unknown(self, g: Group) -> bool:
+        """Whether it has bars and nothing says what they were designed
+        for."""
+        return self.moved(g) and str(g.pieces[0]) not in self.designed
 
     def held(self, g: Group) -> bool:
         """Whether its bars stay as they are."""
@@ -900,7 +906,8 @@ def _parted(whole: Whole, plan: Plan) -> Plan:
                     not in whole.lent:
                 got = calc_lifts.bars_in(low, whole.bars(low.piece))
                 rows.append((low, calc_lifts.by_hand(
-                    low, whole.criteria, calc_lifts.as_arm(low, got))[0]))
+                    low, whole.criteria, calc_lifts.as_arm(
+                        low, got, whole.bars(low.piece)))[0]))
         order = [k.piece for k in g.of]
         columns.append((g, sorted(rows, key=lambda r: order.index(
             r[0].piece))))
@@ -915,8 +922,8 @@ def _parted(whole: Whole, plan: Plan) -> Plan:
                         low = g.of[0]
                         got = calc_lifts.bars_in(low, whole.bars(low.piece))
                         arm = calc_lifts.by_hand(
-                            low, whole.criteria, calc_lifts.as_arm(low, got))[
-                                0]
+                            low, whole.criteria, calc_lifts.as_arm(
+                                low, got, whole.bars(low.piece)))[0]
                         arms[low.piece] = arm
                         columns[-1] = (g, [(low, arm), *columns[-1][1]])
                     feet.append((f, calc_footings.design(

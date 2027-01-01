@@ -318,6 +318,8 @@ class DesignDialog(WholeDialog):
             held = any(n in self.whole.locked for n in g.pieces)
             made = tr("locked") if held else tr("by hand") if any(
                 self.whole.made.get(n) == BY_HAND for n in g.pieces) else ""
+            if self._kinds == "moved" and self.whole.unknown(g):
+                made = tr("its forces were not kept")
             result = f.result
             waits = sum(c.result == UNVERIFIED for c in f.all)
             text = tr(RESULTS[result])
@@ -911,7 +913,7 @@ class BeamDialog(WholeDialog):
             table.setCellWidget(k, 6, self.small("delete", tr(
                 "Take it away"), lambda k=k: self._drop_loop(k)))
         table.setMinimumHeight(34 + 38 * min(len(d.loops), 4))
-        name = tr("Ties that hold every bar of the bottom")
+        name = tr("Ties that hold every bar")
         box.addWidget(self.row(self.check(bool(d.ties), self._tie_all, name),
                                None))
 
@@ -1024,16 +1026,17 @@ class BeamDialog(WholeDialog):
         return rebar_code.up(code.tension_lap(lb, b.d, 1.0), .05)
 
     def _split(self, i: int) -> None:
-        self._keep()
         b = self._design.bars[i]
         _of, at, lap, how = self._cut_at if self._cut_at[0] == (
             i, b.a, b.b) else (None, (b.a + b.b) / 2, self._lap(b), "middle")
-        before = {"middle": lap / 2, "before": lap, "after": 0.0}[how]
-        low = min(max(at - before, b.a + .20), b.b - .20)
-        high = min(max(low + lap, b.a + .20), b.b - .02)
-        self._design.bars[i:i + 1] = [
-            replace(b, b=round(high, 3), legs=(b.legs[0], 0.0)),
-            replace(b, a=round(low, 3), legs=(0.0, b.legs[1]))]
+        two = calc_beam_bars.cut(b, at, lap, how)
+        if two is None:
+            self.wrong.setText(tr(
+                "A bar of {long} cm does not take a lap of {lap} cm",
+                long=f"{(b.b - b.a) * 100:.0f}", lap=f"{lap * 100:.0f}"))
+            return
+        self._keep()
+        self._design.bars[i:i + 1] = two
         self._changed()
 
     #: Where a bar is going to be cut: of which, where, the lap and how; and
@@ -1082,10 +1085,16 @@ class BeamDialog(WholeDialog):
         middle = (b.a + b.b) / 2
         span = min(run.spans, key=lambda s: abs(s.middle - middle))
         self._keep()
-        rows = d.loops if what == "loops" else [
-            o for o in d.bars if o.face == what and not o.base]
-        mine = [o for o in rows if span.a <= (o.a + o.b) / 2 <= span.b]
-        out = [o for o in rows if o in mine]
+        if what != "loops":
+            d.bars = calc_beam_bars.as_span(run, d.bars, span, what)
+            for o in d.bars:
+                if not o.base and o.face == what:
+                    o.across = self._spread(o)
+            self._chosen = -1
+            self._changed()
+            return
+        mine = [o for o in d.loops if span.a <= (o.a + o.b) / 2 <= span.b]
+        out = list(mine)
         for s in run.spans:
             if s is span:
                 continue
@@ -1093,11 +1102,7 @@ class BeamDialog(WholeDialog):
             out += [replace(o, a=round(s.low + (o.a - span.low) * k, 3),
                             b=round(s.low + (o.b - span.low) * k, 3))
                     for o in mine]
-        if what == "loops":
-            d.loops = sorted(out, key=lambda q: q.a)
-        else:
-            d.bars = [o for o in d.bars if o not in rows] + out
-            self._chosen = -1
+        d.loops = sorted(out, key=lambda q: q.a)
         self._changed()
 
     def _level(self, i: int) -> None:
@@ -1331,7 +1336,8 @@ class ColumnsDialog(WholeDialog):
         before they are taken."""
         key = (lift.piece, self.whole.marks.get(lift.piece))
         if self._own[0] != key:
-            self._own = key, calc_lifts.as_arm(lift, got)
+            self._own = key, calc_lifts.as_arm(lift, got, self.whole.bars(
+                lift.piece))
         arm = self._own[1]
 
         def put(**change) -> None:
@@ -1480,7 +1486,7 @@ class ColumnsDialog(WholeDialog):
         section.pickable = not lift.member.round
         key = (lift.piece, self.whole.marks.get(lift.piece))
         own = self._own[1] if self._own[0] == key else calc_lifts.as_arm(
-            lift, got)
+            lift, got, self.whole.bars(lift.piece))
         if got is not None:
             bars, steel = calc_lifts.stands(lift, own), got[1]
             d = _size(bars)

@@ -5,6 +5,7 @@ core/calc_beam_bars.py): beam VS1 of P. S. Bastos, "Vigas de Concreto Armado"
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -777,3 +778,117 @@ def test_the_moments_multiplied_apart():
     assert got == pytest.approx(np.array([[-120, -60, 0, 44, 88]]))
     got = calc_beams._amplified(m, {**rules, "peaks": True})
     assert got == pytest.approx(np.array([[-120, -55, 0, 42, 88]]))
+
+
+def test_alike_at_ends_held_by_columns_of_two_widths():
+    """Each end as far into the span from its own face, and inside the column
+    that is there."""
+    r = run((7.0,), 30, (-80, -95))
+    wide = replace(r.holds[1], low=6.70, high=7.30)
+    r.holds[1] = wide
+    r.spans[0] = replace(r.spans[0], high=6.70, right=wide)
+    d = bent(r, alike=.30)
+    left, right = sorted(tops(d, False), key=lambda b: b.a)
+    span = r.spans[0]
+    assert left.b - span.low == pytest.approx(span.high - right.a, abs=2e-3)
+    assert left.a == pytest.approx(r.holds[0].low + r.cover + left.d / 2)
+    assert right.b == pytest.approx(wide.high - r.cover - left.d / 2)
+    assert left.legs[0] and right.legs[1]
+
+
+def test_the_other_spans_as_one(vs1):
+    """What is over the middle column stays there; what ends in a column has
+    its hook there alone, inside the beam."""
+    d = calc_beam_bars.design(vs1, calc_criteria.Criteria())
+    first = vs1.spans[0]
+    own = [Bars("high", "CA-50", .0125, 2, -.12, 1.6, (.45, 0.0), base=False),
+           Bars("high", "CA-50", .0125, 2, 5.4, 9.1, (0.0, 0.0), base=False),
+           Bars("low", "CA-50", .010, 1, -.12, 5.0, (.15, 0.0), base=False)]
+    bars = [b for b in d.bars if b.base] + own
+    high = [b for b in calc_beam_bars.as_span(vs1, bars, first, "high")
+            if b.face == "high" and not b.base]
+    assert len(high) == 3
+    last = max(high, key=lambda b: b.b)
+    end = vs1.spans[-1]
+    assert last.b <= end.right.high - vs1.cover and last.legs[1] \
+        and not last.legs[0]
+    assert end.high - last.a == pytest.approx(1.6 - first.low, abs=2e-3)
+    low = [b for b in calc_beam_bars.as_span(vs1, bars, first, "low")
+           if b.face == "low" and not b.base]
+    assert len(low) == 2
+    assert low[1].legs == (0.0, 0.0) and low[1].a == pytest.approx(
+        end.left.x - .05)
+    back = [b for b in calc_beam_bars.as_span(vs1, [replace(
+        own[2], a=low[1].a, b=14.5, legs=(0.0, .15))], end, "low")]
+    assert back[1].b == pytest.approx(7.19 + .05)
+    assert back[1].legs[0] and not back[1].legs[1]
+
+
+def test_no_bars_nearer_than_the_code_lets():
+    """Of every beam the criteria arm from end to end with a part of its
+    steel; and what is put by hand too near is told."""
+    for load in range(30, 75, 9):
+        for part in (.34, .5, .7):
+            r = run((6.0,), load, (-20, -20), b=.25, h=.50)
+            d = bent(r, part_low=part, part_top=part)
+            assert not [c for c in d.verdict.fails
+                        if c.name == "Clear distance between bars"], (
+                load, part)
+    d.bars.append(Bars("low", "CA-50", .0125, 1, 1.0, 5.0, across=(
+        d.bars[0].across[0] + .016 if d.bars[0].across else -.07,),
+        base=False))
+    calc_beam_bars.judge(r, d)
+    assert [c for c in d.verdict.fails
+            if c.name == "Clear distance between bars"]
+
+
+@pytest.mark.parametrize("d, layers", [(.016, 1), (.020, 2), (.025, 1)])
+def test_clips_lie_over_the_bars_of_the_bottom(d, layers):
+    r = run((6.0,), 30, (-40, -40), b=.25)
+    bars = [Bars("low", "CA-50", d, 2, -.12, 6.12, (.2, .2), k, (), not k)
+            for k in range(layers)]
+    clip = Bars("clip", "CA-50", .0125, 2, -.12, .60, (.2, 0.0), base=False)
+    rods = calc_beam_bars.rods_of(r, [*bars, clip], .0063)
+    assert not calc_beam_bars._too_near(r, rods)
+    low = max(q.z for q in rods if q.d == d)
+    assert min(q.z for q in rods if q.d == .0125) - low >= (
+        d + .0125) / 2 + max(d, .02) - 1e-6
+
+
+def test_each_peak_is_multiplied_whole():
+    rules = {**calc_criteria.SUGGESTED["beam"], "more_top": 1.2, "peaks": True}
+    m = np.array([[-100.0, -50, 0, 60, 0, -40, -20, 0, 50, 0, -20]])
+    got = calc_beams._amplified(m, rules) / np.where(m, m, 1)
+    assert got[0, [0, 5, 10]] == pytest.approx(1.2)
+    assert got[0, 1] == pytest.approx(1.1) and got[0, 3] == 1
+
+
+def test_a_cut_keeps_its_lap():
+    b = Bars("low", "CA-50", .0125, 2, 0.0, 6.0, (.15, .15))
+    one, two = calc_beam_bars.cut(b, 5.9, .60, "after")
+    assert one.b - two.a == pytest.approx(.60) and two.b == 6.0
+    assert one.legs == (.15, 0.0) and two.legs == (0.0, .15)
+    assert calc_beam_bars.cut(replace(b, b=.9), .4, .60, "middle") is None
+
+
+@pytest.mark.parametrize("ends", [(-20, -200), (-60, -160), (-10, -220)])
+def test_stirrups_the_same_from_both_ends(ends):
+    r = run((6.0,), 65, ends, b=.25, h=.50)
+    d = bent(r, even=True)
+    at = [h.x for h in calc_beam_bars.hoops_of(r, d.loops)]
+    whole = r.spans[0].low + r.spans[0].high
+    assert at == pytest.approx([whole - x for x in reversed(at)], abs=2e-3)
+    assert not [c for c in d.verdict.fails if "irrup" in c.name]
+
+
+def test_ties_hold_the_bars_of_the_top_too():
+    r = run((6.0,), 60, (-60, -160), b=.40, h=.50)
+    bars = [Bars("low", "CA-50", .016, 2, -.1, 6.1),
+            Bars("high", "CA-50", .010, 2, -.1, 6.1),
+            Bars("high", "CA-50", .016, 2, 4.5, 6.1, base=False, across=(
+                -.05, .05))]
+    d = calc_beam_bars.Design(bars, [Loops("CA-50", .0063, 2, .15, .2, 5.8,
+                                           1.6)])
+    ties = calc_beam_bars.tied(r, d, .0063)
+    assert {v for _x, v, *_z in ties} == {-.05, .05}
+    assert min(x for x, *_r in ties) >= 4.5
