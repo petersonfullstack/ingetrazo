@@ -609,17 +609,20 @@ def _hold(make, s: StairPiece, e: Edge) -> None:
         return
     height = s.z[1] if e.kind == "top" else float(e.a[2]) + s.waist / 2
     for st in make.storeys:
-        if not st.flat or abs(st.z - height) > HIGH:
+        if not st.flat:
             continue
+        # A beam may be over or under its storey: its own height counts.
+        high = {b.id for b in st.beams if abs(sum(b.z) / 2 - height) <= HIGH}
         beams = [b for b in make.bars.values() if b.kind == "beam"
-                 and b.storey == st.key and LineString([b.a, b.b]).buffer(
+                 and b.storey == st.key and b.piece in high
+                 and LineString([b.a, b.b]).buffer(
                      b.width / 2).intersection(near).length > .3
                  and _along(line, LineString([b.a, b.b]))]
         if beams:
             e.on, e.storey = make.names.get(beams[0].piece, tr("a beam")), \
                 st.key
             return
-        if e.kind == "top" and any(
+        if e.kind == "top" and abs(st.z - height) <= HIGH and any(
                 p.storey == st.key and p.area.intersects(near)
                 for p in make.panels):
             e.on, e.storey = tr("the slab"), st.key

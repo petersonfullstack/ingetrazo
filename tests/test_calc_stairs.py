@@ -412,6 +412,55 @@ def test_a_landing_held_by_nothing():
     assert not d.left and not d.verdict.fails
 
 
+def test_each_landing_is_held_by_the_beam_at_its_own_height():
+    """A storey of 2.75 m round a well, its landings at 52, 138 and 189 cm:
+    beams so near one another are of one storey, and still each holds the
+    landing that is at its height."""
+    def make(link, level):
+        kind = next(t["id"] for t in link.types("stair"))
+        own = link.query("type_get", type=kind)["params"]
+        link.run("type_set", type=kind, params={
+            "build": {**own["build"], "construction": "CastInPlace",
+                      "waist": .12}, "tread": .275, "width": 1.2,
+            "rules": {**own["rules"], "min_tread": .25, "blondel_min": .6}})
+        return {"lv": level, "s": link.run(
+            "stair_create", level=level[0], start=(0, 0), direction=90,
+            top_level=level[1], shape="free", gap=.55, legs=[
+                {"risers": n, "turn": 90} for n in (3, 5, 3)] + [{}])["id"]}
+    h = House(make, (0, 2.75))
+    flat = [e for e in piece(h).edges if e.kind == "landing"]
+    far = [max((e for e in flat if abs(e.a[2] + .06 - z) < .01), key=lambda e:
+               e.long) for z in (.516, 1.375, 1.891)]
+    assert not any(e.on for e in flat)
+
+    def beams(link, _scene):
+        # As deep as they have to be to overlap: of one storey.
+        link.run("type_set", type=link.types("beam")[0]["id"], params={
+            "width": .12, "height": .55})
+        for e in far:
+            a, b = e.a[:2], e.b[:2]
+            way = (b - a) / np.hypot(*(b - a))
+            for p in (a - way * .2, b + way * .2):
+                link.run("column_create", position=tuple(map(float, p)),
+                         level=h.ids["lv"][0], height=2.75)
+            link.run("beam_create", start=tuple(map(float, a - way * .2)),
+                     end=tuple(map(float, b + way * .2)), level=h.ids[
+                         "lv"][0], top_offset=float(e.a[2]) + .06)
+        # Those of the two floors, one of them at 52 cm from the first.
+        ring = ((-.7, -3.4), (.7, -3.4), (.7, -2.0), (-.7, -2.0))
+        for p in ring:
+            link.run("column_create", position=p, level=h.ids["lv"][0],
+                     height=2.75)
+        for at in h.ids["lv"][:2]:
+            for p, q in zip(ring, ring[1:] + ring[:1]):
+                link.run("beam_create", start=p, end=q, level=at,
+                         top_offset=0)
+    h.run(bim_link.BimCommand(beams))
+    held = [e for e in piece(h).edges if e.kind == "landing" and e.on]
+    assert sorted({round(float(e.a[2]) + .06, 2) for e in held}) == [
+        .52, 1.38, 1.89]
+
+
 def test_a_stair_that_begins_off_the_floor():
     """Twenty centimetres over the floor it still leans on it; a metre over
     it nothing holds it."""

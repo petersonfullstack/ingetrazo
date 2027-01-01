@@ -989,6 +989,39 @@ def test_a_part_floor_in_a_shed_leaves_the_walls_to_the_columns():
         assert _sum(with_, case) == pytest.approx(_sum(bare, case), abs=.01)
 
 
+def test_over_a_core_with_shafts_the_wind_starts_at_the_last_floor():
+    """Four columns go past the roof about a core of stairs and lifts, which
+    the floors leave open: what they take is over the last floor alone, the
+    rest is on the floors already."""
+    def make(link, level):
+        core = [(x, y) for x in (4, 7) for y in (0, 6)]
+        for p in [(x, y) for x in (0, 11) for y in (0, 6)] + core:
+            for k in range(3 if p in core else 2):
+                link.run("column_create", position=p, level=level[k],
+                         height=3)
+        for k in (1, 2):
+            for y in (0, 6):
+                link.run("beam_create", start=(0, y), end=(11, y),
+                         level=level[k], top_offset=0)
+            for x in (0, 4, 7, 11):
+                link.run("beam_create", start=(x, 0), end=(x, 6),
+                         level=level[k], top_offset=0)
+            for a, b in ((0, 4), (7, 11)):
+                link.run("floor_create", boundary=(
+                    (a, 0), (b, 0), (b, 6), (a, 6)), level=level[k],
+                    structural=True, **solid(link, .10))
+            link.run("floor_create", boundary=(
+                (4, 2), (7, 2), (7, 4), (4, 4)), level=level[k],
+                structural=True, **solid(link, .10))
+    h = House(make, (0, 3, 6, 9))
+    blow(h, category=2)
+    s = h.now()
+    low = [s.nodes[s.bars[x["member"]].i][2] for c in s.model["cases"]
+           if c["id"].startswith("wind") for x in c["loads"]
+           if x["type"] == "line"]
+    assert low and min(low) == 6
+
+
 def test_what_is_inside_goes_by_the_faces_that_let_air_through():
     h = shed("Flat")
     blow(h, inside="two_x")

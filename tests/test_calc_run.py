@@ -268,6 +268,37 @@ def test_saved_and_opened_it_is_still_up_to_date(tmp_path):
     assert not late and answer.line(s.lines[0]).x[-1] > 3.9
 
 
+@pytest.mark.parametrize("held", ("column", "beam"))
+def test_a_beam_goes_on_a_little_off_its_axis(held):
+    """Of two widths and flush on one face, the axes of its two parts are 3 cm
+    off: it is one beam all the same, on a column and on a beam across."""
+    def make(off):
+        def made(link, level):
+            for x in (0, 5, 10) if held == "column" else (0, 10):
+                for y in (0, 4):
+                    link.run("column_create", position=(x, y),
+                             level=level[0], height=3)
+            for y, o in ((0, off), (4, 0)):
+                for a, b, v in ((0, 5, y), (5, 10, y + o)):
+                    link.run("beam_create", start=(a, v), end=(b, v),
+                             level=level[1], top_offset=0)
+            for x in (0, 5, 10):
+                link.run("beam_create", start=(x, 0), end=(x, 4),
+                         level=level[1], top_offset=0)
+        return made
+
+    def read(off):
+        a = keep(House(make(off), (0, 3)))
+        line = next(ln for ln in a.s.lines if len(ln.pieces) == 2 and abs(
+            a.s.nodes[ln.nodes[0]][1]) < .1)
+        assert len(line.nodes) == len(line.bars) + 1
+        of = a.line(line)
+        v = a.summed(of, "case:own")
+        return [float(np.interp(x, of.x, v[:, MY])) for x in (
+            0, 2.5, 4.9, 5.1, 7.5, 10)]
+    assert read(.03) == pytest.approx(read(0), abs=.25)
+
+
 # ---- floor by floor ----------------------------------------------------------------------
 
 def test_built_floor_by_floor_a_floor_is_laid_level():

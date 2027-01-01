@@ -714,6 +714,7 @@ class _Make:
     # ---- beams ----------------------------------------------------------------------
     def find_beams(self, st: Storey) -> None:
         stretches: list[_Stretch] = []
+        self.going_on: list = []
         crowns = calc_shells.crowns(self, st)
         self.walled = {b.id for b in crowns} | {
             b.id for b in st.beams if calc_shells.over(self, st, b)}
@@ -732,6 +733,8 @@ class _Make:
             for o in tree.query(s.body, predicate="intersects"):
                 if o > k:
                     self._cross(st, s, stretches[o], stretches)
+        for s, o in self.going_on:
+            self._one_place(s, o)
         for s in stretches:
             if len(s.beam.path) > 2:      # the pieces of an arc
                 for end in (0, 1):
@@ -842,6 +845,23 @@ class _Make:
             node = self._up(st, p)
             s.joints.append((u, node, REACH))
             o.joints.append((v, node, REACH))
+        if away > SAME and (away < .05 or not s.columns & o.columns):
+            self.going_on.append((s, o))
+
+    def _one_place(self, s: _Stretch, o: _Stretch) -> None:
+        """Two that carry on a little off one another meet in one node, and
+        not in one each: what a column or a beam across gave the other is
+        tied to it."""
+        for u, node, _h in list(s.joints):
+            for k, (v, other, half) in enumerate(o.joints):
+                if other != node and math.dist(
+                        s.at(u), o.at(v)) <= s.half + o.half and min(
+                            abs(u), abs(u - s.length)) <= _h + REACH and min(
+                                abs(v), abs(v - o.length)) <= half + REACH \
+                        and abs(self.nodes[node][2]
+                                - self.nodes[other][2]) < SAME:
+                    self.stub(other, node)
+                    o.joints[k] = (v, node, half)
 
     @staticmethod
     def _word(piece) -> str:

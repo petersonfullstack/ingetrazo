@@ -777,7 +777,11 @@ class _Shed:
         part = []
         for p in side.levels:
             on = p.area.intersection(whole).area
-            if whole.area < 1.0 or on > .9 * whole.area:
+            # Shafts and stairs may be open between columns that all stand
+            # on the floor.
+            if whole.area < 1.0 or on > .9 * whole.area or self.tall and all(
+                    p.area.buffer(.60).contains(at) for at, _z, _b
+                    in self.tall):
                 if p.area.intersects(whole):
                     self.low = max(self.low, p.z)
             elif on > .5 * p.area.area:
