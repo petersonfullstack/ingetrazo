@@ -267,7 +267,8 @@ class SheetsDialog(WholeDialog):
         box.addLayout(grid)
         box.addWidget(self.row(tr("Formwork plans"), tick("below", tr(
             "seen from below")), tick("coordinates", tr(
-                "with the coordinates of the columns")), None))
+                "with the coordinates of the columns")), tick("mask", tr(
+                    "over the drawing of the storey")), None))
         box.addWidget(self.row(tr("Bars"), tick("pulled", tr(
             "drawn out of their piece"), tr(
                 "Without it, in a table with their shape")), tick(

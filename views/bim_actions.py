@@ -143,7 +143,10 @@ CALC = {
                     "NBR 6118 with its numbers and its clause, piece by "
                     "piece."),
     "copy_storeys": ("copy-storey", "Copy or Tie Storeys", "A storey copied "
-                     "to others, or typical storeys that change together.")}
+                     "to others, or typical storeys that change together."),
+    "masks": ("cad-import", "Drawings under the Storeys", "A DXF or DWG "
+              "under each storey to draw the structure over it: its layers, "
+              "its scale, and reading the file again.")}
 
 
 #: What is made and shown of the steel structure.
@@ -301,7 +304,8 @@ class BimActions:
     def calculation(self, key: str) -> None:
         if self._link() is not None:
             from views import (adjust_dialog, calc_dialogs, design_dialogs,
-                               load_dialogs, result_dialogs, slab_dialogs,
+                               load_dialogs, mask_dialog, result_dialogs,
+                               slab_dialogs,
                                steel_bar_dialogs, structure_sheets,
                                wind_dialog)
             calc_dialogs.opened(self._window, {
@@ -324,7 +328,8 @@ class BimActions:
                 "structure_sheets": structure_sheets.SheetsDialog,
                 "first_sizes": load_dialogs.PresizeDialog,
                 "adjust": adjust_dialog.AdjustDialog,
-                "copy_storeys": load_dialogs.StoreysDialog}[key])
+                "copy_storeys": load_dialogs.StoreysDialog,
+                "masks": mask_dialog.MasksDialog}[key])
 
     def steel(self, key: str) -> None:
         if self._link() is not None:

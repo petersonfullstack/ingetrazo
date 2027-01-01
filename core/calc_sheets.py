@@ -303,6 +303,11 @@ def sign(whole, d) -> str:
         rows = _shown(whole, *d.key[:4])
     if look := _look(whole, d.key[0]):
         rows.append(look)
+    if d.key[0] == "forms" and whole.sheet.get("mask"):
+        from core import drawing_masks
+        st = next((st for st in whole.structure.storeys
+                   if st.key == d.key[2]), None)
+        rows.append(drawing_masks.sign(whole.scene, st.level if st else ""))
     return hashlib.sha1(json.dumps(rows).encode()).hexdigest()[:12]
 
 
@@ -314,7 +319,7 @@ def _look(whole, kind: str) -> list:
                     "details")
     out = [[k, scales[k]] for k in (kind, *(("section",) if kind == "beams"
                                             else ())) if scales.get(k)]
-    out += [[k, sheet[k]] for k in (("below", "coordinates") if kind
+    out += [[k, sheet[k]] for k in (("below", "coordinates", "mask") if kind
                                     == "forms" else () if plan else (
                                         "pulled", "bends"))
             if sheet.get(k, usual[k]) != usual[k]]

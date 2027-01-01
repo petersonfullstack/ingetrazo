@@ -296,6 +296,9 @@ TABS = (
             ("do:finishes", "finishes",
              "Finishes", SMALL))))),
     ("structure", "Structure", (
+        ("Drawings", (
+            ("do:masks", "cad-import",
+             "Drawings under the Storeys", BIG),)),
         ("Structure", (
             ("tool:bim_column", "column",
              "Column", BIG),

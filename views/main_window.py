@@ -15008,8 +15008,20 @@ class MainWindow(QMainWindow):
         """Import a DWG through the LibreDWG satellite (D3): convert to a
         temporary DXF, feed the DXF pipeline, discard the temp. The user
         never sees the intermediate — IngeCAD's dwg_bridge pattern."""
+        from formats.dwg_bridge import discard_temp_dxf
+        dxf = self.dwg_as_dxf(path)
+        if dxf is None:
+            return False
+        try:
+            return self._import_dxf_path(dxf, label=path, options=options)
+        finally:
+            discard_temp_dxf(dxf)
+
+    def dwg_as_dxf(self, path: Path) -> "Path | None":
+        """A DWG as a temporary DXF, for the caller to discard; None when it
+        was cancelled or could not be, which the user was told."""
         from formats.dwg_bridge import (DwgBridgeError, DwgConverter,
-                                        discard_temp_dxf, have_dwg_support)
+                                        have_dwg_support)
 
         if not have_dwg_support():
             QMessageBox.critical(
@@ -15020,7 +15032,7 @@ class MainWindow(QMainWindow):
                    "CAD program (or convert it with a free DWG → DXF "
                    "converter such as ODA File Converter), then File ▸ "
                    "Import ▸ AutoCAD DXF."))
-            return False
+            return None
         dlg, _cb = self._import_progress(tr("Importing {name}…",
                                             name=path.name))
         # The converter runs in a QProcess under a local event loop: the
@@ -15039,15 +15051,11 @@ class MainWindow(QMainWindow):
             else:
                 QMessageBox.critical(self, tr("Import DWG failed"),
                                      self._dwg_failure_text(exc))
-            return False
+            return None
         finally:
             converter.deleteLater()
         dlg.close()
-        try:
-            ok = self._import_dxf_path(dxf, label=path, options=options)
-        finally:
-            discard_temp_dxf(dxf)
-        return ok
+        return dxf
 
     @staticmethod
     def _dwg_failure_text(exc) -> str:
@@ -15153,7 +15161,7 @@ class MainWindow(QMainWindow):
             text += "\n\n" + tr("Left out: {kinds}", kinds=kinds)
         return text
 
-    def _dxf_options(self, path, header_scale=None
+    def _dxf_options(self, path, header_scale=None, ask_faces: bool = True
                      ) -> "tuple[float, bool] | None":
         """``(scale, make_faces)`` for a drawing, or ``None`` if cancelled.
         The header's declaration of the unit (when there is one) arrives
@@ -15186,8 +15194,9 @@ class MainWindow(QMainWindow):
         faces.setToolTip(tr("Slower on big drawings. You can also do it "
                             "later, with the lines selected: Tools ▸ Make "
                             "Faces."))
-        faces.setChecked(QSettings().value("import/dxf_make_faces", False,
-                                           type=bool))
+        faces.setChecked(ask_faces and QSettings().value(
+            "import/dxf_make_faces", False, type=bool))
+        faces.setVisible(ask_faces)
         lay.addWidget(faces)
         buttons = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel, dlg)
@@ -15198,7 +15207,8 @@ class MainWindow(QMainWindow):
             return None
         key = keys[combo.currentIndex()]
         QSettings().setValue("import/dxf_unit", key)
-        QSettings().setValue("import/dxf_make_faces", faces.isChecked())
+        if ask_faces:
+            QSettings().setValue("import/dxf_make_faces", faces.isChecked())
         return factors[key], faces.isChecked()
 
     def _on_import_photomesh(self) -> None:

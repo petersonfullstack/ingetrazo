@@ -30,10 +30,13 @@ SCALES = (10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500)
 #: each kind (of ``section`` too; none: the one that fits), the formwork seen
 #: from ``below``, where the centre of each column is (``coordinates``), the
 #: bars pulled out of their piece (``pulled``; without, they are in the list
-#: alone) and the length of their ``bends``.
+#: alone), the length of their ``bends`` and, under the formwork, the drawings
+#: laid under the storeys (``mask``).
 USUAL = {"scales": {}, "below": False, "coordinates": False, "pulled": True,
-         "bends": True}
+         "bends": True, "mask": False}
 LOOK: ContextVar = ContextVar("look", default={})
+#: The drawings under the storeys.
+MASK = "#9aa3ad"
 #: How many lengths a set of bars has before it is said to vary.
 MANY = 8
 
@@ -1304,6 +1307,17 @@ class _Plan:
                             bold=True, backed=True)
         return out
 
+    def masks(self, shape) -> None:
+        """The drawings laid under the storey, as far as 1 m around it."""
+        from core import drawing_masks
+        room = box(*shape.bounds).buffer(1.0, join_style="mitre")
+        for rows in drawing_masks.lines(self.whole.scene, self.st.level):
+            got = shapely.intersection(shapely.linestrings(rows), room)
+            for g in shapely.get_parts(got[~shapely.is_empty(got)]):
+                if g.geom_type == "LineString":
+                    self.d.line(*self.at(g.coords[0]), *self.at(
+                        g.coords[-1]), MASK, .1)
+
     def edges(self) -> None:
         """The edges of the slabs where no beam is."""
         held = unary_union([LineString(b.path).buffer(
@@ -1414,6 +1428,8 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
     d = p.d
     holes = [h for x in s.panels if x.storey == st.key
              for h in x.slab.outline.interiors]
+    if said("mask"):
+        p.masks(shape)
     p.edges()
     beams = p.beams()
     for h in holes:
