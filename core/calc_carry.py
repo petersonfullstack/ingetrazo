@@ -981,8 +981,14 @@ class Carry:
 
 def _stages(make, slabs) -> None:
     """When each piece is built: with the first floor that is not under its
-    top; what goes past the last of them, after it."""
-    floors = sorted(st.z for st in make.storeys if st.flat)
+    top; what goes past the last of them, after it. A floor that goes up
+    ``with_next`` is not struck before the one over it is there: one stage
+    for both."""
+    late = make.held.get("floors") or {}
+    rows = sorted((st.z, bool((late.get(st.level) or {}).get("with_next")))
+                  for st in make.storeys if st.flat)
+    floors = [z for k, (z, waits) in enumerate(rows)
+              if not waits or k == len(rows) - 1]
 
     def stage(top: float) -> int:
         return next((k for k, z in enumerate(floors) if z >= top - .05),

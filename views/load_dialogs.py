@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QFileDialog, QHeaderView, QLabel, QLineEdit,
 from core import (calc_columns, calc_criteria, calc_loads, calc_model, calc_store,
                   combinations, levels, nbr6120, presize, storeys)
 from core.calc_model import STOPS, TABLE
+from core.history import CommandRejected
 from core.i18n import tr
 from views.calc_dialogs import CalcDialog, CriteriaDialog, number_text
 from views.calc_plan import PlanView
@@ -830,8 +831,40 @@ class StructureDialog(ModelDialog):
         super().__init__(window, tr("Check the Structure"), (1300, 780), [
             (tr("What is wrong"), "problems"), (tr("Beams"), "beams"),
             (tr("Slabs"), "slabs"), (tr("Structural columns"), "columns"),
+            (tr("Construction"), "construction"),
             (tr("Interferences"), "clashes")])
         self.finished.connect(self._unmark)
+
+    def construction(self, box) -> None:
+        """Which floors go up together."""
+        if not self.ready(box):
+            return
+        how = self.criteria["built"]
+        box.addWidget(self.row(
+            tr("How the work goes up"), self.choice(
+                how, [(k, tr(v)) for k, v in calc_criteria.BUILT.items()],
+                lambda v: self.apply(calc_criteria.keep(
+                    self._scene, calc_criteria.changed(
+                        self.criteria, built=v)[0])),
+                tr("How the work goes up")), None))
+        kept = (calc_store.section(self._scene, "restraints") or {}).get(
+            "floors") or {}
+        rows = self.grid(box, [tr("Storey"), tr("Height"), tr(
+            "Goes up with the next one")], (0,))
+        floors = sorted((st for st in self.structure.storeys if st.flat),
+                        key=lambda st: -st.z)
+        for k, st in enumerate(floors):
+            self.line(rows, st.name, number_text(st.z, 2) + " m", self.check(
+                (kept.get(st.level) or {}).get("with_next"),
+                lambda on, st=st: self.apply(calc_model.keep_held(
+                    self._scene, "floors", st.level,
+                    with_next=bool(on) or None)), "", f"{st.name} · " + tr(
+                        "Goes up with the next one"))
+                if k and how != "once" else "—")
+        self.hint(box, tr(
+            "Going up floor by floor, each is cast level on columns that have "
+            "shortened already. One that is still propped when the next is "
+            "cast goes up with it: both take the load together."))
 
     def read(self) -> None:
         super().read()
@@ -1241,12 +1274,13 @@ class StructureDialog(ModelDialog):
             first = stack.pieces[0]
             foot = tr("on a beam or a slab")
             if any(b.i in held for b in bars):
-                pinned = not next(held[b.i] for b in bars
-                                  if b.i in held)[3]
+                fix = tuple(next(held[b.i] for b in bars
+                                 if b.i in held)[3:5])
                 foot = self.choice(
-                    (kept.get(str(first)) or {}).get("base") or (
-                        "pinned" if pinned else "fixed"),
-                    [("fixed", tr("held")), ("pinned", tr("free to turn"))],
+                    next(k for k, v in calc_model.HELD.items() if v == fix),
+                    [("fixed", tr("held")), ("pinned", tr("free to turn")),
+                     ("turns_x", tr("free to turn about X")),
+                     ("turns_y", tr("free to turn about Y"))],
                     lambda v, first=first: self.apply(calc_model.keep_held(
                         self._scene, "columns", first, base=v)),
                     tr("At its foot"))
@@ -1525,9 +1559,107 @@ class StoreysDialog(CalcDialog):
         self._what = set(storeys.STRUCTURE)
         self._clear = False
         self._told = ""
-        super().__init__(window, tr("Copy or Tie Storeys"), (760, 560))
+        #: The new ones, from the lowest up: ``[name, height]``; and what is
+        #: said of them all.
+        self._new = [["", 3.0]]
+        self._tied = False
+        self._load: dict = {}
+        self._place = None
+        super().__init__(window, tr("Copy or Tie Storeys"), (760, 600), (
+            (tr("Copy or tie"), "copies"), (tr("New storeys"), "many")))
+        if len(levels.items_of(self._scene)) < 2:
+            self.tabs.setCurrentIndex(1)
 
-    def fill(self, box) -> None:
+    def many(self, box) -> None:
+        """Storeys made together over those there are."""
+        if self._told:
+            box.addWidget(QLabel(f"<b>{self._told}</b>"))
+        rows = levels.levels_of(self._scene)
+        new = self._new
+
+        def count(n) -> None:
+            last = new[-1][1]
+            self._new = [*new, *(["", last] for _k in range(99))][:int(n)]
+            self.later()
+
+        def all_(v) -> None:
+            self._new = [[name, v] for name, _h in new]
+            self.later()
+
+        def put(k, i, v) -> None:
+            new[k][i] = v
+            self.later()
+        box.addWidget(self.row(
+            tr("How many storeys"), self.number(
+                len(new), count, 1, 99, "", 0, tr("How many storeys")),
+            tr("Height of each"), self.number(new[0][1], all_, .5, 50, " m",
+                                              2, tr("Height of each")),
+            tr("over {name}", name=rows[0]["name"]) if rows
+            else tr("from the ground"), None))
+        z = max((lv["z"] for lv in rows), default=0.0)
+        tops = []
+        for _name, high in new:
+            z += high
+            tops.append(z)
+        table = self.grid(box, [tr("Name"), tr("Height"), tr("Its level")],
+                          (0,))
+        for k in reversed(range(len(new))):
+            name = self.edit(new[k][0], lambda v, k=k: put(k, 0, v), tr(
+                "Name"))
+            name.setPlaceholderText(tr("by its place"))
+            self.line(table, name, self.number(
+                new[k][1], lambda v, k=k: put(k, 1, v), .5, 50, " m", 2,
+                tr("Height")), number_text(tops[k], 2) + " m")
+        place = self._place
+
+        def to_place(k) -> None:
+            self._place = k
+            self._load.pop("use", None)
+            self.later()
+
+        def say(key, v) -> None:
+            self._load[key] = v
+            self.later()
+        first = [tr("Their use"), self.choice(place, [
+            (None, tr("said later")), *((k, tr(v)) for k, v in
+                                        nbr6120.PLACES.items())], to_place,
+            tr("Place"))]
+        if place:
+            first.append(self.choice(self._load.get("use"), [
+                (k, tr(u.name)) for k, u in nbr6120.USES.items()
+                if u.place == place], lambda v: say("use", v), tr("Use")))
+        box.addWidget(self.row(*first, None))
+        if self._load.get("use"):
+            box.addWidget(self.row(
+                tr("At least"), self.number(
+                    self._load.get("q") or 0.0, lambda v: say("q", v or None),
+                    0, 100, " kN/m²", 2, tr("At least"), tr("of the code")),
+                tr("On the slab"), self.number(
+                    self._load.get("finish") or 0.0, lambda v: say(
+                        "finish", v or None), 0, 50, " kN/m²", 2, tr(
+                            "On the slab"), tr("of its layers")), None))
+        box.addWidget(self.row(self.check(
+            self._tied, lambda on: self._put("_tied", bool(on)), tr(
+                "All alike: what is drawn on the first is on the others "
+                "too")), None))
+        make = self.button(tr("Create the storeys"), self._make)
+        make.setObjectName("main")
+        box.addWidget(self.row(make, None))
+
+    def _make(self) -> None:
+        said = self._load if self._load.get("use") else {}
+        try:
+            step = storeys.new_ones(self._scene, [tuple(r) for r in self._new],
+                                    self._tied and len(self._new) > 1, **said)
+        except CommandRejected as why:
+            self.wrong.setText(str(why))
+            return
+        if self.apply(step):
+            self._told = tr("{n} storeys created", n=len(self._new))
+            self._new = [["", self._new[-1][1]]]
+            self.later()
+
+    def copies(self, box) -> None:
         rows = [lv for lv in levels.levels_of(self._scene)
                 if lv.get("plan", True)]
         if len(rows) < 2:

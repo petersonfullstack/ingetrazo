@@ -230,6 +230,47 @@ def _said(scene, source: str, made: dict, **more):
                                     "criteria")}, **more})
 
 
+# ---- many at once ----------------------------------------------------------------------
+
+def new_ones(scene, rows, tied: bool = False, **said) -> CompoundCommand:
+    """New levels over the highest there is, or from the ground: ``rows`` are
+    ``(name, height)`` from the lowest up. ``said``: the use and the loads of
+    them all (:func:`core.calc_loads.keep`); ``tied``: what is drawn on the
+    first is on the others too, from now on."""
+    from core.group import new_uid
+    from core.history import SetPluginDataCommand
+    there = levels.items_of(scene)
+    z = max((lv["z"] for lv in there), default=0.0)
+    made = [] if there else [{"id": new_uid(), "name": "", "z": 0.0,
+                              "plan": True}]
+    new = []
+    for name, high in rows:
+        if high <= levels.SAME:
+            raise CommandRejected(tr("A storey has some height"))
+        z = round(z + high, 4)
+        new.append({"id": new_uid(), "name": name.strip(), "z": z,
+                    "plan": True})
+    if not new:
+        raise CommandRejected(tr("Say how many storeys"))
+    steps = [SetPluginDataCommand(levels.KEY, levels.payload(
+        [*there, *made, *new], levels.shown_in(scene)))]
+    change = {}
+    said = {k: v for k, v in said.items() if v not in (None, "")}
+    if said:
+        uses = copy.deepcopy(calc_store.section(scene, "uses") or {})
+        uses.setdefault("storeys", {}).update({
+            lv["id"]: dict(said) for lv in new})
+        change["uses"] = uses
+    if tied and len(new) > 1:
+        to = [lv["id"] for lv in new[1:]]
+        change["typical"] = [*ties(scene), {
+            "of": new[0]["id"], "to": to, "what": list(STRUCTURE),
+            "made": {t: {} for t in to}}]
+    if change:
+        steps.append(calc_store.set_sections(scene, **change))
+    return CompoundCommand(steps)
+
+
 # ---- tied storeys --------------------------------------------------------------------
 
 def ties(scene) -> list[dict]:

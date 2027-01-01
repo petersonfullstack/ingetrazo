@@ -1110,6 +1110,30 @@ def test_a_shed_is_worked_out_with_its_wind():
     assert calc_answer.KINDS
 
 
+def test_a_way_with_a_wind_of_its_own():
+    """S1 and the drag of +X alone: the others blow as they did."""
+    h = House(lambda link, level: room(link, level, **solid(link, .12)),
+              (0, 3))
+    h.run(calc_wind.keep(h.scene, "wind", speed=40))
+    was = [list(f.forces) for f in h.now().wind.floors]
+    assert was[0][0] == was[0][1] == h.now().wind.floors[0].force[0]
+    h.run(calc_wind.keep(h.scene, "wind", s1s=[1.2, None, None, None],
+                         drags=[None, None, None, 2.0]))
+    s = h.now()
+    now = [list(f.forces) for f in s.wind.floors]
+    for a, b in zip(was, now):
+        assert b[0] == pytest.approx(a[0] * 1.44)
+        assert (b[1], b[2]) == (a[1], a[2])
+        assert b[3] == pytest.approx(a[2] / s.wind.drag[1] * 2.0)
+    # And so does the analysis have them.
+    loads = {c["id"]: sum(x["f"][0] for x in c["loads"] if "f" in x)
+             for c in s.model["cases"]}
+    by = {c.way[0]: loads[c.id] for c in s.cases if c.nature == "wind"}
+    assert by["0"] == pytest.approx(-1.44 * by["1"], rel=1e-3)
+    h.run(calc_wind.keep(h.scene, "wind", s1s=[None] * 4, drags=[None] * 4))
+    assert "s1s" not in calc_wind.calc_store.section(h.scene, "wind")
+
+
 # ---- the windows ------------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -1177,8 +1201,8 @@ def test_how_it_stands_is_shown(window):
     blow(h)
     keep(h)
     d = result_dialogs.ResultsDialog(window(h))
-    d.tabs.setCurrentIndex(5)
-    tables = d.tabs.widget(5).findChildren(QTableWidget)
+    d.tabs.setCurrentIndex(6)
+    tables = d.tabs.widget(6).findChildren(QTableWidget)
     assert [t.rowCount() for t in tables] == [8, 4, 2]
     said = [t for t, _i in result_dialogs.judged(
         h.now(), h.scene.calc_results.summary["sway"])]

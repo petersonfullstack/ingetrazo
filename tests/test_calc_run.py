@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QTableWidget
 
 from core import (bim_link, calc_answer, calc_columns, calc_criteria,
                   calc_engine, calc_loads, calc_model, calc_run, calc_store,
-                  combinations, form_code, presize)
+                  calc_wind, combinations, form_code, presize)
 from core.calc_answer import MY, N, UX, VZ, Answer
 from core.calc_store import SetResultsCommand
 from core.scene import Scene
@@ -585,6 +585,84 @@ def test_the_diagrams_are_drawn_over_the_model(house):
     assert min(math.dist(at[0], s.nodes[n]) for n in (b.i, b.j)) < .2
 
 
+def test_the_structure_as_it_moves():
+    """What meets at a node goes the same way, whichever way each bar and
+    each column is turned; and as far down as the table says."""
+    def make(link, level):
+        out = room(link, level, **solid(link, .12))
+        link.run("column_create", position=(4, 9), level=level[0], height=3,
+                 rotation=30)
+        link.run("beam_create", start=(4, 9), end=(4, 6), level=level[1],
+                 top_offset=0)
+        link.run("beam_create", start=(4, 9), end=(0, 6), level=level[1],
+                 top_offset=0)
+        return out
+    h = House(make, (0, 3))
+    h.run(calc_wind.keep(h.scene, "wind", speed=45))
+    a = keep(h)
+    s = h.now()
+    ups = {m["id"]: m.get("up") for m in s.model["members"]}
+    wind = next(i for i in a.order if i.startswith("wind"))
+    for case in ("own", wind):
+        k, at = a.order.index(case), {}
+        for b in s.bars.values():
+            p, q = np.array(s.nodes[b.i]), np.array(s.nodes[b.j])
+            _x, f = a.bar(b.id)
+            d = f[k][:, 6:9] @ calc_diagram._axes(
+                (q - p) / np.linalg.norm(q - p), ups.get(b.id))
+            for n, v in ((b.i, d[0]), (b.j, d[-1])):
+                at.setdefault(n, []).append(v)
+        most = max(np.abs(v).max() for rows in at.values() for v in rows)
+        for rows in at.values():
+            assert np.ptp(np.array(rows), 0).max() < .02 * most  # rigid ends
+        assert most > 1e-5
+    shown, times, moved = calc_diagram.deformed(s, a, "case:own")
+    st = s.storeys[-1]
+    (found, rows) = a.combos("rare")
+    down = a.storey_down(st, "rare")
+    got = calc_diagram.deformed(s, a, f"combo:rare:{down[2]}")[2][st.key]
+    assert got[0] == pytest.approx(down[0], rel=1e-3)
+    assert len(shown.lines) == 3 and times > 1
+    assert str(int(times))[0] in "125"
+    twice = calc_diagram.deformed(s, a, "case:own", 2 * times)[0]
+    (still, *_m), (_n, *_o), (bars, *_r) = shown.lines
+    (_s, *_t), (_u, *_v), (more, *_w) = twice.lines
+    assert more[0, 0] - still[0, 0] == pytest.approx(
+        2 * (bars[0, 0] - still[0, 0]), abs=1e-6)
+
+
+def test_diagrams_by_sign_two_at_once_and_to_a_scale(house):
+    a = keep(house)
+    s = house.now()
+    full = calc_diagram.over_model(s, a, "p1", "moment", "case:own",
+                                   "ultimate")
+    half = calc_diagram.over_model(s, a, "p1", "moment", "case:own",
+                                   "ultimate", signs={"+"})
+    low = [np.concatenate([r.reshape(-1, 3) for r, _i, _w in x.lines])
+           for x in (full, half)]
+    top = max(s.nodes[b.i][2] for b in s.bars.values() if b.storey == "p1"
+              and b.kind == "beam")
+    # What is pulled under is drawn under it; over it there is nothing left.
+    assert low[0][:, 2].max() > top + .01 >= low[1][:, 2].max()
+    assert low[1][:, 2].min() == pytest.approx(low[0][:, 2].min())
+    of = [a.line(ln) for ln in s.lines if ln.storey == "p1"]
+    most = max(a.summed(x, "case:own")[:, 4].max() for x in of)
+    fixed = calc_diagram.over_model(s, a, "p1", "moment", "case:own",
+                                    "ultimate", metre=.02)
+    deep = np.concatenate([r.reshape(-1, 3) for r, _i, _w in fixed.lines])
+    assert top - deep[:, 2].min() == pytest.approx(.02 * most, rel=.02)
+    d = result_dialogs.ResultsDialog(house.window)
+    d._also = "shear"
+    d._signs = {"+"}
+    d.refresh()
+    views = d.tabs.widget(0).findChildren(calc_diagram.DiagramView)
+    assert [v.what for v in views] == ["moment", "shear"]
+    assert all(c.min() >= 0 for v in views for c in v.curves)
+    d.tabs.setCurrentIndex(5)
+    assert house.scene.calc_shown.lines and d._pages[5][1] == "deformed"
+    d.close()
+
+
 def test_columns_are_changed_together_in_the_window():
     QApplication.instance() or QApplication([])
     h = House(tall, (0, 3, 6, 9))
@@ -868,9 +946,9 @@ def test_it_ends_in_its_own_document(house):
 def test_only_the_page_looked_at_is_filled(house):
     keep(house)
     d = result_dialogs.ResultsDialog(house.window)
-    assert d._stale == {1, 2, 3, 4, 5}
+    assert d._stale == {1, 2, 3, 4, 5, 6}
     d.tabs.setCurrentIndex(3)
-    assert d._stale == {1, 2, 4, 5}
+    assert d._stale == {1, 2, 4, 5, 6}
     # What is selected in the model fills nothing again.
     house.scene.selection.clear()
     assert d._now() == d._state

@@ -72,20 +72,21 @@ class WindDialog(ModelDialog):
         shown, s = None, self.structure
         if s is not None and self.wind["speed"] and s.wind.floors \
                 and self.tabs.currentIndex() == 0:
-            n, sign = self._way // 2, 1 - 2 * (self._way % 2)
-            most = max(f.force[n] for f in s.wind.floors)
+            k = self._way
+            n, sign = k // 2, 1 - 2 * (k % 2)
+            most = max(f.forces[k] for f in s.wind.floors)
             axis = cmath.exp(1j * math.radians(s.wind.turn))
             way = sign * (1j if n else 1) * axis
             rows, words = [], []
             for f in s.wind.floors:
-                if f.force[n] < 1e-6:
+                if f.forces[k] < 1e-6:
                     continue
                 x0, y0, x1, y1 = f.plan
                 face = complex(x0 if sign > 0 else x1, (y0 + y1) / 2) \
                     if n == 0 else complex((x0 + x1) / 2,
                                            y0 if sign > 0 else y1)
                 tip = face * axis
-                long = 3 * f.force[n] / most
+                long = 3 * f.forces[k] / most
                 tail = tip - way * long
                 head = [tip - way * .45 * cmath.exp(1j * a)
                         for a in (.4, -.4)]
@@ -93,7 +94,7 @@ class WindDialog(ModelDialog):
                     rows.append(((a.real, a.imag, f.z), (b.real, b.imag,
                                                          f.z)))
                 words.append(((tail.real, tail.imag, f.z), number_text(
-                    f.force[n], 1) + " kN", MOST))
+                    f.forces[k], 1) + " kN", MOST))
             shown = Shown([(np.array(rows, float), MOST, 2.2)] if rows
                           else [], words)
         self._scene.calc_shown = shown
@@ -206,6 +207,23 @@ class WindDialog(ModelDialog):
                               lambda n=n: drag(None, n))]
                   if own is not None else [QLabel(tr("Figure {n}",
                                                      n=rep.figure[n]))])))
+        for key, words, most in (("s1s", "S1 of one way alone", 2.0), (
+                "drags", "Ca of one way alone", 3.0)):
+            if key == "drags" and not rep.floors:
+                continue
+
+            def own(v, k, key=key) -> None:
+                new = list(self.wind[key])
+                new[k] = v or None
+                self.say(**{key: new})
+            cells = []
+            for k, name in enumerate(WAYS):
+                field = self.number(w[key][k] or 0.0, lambda v, k=k, own=own:
+                                    own(v, k), 0, most, "", 2,
+                                    f"{tr(words)} {name}", "—")
+                field.setFixedWidth(48)
+                cells += [name, field]
+            self.line(form, tr(words), self.row(*cells, None))
         self.line(form, tr("Ways it blows"), self.row(*(self.check(
             not w["off"].get(str(k)), lambda on, k=k: self.say(off={
                 **{i: v for i, v in self.wind["off"].items() if i != str(k)},
@@ -237,10 +255,15 @@ class WindDialog(ModelDialog):
                               "walls and roofs, in the next page."))
             box.addStretch(1)
             return
+        # The two ways of an axis by themselves when they are not alike.
+        ways = [k for k in range(4) if k % 2 == 0 or any(abs(
+            f.forces[k] - f.forces[k - 1]) > .05 for f in rep.floors)]
+        alone = {k: k + 1 in ways or k % 2 for k in ways}
         table = self.grid(box, [tr("Storey"), tr("Height"), tr(
             "Width, wind along X"), tr("Width, wind along Y"), "q (kN/m²)",
-            "X (kN)", "Y (kN)"], (0,))
-        whole = [0.0, 0.0]
+            *((WAYS[k] if alone[k] else "XY"[k // 2]) + " (kN)"
+              for k in ways)], (0,))
+        whole = [0.0] * len(ways)
         for f in reversed(rep.floors):
             own = w["width"].get(f.level) or [None, None]
             x0, y0, x1, y1 = f.plan
@@ -256,8 +279,8 @@ class WindDialog(ModelDialog):
                                          else tr("Width, wind along Y")))
             self.line(table, f.name, number_text(f.z - rep.base) + " m",
                       *cells, f"{number_text(f.q[0], 3)}", *(number_text(
-                          v, 1) for v in f.force))
-            whole = [a + b for a, b in zip(whole, f.force)]
+                          f.forces[k], 1) for k in ways))
+            whole = [a + f.forces[k] for a, k in zip(whole, ways)]
         self.line(table, tr("The whole"), "", "", "", "", *(number_text(
             v, 1) for v in whole))
         self.hint(box, tr(

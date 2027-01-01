@@ -12,7 +12,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from core.calc_answer import MY, MZ, N, T, UZ, VY, VZ
+from core.calc_answer import MY, MZ, N, T, UX, UZ, VY, VZ
 from core.i18n import tr
 from core.units import localized
 from views import theme
@@ -283,12 +283,22 @@ class Shown:
         painter.restore()
 
 
+def one_sign(curves, signs) -> list:
+    """The curves with what is above zero, under it, or all of it."""
+    if len(signs) != 1:
+        return list(curves)
+    cut = np.maximum if "+" in signs else np.minimum
+    return [cut(c, 0.0) for c in curves]
+
+
 def over_model(s, answer, storey: str, what: str, which, kind: str,
-               upright: bool = False) -> Shown:
+               upright: bool = False, metre: float = 0.0,
+               signs=("-", "+")) -> Shown:
     """The diagram ``what`` on the beams of a storey, or (``upright``) on the
     columns that come up to it, in the model: under ``which`` (see
     :meth:`core.calc_answer.Answer.summed`), or of the envelope of ``kind``
-    when it is None. The greatest is a metre high."""
+    when it is None. ``metre``: how high one of its unit is, m; 0: the
+    greatest a metre high."""
     _name, col, _unit, k, _places, way = WHATS[what]
     found = []
     if upright:
@@ -313,7 +323,7 @@ def over_model(s, answer, storey: str, what: str, which, kind: str,
         else:
             curves = [answer.summed(of, which)[:, col] * k]
         at = _places_of(s, of, upright)
-        for n, c in enumerate(curves):
+        for n, c in enumerate(one_sign(curves, signs)):
             base.append(at)
             values.append(c)
             tips.append(n if len(curves) > 1 else 1)
@@ -330,7 +340,7 @@ def over_model(s, answer, storey: str, what: str, which, kind: str,
             side = turn[int(what not in ("moment-z", "shear-y"))]
         else:
             side = np.array([0.0, 0.0, float(way)])
-        tip = at + side * (v / most)[:, None]
+        tip = at + side * (v * (metre or 1 / most))[:, None]
         lines[ink] += [np.stack([tip[:-1], tip[1:]], 1),
                        np.stack([at, tip], 1)[::2]]
         for i in {int(v.argmin()), int(v.argmax())}:
@@ -339,6 +349,94 @@ def over_model(s, answer, storey: str, what: str, which, kind: str,
     words.sort(key=lambda w: -w[0])
     return Shown([(np.concatenate(rows), ink, 1.4) for ink, rows in
                   lines.items() if rows], [w[1:] for w in words[:150]])
+
+
+def deformed(s, answer, which: str, times: float = 0.0, storey: str = ""
+             ) -> tuple[Shown, float, list]:
+    """The structure as it moves under a case or a combination, ``times`` as
+    much (0: the greatest a twentieth of its size), over where it was; how
+    many times, and of each storey how far it goes down and aside, m."""
+    from core.calc_plans import meshed
+    kind, _, rest = which.partition(":")
+    if kind == "case":
+        rows = np.array([float(i == rest) for i in answer.order])
+    else:
+        kind, _, name = rest.partition(":")
+        found, all_ = answer.combos(kind)
+        rows = all_[next(k for k, c in enumerate(found) if c.id == name)]
+    ups = {m["id"]: m.get("up") for m in s.model["members"]}
+    parts, moved = [], {st.key: [0.0, 0.0] for st in s.storeys}
+
+    def told(key, d) -> None:
+        if key in moved:
+            moved[key][0] = max(moved[key][0], float(-d[:, 2].min()))
+            moved[key][1] = max(moved[key][1], float(np.hypot(
+                d[:, 0], d[:, 1]).max()))
+    for b in s.bars.values():
+        if storey and b.storey != storey:
+            continue
+        p, q = np.array(s.nodes[b.i]), np.array(s.nodes[b.j])
+        long = np.linalg.norm(q - p)
+        x, f = answer.bar(b.id)
+        d = np.tensordot(rows, f, 1)[:, UX:UZ + 1] @ _axes(
+            (q - p) / long, ups.get(b.id))
+        parts.append((p + x[:, None] * (q - p) / long, d, None))
+        told(b.storey, d)
+    for k, row in enumerate(s.model["slabs"]):
+        panel = next((p for p in s.panels if p.id == row["id"]), None)
+        on = np.unique(answer.of[answer.of[:, 0] == k, 1])
+        if panel is None or not len(on) or storey and panel.storey != storey:
+            continue
+        at, d = answer.points[on], np.zeros((len(on), 3))
+        d[:, 2] = rows @ answer.down[:, on]
+        told(panel.storey, d)
+        flat, n, three = meshed(at[:, :2], np.arange(len(on), dtype=float),
+                                panel.area)
+        pick = np.round(n).astype(int)
+        edges = np.unique(np.sort(np.concatenate([
+            three[:, [0, 1]], three[:, [1, 2]], three[:, [2, 0]]]), 1),
+            axis=0) if len(three) else np.zeros((0, 2), int)
+        parts.append((at[pick], d[pick], edges))
+    most = max((float(np.linalg.norm(d, axis=1).max()) for _p, d, _e in parts),
+               default=0.0)
+    if most < 1e-9:
+        return Shown(), 0.0, moved
+    every = np.concatenate([p for p, _d, _e in parts])
+    times = times or _round_down(np.ptp(every, 0).max() / 20 / most)
+    still, bars, mesh, words = [], [], [], []
+    for at, d, edges in parts:
+        tip = at + d * times
+        if edges is None:
+            still.append(np.stack([at[[0]], at[[-1]]], 1))
+            bars.append(np.stack([tip[:-1], tip[1:]], 1))
+        else:
+            mesh.append(tip[edges])
+        k = int(np.linalg.norm(d, axis=1).argmax())
+        size = float(np.linalg.norm(d[k]))
+        if size > .25 * most:
+            words.append((size, tip[k], localized(f"{size * 1000:.1f}")
+                          + " mm", MOST))
+    words.sort(key=lambda w: -w[0])
+    return Shown([(np.concatenate(r), ink, wide) for r, ink, wide in (
+        (still, "#9aa3ab", .8), (mesh, "#8fb4ea", .7), (bars, MOST, 1.8))
+        if r], [w[1:] for w in words[:60]]), times, moved
+
+
+def _round_down(v: float) -> float:
+    """To 1, 2 or 5 of its tens."""
+    ten = 10.0 ** math.floor(math.log10(max(v, 1e-9)))
+    return ten * next(k for k in (5, 2, 1) if v / ten >= k - 1e-9)
+
+
+def _axes(way, up=None) -> np.ndarray:
+    """The axes of a bar in those of the model, as the analysis has them
+    (rust/ingetrazo_calc/src/element.rs)."""
+    near = np.array(up if up is not None and np.linalg.norm(np.cross(
+        up, way)) > 1e-6 else (0.0, 1.0, 0.0) if abs(way[2]) > .999 else (
+            0.0, 0.0, 1.0), float)
+    z = near - way * (near @ way)
+    z = z / np.linalg.norm(z)
+    return np.array([way, np.cross(z, way), z])
 
 
 def _places_of(s, of, upright: bool) -> np.ndarray:

@@ -13,7 +13,8 @@ from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication, QComboBox, QTableWidget
 
 from core import (bim_link, calc_criteria, calc_engine, calc_loads,
-                  calc_model, calc_wind, form_code, levels, presize, storeys)
+                  calc_model, calc_wind, form_code, levels, nbr6120, presize,
+                  storeys)
 from core.calc_read import arc
 from core.history import History, SetPluginDataCommand
 from core.scene import Scene
@@ -1278,3 +1279,81 @@ def test_the_windows_wait_for_the_criteria():
         d = made(window)
         assert d.structure is None
         d.close()
+
+
+# ---- feet, stages and storeys at once --------------------------------------------------------
+
+def test_a_foot_may_turn_about_one_axis_alone():
+    h = House(room, (0, 3))
+    c = h.ids["c0"]
+    want = {"fixed": (True, True), "pinned": (False, False),
+            "turns_x": (False, True), "turns_y": (True, False)}
+    for base, held in want.items():
+        h.run(calc_model.keep_held(h.scene, "columns", c, base=base))
+        s = h.now()
+        node = next(b.i for b in s.bars.values() if b.piece == c)
+        fix = next(r["fix"] for r in s.model["supports"] if r["node"] == node)
+        assert tuple(fix[3:5]) == held and all(fix[:3]) and fix[5]
+
+
+def test_floors_that_go_up_together_are_one_stage():
+    def make(link, level):
+        out = room(link, level)
+        for n in (1, 2):
+            for p in ((0, 0), (4, 0), (4, 6), (0, 6)):
+                link.run("column_create", position=p, level=level[n],
+                         height=3)
+            for p, q in zip(((0, 0), (4, 0), (4, 6), (0, 6)), (
+                    (4, 0), (4, 6), (0, 6), (0, 0))):
+                link.run("beam_create", start=p, end=q, level=level[n + 1],
+                         top_offset=0)
+        return out
+    h = House(make, (0, 3, 6, 9))
+
+    def stages():
+        s = h.now()
+        by = {m["id"]: m["stage"] for m in s.model["members"]}
+        return {round(max(s.nodes[b.i][2], s.nodes[b.j][2]), 1): by[b.id]
+                for b in s.bars.values() if b.kind == "beam"}
+    assert stages() == {3.0: 0, 6.0: 1, 9.0: 2}
+    low = next(st for st in h.now().storeys if abs(st.z - 3) < .3)
+    h.run(calc_model.keep_held(h.scene, "floors", low.level, with_next=True))
+    assert stages() == {3.0: 0, 6.0: 0, 9.0: 1}
+
+
+def test_many_storeys_at_once():
+    from core.bim_link import BimCommand
+    use = next(iter(nbr6120.USES))
+    h = House(lambda link, level: {}, (0, 3))
+    rows = [("Type 1", 3.0), ("", 3.0), ("Roof", 2.5)]
+    h.run(storeys.new_ones(h.scene, rows, True, use=use, q=2.0))
+    made = levels.items_of(h.scene)[:3][::-1]
+    assert [lv["z"] for lv in made] == [6.0, 9.0, 11.5]
+    assert [lv["name"] for lv in made] == ["Type 1", "", "Roof"]
+    uses = calc_loads.uses(h.scene)["storeys"]
+    assert all(uses[lv["id"]]["q"] == 2.0 for lv in made)
+    (g,) = storeys.ties(h.scene)
+    assert (g["of"], g["to"]) == (made[0]["id"], [lv["id"] for lv in made[1:]])
+    # What is drawn on the first of them is on the others.
+    h.run(BimCommand(lambda link, _s: link.run(
+        "beam_create", start=(0, 0), end=(4, 0),
+        level=link.level_ids[made[0]["id"]], top_offset=0)))
+    zs = sorted(r["level"] for r in h.link.project["elements"].values()
+                if r["category"] == "beam")
+    assert len(zs) == 3 and len(set(zs)) == 3
+    assert h.history.undo() and h.history.undo()
+    assert len(levels.items_of(h.scene)) == 2
+
+
+def test_the_window_makes_storeys():
+    from tests.test_calc_dialogs import _Views
+    h = House(lambda link, level: {}, (0,))
+    h.window = _Views(h.scene, h.history)
+    d = load_dialogs.StoreysDialog(h.window)
+    assert d.tabs.currentIndex() == 1
+    d._new = [["", 3.0], ["", 2.8]]
+    d._make()
+    assert [lv["z"] for lv in levels.items_of(h.scene)] == [5.8, 3.0, 0.0]
+    d.close()
+    s = load_dialogs.StructureDialog(h.window)
+    s.close()

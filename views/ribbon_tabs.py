@@ -311,6 +311,7 @@ TABS = (
                 "do:slab_kinds",
                 "do:slab_turn",
                 "tool:bim_slab_slope",
+                "tool:bim_slab_line",
                 "tool:bim_slab_three",
                 "tool:bim_ramp",
                 "do:stair_flights",

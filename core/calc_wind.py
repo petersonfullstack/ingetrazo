@@ -27,13 +27,14 @@ from core.units import localized
 #: for a structure no wind reaches. ``turn``, ``base``, ``size``, ``drag`` and
 #: ``width`` (by level) are found when they are None; ``s1`` takes the place
 #: of ``ground``; ``walls``: whether walls of concrete take what pushes it
-#: sideways, for how long it takes to swing.
+#: sideways, for how long it takes to swing. ``s1s`` and ``drags``: S1 and
+#: the drag of one of the :data:`WAYS` alone, over the others.
 WIND = {"speed": None, "category": 4, "group": 3, "ground": "flat",
         "angle": 0.0, "drop": 0.0, "s1": None, "rough": False,
         "neighbours": False, "gap": None, "walls": False, "turn": None, "base": None,
         "above": 0.0, "size": None, "drag": [None, None], "width": {},
         "inside": "four", "inside_own": [-.3, 0.0], "rub": .04, "roofs": {},
-        "off": {}}
+        "off": {}, "s1s": [None] * 4, "drags": [None] * 4}
 #: And of the rest: whether it is out of ``tilt``; how the ``second`` order
 #: is taken (``auto``: by γz or α; ``always``: with P-Δ); whether as in 15.3.1
 #: (``gf3``); the temperature over and under the mean, °C; ``shrink``; and how
@@ -103,6 +104,8 @@ class Level:
     #: across the wind it is.
     q: list = field(default_factory=list)
     force: list = field(default_factory=list)
+    #: The same by each of the :data:`WAYS`, which may have a wind of its own.
+    forces: list = field(default_factory=lambda: [0.0] * 4)
     middle: list = field(default_factory=list)
 
 
@@ -336,14 +339,16 @@ class Sideways:
         for p in plates:
             p.block = names[of[p.key]]
 
-    def speed(self, z: float, size: str) -> float:
+    def speed(self, z: float, size: str, k: int | None = None) -> float:
+        """At a height; with what the way ``k`` has of its own."""
         w = self.wind
-        s1 = w["s1"] or code.s1(z, w["ground"], w["angle"], w["drop"])
+        s1 = (w["s1s"][k] if k is not None else None) or w["s1"] or code.s1(
+            z, w["ground"], w["angle"], w["drop"])
         return w["speed"] * s1 * code.s2(z, w["category"], size) \
             * self.report.s3
 
-    def pressure(self, z: float, size: str) -> float:
-        return code.pressure(self.speed(z, size))
+    def pressure(self, z: float, size: str, k: int | None = None) -> float:
+        return code.pressure(self.speed(z, size, k))
 
     # ---- the wind --------------------------------------------------------------------------
     def blow(self) -> None:
@@ -463,9 +468,34 @@ class Sideways:
         rep.floors += rows
 
     def _share(self, rows, mine, block, n: int, more: float) -> None:
+        """What of the wind along an axis comes to each floor, and of each of
+        its two ways."""
+        w = self.wind
+        put, parts = self._pushed(rows, mine, block, n, more), []
+        for r, (push, turn) in zip(rows, put):
+            a, b = r.plan[1 - n], r.plan[3 - n]
+            wide = (w["width"].get(r.level) or [None, None])[n]
+            part = 1.0 if wide is None else wide / (b - a) if b > a else 0.0
+            r.middle.append((a + b) / 2 if wide is not None or not push
+                            else turn / push)
+            r.q.append(self.pressure(max(r.z - self.report.base, 0.0),
+                                     block.size[n]))
+            r.force.append(block.drag[n] * push * part)
+            parts.append(part)
+        for k in (2 * n, 2 * n + 1):
+            drag = w["drags"][k] if w["drags"][k] is not None \
+                else block.drag[n]
+            here = self._pushed(rows, mine, block, n, more, k) \
+                if w["s1s"][k] else put
+            for r, (push, _turn), part in zip(rows, here, parts):
+                r.forces[k] = drag * push * part
+
+    def _pushed(self, rows, mine, block, n: int, more: float,
+                way: int | None = None) -> list:
         """The face the wind along an axis is on, a width at a time: from
-        half way to the floor under, there, to half way to the one over."""
-        w, base = self.wind, self.report.base
+        half way to the floor under, there, to half way to the one over. Of
+        each floor its push, and that by where it is."""
+        base = self.report.base
         across = [(r.plan[1 - n], r.plan[3 - n]) for r in rows]
         tied = [(p.storey, p.tied) for p in mine]
         last = max(r.z for r in rows)
@@ -487,19 +517,12 @@ class Sideways:
                 if high <= low:
                     continue
                 push = sum(self.pressure(low - base + (high - low) * (
-                    i + .5) / 8, block.size[n]) for i in range(8)) / 8
+                    i + .5) / 8, block.size[n], way) for i in range(8)) / 8
                 push *= (high - low) * (v - u) / sum(
                     tied[o] == tied[k] for o in on)
                 put[k][0] += push
                 put[k][1] += push * (u + v) / 2
-        for r, (a, b), (push, turn) in zip(rows, across, put):
-            wide = (w["width"].get(r.level) or [None, None])[n]
-            r.middle.append((a + b) / 2 if wide is not None or not push
-                            else turn / push)
-            if wide is not None:
-                push *= wide / (b - a) if b > a else 0.0
-            r.q.append(self.pressure(max(r.z - base, 0.0), block.size[n]))
-            r.force.append(block.drag[n] * push)
+        return put
 
     def _floors(self, case: str, k: int, aside: str) -> None:
         n, sign = k // 2, 1 - 2 * (k % 2)
@@ -511,7 +534,7 @@ class Sideways:
             e = share * ((x1 - x0) if n else (y1 - y0)) * (
                 1 if aside == "+" else -1)
             at = (middle + (e if n else 1j * e)) * self.axis
-            force = row.force[n] * sign * (1j if n else 1) * self.axis
+            force = row.forces[k] * sign * (1j if n else 1) * self.axis
             self.push(case, row.key, force, (at.real, at.imag), row.z)
 
     def push(self, case: str, key: str, force: complex, at, z: float) -> None:
@@ -776,7 +799,7 @@ class _Shed:
                    for p, z, _b in self.tall)
 
     def blow(self, case: str, k: int, ci: float) -> None:
-        q = self.side.pressure(self.high, self.size[k // 2])
+        q = self.side.pressure(self.high, self.size[k // 2], k)
         self._walls(case, k, ci, q)
         for r in self.roofs:
             self._roof(case, r, k, ci, q)

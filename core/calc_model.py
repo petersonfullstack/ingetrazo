@@ -237,6 +237,9 @@ def _sway() -> dict:
     return SWAY
 
 
+#: How the foot of a column is held about X and about Y of the project.
+HELD = {"fixed": (True, True), "pinned": (False, False),
+        "turns_x": (False, True), "turns_y": (True, False)}
 #: The columns of :attr:`Structure.table`.
 TABLE = ("own", "finish", "walls", "hand", "use")
 
@@ -646,9 +649,8 @@ class _Make:
         if held is None and c.z[0] > self.lowest + .60:
             self.hanging.append((c, node, storey.key if storey else ""))
             return
-        pinned = c.pinned if own is None else own == "pinned"
-        self.supports[node] = [True, True, True, not pinned, not pinned,
-                               True]
+        own = own or ("pinned" if c.pinned else "fixed")
+        self.supports[node] = [True, True, True, *HELD[own], True]
         if held is None:
             self.no_ground.append(c.id)
 
@@ -1867,15 +1869,17 @@ def split_slabs(s: Structure, scene):
 def keep_held(scene, where: str, key, **change):
     """The step that keeps how a piece is held: of ``beams`` the ends ``0``
     and ``1`` (``half`` or ``hinged``) and the ``wall`` they lie on all along
-    (``turns`` or ``fixed``), of ``columns`` the ``base`` (``fixed``
-    or ``pinned``), how much their ``foot`` and their ``top`` are held (0 to
+    (``turns`` or ``fixed``), of ``columns`` the ``base``
+    (:data:`HELD`), how much their ``foot`` and their ``top`` are held (0 to
     1) and their buckling lengths over their heights (``length``, across the
     width and the depth), of ``slabs`` what they go in ``as`` (``slab``, on the
     ``ground``, or only the ``weight`` of), whether their ``edges`` are
     ``hinged`` and whether their joists ``cantilever`` (None: as the program
     has it), which way the bars of a solid one run (``turn``, degrees) and how
-    much of its stiffness it keeps for its sag (``stiff``)."""
-    if where not in ("beams", "columns", "slabs", "walls", "stairs"):
+    much of its stiffness it keeps for its sag (``stiff``), and of the
+    ``floors``, by level, whether one goes up ``with_next``."""
+    if where not in ("beams", "columns", "slabs", "walls", "stairs",
+                     "floors"):
         raise KeyError(where)
     kept = dict(calc_store.section(scene, "restraints") or {})
     own = {**((kept.get(where) or {}).get(str(key)) or {}), **change}

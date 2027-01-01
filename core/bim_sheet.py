@@ -612,7 +612,12 @@ class _Sheet:
         return [
             self.section("constraints", [
                 self.level(),
-                self.param("top_offset", "prop-elevation-offset")]),
+                self.param("top_offset", "prop-elevation-offset"),
+                Row(tr("Drawn by"), self.value("lateral"), "choice",
+                    lambda v: self.set(lateral=v), (
+                        ("Center", tr("Its axis")), ("Left", tr(
+                            "Its left face")), ("Right", tr(
+                                "Its right face"))))]),
             self._section_of(),
             self.section("dimensions", [
                 Row(self.word("prop-length"), fmt_len(self.total("length"))),

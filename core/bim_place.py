@@ -5,6 +5,7 @@ on the tool's line and the types it may take. ``ACTIONS`` are done at once,
 to what is selected or to the whole level."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -154,6 +155,35 @@ def _slope(given: dict, points) -> dict:
     return given
 
 
+def _by_line(given: dict, points) -> dict:
+    """A level line through two points, and the side it rises to: the slab
+    stays as high as it is along it."""
+    a, b, c = (np.array(p, float) for p in points)
+    way = b - a
+    if float(np.hypot(*way)) < 1e-3:
+        raise CommandRejected(tr("The two points are the same"))
+    out = np.array((-way[1], way[0])) / float(np.hypot(*way))
+    side = float((c - a) @ out)
+    if abs(side) < 1e-3:
+        raise CommandRejected(tr("Click beside the line, where it rises"))
+    given["low"], given["high"] = a.tolist(), (a + out * math.copysign(
+        1.0, side)).tolist()
+    given["rise"] = given.pop("slope") / 100
+    return given
+
+
+def _beam(given: dict, points) -> dict:
+    """Its line moved aside, to its left."""
+    a, b = (np.array(p, float) for p in points)
+    off = given.pop("aside", None) or 0.0
+    way = b - a
+    if off and float(np.hypot(*way)) > 1e-6:
+        move = np.array((-way[1], way[0])) / float(np.hypot(*way)) * off
+        a, b = a + move, b + move
+    given["start"], given["end"] = a.tolist(), b.tolist()
+    return given
+
+
 def _three(given: dict, points) -> dict:
     """Three points of the slab's top, each at its height."""
     given["points"] = [[*p, given.pop(k) or 0.0]
@@ -165,6 +195,9 @@ def _three(given: dict, points) -> dict:
 WORDS = {
     "slab_slope": ("ramp", "Sloping Slab", "With the slab selected, click "
                    "where it is low and then where it is high."),
+    "slab_line": ("ramp", "Slab by a Level Line", "With the slab selected, "
+                  "click two points of the line that stays level and then the "
+                  "side it rises to."),
     "slab_three": ("ramp", "Slab by Three Points", "With the slab selected, "
                    "click three points of its top, each at the height said "
                    "above."),
@@ -358,10 +391,17 @@ PLACES = {
         Option("z2", "Height of the 2nd", "length", 0.0),
         Option("z3", "Height of the 3rd", "length", 1.0)), typed=False,
         on="floor", ready=_three),
+    "slab_line": Place("three", "floor_slope_set", "floor", (), (
+        Option("slope", "Incline", "percent", 2.0),), typed=False,
+        on="floor", ready=_by_line),
     "column": Place("point", "column_create", "column", ("position",),
                     (_MATERIAL,), rises=True, turns=True, fits=True),
     "beam": Place("chain", "beam_create", "beam", ("start", "end"), (
-        _MATERIAL, Option("top_offset", "Top above the level"))),
+        _MATERIAL, Option("top_offset", "Top above the level"),
+        Option("lateral", "Drawn by", "choice", "center", (
+            ("center", "Its axis"), ("left", "Its left face"),
+            ("right", "Its right face"))),
+        Option("aside", "Moved to the left")), ready=_beam),
     "truss": Place("line", "truss_create", "truss", ("start", "end"), (
         _FRAME, Option("height", "Height", "length", 1.2),
         Option("shape", "Shape", "choice", "flat", (

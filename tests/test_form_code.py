@@ -191,6 +191,16 @@ def test_a_slab_slopes_from_the_tool() -> None:
                                                         "rise": .8}))
     params = f.link.query("element_get", id=f.ids["slab"])["params"]
     assert [round(v, 6) for v in params["slope"]] == [.2, 0]
+    # Level along X and 10 % up to +Y; the other side, down.
+    what = bim_place.PLACES["slab_line"]
+    for y, slope in ((3, .1), (-3, -.1)):
+        f.run(bim_place.place(what, [(0, 0), (4, 0), (1, y)], 3.0, {
+            "slope": 10.0}))
+        params = f.link.query("element_get", id=f.ids["slab"])["params"]
+        assert [round(v, 6) for v in params["slope"]] == [0, slope]
+    assert not f.history.execute(bim_place.place(
+        what, [(0, 0), (4, 0), (2, 0)], 3.0, {"slope": 10.0}))
+    assert f.history.undo() and f.history.undo()
     what = bim_place.PLACES["slab_three"]
     f.run(bim_place.place(what, [(0, 0), (4, 0), (0, 5)], 3.0, {
         "z1": 3.0, "z2": 3.0, "z3": 4.0}))
@@ -199,6 +209,30 @@ def test_a_slab_slopes_from_the_tool() -> None:
     assert f.history.undo() and f.history.undo()
     assert f.link.query("element_get", id=f.ids["slab"])["params"].get(
         "slope") is None
+
+
+@real
+def test_a_beam_is_drawn_by_its_face_or_aside() -> None:
+    """By its left face the whole of it is at the right of the line."""
+    from core import bim_members
+    f = _House()
+    what = bim_place.PLACES["beam"]
+    values = {o.key: o.default for o in what.options}
+
+    def drawn(**more):
+        before = set(f.link.project["elements"])
+        f.run(bim_place.place(what, [(0, 9), (4, 9)], 3.0, {**values, **more}))
+        (n,) = set(f.link.project["elements"]) - before
+        return f.link.query("element_get", id=int(n))["params"], \
+            bim_members.read(f.link).all[int(n)]
+    for side, sign in (("center", 0), ("left", -1), ("right", 1)):
+        params, beam = drawn(lateral=side)
+        assert params["lateral"].lower() == side
+        ys = beam.plan()[:, 1]
+        assert (ys.min() + ys.max()) / 2 == pytest.approx(
+            9 + sign * beam.width / 2)
+    params, _beam = drawn(aside=.25)
+    assert params["start"][1] == pytest.approx(9.25)
 
 
 @real

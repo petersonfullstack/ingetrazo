@@ -585,11 +585,20 @@ class ResultsDialog(ModelDialog):
         #: What is shown: ``env:kind``, ``combo:kind:id`` or ``case:id``.
         self._which = "env:ultimate"
         self._over = True
+        #: A second diagram of a beam, which signs are drawn, and how high a
+        #: unit of each force is over the model, m (none: the greatest 1 m).
+        self._also = ""
+        self._signs = {"-", "+"}
+        self._metre: dict = {}
+        #: Of the deformed structure: under what, how many times, and of which
+        #: storey.
+        self._bent, self._times, self._part = "case:own", 0.0, ""
         self.answer: Answer | None = None
         super().__init__(window, tr("Forces and Diagrams"), (1280, 820), [
             (tr("Beams"), "beams"), (tr("Structural columns"), "columns"),
             (tr("Slabs"), "slabs"), (tr("Reactions"), "supports"),
-            (tr("Movements"), "movements"), (tr("Stability"), "stability")])
+            (tr("Movements"), "movements"), (tr("Deformed"), "deformed"),
+            (tr("Stability"), "stability")])
         self.finished.connect(self._leave)
         self.tabs.currentChanged.connect(lambda _k: self._draw_over())
 
@@ -716,6 +725,28 @@ class ResultsDialog(ModelDialog):
         how, _, rest = self._which.partition(":")
         return rest.partition(":")[0] if how != "case" else "ultimate"
 
+    def _drawn(self, box, page: str) -> None:
+        """How the diagrams are drawn: their signs, and over the model."""
+        cells = []
+        if page == "beams":
+            def sign(k, on) -> None:
+                now = (self._signs | {k}) if on else (self._signs - {k})
+                self._set("_signs", now or {"-", "+"} - {k})
+            cells = [self.check(k in self._signs, lambda on, k=k: sign(k, on),
+                                tr(words)) for k, words in (
+                                    ("-", "Negative"), ("+", "Positive"))]
+        for what in filter(None, (self._what[page], self._also
+                                  if page == "beams" else "")):
+            unit = WHATS[what][2]
+
+            def size(v, what=what) -> None:
+                self._metre[what] = v
+                self.later()
+            cells += [f"{tr(WHATS[what][0])}: 1 {unit} =", self.number(
+                self._metre.get(what, 0.0), size, 0.0, 10.0, " m", 3, tr(
+                    "Scale of {what}", what=tr(WHATS[what][0])), tr("fitted"))]
+        box.addWidget(self.row(*cells, None, self._over_choice()))
+
     def _over_choice(self) -> QWidget:
         return self.check(self._over, lambda on: self._set("_over", on),
                           tr("Draw it on the model"))
@@ -723,12 +754,24 @@ class ResultsDialog(ModelDialog):
     def _draw_over(self) -> None:
         """The diagram of the storey over the model."""
         shown, page = None, self._pages[self.tabs.currentIndex()][1]
-        if self.answer is not None and self._over and page in self._what:
+        if self.answer is not None and page == "deformed":
+            shown = calc_diagram.deformed(
+                self.structure, self.answer, self._bent, self._times,
+                self._part)[0]
+        elif self.answer is not None and self._over and page in self._what:
             how, _, rest = self._which.partition(":")
-            shown = calc_diagram.over_model(
-                self.structure, self.answer, self._storey, self._what[page],
-                None if how == "env" else self._which,
-                rest if how == "env" else "ultimate", page == "columns")
+            beams = page == "beams"
+            shown = calc_diagram.Shown()
+            for what in filter(None, (self._what[page], self._also
+                                      if beams else "")):
+                one = calc_diagram.over_model(
+                    self.structure, self.answer, self._storey, what,
+                    None if how == "env" else self._which,
+                    rest if how == "env" else "ultimate", not beams,
+                    self._metre.get(what, 0.0),
+                    self._signs if beams else ("-", "+"))
+                shown.lines += one.lines
+                shown.words += one.words
         self._scene.calc_shown = shown
         for view in self._window.shown_viewports():
             view.update()
@@ -736,6 +779,8 @@ class ResultsDialog(ModelDialog):
     def _diagram(self, of, what, upright=False) -> DiagramView:
         view = DiagramView()
         curves, whose = self._curves(of, what)
+        if not upright:
+            curves = calc_diagram.one_sign(curves, self._signs)
         view.show_line(of, what, curves, whose, upright)
         return view
 
@@ -780,12 +825,19 @@ class ResultsDialog(ModelDialog):
                         self._to_line(here[names.index(n)]), tr("Beam")),
             self.small("chevron-right", tr("The next beam"),
                        lambda: step(1)),
-            self._whats("beams", calc_diagram.BEAM), self._whiches(of.steel),
-            None, self._over_choice()))
+            self._whats("beams", calc_diagram.BEAM), tr("with"),
+            self.choice(self._also, [("", "—"), *(
+                (k, tr(WHATS[k][0])) for k in calc_diagram.BEAM
+                if k != self._what["beams"])], lambda v: self._set(
+                    "_also", v), tr("A second diagram")),
+            self._whiches(of.steel), None))
+        self._drawn(box, "beams")
         right = QWidget()
         side = QVBoxLayout(right)
         side.setContentsMargins(6, 0, 0, 0)
         side.addWidget(self._diagram(of, self._what["beams"]), 3)
+        if self._also and self._also != self._what["beams"]:
+            side.addWidget(self._diagram(of, self._also), 3)
         kind = self._kind()
         table = self.grid(side, [tr("Span"), tr("Cross section"), tr(
             "M− at the start"), "M+", tr("M− at the end"), "V", "T", tr(
@@ -853,7 +905,8 @@ class ResultsDialog(ModelDialog):
                 "Column")), self.small("chevron-right", tr(
                     "The next column"), lambda: step(1)),
             self._whats("columns", calc_diagram.COLUMN),
-            self._whiches(of.steel, True), None, self._over_choice()))
+            self._whiches(of.steel, True), None))
+        self._drawn(box, "columns")
         right = QWidget()
         side = QVBoxLayout(right)
         side.setContentsMargins(6, 0, 0, 0)
@@ -1029,6 +1082,45 @@ class ResultsDialog(ModelDialog):
             "with the design of each piece. Built floor by floor, a storey "
             "goes down from where it was laid level. How far it drifts is in "
             "the page of Stability."))
+
+    def deformed(self, box) -> None:
+        """The structure as it moves, over the model."""
+        if not self.there(box):
+            return
+        s, a = self.structure, self.answer
+        cases = s.cases
+        rows = [(f"case:{i}", f"{tr('Case')} · {a.summary['names'].get(i, i)}")
+                for i in a.order if not i.startswith(PLAIN)]
+        for kind in KINDS:
+            rows += [(f"combo:{kind}:{c.id}", f"{c.id} · {c.text(cases)}")
+                     for c in a.combos(kind)[0]]
+        if self._bent not in {k for k, _t in rows}:
+            self._bent = rows[0][0]
+        under = self.choice(self._bent, rows, lambda v: self._set(
+            "_bent", v), tr("Under what"))
+        under.setSizeAdjustPolicy(
+            QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        under.setMinimumContentsLength(34)
+        under.view().setMinimumWidth(560)
+        _shown, times, moved = calc_diagram.deformed(
+            s, a, self._bent, self._times, self._part)
+        box.addWidget(self.row(
+            tr("Under what"), under, tr("Enlarged"), self.number(
+                self._times, lambda v: self._set("_times", v), 0, 100000,
+                " x", 0, tr("Enlarged"), f"{number_text(times, 0)} x"),
+            tr("Storey"), self.choice(self._part, [("", tr("all of them")), *(
+                (st.key, st.name) for st in reversed(s.storeys))],
+                lambda v: self._set("_part", v), tr("Storey")), None))
+        table = self.grid(box, [tr("Storey"), tr("Goes down, the most"), tr(
+            "Goes aside, the most")], (0,))
+        for st in reversed(s.storeys):
+            if not self._part or st.key == self._part:
+                down, aside = moved[st.key]
+                self.line(table, st.name, f"{number_text(down * 1000, 1)} mm",
+                          f"{number_text(aside * 1000, 1)} mm")
+        self.hint(box, tr(
+            "Drawn over the model: in grey where it was, in blue as it goes, "
+            "enlarged. Elastic, without cracking or creep."))
 
     # ---- stability -----------------------------------------------------------------------------
     def stability(self, box) -> None:

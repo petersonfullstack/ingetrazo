@@ -112,10 +112,10 @@ class LevelsSection(QWidget):
         delete.setContext(Qt.WidgetShortcut)
         delete.activated.connect(self.remove_selected)
         box.addWidget(self.table)
-        self.copy_button = QPushButton(tr("Copy or tie storeys…"))
+        self.copy_button = QPushButton(tr("New, copied or tied storeys…"))
         self.copy_button.setToolTip(tr(
-            "A storey copied to others, or typical storeys that change "
-            "together."))
+            "Many storeys at once, one copied to others, or typical storeys "
+            "that change together."))
         self.copy_button.setCursor(Qt.PointingHandCursor)
         self.copy_button.clicked.connect(self._copy)
         box.addWidget(self.copy_button)
