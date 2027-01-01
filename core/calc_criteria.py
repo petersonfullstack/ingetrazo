@@ -25,6 +25,20 @@ from core.units import localized
 #: The groups of pieces that have a concrete, with what is written for them.
 GROUPS = {"foundation": "Foundations", "column": "Concrete columns", "beam": "Beams",
           "slab": "Slabs"}
+#: Kinds of piece within a group: what is not said of them is of the group.
+SORTS = {"wall": ("column", "Concrete walls"), "stair": ("slab", "Stairs"),
+         "ribbed": ("slab", "Ribbed slabs"),
+         "joists": ("slab", "Slabs of joists or panels"),
+         "hollow": ("slab", "Hollow core slabs"),
+         "deck": ("slab", "Composite slabs"), "raft": ("foundation", "Rafts"),
+         "cap": ("foundation", "Pile caps"),
+         "pile": ("foundation", "Piles and caissons")}
+#: The sort of a slab by the kind of its system, as the engine has it.
+SYSTEMS = {"Waffle": "ribbed", "Joists": "joists", "Panels": "joists",
+           "HollowCore": "hollow", "SteelDeck": "deck"}
+#: Of a composite slab, the cover of a bar in its ribs over the sheet and
+#: beside it, which keeps it from the weather: no code is read for them here.
+IN_DECK = .015
 #: What the bars are for: the piece, the use, and whether it is a stirrup.
 USES = {
     "beam_main": ("beam", "Beams: main bars"),
@@ -35,10 +49,35 @@ USES = {
     "column_stirrup": ("column", "Columns: stirrups and ties"),
     "slab_bottom": ("slab", "Slabs: bottom mesh"),
     "slab_top": ("slab", "Slabs: top bars"),
+    "slab_shear": ("slab", "Slabs: against punching"),
+    "rib_low": ("slab", "Ribs of slabs: bottom bars"),
+    "rib_top": ("slab", "Ribs of slabs: top bars"),
+    "stair": ("slab", "Stairs"),
+    "wall_up": ("column", "Concrete walls: upright bars"),
+    "wall_level": ("column", "Concrete walls: level bars"),
     "foundation_main": ("foundation", "Foundations: main bars"),
     "foundation_beam": ("foundation", "Foundations: strap beams"),
     "foundation_stirrup": ("foundation", "Foundations: stirrups")}
 STIRRUPS = ("beam_stirrup", "column_stirrup", "foundation_stirrup")
+
+
+def _as_others(bars: dict) -> dict:
+    """The bars of the uses nothing is said of, from those of others."""
+    def sizes(*uses, least=0.0, most=1.0) -> list:
+        return sorted({(s, d) for use in uses for s, d in bars[use]
+                       if least - 1e-6 <= d <= most + 1e-6},
+                      key=lambda b: (b[1], b[0]))
+    ribs = sorted({("CA-50", .008), *sizes("beam_main", most=.016)},
+                  key=lambda b: (b[1], b[0]))
+    mesh = sizes("slab_bottom", "foundation_main")
+    return {"slab_shear": [("CA-60", .005), ("CA-50", .0063), (
+                "CA-50", .008), ("CA-50", .010)], "rib_low": ribs,
+            "rib_top": sorted({*ribs, *sizes("slab_top")},
+                              key=lambda b: (b[1], b[0])),
+            "stair": [b for b in mesh if b[1] >= .005 - 1e-6],
+            "wall_up": mesh, "wall_level": mesh}
+
+
 #: Structural steels (NBR 8800:2024, Annex A), by name: fy and fu, MPa.
 STEELS = {"MR250": (250, 400), "AR350": (350, 450), "A36": (250, 400),
           "A572 Gr 50": (345, 450), "A992": (345, 450),
@@ -79,6 +118,9 @@ SUGGESTED = {
     "grade": {"foundation": 25, "column": 25, "beam": 25, "slab": 25},
     "exposure": 2, "dry_inside": False, "reduced_cover": False,
     "screed": False, "cover": {},
+    # Of some groups or sorts of piece alone: the class of aggressiveness,
+    # the largest gravel and its rock.
+    "exposures": {}, "gravel": {}, "rocks": {},
     "rock": "granite", "aggregate": .019, "badly_cast": False,
     "bars": {
         "beam_main": [["CA-50", .010], ["CA-50", .0125], ["CA-50", .016],
@@ -97,7 +139,8 @@ SUGGESTED = {
                             ["CA-50", .016]],
         "foundation_beam": [["CA-50", .010], ["CA-50", .0125],
                             ["CA-50", .016], ["CA-50", .020]],
-        "foundation_stirrup": [["CA-60", .005], ["CA-50", .0063]]},
+        "foundation_stirrup": [["CA-60", .005], ["CA-50", .0063],
+                               ["CA-50", .008], ["CA-50", .010]]},
     "hook": 135, "stock": 12.0, "waste": .10, "blinding": .05,
     "target": 1.0, "consequence": 0, "torsion": .15, "built": "floors", "steel": "MR250", "pieces": {},
     # What the engineer multiplies the forces by, over the code.
@@ -213,13 +256,16 @@ class Criteria:
     """The criteria as the design reads them."""
 
     data: dict = field(default_factory=lambda: copy.deepcopy(SUGGESTED))
+    #: The sort (:data:`SORTS`) of each piece that has one, by its number.
+    sorts: dict = field(default_factory=dict, compare=False, repr=False)
 
     def __getitem__(self, key: str):
         kept = self.data.get(key, SUGGESTED[key])
         if key == "bars":
             # Strap beams had the bars of the beams before they had their own.
-            return {**SUGGESTED[key], "foundation_beam": kept["beam_main"],
+            kept = {**SUGGESTED[key], "foundation_beam": kept["beam_main"],
                     **kept}
+            return {**_as_others(kept), **kept}
         # What came later than a document has its usual value there.
         return {**SUGGESTED[key], **kept} if key in (
             "margin", "design", "metal", "fire", "column", "beam",
@@ -229,16 +275,38 @@ class Criteria:
         """What the piece (the engine's number) has of its own."""
         return self["pieces"].get(str(piece), {}) if piece is not None else {}
 
+    def sort(self, group: str, piece=None) -> str:
+        """The sort of a piece of a group, or the group itself."""
+        found = self.sorts.get(str(piece))
+        return found if found and SORTS[found][0] == group else group
+
+    def _told(self, key: str, group: str, piece, usual):
+        """What is said in the table ``key`` of its sort, or of its group."""
+        sort, table = self.sort(group, piece), self[key]
+        found = table.get(sort)
+        if found is None and sort in SORTS:
+            found = table.get(SORTS[sort][0])
+        return usual if found is None else found
+
     def exposure(self, group: str, piece=None) -> int:
         """The class of aggressiveness of the piece, the milder one of dry
         rooms taken when it is allowed."""
-        k = self.own(piece).get("exposure", self["exposure"])
-        dry = self["dry_inside"] and group not in ("foundation", "pile")
+        k = self.own(piece).get("exposure") or self._told(
+            "exposures", group, piece, self["exposure"])
+        dry = self["dry_inside"] and SORTS.get(group, (group,))[
+            0] != "foundation"
         return max(k - dry, 1)
 
     def grade(self, group: str, piece=None) -> int:
-        kept = self["grade"]
-        return self.own(piece).get("grade", kept.get(group, kept["foundation"]))
+        return self.own(piece).get("grade") or self._told(
+            "grade", group, piece, self["grade"]["foundation"])
+
+    def aggregate(self, group: str, piece=None) -> float:
+        """The largest gravel of its concrete, m."""
+        return self._told("gravel", group, piece, self["aggregate"])
+
+    def rock(self, group: str, piece=None) -> str:
+        return self._told("rocks", group, piece, self["rock"])
 
     def gamma(self) -> float:
         return round(code.GAMMA_C * (code.BADLY_CAST if self["badly_cast"]
@@ -246,11 +314,12 @@ class Criteria:
 
     def concrete(self, group: str, piece=None) -> code.Concrete:
         return code.Concrete(self.grade(group, piece), self.gamma(),
-                             self["rock"])
+                             self.rock(group, piece))
 
     def least_cover(self, group: str, piece=None) -> float:
         """What the code asks for the piece."""
-        return code.cover(group, self.exposure(group, piece),
+        row = group if group in code.COVER else SORTS[group][0]
+        return code.cover(row, self.exposure(group, piece),
                           self.grade(group, piece),
                           reduced=self["reduced_cover"])
 
@@ -258,8 +327,22 @@ class Criteria:
         """The nominal cover of the piece: the code's, or more when the user
         asked for it."""
         return max(self.least_cover(group, piece),
-                   self["cover"].get(group) or 0.0,
+                   self._told("cover", group, piece, 0.0),
                    self.own(piece).get("cover") or 0.0)
+
+    def in_deck(self, where: str) -> float:
+        """The cover of a bar in the ribs of a composite slab: over the sheet
+        (``low``) or beside it (``side``)."""
+        return self["cover"].get(f"deck_{where}") or IN_DECK
+
+    def told(self) -> list[tuple[str, str]]:
+        """The groups, and the sorts that are in the work with a concrete or
+        a cover of their own: ``(key, words)``."""
+        there = set(self.sorts.values())
+        return [*GROUPS.items(), *(
+            (k, words) for k, (group, words) in SORTS.items() if k in there
+            and k != "pile" and (self.grade(k), self.cover(k)) != (
+                self.grade(group), self.cover(group)))]
 
     def footing(self, piece) -> dict:
         """How that footing is made: as all of them, or its own."""
@@ -275,7 +358,32 @@ class Criteria:
 def of(scene) -> Criteria | None:
     """The criteria of the document; None until they are confirmed."""
     kept = calc_store.section(scene, "criteria")
-    return None if kept is None else Criteria(kept)
+    return None if kept is None else Criteria(kept, sorts_of(scene.bim))
+
+
+def sorts_of(link) -> dict:
+    """The sort of each piece of the model that has one."""
+    if link is None or not link.has_project:
+        return {}
+    now = link.project["revision"]
+    known = getattr(link, "sorts", None)
+    if known is None or known[0] != now and link.awake:
+        kinds = {t["id"]: t for t in link.project["types"]}
+        slabs: dict = {}
+
+        def slab(kind):
+            if kind not in slabs:
+                slabs[kind] = SYSTEMS.get((link.query("type_get", type=kind)[
+                    "params"].get("system") or {}).get("kind"))
+            return slabs[kind]
+        of = {"wall": lambda t: "wall", "stair": lambda t: "stair",
+              "pile": lambda t: "pile", "floor": slab, "foundation":
+              lambda t: {"Slab": "raft", "PileCap": "cap"}.get(
+                  kinds[t]["sort"])}
+        out = {n: of[r["category"]](r["type"]) for n, r in link.project[
+            "elements"].items() if r["category"] in of}
+        known = link.sorts = now, {n: k for n, k in out.items() if k}
+    return known[1]
 
 
 def shown(scene) -> Criteria:
@@ -289,6 +397,10 @@ def class_name(k: int) -> str:
     return ("I", "II", "III", "IV")[k - 1]
 
 
+def name_of(key: str) -> str:
+    return GROUPS.get(key) or SORTS[key][1]
+
+
 def _cm(value: float) -> str:
     return localized(f"{value * 100:.2f}".rstrip("0").rstrip(".")) + " cm"
 
@@ -300,12 +412,12 @@ def _mm(value: float) -> str:
 def refusal(criteria: Criteria) -> str | None:
     """The first thing in ``criteria`` the code does not allow; None when it
     allows them."""
-    pieces = [(g, None) for g in GROUPS] + [
+    pieces = [(g, None) for g in (*GROUPS, *SORTS) if g != "pile"] + [
         (own["group"], n) for n, own in criteria["pieces"].items()]
     for group, piece in pieces:
         grade, k = criteria.grade(group, piece), criteria.exposure(group,
                                                                    piece)
-        where = tr(GROUPS[group]) + (f" [{piece}]" if piece else "")
+        where = tr(name_of(group)) + (f" [{piece}]" if piece else "")
         if grade not in code.GRADES:
             return tr("{where}: C{grade} is out of the classes taken on, C20 "
                       "to C50 (NBR 6118, 8.2.1)", where=where, grade=grade)
@@ -315,10 +427,11 @@ def refusal(criteria: Criteria) -> str | None:
                       where=where, grade=grade, least=code.LEAST_GRADE[k],
                       k=class_name(k))
         nominal = criteria.cover(group, piece)
-        if criteria["aggregate"] > code.most_aggregate(nominal) + 1e-9:
+        gravel = criteria.aggregate(group, piece)
+        if gravel > code.most_aggregate(nominal) + 1e-9:
             return tr("{where}: gravel of {size} is over 1.2 times the cover "
                       "of {cover} (NBR 6118, 7.4.7.6)", where=where,
-                      size=_mm(criteria["aggregate"]), cover=_cm(nominal))
+                      size=_mm(gravel), cover=_cm(nominal))
     d = criteria["design"]
     if d["model"] not in (1, 2) or not 30 <= d["angle"] <= 45:
         return tr("The struts turn from 30° to 45° (NBR 6118, 17.4.2.3)")
@@ -373,6 +486,14 @@ def refusal(criteria: Criteria) -> str | None:
             if d not in code.DIAMETERS[steel]:
                 return tr("{where}: {steel} is not sold in {size} (NBR 7480)",
                           where=tr(name), steel=steel, size=_mm(d))
+            if steel == "CA-25" and use not in STIRRUPS:
+                return tr("{where}: smooth bars pulled take a hook half round "
+                          "at each end (NBR 6118, 9.4.2.1 and 9.4.2.3), which "
+                          "the bars of the program do not have: CA-25 is for "
+                          "stirrups", where=tr(name))
+            if steel == "CA-25" and criteria["hook"] < 135:
+                return tr("{where}: smooth bars take no hooks at a right "
+                          "angle (NBR 6118, 9.4.6.1)", where=tr(name))
             if use == "column_main" and d < .010 - 1e-9:
                 return tr("{where}: {size} is under 10 mm (NBR 6118, "
                           "18.4.2.1)", where=tr(name), size=_mm(d))
@@ -389,8 +510,9 @@ def _merged(kept: dict, change: dict) -> dict:
     for key, value in change.items():
         if key in ("grade", "cover", "bars", "margin", "design",
                    "standard", "metal", "fire", "column", "beam",
-                   "footing"):
-            out[key] = {**out.get(key, {}), **value}
+                   "footing", "exposures", "gravel", "rocks"):
+            out[key] = {k: v for k, v in {**out.get(key, {}), **value
+                                          }.items() if v is not None}
         else:
             out[key] = copy.deepcopy(value)
     return out
@@ -403,20 +525,33 @@ def changed(criteria: Criteria, **change) -> tuple[Criteria, list[str]]:
     Raises :class:`Refused` for what the code does not allow."""
     if unknown := set(change) - set(SUGGESTED):
         raise KeyError(*unknown)
-    new, notes = Criteria(_merged({**SUGGESTED, **criteria.data}, change)), []
-    if {"exposure", "dry_inside"} & set(change):
-        for group in GROUPS:
+    new, notes = Criteria(_merged({**SUGGESTED, **criteria.data}, change),
+                          criteria.sorts), []
+    if {"exposure", "dry_inside", "exposures"} & set(change):
+        for group in (*GROUPS, *(k for k in SORTS if k != "pile")):
             least = code.LEAST_GRADE[new.exposure(group)]
             if new.grade(group) < least:
                 notes.append(tr(
                     "{where}: C{grade} raised to C{least}, the least in class "
-                    "{k} (NBR 6118, Table 7.1)", where=tr(GROUPS[group]),
+                    "{k} (NBR 6118, Table 7.1)", where=tr(name_of(group)),
                     grade=new.grade(group), least=least,
                     k=class_name(new.exposure(group))))
-                new = Criteria(_merged(new.data, {"grade": {group: least}}))
+                new = Criteria(_merged(new.data, {"grade": {group: least}}),
+                               criteria.sorts)
     if why := refusal(new):
         raise Refused(why)
     return new, notes
+
+
+def replaced(criteria: Criteria, data: dict | None = None) -> Criteria:
+    """Those of ``data`` in place of all of ``criteria`` â€” the ones the
+    program proposes, when none is given â€”; what single pieces have of their
+    own stays."""
+    new = Criteria({**copy.deepcopy(SUGGESTED), **copy.deepcopy(data or {}),
+                    "pieces": criteria["pieces"]}, criteria.sorts)
+    if why := refusal(new):
+        raise Refused(why)
+    return new
 
 
 def pruned(criteria: Criteria, there) -> Criteria:
@@ -424,7 +559,7 @@ def pruned(criteria: Criteria, there) -> Criteria:
     any more (their numbers, as texts)."""
     pieces = {n: own for n, own in criteria["pieces"].items() if n in there}
     return criteria if len(pieces) == len(criteria["pieces"]) else Criteria(
-        {**criteria.data, "pieces": pieces})
+        {**criteria.data, "pieces": pieces}, criteria.sorts)
 
 
 def with_piece(criteria: Criteria, group: str, piece, **own) -> Criteria:

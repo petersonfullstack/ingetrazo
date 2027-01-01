@@ -459,7 +459,7 @@ def _around(m: Column, spots, thick, stirrup, criteria, lapped) -> list:
     # Where they are lapped, two bars stand at each place.
     out += [
         _room(float(apart.min()) - thick, thick if lapped else 0.0,
-              code.clear_between(thick, criteria["aggregate"]), "18.4.2.2"),
+              code.clear_between(thick, criteria.aggregate(m.group, m.id)), "18.4.2.2"),
         compared("Distance between bars", "18.4.2.2", float(apart.max()),
                  code.column_apart(min(m.size)), False)]
     return out
@@ -674,7 +674,7 @@ def _side_by_side(m: Beam, low, high, criteria) -> list:
                 across.append(_room(
                     b[0].v - a[0].v - (a[0].diameter + b[0].diameter) / 2,
                     thick if {id(a), id(b)} & lapped else 0.0,
-                    code.clear_between(thick, criteria["aggregate"]),
+                    code.clear_between(thick, criteria.aggregate(m.group, m.id)),
                     "18.3.2.2", len(layers) == 1))
         for one, other in zip(layers, layers[1:]):
             if not any(_together(a, b) for a in one for b in other):
@@ -684,7 +684,7 @@ def _side_by_side(m: Beam, low, high, criteria) -> list:
                 g[0].z + g[0].diameter / 2 for g in one)
             over.append(compared(
                 "Clear distance between layers", "18.3.2.2", gap,
-                code.clear_between(thick, criteria["aggregate"], True)))
+                code.clear_between(thick, criteria.aggregate(m.group, m.id), True)))
     return _worst(across) + _worst(over)
 
 
@@ -1151,7 +1151,7 @@ def _slab(m: Slab, sets, criteria: Criteria) -> list[Check]:
         rows.append(_room(
             s.set["layout"]["SlabStraight"]["spacing"] - d,
             d if _is_cut(s) else 0.0, code.clear_between(
-                d, criteria["aggregate"]), "18.3.2.2"))
+                d, criteria.aggregate(m.group, m.id)), "18.3.2.2"))
     out += _worst_of_each(rows)
     if meshes:
         out += _slab_cover(m, sets, criteria) + _slab_laps(
@@ -1337,6 +1337,37 @@ def _slab_cover(m: Slab, sets, criteria) -> list:
     return out
 
 
+def _in_deck(m: Slab, sets, criteria) -> list:
+    """The cover of the bars of a slab on a steel deck: under the weather on
+    top, and over and beside the sheet in its ribs."""
+    of, low = m.deck, m.z[0]
+    sheet, fill = of.get("sheet") or .0008, of["fill"]
+    foot, head = of["rib"], of.get("rib_top") or of["rib"]
+    ribs = np.reshape(np.array(m.ribs, float), (-1, 2, 2))
+    top, under, beside = [], [], []
+    for s in sets:
+        for b in s.bars:
+            z = b.points[:, 2] - low
+            if float(z.mean()) > fill:    # the mesh over the ribs
+                top.append(m.z[1] - low - float(z.max()) - s.diameter / 2)
+                continue
+            under.append(float(z.min()) - s.diameter / 2 - sheet)
+            wide = foot + (head - foot) * float(z.min()) / fill
+            p = b.points[[0, -1], :2].mean(0)
+            far = [abs((q - a)[0] * (p - a)[1] - (q - a)[1] * (p - a)[0])
+                   / max(float(np.hypot(*(q - a))), 1e-9) for a, q in ribs]
+            if far:
+                beside.append(wide / 2 - min(far) - s.diameter / 2 - sheet)
+    out = []
+    for some, least, name in (
+            (top, None, "Cover on top of the slab"),
+            (under, criteria.in_deck("low"), "Cover over the sheet"),
+            (beside, criteria.in_deck("side"), "Cover beside the sheet")):
+        if some:
+            out.append(_cover(min(some), m, criteria, least, name))
+    return out
+
+
 def _slab_laps(m: Slab, meshes, concrete) -> list:
     out = []
     for s in meshes:
@@ -1371,9 +1402,10 @@ def _other(m: Member, sets, criteria: Criteria) -> list[Check]:
     """A piece whose form has no rules here yet, or whose bars do not say of
     what steel they are: what its bars were asked to keep, and the rest told
     as not verified."""
-    out = []
+    out = _in_deck(m, sets, criteria) if isinstance(m, Slab) and m.deck \
+        else []
     covers = [s.set["cover"] for s in sets if s.set]
-    if covers:
+    if covers and not out:
         out.append(_cover(min(covers), m, criteria))
     concrete = criteria.concrete(m.group, m.id)
     laps = []

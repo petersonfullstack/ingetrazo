@@ -969,8 +969,7 @@ def design(g: Stair, criteria):
     from core.calc_slab_bars import pick
     if g.why:
         return Design([], verify(g, []), [g.why])
-    kinds = [b for b in criteria.bars("slab_bottom") if b[1] >= .005 - 1e-6]
-    kinds += [b for b in criteria.bars("foundation_main") if b not in kinds]
+    kinds = criteria.bars("stair")
     least, more, tried = least_of(g), 1.0, []
     for _try in range(4):
         rods, left, along = [], [], 0.0

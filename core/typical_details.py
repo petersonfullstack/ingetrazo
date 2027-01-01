@@ -100,10 +100,8 @@ def _laps(c) -> Draft:
     d.line(0, 6, 78, 6, BAR, .6)
     d.line(42, 8, 120, 8, BAR, .6)
     d.dim((42, 14), (78, 14), tr("lap"), 9)
-    y, names = 24.0, {"foundation": "foundations", "column": "columns",
-                      "beam": "beams", "slab": "slabs"}
-    by: dict = {}
-    for key, words in names.items():
+    y, by = 24.0, {}
+    for key, words in c.told():
         by.setdefault(c.concrete(key), []).append(tr(words))
     bars = [b for b in _bars(c) if b[0] != "CA-25"]
     for concrete, where in by.items():
@@ -137,8 +135,7 @@ def _cover(c) -> Draft:
     d.dim((20, 24.4), (20, 30), "c", None, side=-1)
     d.dim((0, 12), (5.6, 12), "c")
     rows = []
-    for key, words in (("slab", "slabs"), ("beam", "beams"), (
-            "column", "columns"), ("foundation", "foundations")):
+    for key, words in c.told():
         cover = c.cover(key)
         rows.append([tr(words), f"C{c.concrete(key).grade}", num(cover * 100),
                      num(code.most_aggregate(cover) * 1000, 0)])

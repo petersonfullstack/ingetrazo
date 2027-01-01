@@ -197,7 +197,7 @@ def lift_of(s, a: Answer, stack, row, m: Column, criteria, buckling, deep,
                             f"{thin:.2f}")))
     out = Lift(stack.name, row.storey, row.piece, m, n, ends, shear, twist,
                names, buckling, criteria.concrete(m.group, m.id),
-               criteria.cover(m.group, m.id), criteria["aggregate"],
+               criteria.cover(m.group, m.id), criteria.aggregate(m.group, m.id),
                criteria["design"]["second"], thin, notes, max(
                    high - criteria.cover(m.group, m.id), 0.0) if last
                else None, calm=a.calm(True), sways=a.sways)

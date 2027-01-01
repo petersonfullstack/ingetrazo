@@ -162,7 +162,7 @@ def walls_of(s, a, criteria) -> list[Wall]:
         wall = Wall(first.name, (piece,), [], first.concrete, covers, TIGHT
                     if "liquid" in own else cs.WIDEST[criteria.exposure(
                         "foundation" if "earth" in own else "column",
-                        piece)], criteria["aggregate"], max(
+                        piece)], criteria.aggregate("column", piece), max(
                             (g.top - g.low for g in ground), default=0.0),
                     any(w.z[1] <= low + .05 and w.z[0] < low - .1
                         for w in beside),
@@ -562,8 +562,8 @@ def _cracked(w: Wall, p: Part, have: dict, keep) -> None:
 def design(w: Wall, criteria) -> Design:
     """The bars of a wall, held against its forces; more of them where the
     crack asks for it."""
-    kinds = sorted({*criteria.bars("slab_bottom"),
-                    *criteria.bars("foundation_main")}, key=lambda b: b[1])
+    kinds = {"up": criteria.bars("wall_up"),
+             "along": criteria.bars("wall_level")}
     more = 1.0
     out = None
     for _try in range(5):
@@ -613,7 +613,7 @@ def _meshes(w: Wall, p: Part, kinds, more: float, left: list) -> list:
             mesh, extra = _zones(p.at[:, 1 if up else 0], need, long,
                                  least[way])
             thin = least["thin"] if up else THIN
-            some = [b for b in kinds if b[1] >= thin - 1e-6
+            some = [b for b in kinds[way] if b[1] >= thin - 1e-6
                     and b[1] <= w.t / 8 + 1e-6]
             found = pick(some, mesh * 1.002, w.t, FAR)
             if not found:

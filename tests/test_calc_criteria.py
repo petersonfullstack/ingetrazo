@@ -101,3 +101,62 @@ def test_soil_and_prices_are_never_supposed_and_all_is_saved(tmp_path):
     assert cc.prices(again) == {"steel": 9.5}
     history.execute(cc.keep_values(scene, "soil", pressure=0))
     assert cc.soil(scene) == {}
+
+
+# ---- what is said of one sort of piece -------------------------------------------------
+
+def test_a_sort_has_what_its_group_has_until_it_is_told():
+    c = Criteria(sorts={"7": "wall", "8": "ribbed", "9": "pile"})
+    assert c.grade("column", 7) == c.grade("column") == 25
+    new, notes = changed(c, exposures={"wall": 3}, cover={"ribbed": .035},
+                         gravel={"cap": .025}, rocks={"stair": "basalt"})
+    # The concrete of the walls alone went up with their class.
+    assert (new.grade("column", 7), new.grade("column", 1)) == (30, 25)
+    assert len(notes) == 1 and new.cover("column", 7) == .040
+    assert new.cover("slab", 8) == .035 and new.cover("slab", 2) == .025
+    assert (new.aggregate("cap"), new.aggregate("foundation")) == (.025, .019)
+    assert new.concrete("stair").eci > new.concrete("slab").eci
+    # What holds earth is asked for as a foundation, a wall too.
+    assert new.sort("foundation", 7) == "foundation"
+    # As the group again.
+    back, _ = changed(new, exposures={"wall": None}, cover={"ribbed": None})
+    assert back.exposure("column", 7) == 2 and back.cover("slab", 8) == .025
+    with pytest.raises(Refused):
+        changed(c, grade={"wall": 20})
+    with pytest.raises(Refused):
+        changed(c, gravel={"stair": .040})
+
+
+def test_bars_of_a_use_nothing_is_said_of():
+    c, _ = changed(Criteria(), bars={"beam_main": [["CA-50", .0125],
+                                                   ["CA-50", .020]]})
+    assert c.bars("rib_low") == [("CA-50", .008), ("CA-50", .0125)]
+    assert ("CA-50", .0063) in c.bars("rib_top")
+    assert c.bars("wall_up") == c.bars("wall_level") == c.bars("stair")
+    new, _ = changed(c, bars={"wall_up": [["CA-50", .010]]})
+    assert new.bars("wall_up") == [("CA-50", .010)]
+    assert new.bars("wall_level") == c.bars("wall_level")
+
+
+@pytest.mark.parametrize("change, clause", [
+    ({"bars": {"beam_main": [["CA-25", .010]]}}, "9.4.2.1"),
+    ({"bars": {"slab_shear": [["CA-25", .0063]]}}, "9.4.2.1"),
+    ({"bars": {"beam_stirrup": [["CA-25", .0063]]}, "hook": 90}, "9.4.6.1")])
+def test_smooth_bars_are_for_stirrups(change, clause):
+    with pytest.raises(Refused) as why:
+        changed(Criteria(), **change)
+    assert clause in str(why.value)
+    c, _ = changed(Criteria(), bars={"beam_stirrup": [["CA-25", .0063]]})
+    assert c.bars("beam_stirrup") == [("CA-25", .0063)]
+
+
+def test_those_of_the_program_are_put_back():
+    c = cc.with_piece(changed(Criteria(), grade={"beam": 40, "wall": 35},
+                              cover={"slab": .05}, waste=.2)[0], "beam", 3,
+                      grade=30)
+    back = cc.replaced(c)
+    assert back.data == {**cc.SUGGESTED, "pieces": c["pieces"]}
+    assert back.grade("beam", 3) == 30 and back.cover("slab") == .025
+    # A standard with less in it leaves nothing of what was there.
+    assert cc.replaced(c, {"grade": {**cc.SUGGESTED["grade"], "slab": 30}}
+                       ).cover("slab") == .025

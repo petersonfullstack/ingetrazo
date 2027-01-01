@@ -352,7 +352,7 @@ def column_bars(m: Column, criteria: Criteria) -> tuple:
     """The typical bars of a column: the main ones, with how many on each
     face, the stirrups, and how far apart they stand."""
     cover = criteria.cover(m.group, m.id)
-    aggregate, side = criteria["aggregate"], min(m.size)
+    aggregate, side = criteria.aggregate(m.group, m.id), min(m.size)
 
     def faces(d: float, thin: float) -> tuple:
         """The bars on the sides across the width and on those along the
@@ -630,7 +630,7 @@ def beam_bars(m: Beam, criteria: Criteria) -> dict:
     """The typical bars of a beam: ``(steel, diameter, count)`` of the
     bottom, the top and the skin, and of the stirrups with how far apart they
     stand and their legs."""
-    cover, aggregate = criteria.cover(m.group, m.id), criteria["aggregate"]
+    cover, aggregate = criteria.cover(m.group, m.id), criteria.aggregate(m.group, m.id)
     concrete = criteria.concrete(m.group, m.id)
     held, t, _ = _pick(criteria, "beam_stirrup", lambda _s, t: True
                        if .005 - 1e-6 <= t <= m.width / 10 + 1e-6 else None,

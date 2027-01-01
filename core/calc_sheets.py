@@ -1108,15 +1108,16 @@ def _free(comp, item, changes, more, but=None) -> tuple | None:
 
 def notes_of(criteria) -> list[str]:
     """What the sheets say of the materials."""
-    covers = [f"{tr(words)} {num(criteria.cover(k) * 100)} cm"
-              for k, words in (("slab", "slabs"), ("beam", "beams"), (
-                  "column", "columns"), ("foundation", "foundations"))]
+    covers = [f"{tr(words).lower()} {num(criteria.cover(k) * 100)} cm"
+              for k, words in criteria.told()]
     return [tr("Dimensions in centimetres, bars in millimetres, levels in "
                "metres."),
             tr("Concrete") + ": " + ", ".join(sorted({
-                f"C{criteria.concrete(k).grade}" for k in (
-                    "slab", "beam", "column", "foundation")}))
-            + ". " + tr("Steel") + " CA-50, CA-60.",
+                f"C{criteria.concrete(k).grade}"
+                for k, _words in criteria.told()}))
+            + ". " + tr("Steel") + " " + ", ".join(sorted({
+                s for use in criteria["bars"].values() for s, _d in use},
+                reverse=True)) + ".",
             tr("Cover") + ": " + ", ".join(covers) + ".",
             tr("Bars, lengths and amounts read from the model; buy the steel "
                "with {p} % more, lost in cutting.", p=num(

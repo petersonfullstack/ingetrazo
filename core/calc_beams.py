@@ -485,7 +485,8 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
         _read(of, own, cuts)[:, :, MY], use, concrete,
         max(criteria.cover("beam", m.id) for m in pieces),
         max(criteria.exposure("beam", m.id) for m in pieces),
-        criteria["aggregate"], float(criteria["hook"]), how, told_,
+        max(criteria.aggregate("beam", m.id) for m in pieces), float(
+            criteria["hook"]), how, told_,
         dead=_read(of, dead, cuts)[0, :, VZ], braced=braced, pull=pull,
         steady=uses_over(s, line), points=_points(of, rows, margin),
         calm=a.calm(), fires=_fires(s, criteria, line, pieces),
@@ -615,7 +616,8 @@ def _on_wall(a, line, of, stretches, cuts, x, f, names, concrete,
         f[:, :, T], f[:, :, MZ], [c.id for c in names], service, zero,
         zero, concrete, max(criteria.cover("beam", q.id) for q in pieces),
         max(criteria.exposure("beam", q.id) for q in pieces),
-        criteria["aggregate"], float(criteria["hook"]), criteria["design"],
+        max(criteria.aggregate("beam", m.id) for m in pieces), float(
+            criteria["hook"]), criteria["design"],
         dead=0 * x, braced=ones > 0, fires=_fires(a.s, criteria, line,
                                                   pieces))
     run.wall = True

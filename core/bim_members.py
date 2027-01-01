@@ -224,6 +224,10 @@ class Slab(Member):
     covered: bool = False
     #: The outlines of its openings.
     holes: tuple = ()
+    #: Of one on a steel deck, its system as the engine has it, and the axes
+    #: of its ribs in plan, each ``(x, y, x, y)``.
+    deck: dict | None = None
+    ribs: tuple = ()
 
     @property
     def thickness(self) -> float:
@@ -350,6 +354,12 @@ class _Reader:
             top = z + known["height_offset"] - sum(
                 lay["thickness"] for lay in layers[:structure[0]])
             thick = sum(layers[k]["thickness"] for k in structure)
+            system = params.get("system") or {}
+            deck = {}
+            if system.get("kind") == "SteelDeck":
+                deck = {"deck": system, "ribs": next((
+                    tuple(map(tuple, r["ribs"])) for r in self.link.query(
+                        "slab_list")["slabs"] if r["id"] == n), ())}
             return Slab(kind="slab", boundary=np.array(known["boundary"]),
                         z=(top - thick, top), covered=structure[0] > 0,
                         holes=tuple(np.array(h) for h in (
@@ -358,7 +368,7 @@ class _Reader:
                         why=tr("a slab with joists, ribs or panels")
                         if params.get("system") else
                         tr("a sloping slab") if known.get("slope")
-                        else "", **named)
+                        else "", **deck, **named)
         if kind == "foundation" and "Slab" in known["shape"]:
             top = z + known["top_offset"]
             return Slab(kind="raft", boundary=np.array(

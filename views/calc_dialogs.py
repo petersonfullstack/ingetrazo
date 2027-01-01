@@ -93,7 +93,7 @@ class CriteriaDialog(CalcDialog):
         #: What is changed before it is confirmed.
         self._draft: calc_criteria.Criteria | None = None
         self._notes: list = []
-        super().__init__(window, tr("Project Criteria"), (1060, 780), [
+        super().__init__(window, tr("Project Criteria"), (1180, 800), [
             (tr("Concrete"), "concrete"), (tr("Steel and bars"), "bars"),
             (tr("Cover"), "cover"), (tr("Coefficients"), "coefficients"),
             (tr("Beams and columns"), "design"), (tr("Bars of the beams"),
@@ -128,6 +128,9 @@ class CriteriaDialog(CalcDialog):
             self.wrong.setText(str(why))
             self.later()
             return
+        self._put(new)
+
+    def _put(self, new) -> None:
         self.wrong.clear()
         if calc_criteria.confirmed(self._scene):
             self.apply(rebar_code.change(self._scene, new))
@@ -156,8 +159,16 @@ class CriteriaDialog(CalcDialog):
         """What the user keeps for other projects, taken here."""
         kept = calc_criteria.own_standard()
         if kept is not None:
-            self.change(**{k: v for k, v in kept.data.items()
-                           if k != "pieces"})
+            self._put(calc_criteria.replaced(self.criteria, kept.data))
+
+    def of_program(self) -> None:
+        """Those the program proposes, as it was installed."""
+        self._put(calc_criteria.replaced(self.criteria))
+        self._notes = [tr("The criteria are those of the program again")]
+
+    def bars_of_program(self) -> None:
+        self._put(calc_criteria.replaced(self.criteria, {
+            **self.criteria.data, "bars": calc_criteria.SUGGESTED["bars"]}))
 
     def keep_standard(self) -> None:
         calc_criteria.keep_standard(self.criteria)
@@ -173,25 +184,48 @@ class CriteriaDialog(CalcDialog):
                 "These criteria, for other projects on this computer")),
             self.button(tr("Use my standard"), self.standard, tr(
                 "The criteria kept from another project"),
-                calc_criteria.own_standard() is not None)))
+                calc_criteria.own_standard() is not None), self.button(
+            tr("Those of the program"), self.of_program, tr(
+                "All of them as the program was installed"))))
         table = self.grid(box, [
-            tr("Piece"), tr("Concrete"), tr("Least"), "fcd (MPa)",
-            "fctd (MPa)", "Eci (GPa)", "Ecs (GPa)"])
-        for group, name in calc_criteria.GROUPS.items():
-            made = c.concrete(group)
+            tr("Piece"), tr("Concrete"), tr("Least"), tr("Aggressiveness"),
+            tr("Largest gravel"), tr("Rock"), "fcd (MPa)", "fctd (MPa)",
+            "Ecs (GPa)"])
+        for key, name, group in self._kinds():
+            as_ = [(None, tr("as the group"))] if group else []
+
+            def told(part, choices, usual, key=key, name=name, as_=as_,
+                     title=""):
+                """A choice of its own, or that of the group or the work."""
+                return self.choice(c[part].get(key), [*(as_ or ([(
+                    None, usual)] if usual else [])), *choices], lambda v,
+                    part=part, key=key: self.change(**{part: {key: v}}),
+                    f"{tr(name)} · {title}")
+            made = c.concrete(key)
+            pile = key == "pile"          # its concrete is of the kind of pile
             self.line(
-                table, tr(name), self.choice(
-                    c.grade(group), [(g, f"C{g}") for g in code.GRADES],
-                    lambda g, group=group: self.change(grade={group: g}),
-                    f"{tr(name)} · {tr('Concrete')}"),
-                f"C{code.LEAST_GRADE[c.exposure(group)]}",
-                number_text(made.fcd / code.MPA), number_text(
-                    made.fctd / code.MPA), number_text(
-                        made.eci / code.MPA / 1000, 1),
-                number_text(made.ecs / code.MPA / 1000, 1))
-        table.setMinimumHeight(196)
+                table, ("      " if group else "") + tr(name), "NBR 6122, "
+                f"{tr('Table')} 4" if pile else told("grade", [
+                    (g, f"C{g}") for g in code.GRADES], "", title=tr(
+                        "Concrete")), "—" if pile else
+                f"C{code.LEAST_GRADE[c.exposure(key)]}", told("exposures", [
+                    (k, calc_criteria.class_name(k)) for k in code.CLASSES],
+                    tr("of the project ({k})", k=calc_criteria.class_name(
+                        c["exposure"])), title=tr("Aggressiveness")), told(
+                    "gravel", [(a, localized(f"{a * 1000:g} mm"))
+                               for a in code.AGGREGATES],
+                    tr("of the project"), title=tr("Largest gravel")), told(
+                    "rocks", [(k, tr(v)) for k, v in ROCKS.items()], tr(
+                        "of the project"), title=tr("Rock")), *(
+                    ("—",) * 3 if pile else (number_text(
+                        made.fcd / code.MPA), number_text(
+                            made.fctd / code.MPA), number_text(
+                                made.ecs / code.MPA / 1000, 1))))
+        table.verticalHeader().setDefaultSectionSize(32)
+        table.setMinimumHeight(250)
         rows = self.grid(box, [tr("Criterion"), tr("Value"), tr("Whose")],
                          (0, 2))
+        rows.setMaximumHeight(270)
         yours = tr("Your choice")
         self.line(rows, tr("Aggressiveness of the environment"), self.choice(
             c["exposure"], [(k, tr(v)) for k, v in CLASSES.items()],
@@ -220,18 +254,36 @@ class CriteriaDialog(CalcDialog):
                           "Hard to cast well (by hand, crowded with bars)")),
                   f"{yours} · NBR 6118, 12.4.1 (γc × 1,1)")
 
+    @staticmethod
+    def _kinds() -> list:
+        """The groups, each with its sorts under it: ``(key, name, group)``."""
+        out = []
+        for group, name in calc_criteria.GROUPS.items():
+            out += [(group, name, ""), *(
+                (k, words, of) for k, (of, words) in
+                calc_criteria.SORTS.items() if of == group)]
+        return out
+
     def bars(self, box) -> None:
         c = self.criteria
         self.head(box)
         self.hint(box, tr("Tick the bars the work uses, in millimetres: the "
                           "program only chooses among them. With * they are "
-                          "of CA-60, the others of CA-50."))
+                          "of CA-60, with ° of CA-25, smooth, for stirrups, "
+                          "the others of CA-50. Ribs, stairs and walls have "
+                          "those of the beams, the slabs and the foundations "
+                          "until they are given their own."))
+        box.addWidget(self.row(None, self.button(
+            tr("The bars of the program"), self.bars_of_program, tr(
+                "The tables as the program was installed"))))
         known = [("CA-60", d) for d in code.DIAMETERS["CA-60"]] + [
             ("CA-50", d) for d in code.DIAMETERS["CA-50"]
-            if d <= code.MOST_LAPPED]
+            if d <= code.MOST_LAPPED] + [
+                ("CA-25", d) for d in code.DIAMETERS["CA-25"] if d < .013]
+        mark = {"CA-60": "*", "CA-25": "°", "CA-50": ""}
         table = self.grid(box, [tr("Use"), *(
-            localized(f"{d * 1000:g}") + ("*" if s == "CA-60" else "")
-            for s, d in known)])
+            localized(f"{d * 1000:g}") + mark[s] for s, d in known)])
+        table.verticalHeader().setDefaultSectionSize(28)
         for use, (_group, name) in calc_criteria.USES.items():
             there = [tuple(b) for b in c.bars(use)]
 
@@ -240,10 +292,12 @@ class CriteriaDialog(CalcDialog):
                                   + ([list(bar)] if on else [])})
             self.line(table, tr(name), *(self.check(
                 bar in there, lambda on, bar=bar, tick=tick: tick(on, bar),
-                "", f"{tr(name)} · {bar_text(*bar)}") for bar in known))
+                "", f"{tr(name)} · {bar_text(*bar)}") if bar[0] != "CA-25"
+                or use in calc_criteria.STIRRUPS else "" for bar in known))
         table.setMinimumHeight(320)
         rows = self.grid(box, [tr("Criterion"), tr("Value"), tr("Whose")],
                          (0, 2))
+        rows.setMaximumHeight(160)
         yours = tr("Your choice")
         self.line(rows, tr("Hooks of the stirrups"), self.choice(
             c["hook"], [(135, "135°"), (90, "90°")],
@@ -262,16 +316,34 @@ class CriteriaDialog(CalcDialog):
         table = self.grid(box, [tr("Piece"), tr("Of the code"),
                                 tr("At least, by you"), tr("Used"),
                                 tr("Whose")], (0, 4))
-        for group, name in calc_criteria.GROUPS.items():
-            asked = c["cover"].get(group) or 0.0
+        table.verticalHeader().setDefaultSectionSize(32)
+        for key, name, group in self._kinds():
+            asked = c["cover"].get(key) or 0.0
             self.line(
-                table, tr(name), number_text(c.least_cover(group) * 100, 1)
-                + " cm", self.number(asked * 100, lambda v, group=group:
-                                     self.change(cover={group: v / 100}),
+                table, ("      " if group else "") + tr(name), number_text(
+                    c.least_cover(key) * 100, 1)
+                + " cm", self.number(asked * 100, lambda v, key=key:
+                                     self.change(cover={key: v / 100
+                                                        or None}),
                                      0.0, 15.0, " cm", 1, tr(name),
-                                     tr("of the code")),
-                number_text(c.cover(group) * 100, 1) + " cm",
+                                     tr("of the group") if group
+                                     else tr("of the code")),
+                number_text(c.cover(key) * 100, 1) + " cm",
                 f"NBR 6118, {tr('Table')} 7.2")
+            if key != "deck":
+                continue
+            for where, words in (("low", "over the sheet, in its ribs"), (
+                    "side", "beside the sheet, in its ribs")):
+                self.line(
+                    table, "            " + tr(words), "—", self.number(
+                        (c["cover"].get(f"deck_{where}") or 0.0) * 100,
+                        lambda v, where=where: self.change(cover={
+                            f"deck_{where}": v / 100 or None}), 0.0, 10.0,
+                        " cm", 1, f"{tr(name)}, {tr(words)}", number_text(
+                            calc_criteria.IN_DECK * 100, 1) + " cm"),
+                    number_text(c.in_deck(where) * 100, 1) + " cm", tr(
+                        "of the program: the sheet keeps them from the "
+                        "weather"))
         self.line(table, tr("Columns in the soil, by the footing"),
                   number_text(code.cover("column_soil", c["exposure"], 25)
                               * 100, 1) + " cm", "—", number_text(
@@ -1175,6 +1247,7 @@ class BarsDialog(CalcDialog):
         """The concrete, the exposure and the cover of this piece alone."""
         c, piece = self.criteria, self._piece
         own = c.own(piece)
+        usual = calc_criteria.Criteria({**c.data, "pieces": {}}, c.sorts)
 
         def put(**what) -> None:
             try:
@@ -1187,12 +1260,12 @@ class BarsDialog(CalcDialog):
         return self.row(
             tr("Concrete"), self.choice(own.get("grade"), [
                 (None, tr("of the project (C{grade})",
-                          grade=c["grade"][group])),
+                          grade=usual.grade(group, piece))),
                 *((g, f"C{g}") for g in code.GRADES)],
                 lambda g: put(grade=g), tr("Concrete")),
             tr("Aggressiveness"), self.choice(own.get("exposure"), [
                 (None, tr("of the project ({k})", k=calc_criteria.class_name(
-                    c["exposure"]))),
+                    usual.exposure(group, piece)))),
                 *((k, calc_criteria.class_name(k)) for k in code.CLASSES)],
                 lambda k: put(exposure=k), tr("Aggressiveness")),
             tr("Cover, at least"), self.number(

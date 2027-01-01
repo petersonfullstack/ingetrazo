@@ -685,7 +685,7 @@ def _through(f, post, turn, way, half, reach) -> list:
     return out
 
 
-def _ringed(floor: Floor, sheets) -> tuple:
+def _ringed(floor: Floor, sheets, criteria) -> tuple:
     """The bars against punching each column asks for: the lightest that
     serve, None in ``left`` where the slab is too thin."""
     rings, left = {}, []
@@ -699,8 +699,7 @@ def _ringed(floor: Floor, sheets) -> tuple:
             continue                      # the concrete alone takes it
         apart = math.floor(slab_strength.RING * d / .01) * .01
         found = None
-        for steel, t in (("CA-60", .005), ("CA-50", .0063), ("CA-50", .008),
-                         ("CA-50", .010)):
+        for steel, t in criteria.bars("slab_shear"):
             if t > f.h / 20 + 1e-6:       # 20.4, Amendment 1
                 break
             for legs in range(8, 41, 4):
@@ -885,7 +884,6 @@ def _joisted(floor: Floor, f: Field, criteria) -> list | None:
     if f.joists[0].rib is not None:
         return _waffled(floor, f, criteria)
     rib = slabs.rib_of(f)
-    sizes = _rib_sizes(criteria)
     base = _girder(floor, f)
     axes = f.ribs if f.ribs is not None else slabs.evenly(
         f, math.radians(f.turn), rib["pitch"])
@@ -912,7 +910,9 @@ def _joisted(floor: Floor, f: Field, criteria) -> list | None:
     have = sum(m.area * _strong(m.steel) for m in base) * rib["pitch"]
     least = code.least_ratio(f.concrete) * rib["web"] * f.h
     room = max(int((rib["web"] - .02) / .03), 1)
-    for want, face in ((low, "low"), (high, "high")):
+    for want, face, use in ((low, "low", "rib_low"), (high, "high",
+                                                      "rib_top")):
+        sizes = criteria.bars(use)
         for level in sorted({round(math.ceil(v * 1e5) / 1e5, 6)
                              for v in want}):
             mine = [k for k, v in enumerate(want) if round(math.ceil(
@@ -922,7 +922,8 @@ def _joisted(floor: Floor, f: Field, criteria) -> list | None:
             if need <= 1e-7 or face == "high" and level <= 1e-7:
                 continue
             got = next(((s, d, n) for n in range(1, room + 1)
-                        for s, d in sizes if n * code.area(d) >= need), None)
+                        for s, d in sizes if n * code.area(d) * _strong(s)
+                        >= need), None)
             if got is None:
                 return None
             steel, d, n = got
@@ -960,7 +961,7 @@ def _capped(floor: Floor, f: Field) -> list:
 def _waffled(floor: Floor, f: Field, criteria) -> list | None:
     """The bars below of the ribs both ways, by the most of each, and the
     mesh of the topping."""
-    sizes = _rib_sizes(criteria)
+    sizes = criteria.bars("rib_low")
     out, tall = [], .0
     for way in dict.fromkeys(_turn_of(j) for j in f.joists):
         mine = [j for j in f.joists if _turn_of(j) == way]
@@ -976,7 +977,8 @@ def _waffled(floor: Floor, f: Field, criteria) -> list | None:
                 flange=(rib["pitch"], rib["top"]))
             need = max(float(a) * 1.05, least)
             got = next(((s, b, n) for n in range(1, room + 1)
-                        for s, b in sizes if n * code.area(b) >= need), None)
+                        for s, b in sizes if n * code.area(b) * _strong(s)
+                        >= need), None)
             if got is None:
                 return None
             rows.setdefault(got, []).append(j)
@@ -990,11 +992,6 @@ def _waffled(floor: Floor, f: Field, criteria) -> list | None:
                     10 * b), f.name, lines))
         tall = max(b for _s, b, _n in rows)
     return out + _capped(floor, f)
-
-
-def _rib_sizes(criteria) -> list:
-    sizes = [b for b in criteria.bars("beam_main") if b[1] <= .0160 + 1e-6]
-    return sizes if ("CA-50", .008) in sizes else [("CA-50", .008), *sizes]
 
 
 def _turn_of(j) -> float:
@@ -1017,8 +1014,7 @@ def _rib_tops(floor: Floor, f: Field, sheets, criteria) -> list:
     topping, where those there do not take what hogs."""
     on = [m for m in mats(floor, sheets) if m.top]
     out = []
-    sizes = sorted({*criteria.bars("slab_top"), *_rib_sizes(criteria)},
-                   key=lambda b: b[1])
+    sizes = criteria.bars("rib_top")
     groups: dict = {}
     for j in f.joists:
         rib = j.rib
@@ -1040,7 +1036,7 @@ def _rib_tops(floor: Floor, f: Field, sheets, criteria) -> list:
             lack = float((need - have)[run].max()) * 1.05
             got = next(((s, b, n) for n in range(1, int(
                 rib["pitch"] / .08) + 1) for s, b in sizes
-                if n * code.area(b) >= lack), None)
+                if n * code.area(b) * _strong(s) >= lack), None)
             if got is None:
                 continue
             steel, b, n = got
@@ -1116,7 +1112,7 @@ def options(floor: Floor, criteria) -> dict:
         tried = Design(sheets, _trimmed(floor, sheets))
         _mended(floor, tried, {True: bars_high, False: bars_low})
         sheets = tried.sheets
-        rings, bare = _ringed(floor, sheets)
+        rings, bare = _ringed(floor, sheets, criteria)
         out[name] = Design(sheets, [*tried.drawn, *_studs(floor, rings)],
                            rings, None, [*left, *short, *thin, *bare])
         if lows["more"] == lows["mesh"]:
@@ -1285,7 +1281,7 @@ def completed(floor: Floor, sheets, criteria, rings=None) -> Design:
     sheets = list(sheets)
     left: list = []
     if rings is None:
-        rings, left = _ringed(floor, sheets)
+        rings, left = _ringed(floor, sheets, criteria)
     d = Design(sheets, [*_trimmed(floor, sheets), *_studs(floor, rings)],
                rings, None, list(left))
     judge(floor, d)

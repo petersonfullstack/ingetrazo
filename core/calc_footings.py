@@ -148,6 +148,8 @@ class Base:
     straps: list = field(default_factory=list)
     #: The class of exposure, for the concrete of the piles.
     exposure: int = 1
+    #: The bars its stirrups are made of: ``(steel, diameter)``.
+    hoops: tuple = ()
     #: How the bars that go up into the columns are, when the criteria say.
     starter: dict | None = None
     why: str = ""
@@ -300,11 +302,16 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
             piles.setdefault(own["cap"]["cap"], []).append(pile)
         else:
             alone.append(pile)
-    concrete = criteria.concrete("foundation")
-    cover = criteria.cover("foundation")
-    more = dict(concrete=concrete, cover=cover, soil=dict(soil),
-                aggregate=criteria["aggregate"], names=[c.id for c in names],
-                windy=windy, exposure=criteria.exposure("foundation"))
+    more = dict(names=[c.id for c in names], windy=windy, hoops=tuple(
+        criteria.bars("foundation_stirrup")))
+
+    def of(n) -> None:
+        """What a foundation has of its own, or of its sort."""
+        more.update(concrete=criteria.concrete("foundation", n),
+                    cover=criteria.cover("foundation", n),
+                    aggregate=criteria.aggregate("foundation", n),
+                    exposure=criteria.exposure("foundation", n),
+                    soil=calc_criteria.under(criteria, soil, n))
     walls = calc_strips.coming(s, a)
     points, lines, _floors = walls
     #: What a foundation has taken already is of no other.
@@ -368,7 +375,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
                     .02).contains(Point(r[:2])) and abs(r[2] - z[1]) < .60)
                 for f in on:
                     left.pop(f["piece"])
-                more["soil"] = calc_criteria.under(criteria, soil, n)
+                of(n)
                 more.pop("rules", None)
                 out.append(calc_raft.raft_of(
                     int(n), plan, z, [post(f) for f in on], on, walls, a,
@@ -380,7 +387,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
         for f in on:
             left.pop(f["piece"])
         posts += standing(plan, z)
-        more["soil"] = calc_criteria.under(criteria, soil, n)
+        of(n)
         more["rules"] = {**criteria.footing(n), "laid": criteria["blinding"]
                          > 0}
         base = Base("cap" if kind["kind"] == "PileCap" else "footing", tr(
@@ -409,7 +416,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
             s, f["piece"])))) for f in left.values()
             if plan.buffer(.02).contains(Point(f["at"][:2]))
             and abs(f["at"][2] - z[1]) < .60]
-        more["soil"] = calc_criteria.under(criteria, soil, n)
+        of(n)
         strip = calc_strips.strip_of(
             n, link.query("element_get", id=n)["params"], kind, plan, z, [
                 r for k, r in enumerate(points) if k not in gone] + columns,
@@ -427,7 +434,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
         on = [f for f in left.values() if plan.buffer(.25).contains(
             Point(f["at"][:2])) and abs(f["at"][2] - pile.z[1]) < 1.0]
         posts = [post(f) for f in on]
-        more["soil"] = calc_criteria.under(criteria, soil, pile.piece)
+        of(pile.piece)
         out.append(Base(
             "caisson", tr("Caisson") + " " + " ".join(
                 p.name for p in posts) if posts else tr("Pile")
@@ -1580,6 +1587,18 @@ def _legs(r: Rods) -> int:
     return int(up.sum())
 
 
+def _hoop_worth(steel: str, d: float) -> float:
+    """What a leg of a stirrup is worth in steel CA-50, which is as much as
+    any may take (NBR 6118, 17.4.2.2)."""
+    return code.area(d) * min(1.0, code.fyd(steel) / code.fyd("CA-50"))
+
+
+def _hoop_sizes(b: Base) -> list:
+    return sorted((q for q in b.hoops or [(
+        "CA-50", d) for d in (.0063, .008, .010, .0125)] if q[1] >= .005
+        - 1e-6), key=lambda q: (_hoop_worth(*q), q[1]))
+
+
 def _hoops_in(hoops, b, way, x) -> float:
     """The steel of the stirrups on a metre in a part of a strap beam."""
     start = float((np.array(b.plan.exterior.coords) @ way).min())
@@ -1589,7 +1608,8 @@ def _hoops_in(hoops, b, way, x) -> float:
         for line in r.lines:
             at = round(float(np.asarray(line)[0, :2] @ way) - start, 2)
             if x.min() - .01 <= at <= x.max() + .01:
-                there[at] = there.get(at, 0.0) + _legs(r) * code.area(r.d)
+                there[at] = there.get(at, 0.0) + _legs(r) * _hoop_worth(
+                    r.steel, r.d)
     if len(there) < 2:
         return 0.0
     return float(np.median(list(there.values())) / np.median(np.diff(sorted(
@@ -1683,8 +1703,8 @@ def _foot_hoops(b: Base, ask: Asked, s: cs.Shear) -> Rods:
     apart = code.beam_stirrups(s.d, v > .67 * s.strut)
     legs = math.ceil((hi - lo) / between) + 1
     legs += legs % 2
-    for t in (.0063, .008, .010, .0125):
-        step = min(legs * code.area(t) / need, apart)
+    for steel, t in _hoop_sizes(b):
+        step = max(min(legs * _hoop_worth(steel, t) / need, apart), .05)
         if step >= .10:
             break
     at = np.linspace(lo, hi, legs)
@@ -1696,7 +1716,7 @@ def _foot_hoops(b: Base, ask: Asked, s: cs.Shear) -> Rods:
         (at[k], low), (at[k + 1], low), (at[k + 1], top), (at[k], top), (
             at[k], low))] for u in np.linspace(first, last, n + 1)
         for k in range(0, legs, 2)]
-    return Rods("foot_hoop", "CA-50", t, lines, b.pieces[0], round(
+    return Rods("foot_hoop", steel, t, lines, b.pieces[0], round(
         (last - first) / n, 4))
 
 
@@ -1823,10 +1843,10 @@ def _strap_bars(b: Base, strap, criteria) -> list[Rods]:
         zone = (x >= lo - start - .02) & (x <= hi - start + .02)
         most = float(np.abs(v[:, zone]).max())
         ask = max(float(shear.stirrups(most, "CA-50")), shear.least("CA-50"))
-        for legs, t in ((2, .0063), (2, .008), (4, .008), (4, .010), (
-                6, .010)):
-            apart = min(legs * code.area(t) / ask, code.beam_stirrups(
-                d, most > .67 * shear.strut))
+        for legs, steel, t in ((n, *q) for n in (2, 4, 6)
+                               for q in _hoop_sizes(b)):
+            apart = max(min(legs * _hoop_worth(steel, t) / ask, code.beam_stirrups(
+                d, most > .67 * shear.strut)), .05)
             if apart >= .08 and (wide - 2 * b.cover) / (
                     legs - 1) <= code.beam_legs(d, most > .20 * shear.strut):
                 break
@@ -1840,7 +1860,7 @@ def _strap_bars(b: Base, strap, criteria) -> list[Rods]:
                     half, top + .004), (-half, top + .004), (
                         -half, low - .008)]
                 lines.append([at(u, w, z) for w, z in ring])
-        out.append(Rods("strap_hoop", "CA-50", t, lines, piece, round(
+        out.append(Rods("strap_hoop", steel, t, lines, piece, round(
             (hi - lo) / n, 4)))
     return out
 
@@ -2319,9 +2339,9 @@ def _round(b: Base) -> Rods:
     at = np.array(b.plan.exterior.coords)
     u, v = at @ way, at @ side
     wide = float(np.ptp(v))
-    for d in (.0063, .008, .010):
-        apart = min(math.floor(code.area(d) / (.00075 * wide) * 100) / 100,
-                    .20)
+    for steel, d in _hoop_sizes(b):
+        apart = max(min(math.floor(_hoop_worth(steel, d) / (.00075 * wide) * 100)
+                        / 100, .20), .05)
         if apart >= .08:
             break
     a, e = u.min() + b.cover + .02, u.max() - b.cover - .02
@@ -2332,7 +2352,7 @@ def _round(b: Base) -> Rods:
     for x in np.linspace(a, e, n + 1):
         ring = [(lo, z0), (hi, z0), (hi, z1), (lo, z1), (lo, z0)]
         lines.append([(*(way * x + side * w), z) for w, z in ring])
-    return Rods("hoop", "CA-50", d, lines, b.pieces[0], round((e - a) / n, 3))
+    return Rods("hoop", steel, d, lines, b.pieces[0], round((e - a) / n, 3))
 
 
 def _pile_bars(b: Base) -> list[Rods]:

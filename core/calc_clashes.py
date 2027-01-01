@@ -481,7 +481,7 @@ def _joints(s, sets, criteria, names) -> list[Problem]:
                 room = w - 2 * criteria.cover("beam", b.id) - .01
                 need = sum(mine) + sum(d for _x, d in there) + (
                     len(mine) - 1) * code.clear_between(
-                        thick, criteria["aggregate"])
+                        thick, criteria.aggregate("beam", b.id))
                 if need > room + 5e-3:
                     out.append(Problem("joint", TELLS, tr(
                         "In {column}, {n} bars at the {face} of {beam} and "
