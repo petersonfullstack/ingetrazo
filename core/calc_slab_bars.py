@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 
 import numpy as np
 import shapely
@@ -79,22 +80,7 @@ class Sheet:
         """The two ends of each bar, as the engine lays them."""
         if self.lines is not None:
             return self.lines
-        way, across = self.ways
-        x0, y0, x1, y1 = self.region.bounds
-        c = np.array(((x0 + x1) / 2, (y0 + y1) / 2))
-        off = (np.array(self.region.exterior.coords) - c) @ across
-        low, high = off.min(), off.max()
-        n = max(math.ceil((high - low) / self.apart - 1e-6), 1)
-        out = []
-        for k in range(n):
-            p = c + across * ((low + high) / 2 + (k - (n - 1) / 2)
-                              * self.apart)
-            cut = LineString([p - way * 1e3, p + way * 1e3]).intersection(
-                self.region)
-            for g in shapely.get_parts(cut):
-                if g.length > .05:
-                    out.append(np.array(g.coords)[[0, -1]])
-        return np.array(out) if out else np.zeros((0, 2, 2))
+        return _laid(self.region, self.turn, self.apart)
 
     @property
     def long(self) -> float:
@@ -159,6 +145,27 @@ class Design:
         hour = p.get("labour") if p.get("steel") else None
         return (self.kg + MARK_KG * self.marks) * steel + self.hours * (
             hour or HOUR_KG * steel)
+
+
+@lru_cache(maxsize=4096)
+def _laid(region, turn: float, apart: float) -> np.ndarray:
+    a = math.radians(turn)
+    way = np.array((math.cos(a), math.sin(a)))
+    across = np.array((-way[1], way[0]))
+    x0, y0, x1, y1 = region.bounds
+    c = np.array(((x0 + x1) / 2, (y0 + y1) / 2))
+    off = (np.array(region.exterior.coords) - c) @ across
+    low, high = off.min(), off.max()
+    n = max(math.ceil((high - low) / apart - 1e-6), 1)
+    p = c + across * ((low + high) / 2 + (np.arange(n) - (n - 1) / 2)
+                      * apart)[:, None]
+    cut = shapely.get_parts(shapely.intersection(shapely.linestrings(
+        np.stack((p - way * 1e3, p + way * 1e3), 1)), region))
+    cut = cut[shapely.length(cut) > .05]
+    out = np.stack([shapely.get_coordinates(shapely.get_point(cut, k))
+                    for k in (0, -1)], 1) if len(cut) else np.zeros((0, 2, 2))
+    out.flags.writeable = False           # many have the same one
+    return out
 
 
 def mats(floor: Floor, sheets, drawn=()) -> list[Mat]:
@@ -604,14 +611,36 @@ def _over_columns(floor: Floor, criteria) -> tuple:
     return out, left
 
 
-def _mended(floor: Floor, d: Design, bars) -> None:
+def _mended(floor: Floor, d: Design, bars, criteria) -> None:
     """More bars where some points still ask for more than there is: the
-    corners, mostly, whose twist pulls the top."""
-    for _turn in range(4):
+    corners, mostly, whose twist pulls the top; and the ribs pulled below
+    near their ends, where their bars are not held whole yet."""
+    grown: dict = {}
+    for _turn in range(8):
         judge(floor, d)
         found = False
         for f in floor.fields:
-            if f.name not in d.verdict.maps or f.joists:
+            if f.name not in d.verdict.maps or _turn > 3 and not f.joists:
+                continue
+            if f.joists:
+                if f.joists[0].rib is None:
+                    continue
+                low, at, bad = d.verdict.maps[f.name][1], 0, False
+                more = grown.setdefault(f.name, [1.0] * len(f.joists))
+                for k, j in enumerate(f.joists):
+                    used = float(low[at:at + len(j.x)].max())
+                    at += len(j.x)
+                    if 1.001 < used < 3:
+                        # Thicker, it takes as much longer to hold.
+                        more[k] *= max(used ** 2 * 1.02, 1.10)
+                        bad = True
+                got = _waffled(floor, f, criteria, more) if bad else None
+                if got is not None:
+                    found = True
+                    d.sheets = [s for s in d.sheets if not (
+                        s.panel == f.name and s.use == "joist"
+                        and s.face == "low")] + [
+                            s for s in got if s.use == "joist"]
                 continue
             at, *used = d.verdict.maps[f.name]
             for top, part in ((False, used[0]), (True, used[1])):
@@ -980,24 +1009,25 @@ def _capped(floor: Floor, f: Field) -> list:
     return out
 
 
-def _waffled(floor: Floor, f: Field, criteria) -> list | None:
-    """The bars below of the ribs both ways, by the most of each, and the
-    mesh of the topping."""
+def _waffled(floor: Floor, f: Field, criteria, more=()) -> list | None:
+    """The bars below of the ribs both ways, by the most of each — ``more``
+    times that, by rib — and the mesh of the topping."""
     sizes = criteria.bars("rib_low")
     out, tall = [], .0
     for way in dict.fromkeys(_turn_of(j) for j in f.joists):
-        mine = [j for j in f.joists if _turn_of(j) == way]
-        rib = mine[0].rib
+        mine = [(j, x) for j, x in zip(f.joists, more or [1.0] * len(
+            f.joists)) if _turn_of(j) == way]
+        rib = mine[0][0].rib
         d = min(.9 * f.h, f.h - f.cover[0] - .016 - tall)
         room = max(int((rib["web"] - .02) / .03), 1)
         least = code.least_ratio(f.concrete) * rib["web"] * f.h
         rows: dict = {}
-        for j in mine:
+        for j, times in mine:
             m = max(float(j.m.max()), 0.0) * rib["pitch"] * f.more
             a, _p, _x = slabs.cs.flexure(
                 f.concrete, code.fyd("CA-50"), m, rib["web"], d,
                 flange=(rib["pitch"], rib["top"]))
-            need = max(float(a) * 1.05, least)
+            need = max(float(a) * 1.05, least) * times
             got = next(((s, b, n) for n in range(1, room + 1)
                         for s, b in sizes if n * code.area(b) * _strong(s)
                         >= need), None)
@@ -1171,7 +1201,7 @@ def options(floor: Floor, criteria) -> dict:
                 sheets += _rib_tops(floor, f, sheets, criteria)
         sheets += _flanges(floor, sheets, criteria)
         tried = Design(sheets, _trimmed(floor, sheets))
-        _mended(floor, tried, {True: bars_high, False: bars_low})
+        _mended(floor, tried, {True: bars_high, False: bars_low}, criteria)
         sheets = tried.sheets
         rings, bare = _ringed(floor, sheets, criteria)
         out[name] = Design(sheets, [*tried.drawn, *_studs(floor, rings)],

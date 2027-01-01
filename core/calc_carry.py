@@ -840,9 +840,12 @@ class Carry:
             st = min((s for s in self.make.storeys if not s.alone and (
                 abs(s.height(*pts[0]) - at) < .60 if "up" in item
                 else s.level == item["level"])), key=lambda s: (
-                    abs(s.height(*pts[0]) - at) if "up" in item else 0.0, not any(p.area.contains(Point(
-                        pts[0])) for p in self.panels[s.key]), s.key),
-                default=None)
+                    abs(s.height(*pts[0]) - at) if "up" in item
+                    # Not the beams of a landing half way to the next floor.
+                    else abs(s.height(*pts[0]) - at) >= .60, not any(
+                        p.area.contains(Point(pts[0]))
+                        for p in self.panels[s.key]),
+                    abs(s.height(*pts[0]) - at)), default=None)
             if st is None:
                 self.make.tell("load-off", tr(
                     "{name}: there is no structure at its level",

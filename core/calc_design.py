@@ -166,6 +166,18 @@ class Whole:
         return [o for o in self.groups if o.kind == "columns" and o.of
                 and sizes(o) == sizes(g)]
 
+    @cached_property
+    def typical(self) -> dict:
+        """The groups of the storeys tied to a typical one, by the first
+        piece of each of them (:mod:`core.typical`)."""
+        from core import typical
+        return typical.found(self.groups, self.scene)
+
+    def same(self, g: Group) -> list[Group]:
+        """The group and those that are one with it in the storeys tied to
+        its own, that of the typical one first."""
+        return self.typical.get(g.pieces[0], [g]) if g.pieces else [g]
+
     def beside(self, g: Group) -> list[Group]:
         """The stacks of columns that are to have the same bars, by the word
         of the user: this one alone, when it is in none or its sizes are not
@@ -720,9 +732,13 @@ class Arming(threading.Thread):
                      g.pieces) or whole.held(g) and not self.again)
                  for p in getattr(g.of, "posts", ())} if c["column"][
                      "starter"]["whole"] else set()
+        seen: set = set()
+        shared: dict = {}
         for g in order:
             if self._stop_.is_set():
                 return None
+            if g.pieces and g.pieces[0] in seen:
+                continue
             if g.kind == "steel":         # its profile is of the adjustment
                 self.events.put(("piece", g, None))
                 continue
@@ -734,7 +750,13 @@ class Arming(threading.Thread):
                 plan.kept.append(g)
                 self.events.put(("piece", g, None))
                 continue
-            if g.kind == "beams":
+            tied = [o for o in whole.same(g) if not (
+                whole.locked & set(o.pieces) or whole.held(o)
+                and not self.again)]
+            if g.kind in ("beams", "slabs") and len(tied) > 1:
+                seen |= {o.pieces[0] for o in tied}
+                got = self._tied(plan, tied, done if alike else [], c, prices)
+            elif g.kind == "beams":
                 got = self._beam(g.of, done if alike else [], c, prices)
                 if got is None:
                     plan.left.append((g, calc_beam_bars.refused(g.of)))
@@ -745,8 +767,16 @@ class Arming(threading.Thread):
                 if feet is None:
                     feet = whole.feet({k.piece: a for _g, some in plan.columns
                                        for k, a in some})
-                got = calc_footings.design(calc_footings.reached(
-                    copy.deepcopy(g.of), feet), c)
+                b = calc_footings.reached(copy.deepcopy(g.of), feet)
+                same = self._like_feet(g, feet)
+                if len(same) > 1:         # the same bars in all of them
+                    key = same[0][0].pieces[0]
+                    if key not in shared:
+                        shared[key] = same[0][1], calc_footings.design(
+                            calc_footings.together([o for _g, o in same]), c)
+                    got = calc_footings.moved_to(b, *shared[key])
+                else:
+                    got = calc_footings.design(b, c)
                 plan.footings.append((g, got))
             elif g.kind in ALONE:
                 got = ALONE[g.kind].design(g.of, c)
@@ -781,6 +811,46 @@ class Arming(threading.Thread):
                 got = rows
             self.events.put(("piece", g, got))
         return plan
+
+    def _like_feet(self, g, feet) -> list:
+        """The footings that are to have the same bars: of one size, under
+        columns that are to have them (:meth:`Whole.beside`)."""
+        whole = self.whole
+        post = next(iter(getattr(g.of, "posts", ())), None)
+        mine = next((o for o in whole.groups if o.kind == "columns" and post
+                     is not None and post.piece in o.pieces), None)
+        if mine is None:
+            return [(g, g.of)]
+        under = {n for o in whole.beside(mine) for n in o.pieces}
+        return [(o, calc_footings.reached(copy.deepcopy(o.of), feet))
+                for o in whole.groups if o.kind == "footings" and (
+                    o is g or calc_footings.alike(g.of, o.of)
+                    and o.of.posts[0].piece in under
+                    and not whole.locked & set(o.pieces))]
+
+    def _tied(self, plan, tied, done, c, prices):
+        """The beam or the floor of a typical storey, once for all of those
+        tied to it, by the forces of them all."""
+        from core import typical
+        first = tied[0]
+        if first.kind == "beams":
+            run = typical.runs([o.of for o in tied])
+            got = self._beam(run, done, c, prices)
+            if got is None:
+                plan.left += [(o, calc_beam_bars.refused(run)) for o in tied]
+                return None
+            done.append((run, got))
+            plan.beams += [(o, typical.given_beam(o.of, got)) for o in tied]
+            return got
+        floor = typical.floors([o.of for o in tied])
+        got = calc_slab_bars.design(floor, c, prices)
+        if got is None:
+            plan.left += [(o, tr("no bars of the work serve its slabs"))
+                          for o in tied]
+            return None
+        plan.slabs += [(o, typical.given_floor(first.of, o.of, got, c))
+                       for o in tied]
+        return got
 
     @staticmethod
     def _beam(run, done, criteria, prices):

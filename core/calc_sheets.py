@@ -13,10 +13,11 @@ import re
 import unicodedata
 from collections import defaultdict
 
-from core import calc_drawings, calc_plans, calc_slabs, nbr6118
+from core import calc_criteria, calc_drawings, calc_plans, calc_slabs, nbr6118
 from core.calc_checks import FAIL
 from core.composition import (PAPER_SIZES_MM, PT_TO_MM, Cajetin,
-                              Composicion, DesenhoItem, expand_fields)
+                              Composicion, DesenhoItem, MarcoVista,
+                              expand_fields)
 from core.drafting import (BAR, DIM, HEAD, HOOP, INK, THIN, Draft, num,
                            scaled, text_width)
 from core.history import Command
@@ -25,13 +26,16 @@ from core.i18n import tr
 PAPERS = ("A0", "A1", "A2", "A3")
 #: The least paper the sheets go on, mm: the lists and a drawing beside them.
 LEAST_PAPER = (290.0, 200.0)
-#: The margin, the column of the lists at the right of a sheet, the room
-#: between drawings and over each for its title, mm.
-MARGIN, LISTS, GAP, OVER = 5.0, 120.0, 12.0, 15.0
-#: The title block, mm.
-BLOCK = (120.0, 46.0)
+#: The margins — left, where it is bound, top, right and bottom —, mm
+#: (NBR 16752:2020, as ISO 5457).
+MARGINS = (20.0, 10.0, 10.0, 10.0)
+#: The column of the lists at the right of a sheet, the room between drawings
+#: and over each for its title, mm.
+LISTS, GAP, OVER = 180.0, 12.0, 15.0
+#: The title block, mm: as wide as that of NBR 16752:2020 (ISO 7200).
+BLOCK = (180.0, 60.0)
 #: What may be drawn, in the order of the sheets: ``{key: words}``.
-KINDS = {"forms": "Formwork plans", "cuts": "Formwork sections",
+KINDS = {"general": "General view", "forms": "Formwork plans", "cuts": "Formwork sections",
          "foundation": "Plan of the foundation",
          "footings": "Foundations", "columns": "Structural columns",
          "beams": "Beams", "slabs": "Slabs", "walls": "Concrete walls",
@@ -53,10 +57,13 @@ FIELDS = {"projeto": 1, "project": 1, "numero": 2, "number": 2, "folha": 2,
           "scale": 4, "engenheiro": 5, "responsavel": 5, "engineer": 5,
           "crea": 6, "revisao": 7, "revision": 7, "data": 8, "date": 8}
 STEEL = 7850.0
+#: The most water by mass of cement, of reinforced concrete, by class of
+#: exposure (NBR 6118:2023, Table 7.1).
+WET = {1: .65, 2: .60, 3: .55, 4: .45}
 #: The room of the warning over a drawing, mm.
 STAMP = 8.5
 #: The height of a row of the lists, and the least of it, mm.
-ROW, LEAST_ROW = 4.6, 2.6
+ROW, LEAST_ROW = 5.2, 2.6
 
 
 # ---- what there is to draw ------------------------------------------------------------------------------
@@ -87,7 +94,7 @@ class _Page:
     def __init__(self, paper: str, sheet: dict) -> None:
         self.w, self.h = size_of(paper)
         left, top, right, bottom = self.sides = tuple(
-            sheet.get("margins") or (MARGIN,) * 4)
+            sheet.get("margins") or MARGINS)
         block = sheet.get("block") or {}
         self.block = bw, bh = (block["w"], block["h"]) if block else BLOCK
         strip = bw > max(LISTS, .45 * (self.w - left - right))
@@ -154,13 +161,27 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
 
     def asked(*key) -> bool:
         return keys is None or any(k[:len(key)] == key for k in keys)
+
+    if "general" in kinds and asked("general"):
+        add("general", "", lambda room: calc_plans.general(whole, room))
+
+    def once(g) -> list:
+        """A piece of a typical storey and the same one in those tied to it;
+        none for these, drawn with it."""
+        same = [o for o in whole.same(g) if o.of is not None]
+        return same if same and same[0] is g else []
     for kind, draw in (("forms", calc_drawings.forms), ("loads",
                                                         calc_plans.loads)):
         for st in s.storeys if kind in kinds else ():
+            first, *others = typical(whole, st.key)
             if not st.alone and asked(kind, st.name, st.key) and (
-                    keys is not None or chosen(whole, storey=st.key)):
+                    keys is not None or chosen(whole, storey=st.key)) \
+                    and first == st.key:
+                at = len(out)
                 add(kind, st.name, lambda room, st=st, draw=draw:
                     draw(whole, s, st, room))
+                if others:
+                    _of_all(whole, out[at:], [first, *others])
     if "cuts" in kinds and asked("cuts"):
         add("cuts", "", lambda room: calc_drawings.sections(whole, s, room))
     if "foundation" in kinds and asked("foundation"):
@@ -170,41 +191,60 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
     for g in whole.groups:
         # What is on a sheet already is made again whatever is chosen now.
         if g.of is None or keys is None and not chosen(whole, g.name,
-                                                       g.storey):
+                                                       g.storey) \
+                or g.kind in ("beams", "slabs", "stairs") and not once(g):
             continue
         if any(whole.sets.get(n) for n in g.pieces):
             groups[g.kind].append(g)
         if g.kind == "slabs":             # what it is asked, bars or not
             groups["isolines"].append(g)
-    for g in groups["footings"] if "footings" in kinds else ():
-        if not asked(g.kind, g.name, g.storey):
+    for same in calc_drawings.alike_bases(whole, groups["footings"]) \
+            if "footings" in kinds else ():
+        if not any(asked(g.kind, g.name, g.storey) for g in same):
             continue
+        g, at = same[0], len(out)
         kind = getattr(g.of, "kind", "")
         add("footings", "", (lambda room, g=g: calc_drawings.mat(
             whole, g, s, room)) if kind == "raft" else (
-                lambda room, g=g: calc_drawings.base(whole, g, room)))
+                lambda room, g=g: calc_drawings.base(whole, g, room, three)))
+        if len(same) > 1:
+            _of_all(whole, out[at:], [], same)
+            for _k, _f, d in out[at:]:
+                d.title = d.title.replace(g.name, " = ".join(
+                    [g.name, *(o.name.rpartition(" ")[2] for o in same[1:])]),
+                    1)
     if "columns" in kinds:
         stacks = [g for g in groups["columns"] if asked(g.kind, g.name)]
         for some in calc_drawings.alike(whole, stacks):
             if any(asked(g.kind, g.name) for g in some):
                 add("columns", "", lambda room, some=some:
                     calc_drawings.column(whole, some, room, three))
+    def repeated(g, at: int) -> None:
+        same = once(g)
+        if len(same) > 1:
+            _of_all(whole, out[at:], [o.storey for o in same], same)
     order = {st.key: k for k, st in enumerate(s.storeys)}
     for g in sorted(groups["beams"], key=lambda g: order.get(
             g.storey, 99)) if "beams" in kinds else ():
         if asked(g.kind, g.name, g.storey):
+            at = len(out)
             add("beams", whole.storeys.get(g.storey, ""),
                 lambda room, g=g: calc_drawings.beam(whole, g, room, three))
+            repeated(g, at)
     for g in groups["slabs"] if "slabs" in kinds else ():
         if asked(g.kind, g.name, g.storey):
+            at = len(out)
             add("slabs", whole.storeys.get(g.storey, ""),
                 lambda room, g=g: calc_drawings.slab(whole, g, s, room))
+            repeated(g, at)
     for kind, draw in (("walls", calc_drawings.wall),
                        ("stairs", calc_drawings.base)):
         for g in groups[kind] if kind in kinds else ():
             if asked(g.kind, g.name, g.storey):
+                at = len(out)
                 add(kind, "", lambda room, g=g, draw=draw: draw(
-                    whole, g, room))
+                    whole, g, room, three))
+                repeated(g, at)
     for g in groups["isolines"] if "isolines" in kinds else ():
         storey = whole.storeys.get(g.storey, "")
         maps = [m for m in calc_plans.MAPS if (
@@ -217,6 +257,41 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
         out += [("details", "", d) for d in _details(whole)
                 if asked("details", d.key[1], d.key[2])]
     return out
+
+
+def typical(whole, storey: str) -> list:
+    """A storey and those that are one with it, the one they copy first: all
+    that is on each of them is tied (:meth:`core.calc_design.Whole.same`)."""
+    some = [[o.storey for o in whole.same(g)] for g in whole.groups
+            if g.kind in ("beams", "slabs") and g.storey == storey]
+    return some[0] if some and all(len(r) > 1 and r == some[0]
+                                   for r in some) else [storey]
+
+
+def _named(whole, storeys: list) -> str:
+    """Storeys in a few words: ``N2 to N9``."""
+    names = [whole.storeys.get(k, "") or k for k in dict.fromkeys(storeys)
+             if k]
+    return "".join(names) if len(names) < 2 else tr(
+        "{first} to {last}", first=names[0], last=names[-1])
+
+
+def _of_all(whole, rows: list, storeys: list, groups=()) -> None:
+    """Drawings of a typical storey are of all of its storeys: their titles
+    say so, and their steel and their concrete are of them all."""
+    names, many = _named(whole, storeys), len(groups) or len(storeys)
+    own = whole.storeys.get(storeys[0], "") if storeys else ""
+    for _sort, _floor, d in rows:
+        words = tr("{storeys}: {n} times", storeys=names, n=many) \
+            if names else tr("{n} times", n=many)
+        d.title = d.title.replace(own, words, 1) if own and own in d.title \
+            else f"{d.title} ({words})"
+        d.steel = [{**r, "count": r["count"] * many,
+                    "total": r["total"] * many} for r in d.steel]
+        d.amounts = [(a, b, c * many, e * many) for a, b, c, e in d.amounts]
+        if groups and d.pieces:
+            d.pieces = tuple(dict.fromkeys(
+                [*d.pieces, *(n for g in groups for n in g.pieces)]))
 
 
 def maps_of(whole) -> tuple:
@@ -278,7 +353,7 @@ def inked(marks, pens: dict | None) -> list:
 
 
 def _title_wide(words: str, height: float = 2.3) -> float:
-    return text_width(words, height, True) + 16.0
+    return text_width(words.upper(), height, True) + 18.0
 
 
 def _fails(whole, pieces) -> bool | None:
@@ -331,6 +406,8 @@ def _shown(whole, kind: str, name: str, storey: str, part) -> list:
     """Every piece of a plan of the formwork (of a ``storey``), of a cut or of
     the foundation, by where it is and how big, and what comes down on it;
     and what else such a drawing says."""
+    if kind == "general":                 # of the whole model
+        return sorted([str(n), m] for n, m in whole.marks.items())
     if kind == "details":
         return next(([d.title, d.scale, *d.marks] for d in _details(whole)
                      if tuple(d.key) == (kind, name, storey, part)), [])
@@ -449,6 +526,10 @@ def laid(rows, paper: str, whole, prefix: str = "EST", first: int = 1,
                 spot, board = (0.0, 0.0), None
         item.x_mm = round(page.sides[0] + 6.0 + spot[0], 2)
         item.y_mm = round(page.sides[1] + 5.0 + spot[1], 2)
+        if sort == "general":             # the model itself, over its table
+            high = page.board[1] - item.h_mm - 30.0
+            item.y_mm = round(item.y_mm + high + 25.0, 2)
+            out[-1].frames += _views(page, high)
         out[-1].drawings.insert(len(out[-1].drawings) - 1, item)
         if floor and floor not in floors[-1]:
             floors[-1].append(floor)
@@ -459,6 +540,20 @@ def laid(rows, paper: str, whole, prefix: str = "EST", first: int = 1,
             comp.cajetin.campos[3][1] += words
         _scaled(comp)
     return out
+
+
+def _views(page: _Page, high: float) -> list:
+    """The model by its pieces and by its bars, one beside the other."""
+    wide = (page.board[0] - GAP) / 2
+    return [MarcoVista(
+        x_mm=round(page.sides[0] + 6.0 + k * (wide + GAP), 2),
+        y_mm=page.sides[1] + 6.0, w_mm=round(wide, 2), h_mm=round(high, 2),
+        view_key="std:iso", style=f"style:{style}", paper_bg=True,
+        perspective=True, annotations=False, show_title=True,
+        title_source="custom", title_text=tr(words), title_scale=False,
+        title_number=str(k + 2)) for k, (style, words) in enumerate((
+            ("Colours by piece", "Structure by its pieces"),
+            ("Reinforcement", "Reinforcement")))]
 
 
 def _scaled(comp) -> None:
@@ -591,7 +686,7 @@ def lists(comp, own: DesenhoItem) -> list:
     room = own.h_mm
     row = min(ROW, max(LEAST_ROW, ROW * room / max(list_height(
         items, shown=shown), 1e-6)))
-    size = 2.0 * row / ROW
+    size = 2.3 * row / ROW
     y = 0.0
     # What does not fit goes on at the left, column after column.
     many = max(int((room - 5.6 - row) / row), 5)
@@ -614,7 +709,7 @@ def lists(comp, own: DesenhoItem) -> list:
                  for steel, dd, long, w in summary]
         y = d.table(0, y, tr("Summary of the steel").upper(), [
             tr("STEEL"), "ø (mm)", tr("LENGTH (m)"), tr("WEIGHT (kg)")],
-            [*cells, ["", "", "TOTAL", num(kg)]], [30] * 4, size, row,
+            [*cells, ["", "", "TOTAL", num(kg)]], [45] * 4, size, row,
             (len(cells),)) + 5
     if concrete:
         cells = [[f"C{grade}", num(v, 2), num(f, 1),
@@ -622,20 +717,20 @@ def lists(comp, own: DesenhoItem) -> list:
                  for grade, (v, f) in sorted(concrete.items())]
         y = d.table(0, y, tr("Concrete and formwork").upper(), [
             "fck", tr("VOLUME (m³)"), tr("FORMWORK (m²)"), tr(
-                "STEEL (kg/m³)")], cells, [30] * 4, size, row) + 5
+                "STEEL (kg/m³)")], cells, [45] * 4, size, row) + 5
     notes = [n for n in own.notes if n]
     if notes:
         lines = []
         for k, words in enumerate(notes):
-            lines += calc_drawings.wrapped(f"{k + 1}. {words}", 1.9, LISTS - 2)
-        y = max(y + 3, room - 3.4 * len(lines))
-        d.text(0, y - 1.5, tr("NOTES"), 2.3, INK, bold=True)
+            lines += calc_drawings.wrapped(f"{k + 1}. {words}", 2.2, LISTS - 2)
+        y = max(y + 3, room - 3.9 * len(lines))
+        d.text(0, y - 1.5, tr("NOTES"), 2.8, INK, bold=True)
         for k, words in enumerate(lines):
-            d.text(0, y + 3 + 3.4 * k, words, 1.9)
+            d.text(0, y + 3.4 + 3.9 * k, words, 2.2)
     return d.marks
 
 
-_WIDE = [18, 10, 17, 18, 27, 30]
+_WIDE = [26, 14, 26, 26, 42, 46]
 
 
 def _HEADS() -> list:
@@ -722,17 +817,18 @@ def title_block(rows, w: float, h: float, drawn: dict | None = None) -> list:
         return out
     d = Draft()
     got = {k: (str(r[0]), str(r[1])) for k, r in enumerate(rows)}
-    k, m = w / BLOCK[0], h / BLOCK[1]
+    k, m = w / 120.0, h / 46.0
     d.box(0, 0, w, h, INK, .5, "#ffffff")
     d.box(0, 0, w, 11 * m, INK, .5, HEAD)
-    d.text(4, 7.2 * m, got.get(0, ("", ""))[0], 3.3, "#ffffff", bold=True)
+    d.text(4, 7.2 * m, got.get(0, ("", ""))[0], 4.0, "#ffffff", bold=True)
     if got.get(0, ("", ""))[1]:
         d.text(w - 4, 7 * m, got[0][1], 2.4, "#f5a35c", "right", True)
 
     def cell(i, x, y, wide, high, size) -> None:
         name, value = got.get(i, ("", ""))
         d.box(x * k, y * m, wide * k, high * m, INK, .2)
-        d.text(x * k + 1.5, y * m + 2.8, name, 1.4, THIN)
+        size *= min(k, m)
+        d.text(x * k + 1.5, y * m + 3.2, name, 1.8, THIN)
         fit = min(size, size * (wide * k - 3) / max(text_width(
             value, size, True), 1e-6))
         d.text(x * k + 1.5, (y + high) * m - 1.8, value, fit, INK, bold=True)
@@ -1178,10 +1274,20 @@ def notes_of(criteria) -> list[str]:
             tr("Concrete") + ": " + ", ".join(sorted({
                 f"C{criteria.concrete(k).grade}"
                 for k, _words in criteria.told()}))
-            + ". " + tr("Steel") + " " + ", ".join(sorted({
+            + ", Ecs " + ", ".join(sorted({num(criteria.concrete(
+                k).ecs / 1e6, 1) for k, _words in criteria.told()}))
+            + " GPa. " + tr("Steel") + " " + ", ".join(sorted({
                 s for use in criteria["bars"].values() for s, _d in use},
                 reverse=True)) + ".",
             tr("Cover") + ": " + ", ".join(covers) + ".",
+            tr("Exposure class {name}: water/cement ratio by mass up to "
+               "{ratio} (NBR 6118:2023, Tables 6.1 and 7.1). Gravel up to "
+               "{gravel} mm.", name=calc_criteria.class_name(
+                   criteria["exposure"]), ratio=num(WET[criteria[
+                       "exposure"]], 2), gravel=num(
+                           criteria["aggregate"] * 1000)),
+            tr("Codes: NBR 6118:2023, NBR 6120:2019, NBR 6122:2022, "
+               "NBR 6123:2023 and NBR 8681:2003."),
             tr("Bars, lengths and amounts read from the model; buy the steel "
                "with {p} % more, lost in cutting.", p=num(
                    criteria["waste"] * 100)),

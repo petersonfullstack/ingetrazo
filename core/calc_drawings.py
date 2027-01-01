@@ -310,10 +310,12 @@ def _lane(lanes: list, a: float, b: float, gap: float = 5.0) -> int:
 
 # ---- in three dimensions ----------------------------------------------------------------------------
 
-def cage(sets, boxes, size: float, clip=(), turn=-38.0, lean=24.0) -> Draft:
+def cage(sets, boxes, size: float, clip=(), turn=-38.0, lean=24.0,
+         concrete: bool = True) -> Draft:
     """The bars of some pieces in their concrete, seen from a corner, as big
     as ``size`` mm. ``boxes`` are ``(x0, y0, z0, x1, y1, z1)``; ``clip``
-    ``(axis, from, to)`` keeps what is between."""
+    ``(axis, from, to)`` keeps what is between; without ``concrete`` they
+    only say how big it is."""
     a, e = math.radians(turn), math.radians(lean)
     look = np.array([[math.cos(a), math.sin(a), 0], [
         math.sin(e) * math.sin(a), -math.sin(e) * math.cos(a),
@@ -327,7 +329,7 @@ def cage(sets, boxes, size: float, clip=(), turn=-38.0, lean=24.0) -> Draft:
     def seen(p):
         return (np.asarray(p, float) @ look.T - low) * scale
     d = Draft()
-    for c in corners:
+    for c in corners if concrete else ():
         q = seen(c)
         for face in ((0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6),
                      (0, 2, 6, 4), (1, 3, 7, 5)):
@@ -1273,7 +1275,7 @@ class _Plan:
                  below: bool = False) -> None:
         self.whole, self.s, self.st = whole, s, st
         x0, y0, x1, y1 = shape.bounds
-        self.scale = fitted(x1 - x0, y1 - y0, (room[0] - 40, room[1] - 40),
+        self.scale = fitted(x1 - x0, y1 - y0, (room[0] - 50, room[1] - 50),
                             scales_of(kind, (50, 75, 100, 125, 150, 200,
                                              250))) or 500
         self.k = 1000.0 / self.scale
@@ -1374,6 +1376,45 @@ class _Plan:
                             turn, True)
         return rows
 
+    def bubbles(self, xs, ys) -> None:
+        """The axes of the columns across the plan, each with its name in a
+        circle: numbers from left to right, letters from the top down."""
+        def out(places) -> list:
+            """How far out each circle is: by turns where they would lie one
+            on the other."""
+            far: list = []
+            for k, u in enumerate(places):
+                far.append(25.0 if not k or abs(u - places[k - 1]) > 8.5
+                           or far[-1] > 25 else 34.0)
+            return far
+        at = [self.at((x, 0))[0] for x in _near(xs)]
+        for k, (u, far) in enumerate(zip(at, out(at))):
+            self.d.line(u, 4 - far, u, self.h + 4, THIN, .1, "axis")
+            self.d.circle(u, -far, 4.0, INK, .25, "#ffffff")
+            self.d.text(u, 1.1 - far, str(k + 1), 3.0, INK, "center", True)
+        at = [self.at((0, y))[1] for y in reversed(_near(ys))]
+        for k, (v, far) in enumerate(zip(at, out(at))):
+            self.d.line(4 - far, v, self.w + 4, v, THIN, .1, "axis")
+            self.d.circle(-far, v, 4.0, INK, .25, "#ffffff")
+            self.d.text(-far, v + 1.1, chr(65 + k % 26), 3.0, INK, "center",
+                        True)
+
+    def hollows(self) -> dict:
+        """The holes of the forms of the slabs with ribs, as they are in the
+        model, seen from under: ``{panel: how many}``."""
+        out: dict = {}
+        link = getattr(self.whole.scene, "bim", None)
+        for x in self.s.panels:
+            if x.storey != self.st.key or x.slab.system is None \
+                    or link is None:
+                continue
+            shown = link.shown.get(link.id_of(x.slab.id))
+            for ring in _hollows(shown.group) if shown is not None else ():
+                if x.area.buffer(.02).contains(Polygon(ring).centroid):
+                    self.ring(ring, THIN, .13)
+                    out[x.name] = out.get(x.name, 0) + 1
+        return out
+
     def axes(self, xs, ys) -> None:
         """Dimensions from axis to axis over it and at its left."""
         for some, level in ((xs, True), (ys, False)):
@@ -1407,6 +1448,29 @@ def _near(values, gap: float = .10) -> list:
     return out
 
 
+def _hollows(group) -> list:
+    """The top of each hole under a slab with ribs: the faces that look down
+    above its bottom."""
+    move = group.xform
+    rows = []
+    for face in group.mesh.faces:
+        p = np.array([(v.position.x(), v.position.y(), v.position.z())
+                      for v in face.loop])
+        if move is not None:
+            m = np.array(move.copyDataTo()).reshape(4, 4)
+            p = p @ m[:3, :3].T + m[:3, 3]
+        if np.ptp(p[:, 2]) > .002:
+            continue
+        n = np.cross(p[1] - p[0], p[2] - p[1])
+        rows.append((p, float(n[2])))
+    if not rows:
+        return []
+    low = min(float(p[0, 2]) for p, _n in rows)
+    high = max(float(p[0, 2]) for p, _n in rows)
+    return [p[:, :2] for p, _n in rows
+            if low + .03 < p[0, 2] < high - .01]
+
+
 def _outline(s, st):
     """All there is of a storey in plan."""
     parts = [p.area for p in s.panels if p.storey == st.key]
@@ -1430,6 +1494,9 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
              for h in x.slab.outline.interiors]
     if said("mask"):
         p.masks(shape)
+    p.bubbles(*([c.at[k] for c in s.read.columns if c.z[0] - .10 < st.z
+                 <= c.z[1] + .10] for k in (0, 1)))
+    hollow = p.hollows()
     p.edges()
     beams = p.beams()
     for h in holes:
@@ -1459,12 +1526,7 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
     columns = p.columns("#ffffff")
     for c in columns:
         ring = [p.at(q) for q in c.outline().exterior.coords]
-        if any(abs(o.z[0] - st.z) < .30 and o.outline().intersects(
-                c.outline()) for o in s.read.columns if o is not c) \
-                or c.z[1] > st.z + .30:
-            d.hatch(ring, INK, .8)
-        else:
-            d.line(*ring[0], *ring[2], INK, .13)
+        _fate(d, ring, _goes(s, st, c))
     spots = [Point(c.at) for c in columns]
     for x in s.panels:
         if x.storey != st.key:
@@ -1473,9 +1535,9 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
         if any(c.distance(q) < .4 for q in spots):
             c = x.area.centroid
         u, v = p.at((c.x, c.y))
-        d.text(u, v - 1, x.name, 2.6, INK, "center", True)
+        d.text(u, v - 1, x.name, 2.6, INK, "center", True, backed=True)
         d.text(u, v + 2.6, f"h={num(x.slab.thickness * 100)}", 2.0, INK,
-               "center")
+               "center", backed=True)
         if x.angle is not None:
             a = math.radians(x.angle)
             w = np.array((math.cos(a), -math.sin(a))) * 9
@@ -1525,15 +1587,91 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
              *([num(c.at[0], 3), num(c.at[1], 3)] if where else ())]
             for name, c in sorted(first.items(), key=lambda r: _order(
                 r[0]))]
+    below = 14.0
     if rows:
-        d.table(p.w + 8, 14, tr("Structural columns").upper(), [
+        below = d.table(p.w + 8, 14, tr("Structural columns").upper(), [
             tr("Name"), tr("Size (cm)"), *(["X (m)", "Y (m)"]
                                            if where else ())], rows, [
-            20, 24, *([18, 18] if where else ())])
+            20, 24, *([18, 18] if where else ())]) + 4
+        for fate, words in (("on", "goes on"), ("ends", "ends here"),
+                            ("begins", "begins here")):
+            if any(_goes(s, st, c) == fate for c in columns):
+                u = p.w + 8
+                ring = [(u, below), (u + 6, below), (u + 6, below + 3), (
+                    u, below + 3)]
+                d.path(ring, INK, .35, True, "#ffffff")
+                _fate(d, ring, fate)
+                d.text(u + 8, below + 2.4, tr(words), 2.0, INK)
+                below += 5
+    _of_slabs(whole, s, st, p, hollow, below + 5)
     return [_drawing(("forms", st.name, st.key, 0), tr(
         "Formwork of {storey}", storey=st.name) + (
             f", {tr('seen from below')}" if p.below else ""),
         f"1:{p.scale}", d)]
+
+
+def _goes(s, st, c) -> str:
+    """Whether a column of a storey goes ``on`` up, ``ends`` or ``begins``
+    there."""
+    def meets(o, z) -> bool:
+        return o is not c and abs(z - st.z) < .30 and o.outline().intersects(
+            c.outline())
+    if c.z[1] > st.z + .30:
+        return "on" if c.z[0] < st.z - .30 or any(
+            meets(o, o.z[1]) for o in s.read.columns) else "begins"
+    return "on" if any(meets(o, o.z[0]) for o in s.read.columns) else "ends"
+
+
+def _fate(d: Draft, ring, fate: str) -> None:
+    if fate == "on":
+        d.hatch(ring, INK, .8)
+    else:
+        d.line(*ring[0], *ring[2], INK, .13)
+        if fate == "begins":
+            d.line(*ring[1], *ring[3], INK, .13)
+
+
+def _of_slabs(whole, s, st, p, hollow: dict, y: float) -> None:
+    """The slabs of a storey: how thick, the loads they are for, the camber
+    of their forms; and the ribs of those that have them."""
+    sags = {}
+    for g in whole.groups:
+        if g.kind == "slabs" and g.storey == st.key and g.of is not None:
+            found = whole.known(g)
+            sags = getattr(getattr(found, "verdict", None), "sags", {}) or {}
+    rows, ribs = [], []
+    for x in s.panels:
+        if x.storey != st.key:
+            continue
+        on = [o for q, _part, o in s.on.get(st.key, ()) if q.id == x.id and o]
+        camber = (sags.get(x.name) or {}).get("camber")
+        rows.append([x.name, num(x.slab.thickness * 100), num(
+            x.slab.weight + (on[0].finish if on else x.slab.laid), 2), num(
+                max(o.q for o in on), 2) if on else "—", "—" if camber is None
+            else num(camber * 1000)])
+        sys_ = x.slab.system
+        if sys_ is not None:
+            words = tr("Ribs {rib} cm wide, {pitch} cm from axis to axis, "
+                       "under {top} cm of topping", rib=num(
+                           sys_["rib"] * 100), pitch=num(
+                               sys_["spacing"] * 100), top=num(
+                                   sys_["topping"] * 100))
+            if sys_.get("solid_column") or sys_.get("solid_edge"):
+                words += "; " + tr(
+                    "solid {a} cm round the columns and {b} cm along the "
+                    "beams", a=num((sys_.get("solid_column") or 0) * 100),
+                    b=num((sys_.get("solid_edge") or 0) * 100))
+            if words not in ribs:
+                ribs.append(words)
+    if not rows:
+        return
+    y = p.d.table(p.w + 8, y, tr("Slabs").upper(), [
+        tr("Name"), "h (cm)", "g (kN/m²)", "q (kN/m²)", tr("Camber (mm)")],
+        sorted(rows, key=lambda r: _order(r[0])), [16, 15, 20, 20, 24]) + 4
+    for words in ribs:
+        for line in wrapped(words + ".", 2.0, 92):
+            p.d.text(p.w + 8, y, line, 2.0, INK)
+            y += 3.6
 
 
 # ---- the formwork cut ---------------------------------------------------------------------
@@ -2469,7 +2607,30 @@ def _of_stair(piece) -> list[str]:
     return out
 
 
-def base(whole, g, room=(560.0, 380.0)) -> list[Drawing]:
+def alike_bases(whole, groups) -> list[list]:
+    """The footings of one size, height and bars, together."""
+    out: dict = {}
+    for g in groups:
+        b = g.of
+        rows: tuple = (id(g),)
+        if getattr(b, "kind", "") == "footing" and not b.straps \
+                and len(b.posts) == 1:
+            c = np.array(b.plan.centroid.coords[0])
+
+            def shape(p, c=c):
+                at = np.array(p.exterior.coords)[:-1] - c
+                return tuple(sorted(map(tuple, (at.round(2) + 0.0).tolist())))
+            rows = (shape(b.plan), shape(b.posts[0].plan), tuple(
+                round(v, 2) for v in b.z), tuple(sorted(
+                    (s.grade, round(s.diameter, 4), len(s.bars), round(sum(
+                        x.length for x in s.bars), 1))
+                    for n in g.pieces for s in whole.sets.get(n, ()))))
+        out.setdefault(rows, []).append(g)
+    return list(out.values())
+
+
+def base(whole, g, room=(560.0, 380.0), three: bool = True
+         ) -> list[Drawing]:
     """A foundation or a stair: from above, cut along and across, with every
     bar by itself."""
     rows = [r for n in g.pieces for r in whole.sets.get(n, ())]
@@ -2649,6 +2810,17 @@ def base(whole, g, room=(560.0, 380.0)) -> list[Drawing]:
         x0, _y0, x1, _y1 = part.bounds
         d.add(part, x - x0, 0)
         x += x1 - x0 + 10
+    if three and rows and x + 75 < room[0]:
+        every = np.vstack([p.points for r in rows for p in r.bars])
+        low, high = every.min(0), every.max(0)
+        boxes = [(*low, *high)] if stair else [(
+            main[:, 0].min(), main[:, 1].min(), b.z[0], main[:, 0].max(),
+            main[:, 1].max(), b.z[1])] + [(
+                p[:, 0].min(), p[:, 1].min(), b.z[1], p[:, 0].max(),
+                p[:, 1].max(), max(float(high[2]), b.z[1])) for p in posts]
+        d3 = cage(rows, boxes, 70.0, concrete=not stair)
+        _heading(d, x, -9, tr("Bars in 3D"), tr("not to scale"))
+        d.add(d3, x, 2)
     _x0, _y0, x1, y1 = d.bounds
     firsts = {}
     for n, _r, bars in numbers:
@@ -2893,7 +3065,8 @@ def _flight(p, piece) -> dict:
                 low[:, 2].mean()), "up": float(high[:, 2].mean())}
 
 
-def wall(whole, g, room=(560.0, 380.0)) -> list[Drawing]:
+def wall(whole, g, room=(560.0, 380.0), three: bool = True
+         ) -> list[Drawing]:
     """A concrete wall: each stretch from outside with the bars of its two
     faces, its cut and its bars by themselves."""
     w = g.of
@@ -3048,24 +3221,26 @@ def foundation(whole, s, room=(560.0, 380.0)) -> list[Drawing]:
             n = q.rare[:, 2]
             j = int(n.argmax())
             least = min(float(n.min()), q.dead)     # with nothing on it
-            rows.append([q.name, name, size, num(b.z[0], 2), num(n[j], 0),
+            rows.append([q.name, num(q.at[0], 3), num(q.at[1], 3), name,
+                         size, num(b.z[0], 2), num(n[j], 0),
                          num(least, 0), num(float(np.abs(q.rare[:, 3]).max())),
                          num(float(np.abs(q.rare[:, 4]).max())), num(float(
                              np.hypot(*q.rare[:, :2].T).max()))])
         if getattr(b, "kind", "") == "strip":
             n = b.rare[:, :, 0].max() if b.rare.size else 0.0
-            rows.append(["—", name, f"{num(b.width * 100)}x"
+            rows.append(["—", "—", "—", name, f"{num(b.width * 100)}x"
                          f"{num(b.h * 100)}", num(b.z[0], 2), num(float(n), 0)
                          + "/m", "—", num(float(np.abs(b.rare[:, :, 1]).max())
                                           ) if b.rare.size else "—", "—",
                          num(float(np.abs(b.rare[:, :, 2]).max()))
                          if b.rare.size else "—"])
     if xs:
+        p.bubbles(xs, ys)
         p.axes(xs, ys)
     d.table(0, p.h + 12, tr("Loads on the foundation (characteristic)")
-            .upper(), [tr("Column"), tr("Foundation"), tr("Size (cm)"), tr(
+            .upper(), [tr("Column"), "X (m)", "Y (m)", tr("Foundation"), tr("Size (cm)"), tr(
                 "Bottom (m)"), "N (kN)", tr("least N"), "Mx (kNm)",
                 "My (kNm)", "H (kN)"], sorted(rows, key=lambda r: _order(
-                    r[0])), [16, 40, 30, 20, 18, 18, 18, 18, 18])
+                    r[0])), [16, 18, 18, 36, 30, 20, 18, 18, 18, 18, 18])
     return [_drawing(("foundation", tr("Foundation"), "", 0), tr(
         "Foundation: places and loads"), f"1:{p.scale}", d)]

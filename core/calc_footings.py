@@ -10,7 +10,7 @@ kN, m."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import shapely
@@ -519,6 +519,53 @@ def reached(b: Base, columns: dict) -> Base:
             m.at[0] + x * c - y * s, m.at[1] + x * s + y * c,
             np.sqrt(4 * rows[:, 2] / math.pi)])
     return b
+
+
+def alike(a: Base, b: Base | None) -> bool:
+    """Whether two footings of a column each are one and the same but for
+    where they are."""
+    if b is None or a.why or b.why or not a.kind == b.kind == "footing" \
+            or a.straps or b.straps or len(a.posts) != 1 \
+            or len(b.posts) != 1 or a.concrete != b.concrete \
+            or a.rules != b.rules:
+        return False
+    go = _apart(a, b)
+    return all(shapely.transform(p, lambda at: at + go).symmetric_difference(
+        q).area < .01 for p, q in ((a.plan, b.plan), (
+            a.posts[0].plan, b.posts[0].plan))) and all(
+                abs(v - w) < .005 for v, w in zip((*a.z, a.edge), (
+                    *b.z, b.edge)))
+
+
+def _apart(a: Base, b: Base) -> np.ndarray:
+    return np.array(b.plan.centroid.coords[0]) - a.plan.centroid.coords[0]
+
+
+def together(rows: list) -> Base:
+    """Footings that are :func:`alike` as one, with what all of their columns
+    bring."""
+    first = rows[0]
+    posts = [b.posts[0] for b in rows]
+    most = max(posts, key=lambda p: p.pull)
+    return replace(
+        first, names=[n for b in rows for n in b.names],
+        windy=np.concatenate([b.windy for b in rows]), posts=[replace(
+            posts[0], ultimate=np.concatenate([p.ultimate for p in posts]),
+            rare=np.concatenate([p.rare for p in posts]), dead=max(
+                p.dead for p in posts), pull=most.pull, eased=max(
+                    p.eased for p in posts), asked=max(
+                        p.asked for p in posts))])
+
+
+def moved_to(b: Base, first: Base, d: Design) -> Design:
+    """The bars of a footing in another that is like it, held against what
+    comes down on this one."""
+    go = np.array([*_apart(first, b), 0.0])
+    host = dict(zip((*first.pieces, first.posts[0].piece), (
+        *b.pieces, b.posts[0].piece)))
+    rods = [replace(r, lines=[np.asarray(v, float) + go for v in r.lines],
+                    host=host.get(r.host, r.host)) for r in d.rods]
+    return Design(rods, verify(b, rods), list(d.left))
 
 
 def _outline(s, piece: int) -> Polygon:

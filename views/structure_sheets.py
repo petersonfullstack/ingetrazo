@@ -306,9 +306,9 @@ class SheetsDialog(WholeDialog):
             self._keep("paper", name or f"{w:g}x{h:g}")
 
         def side(k, v) -> None:
-            now = list(said.get("margins") or [calc_sheets.MARGIN] * 4)
+            now = list(said.get("margins") or list(calc_sheets.MARGINS))
             now[k] = v
-            self._say(margins=None if now == [calc_sheets.MARGIN] * 4
+            self._say(margins=None if now == list(calc_sheets.MARGINS)
                       else now)
         most = CUSTOM_PAPER_MAX_MM
         box.addWidget(self.row(
@@ -317,7 +317,7 @@ class SheetsDialog(WholeDialog):
                 " mm", 0, tr("Width of the paper")), tr("Height"),
             self.number(h, lambda v: size(w, v), calc_sheets.LEAST_PAPER[1],
                         most, " mm", 0, tr("Height of the paper")), None))
-        margins = said.get("margins") or [calc_sheets.MARGIN] * 4
+        margins = said.get("margins") or list(calc_sheets.MARGINS)
         cells = []
         for k, words in enumerate(("Left", "Top", "Right", "Bottom")):
             cells += [tr(words), self.number(margins[k], lambda v, k=k: side(

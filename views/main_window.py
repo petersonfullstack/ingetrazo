@@ -802,6 +802,11 @@ def compact_context_menu(menu) -> None:
         menu.removeAction(last)
 
 
+#: The styles the button at the foot of the window offers, in order.
+LOOKS = ("Wireframe", "Hidden line", "Shaded", "Colours by piece",
+         "Reinforcement", "Default")
+
+
 class MainWindow(QMainWindow):
     """Top-level IngeTrazo window."""
 
@@ -6394,6 +6399,22 @@ class MainWindow(QMainWindow):
         # every shortcut at once.
         self._tool_label = QLabel(tr("Tool: none"))
         bar.addPermanentWidget(self._tool_label)
+        # How the model is seen, one click away as at the foot of the views
+        # of other BIM programs: its lines, its colours, its bars.
+        from PySide6.QtWidgets import QMenu, QToolButton
+        from core.style import BUILTIN_STYLES
+        look = self._look_button = QToolButton(bar)
+        look.setObjectName("LookButton")
+        look.setAutoRaise(True)
+        look.setPopupMode(QToolButton.InstantPopup)
+        look.setToolTip(tr("How the model is seen"))
+        menu = QMenu(look)
+        for name in LOOKS:
+            preset = next(s for s in BUILTIN_STYLES if s.name == name)
+            menu.addAction(tr(name), lambda s=preset:
+                           self._apply_display_style(s))
+        look.setMenu(menu)
+        bar.addPermanentWidget(look)
         # Not shown any more: the tool's name leads the hint instead, and the
         # 250 px it held go to the hint (Marco, 23-09 — the icon of the
         # tool is highlighted anyway). Kept as the record other code reads.
@@ -8360,6 +8381,8 @@ class MainWindow(QMainWindow):
             return
         for name, act in self._style_actions.items():
             act.setChecked(name == style.name)
+        if getattr(self, "_look_button", None) is not None:
+            self._look_button.setText(tr(style.name))
         for act, value in ((self._act_style_edges, style.edges),
                            (self._act_style_profiles, style.profiles),
                            (getattr(self, "_act_style_back_edges", None),

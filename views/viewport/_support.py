@@ -256,6 +256,7 @@ def _shifted_mvp(mvp, dx_ndc: float, dy_ndc: float):
     m.translate(dx_ndc, dy_ndc, 0.0)
     return m * mvp
 GL_TRIANGLES = 0x0004
+GL_TRIANGLE_STRIP = 0x0005
 GL_COLOR_BUFFER_BIT = 0x00004000
 GL_DEPTH_BUFFER_BIT = 0x00000100
 GL_DEPTH_TEST = 0x0B71
@@ -1075,7 +1076,9 @@ def _layer_look_sig(scene, style=None) -> tuple:
     if style is None:
         style = getattr(scene, "display_style", None)
     by_layer = bool(getattr(style, "color_by_layer", False))
-    return (by_layer, getattr(style, "face_mode", None) if by_layer else None,
+    by_kind = bool(getattr(style, "color_by_kind", False))
+    return (by_layer, by_kind, getattr(
+        style, "face_mode", None) if by_layer or by_kind else None,
             tuple((ly.name, ly.color, ly.opacity)
                   for ly in getattr(scene, "layers", ())),
             _front_tint(style))
@@ -1159,6 +1162,15 @@ def _paint_of(vp, group):
     if memo is None or memo[0] != scene.version:
         memo = vp._layer_paints = (scene.version, {}, _layers.layer_fx(scene))
     fx = memo[2]
+    if getattr(style, "color_by_kind", False) \
+            and style.face_mode in _BY_LAYER_MODES:
+        from core.piece_look import kind_of, paint as of_kind
+        key = ("kind", kind_of(scene, group), _layers.object_layer(group))
+        look = memo[1].get(key)
+        if look is None:
+            look = memo[1][key] = _layers.layer_look(
+                scene, group, of_kind(scene, group), fx)
+        return look
     if not by_layer and not fx:
         return _with_front_tint(worn, style)
     own = None if by_layer else _with_front_tint(worn, style)

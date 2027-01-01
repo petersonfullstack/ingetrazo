@@ -90,10 +90,23 @@ class Shell:
             "axis": [float(self.way[0]), float(self.way[1]), 0.0]}
 
 
-def _here(w, st) -> bool:
-    """Whether a wall goes through a storey or ends at it."""
-    return st.flat and w.z[0] + .30 < st.high + .05 \
-        and st.low - .05 <= w.z[1]
+def _here(make, w, st) -> bool:
+    """Whether a wall goes through a storey or ends at it, or begins there as
+    the wall of a tank does: from column to column, or to another such wall,
+    the floor hangs from it."""
+    if not st.flat or st.low - .05 > w.z[1]:
+        return False
+    if w.z[0] + .30 < st.high + .05:
+        return True
+    if abs(w.z[0] - st.z) > .30 or st.z < make.lowest + .60:
+        return False
+    held = [c.outline().buffer(.05) for c in make.read.columns
+            if c.z[0] - .10 < st.z <= c.z[1] + .10] + [
+                LineString(o.path).buffer(o.thickness / 2)
+                for o in make.read.shells if o is not w
+                and abs(o.z[0] - w.z[0]) < .05]
+    return all(any(g.contains(Point(p)) for g in held)
+               for p in (w.path[0], w.path[-1]))
 
 
 def _beside(w, beam) -> list:
@@ -117,7 +130,7 @@ def crowns(make, st) -> list[BeamPiece]:
     slabs: a strip of it, but where a beam runs over it."""
     out = []
     for w in make.read.shells:
-        if not _here(w, st):
+        if not _here(make, w, st):
             continue
         section = replace(rectangle(w.thickness, CROWN, w.concrete),
                           weight=0.0)
@@ -136,13 +149,14 @@ def crowns(make, st) -> list[BeamPiece]:
 
 def over(make, st, beam) -> bool:
     """Whether a beam runs along a concrete wall under it."""
-    return any(_here(w, st) and _beside(w, beam) for w in make.read.shells)
+    return any(_here(make, w, st) and _beside(w, beam)
+               for w in make.read.shells)
 
 
 def tie(make, st, made: dict) -> None:
     """The beams that run over a wall are tied to it all along."""
     for w in make.read.shells:
-        if not _here(w, st):
+        if not _here(make, w, st):
             continue
         line = LineString(w.path)
         for beam in st.beams:

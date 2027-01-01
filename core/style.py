@@ -186,6 +186,10 @@ class Style:
     # .layer_color) instead of their material — the shaded, textured and
     # X-ray modes. Off in every preset; a scene remembers it with the style.
     color_by_layer: bool = False
+    # Each sort of piece of the BIM model in a colour of its own, and its
+    # reinforcement in 3D (core.piece_look, core.bar_rods).
+    color_by_kind: bool = False
+    bars: bool = False
     # The layers' line types on their edges in the model too, not only on
     # the sheets: dashed where the line type is, in its colour where it has
     # one (a gas line yellow). On unless a style says otherwise.
@@ -234,8 +238,9 @@ class Style:
             "fog_color": list(self.fog_color),
             "fog_use_background": self.fog_use_background,
         }
-        if self.color_by_layer:
-            out["color_by_layer"] = True
+        for attr in ("color_by_layer", "color_by_kind", "bars"):
+            if getattr(self, attr):
+                out[attr] = True
         if not self.model_linetypes:
             out["model_linetypes"] = False
         if xray_enabled(self):
@@ -300,6 +305,8 @@ class Style:
             name=raw.get("name", d.name),
             face_mode=mode,
             xray=bool(raw.get("xray", legacy_xray)),
+            color_by_kind=bool(raw.get("color_by_kind", False)),
+            bars=bool(raw.get("bars", False)),
             edges=bool(raw.get("edges", d.edges)),
             profiles=bool(raw.get("profiles", d.profiles)),
             back_edges=bool(raw.get("back_edges", d.back_edges)),
@@ -553,8 +560,13 @@ BUILTIN_STYLES: list[Style] = [
           background=(1.0, 1.0, 1.0), sky=False),
     Style(name="Monochrome", face_mode="monochrome",
           background=(1.0, 1.0, 1.0), sky=False),
+    # With the bars of the pieces, which the concrete hides in the others.
     Style(name="Wireframe", face_mode="wireframe",
-          background=(1.0, 1.0, 1.0), sky=False),
+          background=(1.0, 1.0, 1.0), sky=False, bars=True),
+    Style(name="Colours by piece", face_mode="shaded", color_by_kind=True),
+    Style(name="Reinforcement", face_mode="shaded", xray=True, xray_opacity=20,
+          color_by_kind=True, bars=True, background=(1.0, 1.0, 1.0),
+          sky=False),
     Style(name="X-ray", xray=True),
 ]
 

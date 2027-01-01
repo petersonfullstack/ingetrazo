@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 import shapely
@@ -133,7 +134,8 @@ def _where(base: Polygon, plane) -> object:
     """The part of the base where the plane presses."""
     a, b, c = plane
     slope = math.hypot(b, c)
-    if slope < 1e-12:
+    # Almost even, it is nothing only far away.
+    if slope < 1e-12 or abs(a) / slope > 500:
         return base if a > 0 else Polygon()
     way, far = np.array((b, c)) / slope, 1e3
     at = -a / slope * way
@@ -153,10 +155,18 @@ def beyond(base: Polygon, way, at: float) -> object:
         p - side * far + way * far]))
 
 
+@lru_cache(maxsize=8192)
+def _past(pressed, u: float, v: float, at: float) -> np.ndarray:
+    """:func:`spread` of what presses past a section: of a base that presses
+    whole, the same under every combination."""
+    return spread(beyond(pressed, (u, v), at))
+
+
 def bending(under: Pressure, way, at: float) -> tuple:
     """The shear and the moment the ground gives at the section ``at`` along
     ``way``, of what is past it."""
-    n, x, y = under.over(beyond(under.base, way, at))
+    n, x, y = _past(under.pressed, float(way[0]), float(way[1]), float(
+        at)) @ under.plane
     return n, x * way[0] + y * way[1] - n * at
 
 

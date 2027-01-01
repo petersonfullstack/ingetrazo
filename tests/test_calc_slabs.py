@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -112,7 +113,7 @@ def test_a_bar_grows_from_its_end():
     hold = calc_slabs.hold_of(floor.fields[0], m)
     at = np.array([(0, 1), (hold / 2, 1), (hold, 1), (3, 1)], float)
     assert m.over(at, hold) == pytest.approx((0, .5, 1, 1), abs=1e-6)
-    bent = Mat(**{**vars(m), "legs": (.08, .08)})
+    bent = replace(m, legs=(.08, .08))
     assert bent.over(at, hold) == pytest.approx((.3, .8, 1, 1), abs=1e-6)
 
 
@@ -340,9 +341,10 @@ def test_the_least_steel_on_top_at_an_edge():
     # The same steel in bars far apart, and bars that stop short.
     far = mesh(floor, "CA-50", .010, .33, 0, top=True)
     assert rows(far)["Distance between the bars of the top"].result == FAIL
-    good.lines = good.lines.copy()
-    good.lines[:, :, 0] = np.clip(good.lines[:, :, 0], 0, .30)
-    assert "How far the bars of an edge go" in rows(good)
+    lines = good.lines.copy()
+    lines[:, :, 0] = np.clip(lines[:, :, 0], 0, .30)
+    assert "How far the bars of an edge go" in rows(replace(
+        good, lines=lines))
 
 
 def test_what_goes_across_the_bars_of_a_cantilever():

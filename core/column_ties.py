@@ -86,8 +86,9 @@ def legs(shapes, way: int) -> int:
     if not rows:
         return 0
     low, high = min(r[0] for r in rows), max(r[1] for r in rows)
-    return min(sum(a <= x <= b for a, b in rows) for x in np.linspace(
-        low + .1 * (high - low), high - .1 * (high - low), 33))
+    a, b = np.array(rows).T[:, :, None]
+    x = np.linspace(low + .1 * (high - low), high - .1 * (high - low), 33)
+    return int(((a <= x) & (x <= b)).sum(0).min())
 
 
 def level(spots, d: float | None = None) -> np.ndarray:
@@ -140,20 +141,16 @@ def held(spots, at, reach: float) -> np.ndarray:
     stand ``at`` some of them: those no farther than 20 times the stirrup
     along a side, when no more than two are in that stretch (18.2.4)."""
     p = np.asarray(spots, float)[:, :2]
-    out = np.zeros(len(p), bool)
-    for c in np.asarray(at, float).reshape(-1, 2):
-        for k, q in enumerate(p):
-            way = q - c
-            if np.hypot(*way) < LINE:
-                out[k] = True
-                continue
-            if min(abs(way)) > .01 or np.hypot(*way) > reach + 1e-6:
-                continue
-            near = [o for o in p if np.hypot(*(o - c)) >= LINE and min(abs(
-                o - c)) < .01 and np.hypot(*(o - c)) <= reach + 1e-6
-                and (o - c) @ way > 0]
-            out[k] |= len(near) <= 2
-    return out
+    c = np.asarray(at, float).reshape(-1, 2)
+    if not len(c):
+        return np.zeros(len(p), bool)
+    way = p[None] - c[:, None]
+    far, side = np.hypot(way[..., 0], way[..., 1]), np.abs(way).min(2)
+    here = far < LINE
+    along = ~here & (far <= reach + 1e-6)
+    ahead = np.einsum("cki,coi->cko", way, way) > 0
+    many = (ahead & (along & (side < .01))[:, None]).sum(2)
+    return (here | along & (side <= .01) & (many <= 2)).any(0)
 
 
 def _sides(p) -> list[tuple]:

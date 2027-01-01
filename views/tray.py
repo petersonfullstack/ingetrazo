@@ -10844,6 +10844,10 @@ class BimPanel(QWidget):
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(quantities_csv(
                 self._scene(), self.shown_objects() if shown else None))
+            from core import bar_takeoff
+            steel = "" if shown else bar_takeoff.csv(self._scene())
+            if steel:
+                fh.write("\n" + steel)
         self._window.statusBar().showMessage(
             tr("Quantities exported to {path}", path=path), 4000)
 
@@ -10983,6 +10987,58 @@ class BimPanel(QWidget):
                             item.setExpanded(False)
             finally:
                 self.tree.blockSignals(False)
+            self._build_bars(folded)
+
+    def _build_bars(self, folded: set) -> None:
+        """The steel of the bars of the model: by storey and by sort of
+        piece, each by size."""
+        from PySide6.QtWidgets import QTreeWidgetItem
+        from core import bar_takeoff, units
+        some = bar_takeoff.rows(self._scene())
+        if not some:
+            return
+
+        def row(parent, words, kg, key="") -> QTreeWidgetItem:
+            item = QTreeWidgetItem([words])
+            item.setText(BIM_COL_TAKEOFF, _fmt_metrado(kg, "kg"))
+            item.setData(0, Qt.UserRole, "bars")
+            if key:
+                item.setData(0, _BIM_FOLD_KEY, key)
+                font = item.font(0)
+                font.setBold(True)
+                item.setFont(0, font)
+            if parent is None:
+                self.tree.addTopLevelItem(item)
+            else:
+                parent.addChild(item)
+            return item
+
+        def sizes(parent, rows) -> None:
+            for (steel, d), kg in sorted(bar_takeoff.added(
+                    rows, "steel", "d").items(), key=lambda r: r[0][::-1]):
+                row(parent, f"{steel} ø {units.localized(f'{d:g}')} mm", kg)
+        top = row(None, tr("Reinforcement"), sum(r.kg for r in some),
+                  "bars:")
+        sizes(top, some)
+        by = row(top, tr("By sort of piece"), sum(r.kg for r in some),
+                 "bars:kinds")
+        for kind, words in bar_takeoff.KINDS.items():
+            mine = [r for r in some if r.kind == kind]
+            if mine:
+                sizes(row(by, tr(words), sum(r.kg for r in mine),
+                          f"bars:kind:{kind}"), mine)
+        by = row(top, tr("By storey"), sum(r.kg for r in some),
+                 "bars:storeys")
+        for storey in dict.fromkeys(r.storey for r in some):
+            mine = [r for r in some if r.storey == storey]
+            sizes(row(by, storey or "—", sum(r.kg for r in mine),
+                      f"bars:storey:{storey}"), mine)
+        # Closed but for its sizes, unless the user has them open.
+        self.tree.blockSignals(True)
+        try:
+            top.setExpanded("bars:" not in folded)
+        finally:
+            self.tree.blockSignals(False)
 
     def _build_flat(self) -> None:
         """No grouping: one row per object, by class and name."""
@@ -11109,6 +11165,9 @@ class BimPanel(QWidget):
             shown = any(kids)
             if isinstance(idx, int) and 0 <= idx < len(objs):
                 shown = shown or not active or self._passes(objs[idx], hidden)
+            elif idx == "bars":
+                shown = shown or not self._query \
+                    or self._query in item.text(0).casefold()
             if item.isHidden() == shown:
                 item.setHidden(not shown)
             return shown

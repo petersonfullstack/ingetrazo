@@ -19,6 +19,7 @@ from core.materials import material_sig as _material_sig
 from views.viewport._support import (_PERF, _NO_BACK_TINT, _plog, GL_LINES,
                                      GL_CLIP_DISTANCE0,
                                      _shifted_mvp, GL_TRIANGLES,
+                                     GL_TRIANGLE_STRIP, GL_FLOAT,
                                      GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT,
                                      GL_DEPTH_TEST, _MAX_CUT_PLANES,
                                      GL_STENCIL_TEST, GL_STENCIL_BUFFER_BIT,
@@ -1151,6 +1152,8 @@ class RenderMixin:
                 renderer.draw, mvp, w, h, style, mode,
                 fade_color=edit_fade_color(style.background))
         _fmark("edges")
+        if getattr(style, "bars", False):
+            self._draw_bars(mvp, w, h)
 
         # Selected edges (drawn on top, highlighted) — never in an export
         if self._selected_count > 0 and self._export_size is None:
@@ -1173,6 +1176,68 @@ class RenderMixin:
         self._set_section_clip(False)
         self._draw_section_cut_edges()   # ON the planes — each by the others
         self._draw_group_cut_edges()     # each group's own cut (#1776)
+
+    def _draw_bars(self, mvp, w: int, h: int) -> None:
+        """The reinforcement of the model: round bars where they are wide
+        enough to be seen so, lines where they are far (core.bar_rods)."""
+        import numpy as np
+
+        from core import bar_rods
+        from core.piece_look import bars
+        some = bars(self.scene)
+        if some is None:
+            return
+        gl = self._gl
+        if self._bars_of is not some:
+            for vbo, rows in ((self._bars_vbo, some.lines),
+                              (self._rods_vbo, some.rods)):
+                raw = rows.tobytes()
+                vbo.bind()
+                vbo.allocate(raw, len(raw))
+                vbo.release()
+            self._bars_of = some
+        self._program.setUniformValue(self._loc_use_vcolor, 1)
+        self._bars_vao.bind()
+        gl.glDrawArrays(GL_LINES, 0, len(some.lines))
+        self._bars_vao.release()
+        self._program.setUniformValue(self._loc_use_vcolor, 0)
+        seen = bar_rods.near(some, np.array(
+            mvp.copyDataTo()).reshape(4, 4), h)
+        program = self._frame_program("_rods_program", "rods.vert",
+                                      "rods.frag") if len(seen) else None
+        if program is None:
+            return
+        program.bind()
+        program.setUniformValue("u_mvp", mvp)
+        cuts = getattr(self, "_clip_vecs", None) or []
+        program.setUniformValue1i(program.uniformLocation("u_clip_count"),
+                                  len(cuts))
+        for k, cut in enumerate(cuts):
+            program.setUniformValue(f"u_clip_planes[{k}]", cut)
+        back = -self.camera.forward().normalized()
+        program.setUniformValue("u_eye", back)
+        program.setUniformValue("u_light", (
+            back + self.camera.up_vector().normalized() * .6
+            - self.camera.right_vector().normalized() * .4).normalized())
+        extra = self.context().extraFunctions()
+        self._rods_vao.bind()
+        self._rods_vbo.bind()
+        for place in range(4):
+            program.enableAttributeArray(place)
+            extra.glVertexAttribDivisor(place, 1)
+        for k in seen:
+            first, last = int(some.starts[k]), int(some.starts[k + 1])
+            at = first * bar_rods.WIDE * 4
+            for place, (skip, size) in enumerate(((0, 3), (3, 3), (6, 2),
+                                                  (8, 3))):
+                program.setAttributeBuffer(place, GL_FLOAT, at + skip * 4,
+                                           size, bar_rods.WIDE * 4)
+            extra.glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 18,
+                                        last - first)
+        self._rods_vbo.release()
+        self._rods_vao.release()
+        program.release()
+        self._program.bind()
 
     def _draw_level_outlines(self) -> None:
         """The levels in 3D, where the user shows them: a rectangle round

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from itertools import chain, groupby
 
 import numpy as np
 import shapely
@@ -692,29 +693,39 @@ def legs_of(shapes) -> tuple:
                  ) if shapes else (2, 2)
 
 
-def stirrups_of(lift: Lift, criteria, arm: Arm) -> list[tuple]:
-    """The stirrups that go with the bars of ``arm``: thicker or closer ones
-    as the shear asks for them, ``(steel, diameter, distance, legs each way,
-    what they are like)``."""
+def stirrups_of(lift: Lift, criteria, arm: Arm):
+    """The stirrups that go with the bars of ``arm``, one by one: thicker or
+    closer ones as the shear asks for them, ``(steel, diameter, distance,
+    legs each way, what they are like)``."""
     rules = criteria["column"]
     table = rules["round" if lift.member.round else "sizes"].get(
         f"{arm.d * 1000:g}") or {}
     # The thinnest of them is the first to buckle.
     most = min(code.column_stirrups(min(lift.size), arm.thin or arm.d,
                                     arm.steel), table.get("apart") or 1.0)
+    sizes = [b for b in criteria.bars("column_stirrup")
+             if b[1] >= max(.005, arm.d / 4) - 1e-6]
+    for _t, some in groupby(sorted(sizes, key=lambda b: b[1]),
+                            key=lambda b: b[1]):
+        yield from sorted((h for b in some for h in _apart(
+            lift, arm, rules, b, most)), key=lambda h: -h[2])
+
+
+def _apart(lift: Lift, arm: Arm, rules: dict, bar: tuple, most: float
+           ) -> list[tuple]:
+    """A stirrup at each distance it may be, up to the ``most``."""
+    held, t = bar
     out = []
-    for held, t in criteria.bars("column_stirrup"):
-        if t < max(.005, arm.d / 4) - 1e-6:
-            continue
-        shapes = shaped(lift, replace(arm, hold=(held, t)), rules)
-        for s in (.20, .15, .12, .10, .09, .08, .07, .06, .05):
-            if s <= most + 1e-6:
-                out.append((held, t, s, legs_of(shapes), shapes))
-        if most < .20 and round(most, 3) not in (
-                .15, .12, .10, .09, .08, .07, .06, .05):
-            out.append((held, t, math.floor(most * 100 + 1e-6) / 100,
-                        legs_of(shapes), shapes))
-    return sorted(out, key=lambda h: (h[1], -h[2]))
+    shapes = shaped(lift, replace(arm, hold=(held, t)), rules)
+    legs = legs_of(shapes)
+    for s in (.20, .15, .12, .10, .09, .08, .07, .06, .05):
+        if s <= most + 1e-6:
+            out.append((held, t, s, legs, shapes))
+    if most < .20 and round(most, 3) not in (
+            .15, .12, .10, .09, .08, .07, .06, .05):
+        out.append((held, t, math.floor(most * 100 + 1e-6) / 100,
+                    legs, shapes))
+    return out
 
 
 def weigh(lift: Lift, arm: Arm, dense: dict | None = None) -> Arm:
@@ -923,14 +934,15 @@ def _served(lift: Lift, criteria, like: Arm, least: float, most: float, all_
                 or not least - 1e-7 <= arm.area <= most + 1e-7:
             continue
         hoops = stirrups_of(lift, criteria, arm)
-        if not hoops:
+        first = next(hoops, None)
+        if first is None:
             break
-        arm.hold = hoops[0][:2]
+        arm.hold = first[:2]
         bars = stands(lift, arm)
         used = _worst(cut_of(lift, bars, arm.steel), all_)[0]
         if used > 1.002:
             continue
-        for hoop in hoops:
+        for hoop in chain([first], hoops):
             arm.hold = hoop[:2]
             bars = stands(lift, arm)
             got = verify(lift, bars, arm.steel, hoop[:4], laps=False)

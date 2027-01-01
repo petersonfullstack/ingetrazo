@@ -1396,8 +1396,11 @@ def _compose(run: Run, criteria, hoop, low, high, hanger) -> Design | None:
             # From face to face, where the bars of both spans end.
             on = (run.x >= hold.low - .05) & (run.x <= hold.high + .05)
             on[run.at(hold.x)] = True
+            # Or what is pulled beside it, by the moments gone along
+            # (17.4.2.2).
             return bool(run.m[:, on].max() > 1e-3 * run.concrete.fctm
-                        * run.width[0] * run.height[0] ** 2)
+                        * run.width[0] * run.height[0] ** 2
+                        or want.low_far[on].max() > beams.NOTHING)
         rules = run.rules
         apart = rules["hangers"] == "lapped" and not _stepped(run) \
             and not run.wall

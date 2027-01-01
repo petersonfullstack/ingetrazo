@@ -28,6 +28,9 @@ from core.units import localized
 #: How near a landing the beam or the wall that holds it is, m, in plan and in
 #: height.
 NEAR, HIGH = .25, .45
+#: How far from the first riser the underside of a flight may come to the
+#: floor, m: about a tread.
+STEP = .30
 #: The side of the pieces it is cut in and between the supports of an edge, m.
 MESH = .20
 #: Steps of solid brick over the slab, kN/m³ (NBR 6120:2019, Table 1).
@@ -653,7 +656,9 @@ def _onto(make, st, e: Edge) -> tuple:
     line = LineString([a, b])
     beams = [LineString([x.a, x.b]) for x in make.bars.values()
              if x.kind == "beam" and x.storey == st.key]
-    beams = [x for x in beams if x.distance(line) < NEAR and _along(line, x)]
+    # Its underside comes to the floor some way after the first riser.
+    reach = NEAR + (STEP if e.kind == "foot" else 0.0)
+    beams = [x for x in beams if x.distance(line) < reach and _along(line, x)]
     if not beams:
         return tuple(map(float, a)), tuple(map(float, b))
     best = min(beams, key=lambda x: x.distance(line.centroid))

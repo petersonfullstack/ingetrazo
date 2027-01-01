@@ -556,8 +556,10 @@ def waffled(f: Field, floor: Floor) -> None:
     what a strip as wide as it is far from the next has (14.7.7); solid round
     the columns and along what holds it."""
     s = f.system
-    solid = [p.plan.buffer(s.get("solid_column") or 0.0, join_style="mitre")
-             for p in floor.posts if p.panel == f.name]
+    solid = [p.buffer(s.get("solid_column") or 0.0, join_style="mitre")
+             for p in (*(p.plan for p in floor.posts if p.panel == f.name),
+                       *(h.plan for h in floor.holders if h.kind == "column"
+                         and h.plan.intersects(f.area)))]
     edge = s.get("solid_edge") or 0.0
     solid += [h.plan.buffer(edge + 1e-3) for h in floor.holders
               if h.plan.intersects(f.area)]
@@ -719,6 +721,10 @@ def _passed(s, a, b, over, born: bool = False) -> np.ndarray:
 
 # ---- bars ----------------------------------------------------------------------------------------
 
+#: Points by bars looked at together.
+BLOCK = 400_000
+
+
 @dataclass
 class Mat:
     """Equal straight bars in a part of a floor: each from ``p`` to ``q``."""
@@ -735,11 +741,37 @@ class Mat:
     legs: tuple = (0.0, 0.0)
     host: int = 0
 
-    @property
+    @cached_property
     def way(self) -> np.ndarray:
         go = self.lines[:, 1] - self.lines[:, 0]
         k = int(np.hypot(*go.T).argmax())
         return go[k] / np.hypot(*go[k])
+
+    @cached_property
+    def _laid(self) -> tuple:
+        """Each bar: where it begins, its way, its length, and which others
+        are pieces of one with it, one after the other: ``[bars]``, those
+        that come first in each, then the second ones…"""
+        long = np.hypot(*(self.lines[:, 1] - self.lines[:, 0]).T)
+        here = long >= 1e-6
+        p, go, long = self.lines[here, 0], (
+            self.lines[here, 1] - self.lines[here, 0]), long[here]
+        across = np.array((-self.way[1], self.way[0]))
+        _at, whose = np.unique(np.round(p @ across, 3), return_inverse=True)
+        turn = np.zeros(len(p), int)
+        seen: dict = {}
+        for k, g in enumerate(whose):
+            turn[k] = seen[g] = seen.get(g, -1) + 1
+        return p, go / long[:, None], long, whose, [
+            np.flatnonzero(turn == k) for k in range(turn.max(initial=-1)
+                                                     + 1)]
+
+    @cached_property
+    def rows(self) -> tuple:
+        """Where the bars are across them, and how far apart."""
+        off = np.unique(np.round(self.lines[:, 0] @ np.array((
+            -self.way[1], self.way[0])), 3))
+        return off, float(np.median(np.diff(off))) if len(off) > 1 else 0.0
 
     @property
     def area(self) -> float:
@@ -755,30 +787,32 @@ class Mat:
     def over(self, at: np.ndarray, hold: float) -> np.ndarray:
         """How much of its strength the mat has at each point, 0 to 1:
         ``hold`` is the length that holds a bar whole."""
-        rows: dict = {}
-        across = np.array((-self.way[1], self.way[0]))
+        p, way, long, whose, turns = self._laid
+        if not len(p) or not len(at):
+            return np.zeros(len(at))
+        if len(at) * len(p) > BLOCK:
+            step = max(BLOCK // len(p), 1)
+            return np.concatenate([self.over(at[k:k + step], hold)
+                                   for k in range(0, len(at), step)])
         gain = self.gain(hold)
-        for p, q in self.lines:
-            go = q - p
-            long = float(np.hypot(*go))
-            if long < 1e-6:
-                continue
-            way = go / long
-            u = (at - p) @ way
-            v = (at - p) @ np.array((-way[1], way[0]))
-            # No gap between bars whose spacing was rounded; past the last
-            # one, as far as a space from it, it is spread over more.
-            v = np.maximum(np.abs(v) - 1e-4, 1e-9)
-            on = (v <= self.apart) & (u >= 0) & (u <= long)
-            if on.any():
-                gone = np.minimum(u[on] + gain[0], long - u[on] + gain[1])
-                thin = np.minimum(self.apart / 2 / v[on], 1.0)
-                # Where two pieces of one bar are lapped each does its part.
-                line = rows.setdefault(round(float(p @ across), 3),
-                                       np.zeros(len(at)))
-                line[on] = np.minimum(line[on] + np.minimum(
-                    gone / max(hold, 1e-6), 1.0) * thin, thin)
-        return np.max(list(rows.values()), 0) if rows else np.zeros(len(at))
+        u = at @ way.T - (p * way).sum(1)
+        out = np.stack((-way[:, 1], way[:, 0]), 1)
+        # No gap between bars whose spacing was rounded; past the last one,
+        # as far as a space from it, it is spread over more.
+        v = np.maximum(np.abs(at @ out.T - (p * out).sum(1)) - 1e-4, 1e-9)
+        on = (v <= self.apart) & (u >= 0) & (u <= long)
+        thin = np.minimum(self.apart / 2 / v, 1.0)
+        part = np.minimum(np.minimum(u + gain[0], long - u + gain[1])
+                          / max(hold, 1e-6), 1.0) * thin
+        if len(turns) == 1:
+            return np.where(on, np.minimum(part, thin), 0.0).max(1)
+        # Where two pieces of one bar are lapped each does its part.
+        rows = np.zeros((len(at), int(whose.max()) + 1))
+        for some in turns:
+            g = whose[some]
+            rows[:, g] = np.where(on[:, some], np.minimum(
+                rows[:, g] + part[:, some], thin[:, some]), rows[:, g])
+        return rows.max(1)
 
 
 def hold_of(f: Field, mat: Mat) -> float:
@@ -1463,7 +1497,7 @@ def punched(floor: Floor, post: Post, mats, rings: Rings | None = None
         rows.append(compared(
             "Punching: 2d from the column, without bars", "19.5.3.2", plain,
             float(stress[c]), unit="MPa", slack=1e-3,
-            used=float(stress[c]) / plain, note=f"{post.name}, "
+            used=_used(float(stress[c]), plain), note=f"{post.name}, "
             + post.names[c]))
     elif rings is None:
         rows.append(Check(
@@ -1477,7 +1511,7 @@ def punched(floor: Floor, post: Post, mats, rings: Rings | None = None
         rows.append(compared(
             "Punching: 2d from the column, with bars", "19.5.3.3", takes,
             float(stress[c]), unit="MPa", slack=1e-3,
-            used=float(stress[c]) / takes, note=f"{post.name}, "
+            used=_used(float(stress[c]), takes), note=f"{post.name}, "
             + post.names[c]))
         need = least / (1.5 * d / rings.apart * yield_)
         if not post.born:
@@ -1491,7 +1525,7 @@ def punched(floor: Floor, post: Post, mats, rings: Rings | None = None
                   for n, m in zip(post.f, post.m))
         rows.append(compared(
             "Punching: past the last bars", "19.5.3.4", plain, float(far),
-            unit="MPa", slack=1e-3, used=float(far) / plain,
+            unit="MPa", slack=1e-3, used=_used(float(far), plain),
             note=post.name))
     if post.born:                         # nothing to hang the floor from
         return Punch(post, ring, rows, want)
@@ -1531,9 +1565,9 @@ def in_rib(f: Field, j: Joist, mat: Mat, at, pitch: float) -> np.ndarray:
     width."""
     way = mat.way
     across_ = np.array((-way[1], way[0]))
-    off = np.unique(np.round(mat.lines[:, 0] @ across_, 3))
+    off, step = mat.rows
     hold = hold_of(f, mat)
-    even = len(off) > 1 and float(np.median(np.diff(off))) > .8 * mat.apart
+    even = step > .8 * mat.apart
     if even and mat.apart < .9 * pitch:
         return mat.over(at, hold) * mat.area * pitch
     here = float(np.asarray(j.a) @ across_)
@@ -1605,12 +1639,13 @@ def _joist_rows(floor, f, mats, rows, out) -> None:
                 worst["deep"] = 9.9, 0.0, float(pressed.max()), at[k], j, d
         v = np.abs(j.v).max(0) * part * f.more
         # At d from the faces of what holds it (19.4.1).
-        here = (shapely.distance(shapely.points(at), faces) >= min(
-            .9 * f.h, .4 * j.x[-1]) - 1e-6) & ~solid
-        if here.any():
-            k = np.flatnonzero(here)[v[here].argmax()]
-            if v[k] > worst.get("shear", (0,))[0]:
-                worst["shear"] = float(v[k]), at[k], j, rib
+        past = shapely.distance(shapely.points(at), faces) >= min(
+            .9 * f.h, .4 * j.x[-1]) - 1e-6
+        for name, here in (("shear", past & ~solid), ("full", past & solid)):
+            if here.any():
+                k = np.flatnonzero(here)[v[here].argmax()]
+                if v[k] > worst.get(name, (0,))[0]:
+                    worst[name] = float(v[k]), at[k], j, rib
     out.maps[f.name] = (np.concatenate(points), np.concatenate(used_low),
                         np.concatenate(used_high))
     for name in ("Bottom steel", "Top steel"):
@@ -1641,6 +1676,17 @@ def _joist_rows(floor, f, mats, rows, out) -> None:
             slack=1e-6, used=v / takes if slabs else 10.0, note=tr(
                 "at {x}", x=_place(p)) + ("" if slabs else "; " + tr(
                     "webs this far apart take stirrups as beams"))))
+    if "full" in worst:                   # solid, as wide as from rib to rib
+        v, p, j, rib = worst["full"]
+        d, wide = .9 * f.h, rib["pitch"]
+        area = sum(float(in_rib(f, j, m, p[None], wide)[0])
+                   for m in _along(j, mats, False))
+        takes = float(slab.shear_alone(f.concrete, d, area / (wide * d),
+                                       wide))
+        rows.append(compared(
+            "Shear of the solid part of a waffle slab", "19.4.1", takes, v,
+            unit="kN", slack=1e-6, used=v / takes, note=tr(
+                "at {x}", x=_place(p))))
     _topping(f, mats, rows)
     _joist_sag(floor, f, mats, z, rows, out)
 
