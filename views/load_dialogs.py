@@ -753,10 +753,16 @@ class LoadsDialog(ModelDialog):
                          and ln.storey == self._storey), None)
             bars = [s.bars[b] for b in line.bars if s.bars[b].piece == piece
                     ] if line is not None else []
-            if bars:                      # from its first end to its last
-                ends = [p for b in bars for p in (b.a, b.b)]
-                places = [max(((p, q) for p in ends for q in ends),
-                              key=lambda e: math.dist(*e))]
+            for b in bars:                # a curve, stretch by stretch
+                last = places[-1] if places else None
+                if last is not None and abs(math.dist(last[0], b.b) - (
+                        math.dist(*last) + b.length)) < 1e-4:
+                    places[-1] = (last[0], b.b)
+                elif last is not None and abs(math.dist(b.a, last[1]) - (
+                        b.length + math.dist(*last))) < 1e-4:
+                    places[-1] = (b.a, last[1])
+                else:
+                    places.append((b.a, b.b))
         elif kind == "area":
             places = [list(p.area.exterior.coords)[:-1] for p in s.panels
                       if p.piece == piece and p.storey == self._storey]

@@ -22,7 +22,7 @@ import numpy as np
 from core import (bim_members, calc_beam_bars, calc_beams, calc_criteria,
                   calc_fire, calc_footings, calc_lifts, calc_raft, calc_run,
                   calc_slab_bars, calc_slabs, calc_stairs, calc_steel,
-                  calc_store, calc_walls, rebar_code)
+                  calc_store, calc_walls, ledge, rebar_code)
 from core.bim_bars import bar_sets
 from core.bim_link import BimCommand
 from core.calc_beams import Unfit
@@ -321,6 +321,7 @@ def _groups(s, answer, members, criteria, scene, link) -> list[Group]:
     calc_steel.joints_of(s, answer, link, steel, criteria, bases)
     iron = {n for m in steel for n in m.pieces}
     lifts, left = calc_lifts.lifts(s, answer, members, criteria, scene)
+    ledge.into_columns(s, [g.of for g in groups], lifts)
     by: dict = {}
     for k in lifts:
         by.setdefault(k.name, []).append(k)

@@ -508,7 +508,8 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
                 "of the web, over what the shear asks (NBR 6118, 18.3.6 and "
                 "22.5.1.4.4)", q=localized(f"{run.ledge.hang:.1f}")))
         if run.ledge.turn > .01:
-            run.t = run.ledge.twisted(run)
+            run.t = run.t + np.where(run.t < 0, -1.0, 1.0) \
+                * run.ledge.twists(run)
             run.notes.append(tr(
                 "the load of its ledge, out of the middle of the web, turns "
                 "it by {q} kN.m/m: counted in its torsion",

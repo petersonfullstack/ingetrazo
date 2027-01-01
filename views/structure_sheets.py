@@ -88,6 +88,10 @@ class SheetsDialog(WholeDialog):
         """What is said of the sheets in the document; nothing, when it is as
         usual."""
         now = {**self._said(), **change}
+        signed = {*(now.get("signed") or ()), *(
+            v for k in ("engineer", "crea") for v in (
+                now.get(k), self._said().get(k)) if v)}
+        now["signed"] = sorted(signed)
         self.apply(calc_store.set_sections(self._scene, sheets={
             k: v for k, v in now.items() if v not in (None, {}, [])} or None))
 

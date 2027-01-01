@@ -120,7 +120,8 @@ def _gammas(code: str, own: dict | None) -> dict:
         for kind, row in GAMMA[code].items()}
 
 
-def _psis(c: Case, own: dict | None) -> tuple:
+def psis_of(c: Case, own: dict | None) -> tuple:
+    """Those of an action, the user's first."""
     said = ((own or {}).get("psi") or {}).get(c.sort or c.nature)
     return c.psi or (tuple(said) if said else c.psis())
 
@@ -233,7 +234,7 @@ def ultimate(cases, code: str = "concrete", lighter: bool = False,
             for light in (False, True) if lighter or wind else (False,):
                 put("normal", {**permanent("normal", light), **{
                     c.id: gamma(c, "normal") * (1.0 if main
-                                                else _psis(c, own)[0])
+                                                else psis_of(c, own)[0])
                     for c, main in taken}}, action[0].action or action[0].id)
     # A special or an exceptional load takes the place of the main one.
     for kind in ("special", "exceptional"):
@@ -244,7 +245,7 @@ def ultimate(cases, code: str = "concrete", lighter: bool = False,
                 gammas[kind][1] if kind == "special" else 1.0)
             for taken in _spread(actions, -1):
                 put(kind, {**permanent(kind, False), c.id: whole, **{
-                    o.id: gamma(o, kind) * _psis(o, own)[0]
+                    o.id: gamma(o, kind) * psis_of(o, own)[0]
                     for o, _m in taken}}, c.id)
     return [*out.values(), *_mine(cases, "ultimate", own)]
 
@@ -272,8 +273,8 @@ def service(cases, kind: str, own: dict | None = None) -> list[Combination]:
         for taken in _spread(actions, k):
             if any(main for _c, main in taken):
                 put({**dead, **{
-                    c.id: (1.0 if first is None else _psis(c, own)[first])
-                    if main else _psis(c, own)[rest] for c, main in taken}},
+                    c.id: (1.0 if first is None else psis_of(c, own)[first])
+                    if main else psis_of(c, own)[rest] for c, main in taken}},
                     action[0].action or action[0].id)
     return [*out.values(), *_mine(cases, kind, own)]
 

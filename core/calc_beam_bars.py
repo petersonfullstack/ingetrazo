@@ -262,8 +262,13 @@ def rods_of(run: Run, bars, t: float) -> list[Rod]:
         w, h = float(run.width[k]), float(run.height[k])
         if s.face == "sides":
             low = run.cover + t + s.d / 2
+            high = h - low
+            g = run.stretch((s.a + s.b) / 2).member.ledge \
+                if run.ledge is not None else None
+            if run.ledge is not None:     # over the ledge, where it is
+                low, high = g.deep if g else 0.0, h
             for j in range(s.count):
-                z = low + (h - 2 * low) * (j + 1) / (s.count + 1)
+                z = low + (high - low) * (j + 1) / (s.count + 1)
                 for side in (-1, 1):
                     out.append(Rod(side * (w / 2 - run.cover - t - s.d / 2),
                                    z, s.a, s.b, s.legs, s.d, s.steel, True))
@@ -1267,6 +1272,29 @@ def tied(run: Run, d: Design, t: float) -> list:
 
 
 def _side_bars(run: Run, want, criteria, t: float) -> list | None:
+    """The bars of the sides, with what is short near a support, where they
+    are not all held, made up: those that come the nearest."""
+    here = np.zeros(len(run.x), bool)
+    for span in run.spans:
+        here |= (run.x >= span.low) & (run.x <= span.high)
+    here &= want.sides > 1e-9
+    best, least, more = None, np.inf, 1.0
+    for _k in range(4):
+        out = _sides_for(run, want, criteria, t, more)
+        if out is None or run.wall or not here.any():
+            return best or out
+        have = beams.worth(run, rods_of(run, out, t), True, side=True) / 2
+        lack = float((want.sides[here] / np.maximum(have[here], 1e-9)).max())
+        if lack < least:
+            best, least = out, lack
+        if lack <= 1.001 or lack > 4:
+            break
+        more *= lack * 1.01
+    return best or out
+
+
+def _sides_for(run: Run, want, criteria, t: float, more: float
+               ) -> list | None:
     """The bars of the sides: the skin of a deep beam (17.3.5.2.3) and those
     of the torsion."""
     out = []
@@ -1280,7 +1308,7 @@ def _side_bars(run: Run, want, criteria, t: float) -> list | None:
             continue
         d = float(want.d_low[j])
         apart = min(d / 3, code.SKIN_APART) if deep else .35
-        need = max(twist, code.least_skin(w, h) if deep else 0.0)
+        need = max(twist * more, code.least_skin(w, h) if deep else 0.0)
         inside = h - 2 * (run.cover + t + .0075)
         many = max(int(math.ceil(inside / apart - 1e-6)) - 1, 1)
         for steel, s in criteria.bars("beam_skin") + [
@@ -1309,7 +1337,6 @@ def _side_bars(run: Run, want, criteria, t: float) -> list | None:
         out.append(Bars("sides", steel, s, count, round(ends[0], 3), round(
             ends[1], 3), tuple(legs)))
     return out
-
 
 # ---- the whole line -----------------------------------------------------------------------------------
 

@@ -12,7 +12,7 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
-from core import calc_loads, calc_stairs, calc_wind, nbr6120
+from core import calc_loads, calc_stairs, calc_wind, combinations, nbr6120
 from core.calc_model import (REACH, TABLE, TELLS, _along, _lines, _off,
                              _parts, _strip, ribbed)
 from core.combinations import Case
@@ -952,7 +952,8 @@ class Carry:
                     {"id": calc_wind.PLAIN + i, "factors": {i: 1.0}}
                     for i in beside],
             "periods": {"id": "mass", "factors": {
-                c.id: 1.0 if c.nature == "dead" else c.psis()[2]
+                c.id: 1.0 if c.nature == "dead" else combinations.psis_of(
+                    c, (make.hand or {}).get("factors"))[2]
                 for c in make.cases.values() if c.nature in (
                     "dead", "use")}}}]
         if ways:

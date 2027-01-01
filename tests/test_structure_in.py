@@ -69,12 +69,16 @@ def test_columns_by_their_outline():
     lines += [[(-.1, -.2), (.1, .2)], [(-.1, .2), (.1, -.2)]]
     out, left = structure_in.columns_of(lines, (0, 3))
     by = {round(c.at[0]): c for c in out}
-    assert sorted(by) == [0, 3, 6, 9]
+    assert sorted(by) == [0, 3, 6, 9, 12]
     assert by[0].size == (.2, .4) and by[0].turn == 0
     assert by[3].size == (.2, .5) and by[3].turn == pytest.approx(30, abs=.1)
     assert by[6].size == (.15, .6) and by[6].turn == pytest.approx(0, abs=.1)
     assert by[9].size == pytest.approx((.4,))
-    assert len(left) == 2 and "(12." in left[0] and left[1].startswith("1 ")
+    ell = by[12]
+    assert isinstance(ell.size, Profile) and not ell.size.steel
+    assert ell.at == (12.3, .3) and ell.outline().area == pytest.approx(
+        .6 * .2 + .4 * .2)
+    assert len(left) == 1 and left[0].startswith("1 ")
 
 
 def test_beams_go_from_column_to_column_and_to_the_axis_of_others():
@@ -103,10 +107,41 @@ def test_beams_by_their_axis_and_what_closes_nothing():
     assert not from_lines([], [], (0, 3)).columns
 
 
-def test_two_beams_side_by_side_are_two():
-    lines = faces((0, 0), (5, 0), .2) + faces((0, .5), (5, .5), .2)
+@pytest.mark.parametrize("wide, apart", [(.2, .5), (.15, .25)])
+def test_two_beams_side_by_side_are_two(wide, apart):
+    """Nearer to one another than each is wide, too."""
+    lines = faces((0, 0), (5, 0), wide) + faces((0, apart), (5, apart), wide)
     out, _left = structure_in.beams_of(lines, [], .4, 3.0)
-    assert sorted(b.a[1] for b in out) == [0, .5]
+    assert sorted((b.a[1], b.size[0]) for b in out) == [(0, wide), (
+        apart, wide)]
+
+
+def test_beams_that_cross_with_no_column_are_whole():
+    """Each is cut where the other goes by."""
+    columns = [c for x, y in ((0, 2), (10, 2), (5, 0), (5, 4))
+               for c in box(x, y, .3, .3)]
+    beams = faces((.15, 2), (4.9, 2), .2) + faces((5.1, 2), (9.85, 2), .2) \
+        + faces((5, .15), (5, 1.9), .2) + faces((5, 2.1), (5, 3.85), .2)
+    f = from_lines(columns, beams, (0, 3), .4)
+    assert {(b.a, b.b) for b in f.beams} == {((0, 2), (10, 2)), ((5, 0), (
+        5, 4))}
+    assert not f.left
+
+
+def test_many_columns_are_read_in_time():
+    import time
+    columns, beams = [], []
+    for x in range(20):
+        for y in range(20):
+            columns += box(x * 5, y * 5, .3, .3)
+            if x:
+                beams += faces((x * 5 - 4.85, y * 5), (x * 5 - .15, y * 5))
+            if y:
+                beams += faces((x * 5, y * 5 - 4.85), (x * 5, y * 5 - .15))
+    start = time.perf_counter()
+    f = from_lines(columns, beams, (0, 3), .4, .1)
+    assert time.perf_counter() - start < 12
+    assert (len(f.columns), len(f.beams), len(f.slabs)) == (400, 40, 1)
 
 
 def test_a_turned_building():
@@ -130,6 +165,55 @@ def test_a_turned_building():
     ("", "")])
 def test_what_the_name_of_a_material_says(name, what):
     assert material_of(name) == what
+
+
+def test_an_ifc_at_the_coordinates_of_a_survey():
+    at = (350000.0, 7400000.0)
+    f = structure_in.Found(
+        [structure_in.Column((at[0] + x, at[1]), 0.0, (.2, .4), (0, 3))
+         for x in (0, 5)],
+        [structure_in.Beam(at, (at[0] + 5, at[1]), (.2, .4), (3, 3))])
+    structure_in._near(f, None)
+    assert [c.at for c in f.columns] == [(0, 0), (5, 0)]
+    assert f.beams[0].b == (5, 0) and "350000" in f.notes[0]
+    near = structure_in.Found([structure_in.Column((5, 5), 0.0, (.2,), (
+        0, 3))])
+    assert not structure_in._near(near, None).notes and near.columns[
+        0].at == (5, 5)
+
+
+@real
+def test_sections_of_one_name_and_pieces_that_come_twice():
+    def ell(w, d, x):
+        return structure_in.Column((x, 0.0), 0.0, Profile("Section 120", (
+            (0, 0), (w, 0), (w, .2), (.2, .2), (.2, d), (0, d)), steel=False),
+            (0.0, 3.0))
+    h = House(lambda link, level: {}, (0, 3))
+    for made in ([ell(.6, .6, 0)], [ell(1.2, 1.0, 5)], [ell(.6, .6, 10)]):
+        h.run(structure_in.put(h.scene, structure_in.Found(made)))
+
+    def size(kind) -> tuple:
+        name = h.link.query("type_get", type=kind)["params"]["profile"]
+        ring = h.link.query("profile_get", profile=name)["outline"]["outer"]
+        return tuple(np.ptp(np.array(ring), axis=0).round(2).tolist())
+    sizes = [size(row["type"]) for row in h.link.project["elements"].values()]
+    assert sorted(sizes) == [(.6, .6), (.6, .6), (1.2, 1.0)]
+    # A piece twice in a file is one; a beam over a longer one is there.
+    Beam, Column = structure_in.Beam, structure_in.Column
+    one = Column((0.0, 5.0), 0.0, (.2, .4), (0.0, 3.0))
+    long = Beam((0.0, 5.0), (10.0, 5.0), (.2, .4), (3.0, 3.0))
+    step = structure_in.put(h.scene, structure_in.Found([one, one], [
+        long, long]))
+    h.run(step)
+    assert structure_in.told(step) == {"columns": 1, "beams": 1, "slabs": 0,
+                                       "there": 2}
+    step = structure_in.put(h.scene, structure_in.Found([], [
+        Beam((0.0, 5.0), (5.0, 5.0), (.2, .4), (3.0, 3.0)),
+        Beam((5.0, 5.0), (10.0, 5.0), (.2, .4), (3.0, 3.0)),
+        Beam((10.0, 5.0), (14.0, 5.0), (.2, .4), (3.0, 3.0))]))
+    h.run(step)
+    assert (structure_in.told(step)["beams"], structure_in.told(step)[
+        "there"]) == (1, 2)
 
 
 def drawn(path: Path) -> Path:
@@ -239,6 +323,17 @@ def test_beams_written_from_face_to_face():
     assert parts == [(0, 2.075), (2.075, 4)] or parts == [(0, 1.925), (
         1.925, 4)]
     assert len(got) == 6
+
+
+def test_slabs_in_layers_are_one():
+    Slab = structure_in.Slab
+    ring = [(0, 0), (4, 0), (4, 4), (0, 4)]
+    beside = [(4, 0), (8, 0), (8, 4), (4, 4)]
+    slabs = [Slab(ring, [], 3.0, .05), Slab(ring, [], 2.95, .10),
+             Slab(beside, [], 2.95, .10), Slab(ring, [], 6.0, .12)]
+    assert structure_in._in_one(slabs) == 1
+    assert sorted((s.top, s.thick) for s in slabs) == [
+        (2.95, .10), (3.0, .15), (6.0, .12)]
 
 
 @real

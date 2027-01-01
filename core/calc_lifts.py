@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import shapely
 
-from core import calc_columns, calc_fire, column_ties
+from core import calc_columns, calc_fire, column_ties, combinations
 from core import concrete_strength as cs
 from core import nbr6118 as code
 from core.bim_members import Column
@@ -87,6 +87,8 @@ class Lift:
     fire: object = None
     calm: np.ndarray | None = None
     sways: float = 1.0
+    #: Where it begins and ends.
+    z: tuple = (0.0, 0.0)
     place: str = "first"
     #: What :func:`points` found.
     told: tuple | None = field(default=None, repr=False)
@@ -200,7 +202,8 @@ def lift_of(s, a: Answer, stack, row, m: Column, criteria, buckling, deep,
                criteria.cover(m.group, m.id), criteria.aggregate(m.group, m.id),
                criteria["design"]["second"], thin, notes, max(
                    high - criteria.cover(m.group, m.id), 0.0) if last
-               else None, calm=a.calm(True), sways=a.sways)
+               else None, calm=a.calm(True), sways=a.sways, z=tuple(
+                   float(s.nodes[i][2]) for i in (bar.i, bar.j)))
     if hit:
         _struck(s, a, out, of, hit, margin * thin)
     return out
@@ -214,7 +217,8 @@ def _struck(s, a: Answer, lift: Lift, of, hit, k: float) -> None:
     high = float(of.x[-1] - of.x[0])
     z = min(z, high)
     cases = {c.id: c for c in s.cases}
-    rows = np.array([1.2 if cases[i].nature == "dead" else cases[i].psis()[2]
+    rows = np.array([1.2 if cases[i].nature == "dead"
+                     else combinations.psis_of(cases[i], s.factors)[2]
                      * cases[i].less if i in cases and cases[i].nature
                      == "use" else 0.0 for i in a.order])
     f = np.tensordot(rows, of.v[:, :, :6], 1) * k

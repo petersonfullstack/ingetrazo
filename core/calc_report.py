@@ -374,7 +374,7 @@ def _loads(_whole, s, _a) -> str:
                              "wind", "tilt": "out of plumb", "set":
                              "imposed", "heat": "temperature"}.get(
                                  c.nature, c.nature)), " / ".join(
-                                     num(v, 2) for v in combinations._psis(
+                                     num(v, 2) for v in combinations.psis_of(
                                          c, s.factors))
          if c.nature in ("use", "wind", "heat") else "—") for c in s.cases], (
              tr("Case"), "", "ψ0 / ψ1 / ψ2")))

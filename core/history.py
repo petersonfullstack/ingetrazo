@@ -449,6 +449,9 @@ class History:
             # Storeys tied to one another change together.
             from core import storeys
             cmd._followers += storeys.follow(self.scene)
+            # A drawing under a level goes up and down with it.
+            from core import drawing_masks
+            cmd._followers += drawing_masks.follow(self.scene)
         except CommandRejected as exc:
             notice = str(exc)
         except Exception as exc:  # noqa: BLE001 - the command itself stands

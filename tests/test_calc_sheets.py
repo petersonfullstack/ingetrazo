@@ -1367,8 +1367,14 @@ def test_sheets_there_are_take_the_title_block_and_the_margins(house):
     assert c.cajetin.campos[2][1] == number
     assert c.cajetin.x_mm + 150 == pytest.approx(831)
     assert c.drawings[0].x_mm == first + 20    # past the new margin
-    house.run(calc_sheets.DressCommand(comps, {}))
+    house.run(calc_sheets.DressCommand(comps, {"signed": ["Someone"]}))
     assert not c.cajetin.campos[5][1] and c.drawings[0].x_mm == first
+    # What was written on the sheet itself stays.
+    c.cajetin.campos[5][1] = "Written there"
+    house.run(calc_sheets.DressCommand(comps, {"signed": ["Someone"]}))
+    assert c.cajetin.campos[5][1] == "Written there"
+    house.history.undo()
+    c.cajetin.campos[5][1] = ""
     c.drawings[0].x_mm = 1.0
     assert calc_sheets.over_the_paper([c])
     c.drawings[0].x_mm = first

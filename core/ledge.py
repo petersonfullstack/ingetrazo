@@ -13,7 +13,8 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from shapely.geometry import LineString, Point
+import shapely
+from shapely.geometry import LineString, Polygon
 
 from core import concrete_strength as cs
 from core import nbr6118 as code
@@ -144,17 +145,29 @@ def fit(beams):
         mine = [n for n in beams if getattr(known.get(n), "ledge", None)]
         if not mine:
             raise CommandRejected(tr("Give the beams a ledge first"))
-        # Inverted, the underside of the beam is that of the slab.
-        done = link.run("beams_fit_slab", beams=mine, place="inverted")
-        left = set(done.get("no_slab") or ())
+        slabs = [(Polygon(m.boundary), m.z[0]) for m in known.values()
+                 if isinstance(m, bim_members.Slab) and not m.why]
+        done = []
         for n in mine:
-            if n not in left:
-                # Asked again: an answer kept is of before this step.
-                own = link.write("element_get", id=n)["params"]
-                link.run("element_set", id=n, params={"top_offset": round(
-                    own["top_offset"] - known[n].ledge.deep, 5)})
-        return {"changed": [n for n in mine if n not in left],
-                "no_slab": sorted(left)}
+            m = known[n]
+            # The slab most of its length is beside, a storey away at most.
+            line = LineString([m.at[:2], m.at[:2] + m.along * m.length])
+            near = line.buffer(m.width / 2 + max(
+                m.ledge.left, m.ledge.right), cap_style="flat")
+            over, under = max(((p.intersection(near).area, z)
+                               for p, z in slabs if abs(
+                                   z - m.at[2] - m.ledge.deep) < 1.5),
+                              default=(0.0, 0.0))
+            if over < 1e-3:
+                continue
+            own = link.query("element_get", id=n)["params"]
+            up = under - m.ledge.deep - m.at[2]
+            link.run("element_set", id=n, params={
+                k: round(own[k] + up, 5) for k in ("top_offset", "end_offset")
+                if own.get(k) is not None})
+            done.append(n)
+        return {"changed": done, "no_slab": [n for n in mine
+                                             if n not in done]}
     return BimCommand(work)
 
 
@@ -182,12 +195,18 @@ def _type(link, like: int, web: float, height: float, s: Shape,
 
 @dataclass
 class Held:
-    """A ledge along a line of beams, and what is on it: kN on a metre of each
-    side, of the ultimate combinations."""
+    """A ledge along a line of beams, and what is on it, of the ultimate
+    combinations."""
 
     shape: Shape
     web: float
+    #: The most of a metre of each side, kN.
     load: tuple
+    #: All along where a slab lies on each side, kN/m, and what is there of
+    #: it for good, with no factor; and those places along the line.
+    even: tuple = ()
+    least: tuple = ()
+    on: tuple = ((), ())
 
     @property
     def hang(self) -> float:
@@ -196,23 +215,49 @@ class Held:
         left, right = self.load
         return max(left + right, 2 * max(left, right))
 
+    def _turns(self, x) -> list:
+        """What turns the web along ``x``, kN.m/m: both sides loaded, and
+        each of them with what is there for good alone at the other."""
+        arms = [self.web / 2 + REACH * far for far in (
+            self.shape.left, self.shape.right)]
+        even = self.even or self.load
+        least = self.least or even
+        there = [np.zeros(len(x)) for _k in range(2)]
+        for side, on in enumerate(self.on):
+            for a, b in on:
+                there[side] = np.where((x >= a) & (x <= b), 1.0, there[side])
+            if not on and even[side] > 0:
+                there[side] = np.ones(len(x))
+        return [p * arms[0] * there[0] - q * arms[1] * there[1]
+                for p, q in ((even[0], even[1]), (even[0], min(
+                    least[1], even[1])), (min(least[0], even[0]), even[1]))]
+
     @property
     def turn(self) -> float:
-        """What it turns the web by, kN.m/m: the load of a side is out of the
-        middle of the web; those of both sides are there at once."""
-        left, right = (q * (self.web / 2 + REACH * far) for q, far in zip(
-            self.load, (self.shape.left, self.shape.right)))
-        return abs(left - right)
+        """The most it turns the web by, kN.m/m: the load of a side is out of
+        the middle of the web."""
+        spots = np.array([v for on in self.on for a, b in on for v in (
+            a + 1e-6, (a + b) / 2, b - 1e-6)] or [0.0])
+        return float(max(np.abs(q).max() for q in self._turns(spots)))
 
-    def twisted(self, run) -> np.ndarray:
-        """The torsion of the line with that turn, held at the supports."""
-        more = np.zeros(len(run.x))
+    def twists(self, run) -> np.ndarray:
+        """The torsion it makes along the line, without a sign, held at the
+        supports of each span."""
+        out = np.zeros(len(run.x))
         for span in run.spans:
             here = (run.x >= span.a - 1e-9) & (run.x <= span.b + 1e-9)
-            x = np.clip(run.x, span.low, span.high)
-            more = np.where(here, self.turn * np.abs(
-                x - (span.low + span.high) / 2), more)
-        return run.t + np.where(run.t < 0, -1.0, 1.0) * more
+            x = np.linspace(span.low, span.high, 101)
+            most = np.zeros(len(x))
+            for q in self._turns(x):
+                up_to = np.concatenate([[0.0], np.cumsum(
+                    (q[1:] + q[:-1]) / 2 * np.diff(x))])
+                far = (x[-1] - x) / max(x[-1] - x[0], 1e-9)
+                first = float(np.sum((q[1:] * far[1:] + q[:-1] * far[:-1])
+                                     / 2 * np.diff(x)))
+                most = np.maximum(most, np.abs(first - up_to))
+            out = np.where(here, np.interp(np.clip(run.x, span.low,
+                                                   span.high), x, most), out)
+        return out
 
 
 def held(s, line, run) -> Held | None:
@@ -224,40 +269,128 @@ def held(s, line, run) -> Held | None:
         m.ledge, a if k.way > 0 else b) for k, m in rows) for a, b in (
             ("left", "right"), ("right", "left"))), max(
                 m.ledge.deep for _k, m in rows))
-    # All that the line takes along it, but what comes at one place and what
-    # its web weighs, here with no factor.
-    own = CONCRETE * min(m.width * m.height for _k, m in rows)
-    most = 0.0
-    for span in run.spans:
-        i, j = run.at(span.low), run.at(span.high)
-        if run.x[j] - run.x[i] < .30:
-            continue
-        total = run.v[:, i] - run.v[:, j] - sum(
-            (drop for x, drop in run.points if span.low < x < span.high),
-            np.zeros(len(run.v)))
-        most = max(most, float(total.max()) / float(run.x[j] - run.x[i])
-                   - own)
-    rooms = [0.0, 0.0]
+    rooms, on = [0.0, 0.0], [[], []]
     for k, m in rows:
         side = np.array((-m.along[1], m.along[0]))
-        middle = m.at[:2] + m.along * m.length / 2
+        first = m.at[:2]
         top = m.at[2] + m.ledge.deep
         for n, (sign, out) in enumerate(((1, m.ledge.left), (
                 -1, m.ledge.right))):
             if out < 1e-6:
                 continue
             way = side * sign
-            tip = middle + way * (m.width / 2 + out / 2)
-            p = next((p for p in s.panels if p.storey == line.storey
-                      and p.area.buffer(out).contains(Point(tip)) and abs(
-                          p.slab.top - p.slab.thickness - top) < NEAR), None)
-            if p is not None:
-                far = LineString([tip, tip + way * 40]).intersection(p.area)
-                at = n if k.way > 0 else 1 - n
-                rooms[at] = max(rooms[at], far.length)
+            off = way * (m.width / 2 + out / 2)
+            tip = LineString([first + off, first + off + m.along * m.length])
+            at = n if k.way > 0 else 1 - n
+            for p in s.panels:
+                if p.storey != line.storey or abs(
+                        p.slab.top - p.slab.thickness - top) >= NEAR:
+                    continue
+                for g in shapely.get_parts(tip.intersection(
+                        p.area.buffer(out / 2))):
+                    if g.geom_type != "LineString" or g.length < .05:
+                        continue
+                    q = np.array(g.coords)
+                    u = np.sort((q - first) @ m.along)
+                    on[at].append(sorted(k.x(float(v)) for v in u[[0, -1]]))
+                    mid = q.mean(0)
+                    far = LineString([mid, mid + way * 40]).intersection(
+                        p.area)
+                    rooms[at] = max(rooms[at], far.length)
+    on = [_one(v) for v in on]
+    # All that the line takes along it, but what comes at one place and what
+    # its web weighs, here with no factor.
+    own = CONCRETE * min(m.width * m.height for _k, m in rows)
+    there = _one([*on[0], *on[1]])
+    most = even = least = 0.0
+    dead = run.dead if run.dead is not None else 0 * run.x
+    for span in run.spans:
+        for a, b in there:
+            a, b = max(a, span.low), min(b, span.high)
+            if b - a < .30:
+                continue
+            # From one beam that hangs on it to the next: what those bring
+            # is not on the ledge.
+            cuts = [a, *(at for at, _drop in run.points if a < at < b), b]
+            long, fall, light = 0.0, 0.0, 0.0
+            for p, q in zip(cuts, cuts[1:]):
+                p, q = p + .06 * (p != a), q - .06 * (q != b)
+                if q - p < .10:
+                    continue
+                x = np.linspace(p, q, max(int((q - p) / .05), 2))
+                v = np.array([np.interp(x, run.x, row) for row in run.v])
+                long += q - p
+                fall = fall + v[:, 0] - v[:, -1]
+                light += float(np.subtract(*np.interp((p, q), run.x, dead)))
+                step = min(20, len(x) - 1)  # the worst metre of it
+                most = max(most, float((v[:, :-step] - v[:, step:]).max())
+                           / float(x[step] - x[0]) - own)
+            if long:
+                even = max(even, float(np.max(fall)) / long - own)
+                least = max(least, light / long - own)
+    most, least = max(most, even), max(least, 0.0)
     whole = sum(rooms)
-    return Held(shape, rows[0][1].width, tuple(
-        most * r / whole if whole > 0 else 0.0 for r in rooms))
+    share = [r / whole if whole > 0 else 0.0 for r in rooms]
+    return Held(shape, rows[0][1].width, *(tuple(
+        q * r for r in share) for q in (most, even, least)), tuple(on))
+
+
+def _one(rows) -> list:
+    """Stretches that touch made one."""
+    out: list = []
+    for a, b in sorted(rows):
+        if out and a <= out[-1][1] + .02:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def into_columns(s, runs, lifts) -> None:
+    """What the ledges turn their beams by goes into the columns that hold
+    them, added to the worst of their moments: the analysis has the load in
+    the middle of the web."""
+    for run in runs:
+        if run is None or run.ledge is None or run.ledge.turn <= .01:
+            continue
+        twist = run.ledge.twists(run)
+        for h in run.holds:
+            if h.kind != "column":
+                continue
+            # At a support in the middle the turns of its two spans add up.
+            total = sum(float(twist[run.at(x)]) for span in run.spans
+                        for x, held_by in ((span.low, span.left), (
+                            span.high, span.right))
+                        if held_by is not None and abs(
+                            held_by.x - h.x) < 1e-6)
+            if total <= 0:
+                continue
+            k = run.stretch(h.x)
+            m = k.member
+            at = m.at[:2] + m.along * k.u(h.x)
+            top = m.at[2] + m.height
+            some = [(c, end) for c in lifts for end in (0, 1)
+                    if abs(c.z[end] - top) < .60 and math.dist(
+                        c.member.at, at) < max(c.size) / 2 + .30]
+            side = np.array((-m.along[1], m.along[0]))
+            for c, end in some:
+                part = total / len(some) * c.thin
+                a = c.member.turn
+                ways = (abs(side @ (math.cos(a), math.sin(a))), abs(
+                    side @ (-math.sin(a), math.cos(a))))
+                tall = max(c.z[1] - c.z[0], .5)
+                for way, share in enumerate(ways):
+                    if share < .05:
+                        continue
+                    e = c.ends[:, end, way]
+                    c.ends[:, end, way] = e + np.where(
+                        e < 0, -1.0, 1.0) * part * share
+                    c.shear[:, way] += 1.5 * part * share / tall
+                c.told = None
+                c.notes.append(tr(
+                    "the ledge of {beam} turns it by {q} kN.m more: added to "
+                    "its moments, and not to what its foundation takes",
+                    beam=run.name, q=localized(f"{part:.1f}")))
 
 
 # ---- its bars -----------------------------------------------------------------------------------------------
@@ -343,15 +476,17 @@ def verify(h: Held, run, bars: Bars | None) -> list:
         "Bars across the ledge", "22.5.1.4.1, 17.3.5.2" if want["least"]
         else "22.5.1", have, want["need"], unit="cm²/m", slack=1e-6 + .001
         * want["need"], used=min(want["need"] / max(have, 1e-12), 10.0),
-        note=what + "; " + (tr("a corbel") if want["corbel"] else tr(
-            "a cantilever")))]
+        note=what + "; " + (tr(
+            "a corbel, with no level force on it (22.5.1.2 d): one that the "
+            "slab pulls it by is to be added by hand") if want["corbel"]
+            else tr("a cantilever")))]
     if want["corbel"]:
         strut = cs.Shear(run.concrete, 1.0, deep).strut
         rows.append(compared(
             "Struts of the ledge at the web", "22.5.1.2 c, 17.4.2.2",
             want["strut"] / strut, 1.0, False, "", slack=1e-3,
             used=want["strut"] / strut))
-        mid = code.area(bars.stitch) / bars.apart if bars else 0.0
+        mid = _worth(bars.steel, bars.stitch) / bars.apart if bars else 0.0
         rows.append(compared(
             "Stitching bars of the ledge", "22.5.1.4.3", mid, want["stitch"],
             unit="cm²/m", slack=1e-6 + .001 * want["stitch"], used=min(

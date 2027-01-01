@@ -938,8 +938,11 @@ class DressCommand(Command):
             if c.cajetin is not None:
                 block.campos = [list(row) for row in c.cajetin.campos]
                 for k, key in ((5, "engineer"), (6, "crea")):
-                    if len(block.campos) > k:
-                        block.campos[k][1] = self.sheet.get(key) or ""
+                    now = self.sheet.get(key) or ""
+                    # Left empty, only what was said in the window goes.
+                    if len(block.campos) > k and (now or block.campos[k][
+                            1] in (self.sheet.get("signed") or ())):
+                        block.campos[k][1] = now
             self._before.append((c, c.cajetin, c.margin_mm, c.margins_mm,
                                  [(d, d.x_mm, d.y_mm, d.h_mm)
                                   for d in c.drawings]))

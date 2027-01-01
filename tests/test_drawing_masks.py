@@ -143,6 +143,20 @@ def test_other_levels_and_what_is_refused(doc):
         drawing_masks.sized(doc.one, 0.0, 4.0)
 
 
+def test_it_goes_up_and_down_with_its_level(doc):
+    def heights(*z):
+        doc.run(SetPluginDataCommand(levels.KEY, levels.payload(
+            [{"id": f"n{k}", "name": f"N{k}", "z": v}
+             for k, v in enumerate(z)])))
+    heights(0.0, 3.5, 6.5)
+    assert doc.one.xform.column(3).z() == 3.5
+    doc.run(drawing_masks.to_level(doc.scene, doc.one, "n2"))
+    assert doc.one.xform.column(3).z() == 6.5
+    doc.history.undo()
+    doc.history.undo()
+    assert doc.one.xform.column(3).z() == 3
+
+
 def test_it_is_kept_in_the_document(doc, tmp_path):
     doc.run(drawing_masks.show(doc.one, {"AXES"}))
     path = tmp_path / "a.igz"
@@ -222,3 +236,11 @@ def test_the_formwork_over_the_drawing(tmp_path):
     h.run(drawing_masks.show(drawing_masks.of(h.scene)[0], {"WALLS"}))
     w, d, less = forms()
     assert 0 < len(less) < len(under) and calc_sheets.sign(w, d) != first
+    # And when its file is, with nothing else changed.
+    h.run(drawing_masks.show(drawing_masks.of(h.scene)[0], set()))
+    w, d, _same = forms()
+    assert calc_sheets.sign(w, d) == first
+    plan(path, side=5000.0)
+    h.run(drawing_masks.again(drawing_masks.of(h.scene)[0], path))
+    w, d, _more = forms()
+    assert calc_sheets.sign(w, d) != first

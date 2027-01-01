@@ -1147,6 +1147,49 @@ def test_they_are_kept_and_reach_the_forces():
     assert not calc_store.section(h.scene, "loads")
 
 
+def test_what_the_use_weighs_as_it_swings_is_the_users_too():
+    h = House(room, (0, 3))
+
+    def weighs(s) -> dict:
+        (a,) = [a for a in s.model["analyses"] if a["id"] == "cases"]
+        of = {c.id: c for c in s.cases}
+        return {i: k for i, k in a["periods"]["factors"].items()
+                if of[i].nature == "use"}
+    assert set(weighs(h.now()).values()) == {.3}
+    h.run(calc_loads.put_factors(h.scene, psi={"home": [.7, .65, .6]}))
+    assert set(weighs(h.now()).values()) == {.6}
+
+
+def test_a_load_given_to_a_curved_beam_follows_it():
+    def curved(link, level):
+        out = room(link, level, slab=False, beams=False)
+        for j, p in enumerate(ROOM):
+            out[f"v{j}"] = link.run(
+                "beam_create", start=p, end=ROOM[(j + 1) % 4], level=level[1],
+                top_offset=0, **({"bulge": .3} if j == 2 else {}))["id"]
+        return out
+    h = House(curved, (0, 3))
+    d = load_dialogs.LoadsDialog(_Views(h.scene, h.history))
+    d._storey = h.now().storeys[0].key
+    d._new.update(kind="line", value=6.0)
+    d._give()
+    assert d._given(h.ids["v2"])
+    items = calc_loads.by_hand(h.scene)["items"]
+    s = h.now()
+    long = sum(b.length for b in s.bars.values() if b.piece == h.ids["v2"])
+    assert long > math.dist(ROOM[2], ROOM[3]) + .2 and len(items) > 1
+    assert sum(math.dist(*i["points"]) for i in items) == pytest.approx(
+        long, abs=.01)
+    row = next(r for r in s.table if r["name"] == "N1")
+    assert row["hand"] == pytest.approx(6 * long, rel=.01)
+    assert not [p for p in s.problems if "hand" in p.code or p.code
+                == "lost"]
+    # A straight one is one load still, whatever stands on it.
+    assert d._given(h.ids["v1"])
+    assert len(calc_loads.by_hand(h.scene)["items"]) == len(items) + 1
+    d.close()
+
+
 def test_loads_given_to_the_pieces_clicked():
     h = House(lambda link, level: room(link, level, **solid(link, .12)),
               (0, 3))

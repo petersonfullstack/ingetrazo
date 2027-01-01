@@ -84,6 +84,33 @@ def test_one_leg_hangs_what_lies_at_one_side():
     assert Held(shape, .2, (30.0, 10.0)).turn == pytest.approx(20 * .20)
 
 
+def test_use_on_one_side_alone_turns_it_more():
+    shape, run = Shape(.15, .15, .2), SimpleNamespace(
+        x=np.linspace(0, 5, 51), spans=[SimpleNamespace(
+            a=0, b=5, low=.0, high=5.0)])
+    whole = ((0.0, 5.0),)
+    h = Held(shape, .2, (14.0, 14.0), (14.0, 14.0), (6.0, 6.0), (whole,
+                                                                whole))
+    assert h.turn == pytest.approx((14 - 6) * .20)
+    assert h.twists(run)[0] == pytest.approx(8 * .20 * 2.5, rel=.01)
+    # On the first 2 m of 5: most of it goes to the end that is near.
+    h = Held(shape, .2, (14.0, 0.0), (14.0, 0.0), (6.0, 0.0), ((
+        (0.0, 2.0),), ()))
+    t = h.twists(run)
+    assert t[0] == pytest.approx(14 * .2 * 2 * 4 / 5, rel=.02)
+    assert t[-1] == pytest.approx(14 * .2 * 2 * 1 / 5, rel=.06)
+
+
+def test_smooth_stitching_is_worth_less():
+    h, run = line((60.0, 0.0), Shape(.15, 0.0, .20))
+
+    def mid(steel):
+        return next(c.value for _x, c in ledge.verify(h, run, Bars(
+            steel, .0063, .08, ("CA-50", .008), .0063))
+            if c.name == "Stitching bars of the ledge")
+    assert mid("CA-25") == pytest.approx(mid("CA-50") / 2)
+
+
 def test_no_bars_and_few_bars_do_not_pass():
     h, run = line((60.0, 0.0), Shape(.15, 0.0, .20))
     by = {c.name: c for _x, c in ledge.verify(h, run, None)}
@@ -99,7 +126,14 @@ def test_no_bars_and_few_bars_do_not_pass():
     assert all(c.result == PASS for _x, c in ledge.verify(h, run, good))
 
 
-def house(link, level) -> dict:
+def designed(h):
+    keep(h)
+    w = calc_design.read(h.scene)
+    h.run(calc_design.put(h.scene, w, Arming(w, w.groups).work()))
+    return calc_design.read(h.scene)
+
+
+def house(link, level, long=5.0) -> dict:
     """A room whose slab lies between two beams to be given a ledge."""
     beam = link.types("beam")[0]["id"]
     link.run("type_set", type=beam, params={"width": .20, "height": .50})
@@ -117,7 +151,8 @@ def house(link, level) -> dict:
         out[name] = link.run("beam_create", start=a, end=b, level=level[1],
                              top_offset=0)["id"]
     out["s"] = link.run("floor_create", boundary=(
-        (0, 0), (5, 0), (5, 4), (0, 4)), level=level[1], structural=True,
+        (0, 0), (long, 0), (long, 4), (0, 4)), level=level[1],
+        structural=True,
         **solid(link, .12))["id"]
     return out
 
@@ -178,11 +213,15 @@ def test_a_slab_on_ledges_from_the_load_to_the_sheet():
         # What the supports take, with no weight of the web in it.
         i, j = run.at(run.spans[0].low), run.at(run.spans[0].high)
         long = run.x[j] - run.x[i]
-        load = max(run.ledge.load)
+        load, even = max(run.ledge.load), max(run.ledge.even)
         assert min(run.ledge.load) == 0
-        assert load == pytest.approx(float((
-            run.v[:, i] - run.v[:, j]).max()) / long - 25 * .2 * .5)
-        assert run.ledge.turn == pytest.approx(load * (.10 + .10))
+        assert even == pytest.approx(float((
+            run.v[:, i] - run.v[:, j]).max()) / long - 25 * .2 * .5, rel=.02)
+        # The worst metre has more than that.
+        assert even < load < 1.5 * even
+        assert run.ledge.turn == pytest.approx(even * (.10 + .10))
+        assert run.ledge.twists(run).max() == pytest.approx(
+            even * .20 * long / 2, rel=.01)
         assert not [c.name for _x, c in found.verdict.rows
                     if c.result == FAIL]
         names = {c.name for _x, c in found.verdict.rows}
@@ -205,3 +244,64 @@ def test_a_slab_on_ledges_from_the_load_to_the_sheet():
     assert sheet and sheet[0].amounts
     # Of bars by hand, it says they come with the calculation.
     assert calc_beams.bars_in(w.of_piece(two[0]).of, w.sets)[1]
+
+
+@real
+@solved
+def test_a_slab_on_a_part_of_the_beam_and_what_the_columns_take():
+    """The slab ends 2 m along: the middle of the beam has none."""
+    def part(link, level):
+        out = house(link, level, 2.0)
+        out["e"] = link.run("beam_create", start=(2, 0), end=(2, 4),
+                            level=level[1], top_offset=0)["id"]
+        return out
+    h = House(part, (0, 3))
+    a = h.ids["a"]
+    plain = House(part, (0, 3))
+    h.run(ledge.make([a], Shape(.15, 0.0, .18)))
+    assert h.run(ledge.fit([a])) == {"changed": [a], "no_slab": []}
+    w = designed(h)
+    run = w.of_piece(a).of
+    assert run.ledge.load[0] > 1 and run.ledge.load[1] == 0
+    ((x0, x1),) = run.ledge.on[0]
+    assert x1 - x0 == pytest.approx(2, abs=.15)
+    assert not [c.name for _x, c in w.look(w.of_piece(a)).verdict.rows
+                if c.result == FAIL]
+    # The column at that end takes most of the turn: more than without it.
+    keep(plain)
+    was = calc_design.read(plain.scene)
+    now, before = (q.of_piece(q_h.ids["c0"]).of[0] for q, q_h in (
+        (w, h), (was, plain)))
+    twist = run.ledge.twists(run)
+    assert any("turns it by" in n for n in now.notes)
+    assert not any("turns it by" in n for n in before.notes)
+    assert twist[run.at(run.spans[0].low)] > twist[run.at(
+        run.spans[0].high)] > 0
+    assert np.abs(now.ends[:, 1]).max() > np.abs(before.ends[:, 1]).max()
+
+
+@real
+@solved
+def test_ledges_at_both_sides_pass_as_they_were_designed():
+    def two(link, level):
+        out = house(link, level)
+        for n, p in enumerate(((0, 8), (5, 8))):
+            out[f"e{n}"] = link.run("column_create", position=p,
+                                    level=level[0], height=3)["id"]
+        for name, a, b in (("f", (0, 8), (5, 8)), ("g", (0, 4), (0, 8)), (
+                "h", (5, 4), (5, 8))):
+            out[name] = link.run("beam_create", start=a, end=b,
+                                 level=level[1], top_offset=0)["id"]
+        out["t"] = link.run("floor_create", boundary=(
+            (0, 4), (5, 4), (5, 8), (0, 8)), level=level[1],
+            structural=True, **solid(link, .12))["id"]
+        return out
+    h = House(two, (0, 3))
+    b = h.ids["b"]
+    h.run(ledge.make([b], Shape(.15, .20, .18)))
+    h.run(ledge.fit([b]))
+    w = designed(h)
+    run = w.of_piece(b).of
+    assert min(run.ledge.load) > 5 and run.ledge.turn > .3
+    assert not [c.name for _x, c in w.look(w.of_piece(b)).verdict.rows
+                if c.result == FAIL]

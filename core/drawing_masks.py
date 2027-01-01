@@ -6,6 +6,7 @@ from its file, it stays where it was put, as big as it was made, with the same
 layers put away."""
 from __future__ import annotations
 
+import hashlib
 import math
 from pathlib import Path
 
@@ -21,7 +22,8 @@ from core.i18n import tr
 
 #: What a mask says of itself, in ``group.ext``: ``level``, ``path``,
 #: ``unit`` (metres in a unit of the file), ``offset`` (what was taken off the
-#: coordinates of a survey) and ``off`` (the layers put away).
+#: coordinates of a survey), ``z`` (how high its level was when it was put
+#: there) and ``off`` (the layers put away).
 KEY = "mask"
 
 
@@ -72,10 +74,11 @@ class AddMask(Command):
         path = Path(path)
         self.group, off = _read(read, unit, path.stem, doc)
         at = QMatrix4x4()
-        at.translate(0, 0, _height(scene, level))
+        z = _height(scene, level)
+        at.translate(0, 0, z)
         self.group.xform = at
         self.group.ext = {KEY: {"level": level, "path": str(path),
-                                "unit": float(unit), "offset": off,
+                                "unit": float(unit), "offset": off, "z": z,
                                 "off": []}}
 
     def do(self, scene) -> None:
@@ -127,15 +130,28 @@ def visible(group, on: bool) -> SwapGroupCommand:
 
 def to_level(scene, group, level: str) -> SwapGroupCommand:
     """The mask under another level."""
-    was = group.ext[KEY]["level"]
     now = _height(scene, level)
-    before = next((lv["z"] for lv in levels.levels_of(scene)
-                   if lv["id"] == was), group.xform.column(3).z())
-    new = _other(group, level=level)
+    before = group.ext[KEY]["z"]
+    new = _other(group, level=level, z=now)
     up = QMatrix4x4()
     up.translate(0, 0, now - before)
     new.xform = up * group.xform
     return SwapGroupCommand(group, lambda _scene: new)
+
+
+def follow(scene) -> list:
+    """After a change: the masks of a level that went up or down go with it.
+    The commands come back applied, for the history to fold into the same
+    step."""
+    high = {lv["id"]: float(lv["z"]) for lv in levels.items_of(scene)}
+    out = []
+    for g in [g for g in scene.groups if (g.ext or {}).get(KEY)]:
+        own = g.ext[KEY]
+        if abs(high.get(own["level"], own["z"]) - own["z"]) > 1e-6:
+            step = to_level(scene, g, own["level"])
+            step.do(scene)
+            out.append(step)
+    return out
 
 
 def copied(scene, group, level: str) -> Command:
@@ -224,6 +240,5 @@ def lines(scene, level: str) -> list[np.ndarray]:
 
 def sign(scene, level: str) -> list:
     """What the lines of a level hang on."""
-    return [[g.ext[KEY], g.hidden, [round(v, 5) for v in g.xform.copyDataTo()],
-             len(g.children)] for g in of(scene)
-            if g.ext[KEY]["level"] == level]
+    return [hashlib.sha1(np.round(p, 4).tobytes()).hexdigest()[:12]
+            for p in lines(scene, level)]

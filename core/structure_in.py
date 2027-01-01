@@ -53,8 +53,11 @@ class Column:
 
     def outline(self) -> Polygon:
         if isinstance(self.size, Profile):
-            w, d = np.ptp(np.array(self.size.outline), axis=0) \
-                if self.size.outline else (.2, .2)
+            ring = np.array(self.size.outline or ((-.1, -.1), (.1, -.1), (
+                .1, .1), (-.1, .1)), float)
+            ring = ring - (ring.min(0) + ring.max(0)) / 2
+            return shapely.affinity.translate(shapely.affinity.rotate(
+                Polygon(ring), self.turn, origin=(0, 0)), *self.at)
         elif len(self.size) == 1:
             return Point(self.at).buffer(self.size[0] / 2)
         else:
@@ -130,15 +133,28 @@ def columns_of(lines, z: tuple) -> tuple[list, list]:
             d = 2 * max(math.dist(p, (c.x, c.y)) for p in f.exterior.coords)
             out.append(Column(_spot(c), 0.0, (
                 round(d, 3),), z))
+        elif f.area >= .25 * s * t:       # an L, a U, a T: as it is drawn
+            out.append(_shaped(f, z, steel=False))
         else:
-            left.append(tr("an outline at {at} is neither a rectangle nor a "
-                           "circle", at=_at(c.x, c.y)))
+            left.append(tr("an outline at {at} is no section of a column",
+                           at=_at(c.x, c.y)))
     loose = len(shapely.get_parts(dangles)) + len(shapely.get_parts(cuts))
     if loose:
         left.append(tr("{n} lines in the layer of the columns close no "
                        "outline", n=loose))
     out.sort(key=lambda c: (-round(c.at[1], 1), c.at[0]))
     return out, left
+
+
+def _shaped(f, z: tuple, steel: bool, turn: float = 0.0) -> Column:
+    """A column of any section, from its outline in plan."""
+    x0, y0, x1, y1 = f.bounds
+    c = Point((x0 + x1) / 2, (y0 + y1) / 2)
+    ring = [(round(x - c.x, 4) + 0.0, round(y - c.y, 4) + 0.0)
+            for x, y in f.simplify(1e-4).exterior.coords[:-1]]
+    name = tr("Section {n}", n=" x ".join(localized(f"{v * 100:.0f}") for v in (
+        x1 - x0, y1 - y0)) + " cm")
+    return Column(_spot(c), turn, Profile(name, tuple(ring), steel=steel), z)
 
 
 @dataclass
@@ -216,7 +232,21 @@ def _strips(lines, wide: float | None) -> list[_Strip]:
     """The stretches of beams that pairs of lines draw, or lines alone as
     their axis, ``wide`` across."""
     out = []
-    for way, by in _directions(lines):
+    ways = _directions(lines)
+    # How much each distance between two lines repeats: between two beams side
+    # by side it does not, as the width of beams does.
+    often: dict = {}
+    for _way, by in [] if wide else ways:
+        places = sorted(by)
+        for i, p in enumerate(places):
+            for q in places[i + 1:]:
+                if q - p > FACES[1]:
+                    break
+                both = sum(max(0.0, min(b, e) - max(a, c))
+                           for a, b in by[p] for c, e in by[q])
+                key = round(q - p, 2)
+                often[key] = often.get(key, 0.0) + both
+    for way, by in ways:
         if wide:
             out += [_Strip(way, o, wide, a, b) for o, rows in by.items()
                     for a, b in rows]
@@ -227,7 +257,8 @@ def _strips(lines, wide: float | None) -> list[_Strip]:
         free = {o: [list(r) for r in rows] for o, rows in by.items()}
         pairs = [(q - p, p, q) for i, p in enumerate(places)
                  for q in places[i + 1:] if FACES[0] <= q - p <= FACES[1]]
-        for w, p, q in sorted(pairs):
+        for w, p, q in sorted(pairs, key=lambda r: (
+                -round(often.get(round(r[0], 2), 0.0), 2), r)):
             for a, b in list(free[p]):
                 for c, e in list(free[q]):
                     t0, t1 = max(a, c), min(b, e)
@@ -241,8 +272,12 @@ def _strips(lines, wide: float | None) -> list[_Strip]:
 
 def _joined(strips, solids) -> list[_Strip]:
     """Stretches in line made one where what hides the beam between them is a
-    column or another beam."""
+    column or another beam, be it cut there too."""
     out: list[_Strip] = []
+    most = max((s.wide for s in strips), default=0.0) + NEAR
+    wide = [_Strip(s.way, s.off, s.wide, s.t0 - most, s.t1 + most).outline(
+        NEAR) for s in strips]
+    within, across = shapely.STRtree(solids), shapely.STRtree(wide)
     for s in sorted(strips, key=lambda s: (round(s.way[0], 3), round(
             s.way[1], 3), round(s.off, 2), s.t0)):
         last = next((o for o in reversed(out) if abs(o.way - s.way).max()
@@ -254,10 +289,9 @@ def _joined(strips, solids) -> list[_Strip]:
                 hidden = True
             else:
                 line = LineString([last.point(last.t1), last.point(s.t0)])
-                over = [c for c in solids if c.intersects(line)] + [
-                    o.outline(NEAR) for o in strips if abs(
-                        o.way @ s.way) < .999 and o.outline(
-                            NEAR).intersects(line)]
+                over = [solids[k] for k in within.query(line)] + [
+                    wide[k] for k in across.query(line)
+                    if abs(strips[k].way @ s.way) < .999]
                 hidden = line.difference(unary_union(over)).length \
                     < .1 * gap if over else False
             if hidden:
@@ -278,17 +312,20 @@ def beams_of(lines, columns, deep: float, z: float,
     solids = [(c, c.outline().buffer(NEAR)) for c in columns]
     strips = _joined(_strips(lines, wide), [p for _c, p in solids])
     ends, free = [], []
+    within = shapely.STRtree([p for _c, p in solids])
+    wides = [s.outline(NEAR).buffer(NEAR) for s in strips]
+    among = shapely.STRtree(wides)
     for s in strips:
         got = []
         for t, out in ((s.t0, -1), (s.t1, 1)):
             p = Point(s.point(t))
-            own = [float(np.array(c.at) @ s.way) for c, shape in solids
-                   if shape.contains(p)]
+            own = [float(np.array(c.at) @ s.way) for c, shape in (
+                solids[k] for k in within.query(p)) if shape.contains(p)]
             over = []
-            for o in strips:
+            for k in among.query(p):
+                o = strips[k]
                 cross = float(s.way[0] * o.way[1] - s.way[1] * o.way[0])
-                if o is s or abs(cross) < .02 or not o.outline(
-                        NEAR).buffer(NEAR).contains(p):
+                if o is s or abs(cross) < .02 or not wides[k].contains(p):
                     continue
                 # Where the axis of the other is, along this one.
                 side = np.array((-o.way[1], o.way[0]))
@@ -349,9 +386,11 @@ def from_lines(columns, beams, z: tuple, deep: float = .40,
 
 # ---- an IFC --------------------------------------------------------------------------------
 
-def from_ifc(path) -> Found:
+def from_ifc(path, scene=None) -> Found:
     """The columns, beams and slabs of an IFC (2x3 or 4), read by the engine
-    in a project of its own."""
+    in a project of its own. One at the coordinates of a survey comes near
+    the origin: by what was taken off the drawings of ``scene`` when that
+    does, else by its own corner."""
     from core.bim_engine import EngineError, EngineRefused
     from core.bim_link import BimLink
     from core.scene import Scene
@@ -361,7 +400,7 @@ def from_ifc(path) -> Found:
         link.ready()
         told = link.write("ifc_import", path=str(path))
         link.project = link.ask("project")
-        return _understood(link, told)
+        return _near(_understood(link, told), scene)
     except (EngineError, EngineRefused) as why:
         raise CommandRejected(tr("The IFC could not be read: {reason}",
                                  reason=why)) from why
@@ -518,13 +557,7 @@ class _Geometry:
             if outline.area > .97 * w * d:
                 size = (w, d)
             else:
-                size = Profile(tr("Section {n}", n=row["type"]), tuple(map(
-                    tuple, ring.round(4).tolist())), steel=False)
-                turn = float(params.get("rotation_deg") or 0.0)
-                x0, y0, x1, y1 = Polygon(ring).bounds
-                c = shapely.affinity.translate(shapely.affinity.rotate(Point(
-                    (x0 + x1) / 2, (y0 + y1) / 2), turn, origin=(0, 0)),
-                    *params["position"])
+                return _shaped(outline, (z, z + high), steel=False)
             return Column(_spot(c), turn, size, (z, z + high))
         if outline.area < .70 * w * d:
             return None
@@ -625,6 +658,27 @@ def _mended(beams, columns) -> list[Beam]:
     return out
 
 
+def _in_one(slabs: list) -> int:
+    """Slabs that lie one right on the other, as the topping over the forms,
+    made one as thick as both; how many."""
+    done, shapes = 0, {id(s): Polygon(s.ring) for s in slabs}
+    for s in sorted(slabs, key=lambda s: -s.top):
+        if not any(s is o for o in slabs):
+            continue
+        a = shapes[id(s)]
+        while True:
+            low = next((o for o in slabs if o is not s and abs(
+                s.top - s.thick - o.top) < .005 and a.intersection(
+                    b := shapes[id(o)]).area > .9 * max(a.area, b.area)),
+                       None)
+            if low is None:
+                break
+            s.thick = round(s.thick + low.thick, 4)
+            slabs[:] = [o for o in slabs if o is not low]
+            done += 1
+    return done
+
+
 def _straight(b) -> bool:
     return not isinstance(b.size, Profile) and not b.bulge and abs(
         b.z[0] - b.z[1]) < 1e-3 and math.dist(b.a, b.b) > 1e-3
@@ -633,6 +687,43 @@ def _straight(b) -> bool:
 def plain_box(size) -> list:
     w, h = (size * 2)[:2] if len(size) == 1 else size
     return [(0, 0), (w, 0), (w, h), (0, h)]
+
+
+def _near(found: Found, scene) -> Found:
+    from core import drawing_masks
+    from formats.recenter import survey_offset
+    pts = [c.at for c in found.columns] + [
+        p for b in found.beams for p in (b.a, b.b)] + [
+            p for s in found.slabs for p in s.ring]
+    if not pts:
+        return found
+    pts = np.array(pts, float)
+    low, high = (*pts.min(0), 0.0), (*pts.max(0), 0.0)
+    off = survey_offset(low, high)
+    if off is None:
+        return found
+    for g in drawing_masks.of(scene) if scene is not None else ():
+        own = g.ext[drawing_masks.KEY]["offset"]
+        if any(own[:2]) and survey_offset(
+                [a - b for a, b in zip(low, own)],
+                [a - b for a, b in zip(high, own)]) is None:
+            off = own
+            break
+    x, y = float(off[0]), float(off[1])
+
+    def to(p) -> tuple:
+        return round(p[0] - x, 4) + 0.0, round(p[1] - y, 4) + 0.0
+    for c in found.columns:
+        c.at = to(c.at)
+    for b in found.beams:
+        b.a, b.b = to(b.a), to(b.b)
+    for s in found.slabs:
+        s.ring = [to(p) for p in s.ring]
+        s.holes = [[to(p) for p in h] for h in s.holes]
+    found.notes.append(tr("it is at the coordinates of a survey: {x} and {y} "
+                          "m were taken off X and Y", x=localized(f"{x:.0f}"),
+                          y=localized(f"{y:.0f}")))
+    return found
 
 
 def _understood(link, told: dict) -> Found:
@@ -674,6 +765,9 @@ def _understood(link, told: dict) -> Found:
         if n := n - raised.get(what, 0):
             out.left.append(f"{n} × {what}")
     out.beams = _mended(out.beams, out.columns)
+    if n := _in_one(out.slabs):
+        out.notes.append(tr("{n} slabs written in layers were made one, solid: "
+                            "give them their kind if they have joists", n=n))
     return out
 
 
@@ -721,9 +815,24 @@ def _type(link, category: str, size, made: dict) -> int:
     return made[key]
 
 
+def _alike(got: dict, size: Profile) -> bool:
+    """Whether a profile of the engine has the outline of ``size``."""
+    ring = (got.get("outline") or {}).get("outer") or ()
+    if len(ring) < 3 or not size.outline:
+        return not size.outline
+    a, b = (Polygon(np.array(r, float)[:, :2] - (np.min(r, 0)[:2] + np.max(
+        r, 0)[:2]) / 2) for r in (ring, size.outline))
+    return a.symmetric_difference(b).area < .01 * b.area
+
+
 def _of_profile(link, category: str, size: Profile, kinds, like) -> int:
-    name = size.name
     known = {p["name"] for p in link.write("profiles_list")}
+    # One of that name may be of another shape: its outline tells.
+    for k in range(1, 1000):
+        name = size.name if k == 1 else f"{size.name} ({k})"
+        if name not in known or _alike(link.write(
+                "profile_get", profile=name), size):
+            break
     if name not in known:
         if size.series:
             link.run("profile_import", series=size.series,
@@ -736,11 +845,22 @@ def _of_profile(link, category: str, size: Profile, kinds, like) -> int:
                          for a, b in zip(pts, [*pts[1:], pts[0]])])
     of = next((t for t in kinds if t["sort"] == (
         "Steel" if size.steel else "Concrete")), like)
-    found = next((t["id"] for t in kinds if t["name"] == name), None)
+    found = next((t["id"] for t in kinds if t["name"] == name and link.query(
+        "type_get", type=t["id"])["params"].get("profile") == name), None)
     return found or link.run(
         "profile_type_create", profile=name, category=category, name=name,
         material=link.query("type_get", type=of["id"])["params"].get(
             "material"))["id"]
+
+
+def _along(path, b: Beam) -> bool:
+    """Whether a beam lies all along one that there is."""
+    line = LineString([p[:2] for p in path])
+    if b.bulge:
+        return min(math.dist(path[0], p) + math.dist(path[-1], q) for p, q in (
+            (b.a, b.b), (b.b, b.a))) < .10
+    return all(line.distance(Point(p)) < .05 for p in (b.a, b.b, tuple(
+        np.add(b.a, b.b) / 2))) and math.dist(b.a, b.b) > .10
 
 
 def put(scene, found: Found, columns: bool = True, beams: bool = True,
@@ -767,9 +887,10 @@ def put(scene, found: Found, columns: bool = True, beams: bool = True,
             return min(rows, key=lambda r: abs(r[1] - z))
         kinds: dict = {}
         done = {"columns": 0, "beams": 0, "slabs": 0, "there": 0}
+        new: tuple = ([], [], [])         # a file may have a piece twice
         for c in want[0]:
             if any(math.dist(m.at, c.at) < .05 and min(m.z[1], c.z[1]) - max(
-                    m.z[0], c.z[0]) > .30 for m in there.columns):
+                    m.z[0], c.z[0]) > .30 for m in (*there.columns, *new[0])):
                 done["there"] += 1
                 continue
             at, z = level(c.z[0])
@@ -786,11 +907,11 @@ def put(scene, found: Found, columns: bool = True, beams: bool = True,
                 params["top"] = "Unconnected"
             link.run("element_set", id=n, params=params)
             done["columns"] += 1
+            new[0].append(c)
         for b in want[1]:
-            if any(abs(max(m.z) - max(b.z)) < .05 and min(
-                    math.dist(m.path[0], p) + math.dist(m.path[-1], q)
-                    for p, q in ((b.a, b.b), (b.b, b.a))) < .10
-                    for m in there.beams):
+            if any(abs(max(z) - max(b.z)) < .05 and _along(path, b)
+                   for path, z in (*((m.path, m.z) for m in there.beams),
+                                   *(((m.a, m.b), m.z) for m in new[1]))):
                 done["there"] += 1
                 continue
             at, z = level(b.z[0])
@@ -800,11 +921,14 @@ def put(scene, found: Found, columns: bool = True, beams: bool = True,
                      else None, bulge=b.bulge or None,
                      type=_type(link, "beam", b.size, kinds))
             done["beams"] += 1
+            new[1].append(b)
         for p in want[2]:
             shape = Polygon(p.ring)
-            if any(abs(m.top - p.top) < .05 and Polygon(
-                    m.outline.exterior).intersection(shape).area > .95
-                    * shape.area for m in there.slabs):
+            if any(abs(top - p.top) < .02 and over.intersection(shape).area
+                   > .95 * shape.area for over, top in (
+                       *((Polygon(m.outline.exterior), m.top)
+                         for m in there.slabs),
+                       *((Polygon(m.ring), m.top) for m in new[2]))):
                 done["there"] += 1
                 continue
             at, z = level(p.top)
@@ -816,6 +940,7 @@ def put(scene, found: Found, columns: bool = True, beams: bool = True,
                      level=at, offset=round(p.top - z, 4), structural=True,
                      type=kind)
             done["slabs"] += 1
+            new[2].append(p)
         return done
     step = BimCommand(work)
     first = _new_levels(scene, found)

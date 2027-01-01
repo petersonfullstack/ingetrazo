@@ -90,6 +90,8 @@ class StructureInDialog(CalcDialog):
         self._level = None
         self._want = {"columns": True, "beams": True, "slabs": True}
         self._told = ""
+        #: What was found last, and for what: nothing is read twice.
+        self._read: tuple | None = None
         super().__init__(window, tr("Structure from a Drawing or an IFC"), (
             940, 700), ((tr("From a drawing"), "drawing"),
                         (tr("From an IFC"), "ifc")))
@@ -168,10 +170,14 @@ class StructureInDialog(CalcDialog):
                               "for its columns to stand on."))
             box.addStretch(1)
             return
-        found = structure_in.from_lines(
-            by.get(roles["columns"], []), by.get(roles["beams"], []),
-            (float(base["z"]), float(top)), self._deep, self._thick,
-            self._wide or None)
+        asked = (g, *roles.values(), float(base["z"]), float(top),
+                 self._deep, self._thick, self._wide)
+        if self._read is None or self._read[0] != asked:
+            self._read = (asked, structure_in.from_lines(
+                by.get(roles["columns"], []), by.get(roles["beams"], []),
+                (float(base["z"]), float(top)), self._deep, self._thick,
+                self._wide or None))
+        found = self._read[1]
         view = FoundView()
         view.take(list(by.values()), g.uid)
         view.found = found
@@ -231,7 +237,8 @@ class StructureInDialog(CalcDialog):
         self.wrong.clear()
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            self._ifc = (str(path), structure_in.from_ifc(path))
+            self._ifc = (str(path), structure_in.from_ifc(
+                path, self._scene))
             self._told = ""
         except CommandRejected as why:
             self.wrong.setText(str(why))
@@ -258,8 +265,12 @@ class StructureInDialog(CalcDialog):
             self.hint(box, words)
         if found.left:
             more = len(found.left) - 4
-            self.hint(box, tr("Not created: {what}", what="; ".join(
+            label = QLabel(tr("Not created: {what}", what="; ".join(
                 found.left[:4]) + (f"; +{more}" if more > 0 else "")))
+            label.setObjectName("hint")
+            label.setWordWrap(True)
+            label.setToolTip("\n".join(found.left))
+            box.addWidget(label)
 
     def _make(self) -> None:
         try:
