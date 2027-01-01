@@ -10,7 +10,7 @@ import math
 
 from PySide6.QtCore import QItemSelectionModel
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QHeaderView, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QFileDialog, QHeaderView, QLabel, QLineEdit,
                                QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
@@ -916,7 +916,9 @@ class StructureDialog(ModelDialog):
                                    tr("Try the loads on it"), self._try, tr(
                                        "Each load by itself: what goes in "
                                        "must come out at the supports"),
-                                   not stops)))
+                                   not stops), self.button(
+                                       tr("Save the list…"),
+                                       self._save_list)))
         keys = [st.key for st in sorted(s.storeys, key=lambda st: st.z)]
         k = keys.index(self._storey)
         those = {"all": keys, "one": keys[k:k + 1], "up": keys[k:]}[
@@ -929,6 +931,16 @@ class StructureDialog(ModelDialog):
         side.addWidget(table, 1)
         self._answer(side)
         self.halves(box, left, self.plan(), (560, 620))
+
+    def _save_list(self) -> None:
+        from core import calc_report
+        from views.design_dialogs import FILES
+        path, _kind = QFileDialog.getSaveFileName(self, tr(
+            "Save the list…"), tr("What is wrong") + ".pdf", FILES())
+        if path:
+            calc_report.saved(calc_report.problems(
+                self.structure, self.structure.problems, tr(
+                    "Check the Structure")), path)
 
     def _one(self, which: str) -> None:
         self._only = which

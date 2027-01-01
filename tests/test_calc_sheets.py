@@ -889,3 +889,82 @@ def test_the_sheet_is_painted_as_it_is_drawn(small):
     y = 2 * (item.y_mm + calc_sheets.OVER + y0)
     near = [image.pixelColor(x, int(y) + k) for k in (-1, 0, 1)]
     assert any(c.blue() > c.red() + 40 for c in near)
+
+
+def test_the_steel_by_size_and_by_metre_and_what_is_of_some_storeys(small):
+    _h, whole, s, a = small
+    every, got = calc_report.sizes(whole)
+    assert sum(v for r in got.values() for v in r.values()) == pytest.approx(
+        kilos(whole, *calc_report.KINDS))
+    html = calc_report.report(whole, s, a, ("amounts",))
+    st = next(k for k in whole.storeys)
+    area = sum(p.area.area for p in s.panels if p.storey == st)
+    kg = sum(r["kg"] for r in calc_report.amounts(whole)
+             if r["storey"] == st)
+    assert f"<td>{calc_report.num(kg / area, 1)}</td>" in html
+    only = calc_report.of_storeys(whole, [""])
+    assert all(g.storey == "" for g in only.groups) and only.groups != \
+        whole.groups
+    both = calc_report.of_storeys(whole, ["", *whole.storeys])
+    assert sum(r["kg"] for r in calc_report.amounts(both)) == pytest.approx(
+        sum(r["kg"] for r in calc_report.amounts(whole)))
+
+
+def test_the_openings_are_taken_off_the_formwork_or_not():
+    h = House(lambda link, level: room(
+        link, level, **solid(link, .12), openings=[
+            ((1, 1), (2, 1), (2, 2.5), (1, 2.5))]), (0, 3))
+    whole, _s, _a = armed(h)
+    with_, without = (next(r["forms"] for r in calc_report.amounts(
+        whole, deduct) if r["kind"] == "slabs") for deduct in (False, True))
+    assert with_ - without == pytest.approx(1.5, rel=.01)
+
+
+def test_each_column_and_each_joist_in_the_report():
+    """Two storeys under the wind: a row for each lift, its drift no more
+    than the worst of its storey; and a floor of joists, by the joist."""
+    from core import calc_wind
+
+    def make(link, level):
+        kind = form_code.slab_type(link, "clay", form_code.sizes_of("clay"))
+        for k in range(2):
+            for x, y in ((0, 0), (5, 0), (0, 4), (5, 4)):
+                link.run("column_create", position=(x, y), level=level[k],
+                         height=3)
+            for p, q in (((0, 0), (5, 0)), ((0, 4), (5, 4)), ((0, 0), (0, 4)),
+                         ((5, 0), (5, 4))):
+                link.run("beam_create", start=p, end=q, level=level[k + 1],
+                         top_offset=0)
+            link.run("floor_create", boundary=((0, 0), (5, 0), (5, 4), (
+                0, 4)), level=level[k + 1], structural=True, type=kind)
+    h = House(make, (0, 3, 6))
+    h.run(calc_wind.keep(h.scene, "wind", speed=40))
+    whole, s, a = armed(h)
+    w = a.summary["sway"]
+    assert len(w["columns"]) == 2 * sum(len(k.pieces) for k in s.stacks)
+    for r in w["drift"]:
+        mine = [c for c in w["columns"] if c["storey"] == r["storey"]
+                and c["axis"] == r["axis"]]
+        assert max(c["between"] for c in mine) == pytest.approx(r["between"])
+    html = calc_report.report(whole, s, a, ("moved", "forces"))
+    assert "How far each column moves" in html and "H/" in html
+    floor = next(g.of for g in whole.groups if g.kind == "slabs")
+    f = floor.fields[0]
+    from core import calc_slabs
+    most = max(float(np.abs(j.v).max()) / j.wide for j in f.joists)
+    assert calc_report.num(most, 1) in html[html.index("Floors of joists"):]
+    assert calc_slabs.rib_of(f)["pitch"] == pytest.approx(.42)
+
+
+def test_a_report_in_the_files_of_others(small, tmp_path):
+    _h, whole, s, a = small
+    html = calc_report.report(whole, s, a, ("amounts", "checks"))
+    for name in ("a.pdf", "a.html", "a.csv"):
+        calc_report.saved(html, tmp_path / name)
+        assert (tmp_path / name).stat().st_size > 500
+    rows = [line.split(";") for line in (tmp_path / "a.csv").read_text(
+        "utf-8-sig").splitlines()]
+    head = next(k for k, r in enumerate(rows) if "kg/m³" in r)
+    assert len(rows[head]) == len(rows[head + 1]) > 5
+    told = calc_report.problems(s, s.problems, "List")
+    assert all(p.text.split("<")[0][:20] in told for p in s.problems)

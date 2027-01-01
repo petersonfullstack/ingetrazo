@@ -1757,6 +1757,10 @@ class StandardDialog(WholeDialog):
 
 # ---- the report --------------------------------------------------------------------------------------------
 
+def FILES() -> str:  # noqa: N802 — what a report may be kept as
+    return f"PDF (*.pdf);;HTML (*.html);;{tr('Spreadsheet')} (*.csv)"
+
+
 class MemoDialog(WholeDialog):
     """The report of a beam or of a column, read here or kept as a PDF."""
 
@@ -1765,6 +1769,10 @@ class MemoDialog(WholeDialog):
         self._html = ""
         #: Of the report of the whole, the parts in it.
         self._parts = set(calc_report.PARTS) - {"pieces"}
+        #: The storeys it is of, None for all, and whether the openings of
+        #: the slabs are taken off their formwork.
+        self._from: tuple | None = None
+        self._deduct = True
         super().__init__(window, tr("Calculation Report"), (980, 820))
 
     def of(self, key) -> None:
@@ -1782,7 +1790,32 @@ class MemoDialog(WholeDialog):
             return
         self._key = None                  # the whole structure
         s, answer, _late = calc_run.answer_of(self._scene)
-        self._html = calc_report.report(self.whole, s, answer, self._parts)
+        self._html = calc_report.report(
+            self.whole, s, answer, self._parts, storeys=self._between(),
+            deduct=self._deduct)
+
+    def _floors(self) -> list:
+        """The foundation and the storeys, from the lowest up."""
+        return [("", tr("Foundation")), *self.whole.storeys.items()]
+
+    def _between(self) -> list | None:
+        if self._from is None:
+            return None
+        keys = [k for k, _n in self._floors()]
+        a, b = (keys.index(k) if k in keys else n * (len(keys) - 1)
+                for n, k in enumerate(self._from))
+        return keys[min(a, b):max(a, b) + 1]
+
+    def _end(self, which: int, key: str) -> None:
+        keys = [k for k, _n in self._floors()]
+        ends = list(self._from or (keys[0], keys[-1]))
+        ends[which] = key
+        self._from = None if ends == [keys[0], keys[-1]] else tuple(ends)
+        self.later()
+
+    def _take_off(self, on) -> None:
+        self._deduct = bool(on)
+        self.later()
 
     def _part(self, key: str, on) -> None:
         (self._parts.add if on else self._parts.discard)(key)
@@ -1798,7 +1831,8 @@ class MemoDialog(WholeDialog):
             for g in self.whole.groups]
         box.addWidget(self.row(tr("Report of"), self.choice(
             self._key, those, self.of, tr("Report of")), None, self.button(
-                tr("Save as PDF…"), self._save)))
+                tr("Save…"), self._save, tr("As a PDF, a page for the browser "
+                                            "or a table for a spreadsheet"))))
         if self._key is None:
             box.addWidget(self.row(*(self.check(
                 k in self._parts, lambda on, k=k: self._part(k, on), tr(
@@ -1808,6 +1842,15 @@ class MemoDialog(WholeDialog):
                 k in self._parts, lambda on, k=k: self._part(k, on), tr(
                     words)) for k, words in list(calc_report.PARTS.items())[
                         4:]), None))
+            floors = self._floors()
+            ends = self._from or (floors[0][0], floors[-1][0])
+            box.addWidget(self.row(
+                tr("What goes by storey, from"), self.choice(
+                    ends[0], floors, lambda k: self._end(0, k), tr("From")),
+                tr("to"), self.choice(ends[1], floors, lambda k: self._end(
+                    1, k), tr("to")), self.check(
+                        self._deduct, self._take_off, tr(
+                            "Openings taken off the formwork")), None))
         text = QTextBrowser()
         text.setHtml(self._html)
         text.setAccessibleName(tr("Calculation Report"))
@@ -1815,7 +1858,7 @@ class MemoDialog(WholeDialog):
 
     def _save(self) -> None:
         path, _kind = QFileDialog.getSaveFileName(
-            self, tr("Save as PDF…"), (self._key[1] if self._key else tr(
-                "Report of the Structure")) + ".pdf", "PDF (*.pdf)")
+            self, tr("Save…"), (self._key[1] if self._key else tr(
+                "Report of the Structure")) + ".pdf", FILES())
         if path:
-            calc_memo.saved(self._html, path)
+            calc_report.saved(self._html, path)

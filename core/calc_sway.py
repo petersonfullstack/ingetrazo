@@ -318,9 +318,10 @@ def moves(ratio: float) -> str:
         else "large"
 
 
-def drift(s, moved: Moved, case) -> list[dict]:
+def drift(s, moved: Moved, case, every: list | None = None) -> list[dict]:
     """How far each column goes from storey to storey under the wind whole,
-    the worst of each storey, and its top."""
+    the worst of each storey, and its top; ``every``: those of them all are
+    put there."""
     out: dict = {}
     way = way_of(s, case)
     foot = s.foot
@@ -334,6 +335,8 @@ def drift(s, moved: Moved, case) -> list[dict]:
             row = {"storey": b.storey, "column": name, "high": z1 - z0,
                    "z": z1 - foot, "between": abs(high - low),
                    "whole": abs(high)}
+            if every is not None:
+                every.append(row.copy())
             had = out.get(b.storey)
             if had is None:
                 out[b.storey] = row
@@ -381,6 +384,7 @@ def look(s, sway: dict, soft: Moved, whole: Moved, periods, turns) -> dict:
     part = FREQUENT if kind == "concrete" else 1.0
     out["limits"], out["part"] = limits, part
     drifts: dict = {}
+    each: dict = {}
     storeys = 0
     for case in sideways(s):
         row = {"axis": axis_of(case), "nature": case.nature,
@@ -391,7 +395,15 @@ def look(s, sway: dict, soft: Moved, whole: Moved, periods, turns) -> dict:
         out["factors"][case.id] = None if how == "pdelta" else \
             .95 * gz if how == "gz" else 1.0
         if case.nature == "wind":
-            for r in drift(s, whole, case):
+            every: list = []
+            rows = drift(s, whole, case, every)
+            for r in every:
+                had = each.setdefault((r["column"], r["storey"], axis_of(
+                    case)), {**r, "axis": axis_of(case), "between": 0.0,
+                             "whole": 0.0})
+                for k in ("between", "whole"):
+                    had[k] = max(had[k], part * r[k])
+            for r in rows:
                 r = {**r, "case": case.id, "axis": axis_of(case),
                      "between": part * r["between"],
                      "whole": part * r["whole"]}
@@ -407,6 +419,7 @@ def look(s, sway: dict, soft: Moved, whole: Moved, periods, turns) -> dict:
         out["cases"][case.id] = row
     out["storeys"] = storeys
     out["drift"] = sorted(drifts.values(), key=lambda r: (r["axis"], r["z"]))
+    out["columns"] = list(each.values())
     out["high"] = max((s.nodes[b.j][2] for b in s.bars.values()
                        if b.kind == "column"), default=s.foot) - s.foot
     side = [m for m in periods or () if max(m["mass"][:2]) > .10]

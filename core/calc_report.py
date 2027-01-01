@@ -7,12 +7,19 @@ takes, what does not pass and what was not verified; then, when asked for,
 the report of every piece. As HTML, as core/calc_memo.py."""
 from __future__ import annotations
 
+import copy
+import csv
 from collections import defaultdict
 from html import escape
+from html.parser import HTMLParser
+from pathlib import Path
 
 import numpy as np
 
-from core import calc_drawings, calc_fire, calc_memo, calc_sway, combinations
+from shapely.geometry import Polygon
+
+from core import (calc_drawings, calc_fire, calc_memo, calc_slabs, calc_sway,
+                  combinations)
 from core.calc_checks import FAIL, UNVERIFIED, code_of
 from core.calc_criteria import class_name
 from core.cold_formed import Cold
@@ -22,7 +29,8 @@ from core.i18n import tr
 
 #: The parts of the report, in their order.
 PARTS = {"summary": "Summary", "loads": "Loads and combinations",
-         "stability": "Stability", "amounts": "Amounts by storey",
+         "stability": "Stability", "moved": "How far each column moves",
+         "amounts": "Amounts by storey",
          "down": "Loads on the columns and on the foundation",
          "forces": "Forces of the pieces", "checks":
          "What does not pass and what was not verified",
@@ -134,10 +142,11 @@ def assessment(k: int) -> str:
 
 # ---- how much of it ------------------------------------------------------------------------------------------
 
-def amounts(whole) -> list[dict]:
+def amounts(whole, deduct: bool = True) -> list[dict]:
     """The concrete, the formwork and the steel by storey and kind:
     ``{storey, kind, volume, forms, kg, profile}``, the last the kilos of
-    the bars of steel."""
+    the bars of steel. Without ``deduct`` the formwork of the slabs goes over
+    their openings, as some contracts measure it."""
     got: dict = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0])
     for g in whole.groups:
         if g.of is None:
@@ -152,14 +161,77 @@ def amounts(whole) -> list[dict]:
             for i, v in enumerate((volume, forms, kg)):
                 row[i] += v
             row[3] += g.of.kg if g.kind == "steel" else 0.0
+        if g.kind == "slabs" and not deduct:
+            got[g.storey, g.kind][1] += _opened(whole, g)
     order = {k: i for i, k in enumerate(whole.storeys)}
     return [{"storey": st, "kind": kind, "volume": v, "forms": f, "kg": kg,
              "profile": p} for (st, kind), (v, f, kg, p) in sorted(got.items(), key=lambda r: (
                 order.get(r[0][0], -1), list(KINDS).index(r[0][1])))]
 
 
-def _amounts(whole) -> str:
-    rows = amounts(whole)
+def _opened(whole, g) -> float:
+    """The openings of the slabs of a storey, m²."""
+    seen = {p.slab.id: p.slab.outline for p in whole.structure.panels
+            if p.piece in g.pieces}
+    return sum(Polygon(ring).area for o in seen.values()
+               for ring in o.interiors)
+
+
+def sizes(whole) -> tuple:
+    """The steel of the bars by storey and size, kg: ``(sizes, {storey:
+    {size: kg}})``, a size as ``(steel, diameter)``."""
+    got: dict = defaultdict(lambda: defaultdict(float))
+    for g in whole.groups:
+        if g.of is None:
+            continue
+        rows = [(k.storey, k.piece) for k in g.of] if g.kind == "columns" \
+            else [(g.storey, n) for n in g.pieces]
+        for storey, n in rows:
+            for s in whole.sets.get(n, ()):
+                got[storey][s.grade or "—", round(s.diameter, 5)] += s.weight
+    return sorted({k for r in got.values() for k in r},
+                  key=lambda k: (k[1], k[0])), got
+
+
+def _by_size(whole) -> str:
+    every, got = sizes(whole)
+    if not every:
+        return ""
+    names = {"": tr("Foundation"), **whole.storeys}
+    rows = [(f"<b>{escape(names.get(st, '') or tr('Foundation'))}</b>", *(
+        num(got[st][k], 1) if k in got[st] else "—" for k in every), num(
+            sum(got[st].values()), 0)) for st in sorted(got, key=lambda st: [
+                *whole.storeys, ""].index(st) if st in whole.storeys else -1)]
+    rows.append((f"<b>{tr('The whole')}</b>", *(
+        f"<b>{num(sum(r.get(k, 0.0) for r in got.values()), 1)}</b>"
+        for k in every), f"<b>{num(sum(sum(r.values()) for r in got.values()), 0)}"
+        "</b>"))
+    return "<h4>" + tr("Steel by size (kg)") + "</h4>" + _table(rows, (
+        tr("Storey"), *(f"ø {num(d * 1000, 1)} {steel}" for steel, d
+                        in every), tr("The whole")))
+
+
+def _by_metre(whole, rows) -> str:
+    """What each storey takes on a square metre of its slabs."""
+    area: dict = defaultdict(float)
+    for p in whole.structure.panels:
+        area[p.storey] += p.area.area
+    out = []
+    for st, name in whole.storeys.items():
+        mine = [r for r in rows if r["storey"] == st]
+        if not mine or not area[st]:
+            continue
+        v, f, kg = (sum(r[k] for r in mine) for k in ("volume", "forms",
+                                                      "kg"))
+        out.append((f"<b>{escape(name)}</b>", num(area[st], 1), num(
+            v / area[st], 3), num(f / area[st]), num(kg / area[st], 1)))
+    return "<h4>" + tr("On a square metre of slab") + "</h4>" + _table(out, (
+        tr("Storey"), "m²", "m³/m²", tr("Formwork") + " (m²/m²)",
+        "kg/m²")) if out else ""
+
+
+def _amounts(whole, deduct: bool = True) -> str:
+    rows = amounts(whole, deduct)
     body, last = [], None
     whole_ = np.zeros(3)
     beside = sum(r["profile"] for r in rows)
@@ -187,7 +259,10 @@ def _amounts(whole) -> str:
             "Beams and columns by their own height, slabs between them; steel "
             "without what is lost in cutting, and the whole without the lean "
             "concrete. Formwork: only what touches no other concrete of beams "
-            "and slabs.")) + _p(_bought(whole, whole_[2])) + _left_out(whole)
+            "and slabs.") + ("" if deduct else " " + tr(
+                "The openings of the slabs are not deducted from it."))) \
+        + _by_metre(whole, rows) + _by_size(whole) + _p(_bought(
+            whole, whole_[2])) + _left_out(whole)
 
 
 def _bought(whole, kg: float) -> str:
@@ -354,6 +429,48 @@ def _stability(_whole, s, a) -> str:
     return "".join(out)
 
 
+def _moved(_whole, s, a) -> str:
+    """Each column from its foot up: how far it goes under the wind, and from
+    one storey to the next, against its height."""
+    w = a.summary.get("sway") or {}
+    each = w.get("columns") or ()
+    if not each:
+        return _p(tr("No wind was asked for, or it was worked out before this "
+                     "was kept: calculate again."))
+    floors = {st.key: st.name for st in s.storeys}
+    between = w["limits"][1]
+    by: dict = {}
+    for r in each:
+        by.setdefault((r["column"], r["storey"]), {})[r["axis"]] = r
+    rows, last = [], None
+    for (name, storey), both in sorted(by.items(), key=lambda r: (
+            calc_drawings._order(r[0][0]), -max(
+                v["z"] for v in r[1].values()))):
+        high = next(iter(both.values()))["high"]
+        cells = [f"<b>{escape(name)}</b>" if name != last else "", escape(
+            floors.get(storey, "—")), num(high)]
+        for axis in (0, 1):
+            r = both.get(axis)
+            part = high / r["between"] if r and r["between"] > 1e-7 else None
+            bad = part is not None and between and part < between
+            cells += [num(1000 * r["whole"], 1) if r else "—", num(
+                1000 * r["between"], 1) if r else "—", "—" if part is None
+                or part > 99999 else f"<b>H/{part:.0f}</b>" if bad
+                else f"H/{part:.0f}"]
+        rows.append(tuple(cells))
+        last = name
+    return _table(rows, (
+        tr("Column"), tr("Storey"), "H (m)", *(f"{words} {axis}{unit}"
+        for axis in "XY" for words, unit in (
+            (tr("From the foot"), " (mm)"), (tr("From the one below"),
+                                             " (mm)"), (tr("Of its height"),
+                                                        ""))))) + _p(
+        tr("The most of all the winds, under {part} % of them, of the whole "
+           "section and in the first order.", part=num(100 * w["part"], 0))
+        + (" " + tr("From storey to storey H/{n} at the most (Table 13.3).",
+                    n=between) if between else ""))
+
+
 def _down(whole, s, a) -> str:
     natures = {c.id: c.nature for c in s.cases}
     rows = []
@@ -445,6 +562,28 @@ def _forces(whole, _s, _a) -> str:
                 "On a metre, between the faces of what holds them."))]
     rows = []
     for g in whole.groups:
+        for f in g.of.fields if g.kind == "slabs" and g.of else ():
+            if not f.joists:
+                continue
+            most = [0.0, 0.0, 0.0]
+            for j in f.joists:
+                part = (j.rib or calc_slabs.rib_of(f))["pitch"] / j.wide
+                for i, v in enumerate((j.m.max(), -j.m.min(), np.abs(
+                        j.v).max())):
+                    most[i] = max(most[i], float(v) * part)
+            pitch = calc_slabs.rib_of(f)["pitch"]
+            rows.append((escape(f.name), escape(whole.storeys.get(
+                g.storey, "")), num(pitch * 100, 1), *(num(v, 2)
+                                                       for v in most), *(
+                num(v / pitch, 1) for v in most)))
+    if rows:
+        out += ["<h4>" + tr("Floors of joists") + "</h4>", _table(rows, (
+            "", tr("Storey"), tr("Axis to axis (cm)"), *(
+                f"{k} {tr('of a joist')}" for k in ("Md+", "Md−", "Vd")), *(
+                    f"{k} {tr('on a metre')}" for k in ("md+", "md−",
+                                                        "vd"))))]
+    rows = []
+    for g in whole.groups:
         if g.kind != "steel":
             continue
         m = g.of
@@ -498,15 +637,111 @@ def _pieces(whole, _s, _a) -> str:
                    for g in whole.groups)
 
 
-def report(whole, s, a, parts=tuple(PARTS), title: str = "") -> str:
-    """The report with some of its parts."""
+def of_storeys(whole, storeys) -> object:
+    """The structure with the pieces of some storeys alone, for its tables;
+    the foundation goes as the storey ``""``."""
+    keep = set(storeys)
+    out = copy.copy(whole)
+    out.groups = []
+    for g in whole.groups:
+        if g.kind == "columns" and g.of:
+            lifts = [k for k in g.of if k.storey in keep]
+            if lifts:
+                mine = copy.copy(g)
+                mine.of, mine.pieces = lifts, tuple(k.piece for k in lifts)
+                out.groups.append(mine)
+        elif g.storey in keep:
+            out.groups.append(g)
+    out.storeys = {k: v for k, v in whole.storeys.items() if k in keep}
+    return out
+
+
+def report(whole, s, a, parts=tuple(PARTS), title: str = "", storeys=None,
+           deduct: bool = True) -> str:
+    """The report with some of its parts; of some ``storeys`` alone what goes
+    by storey and by piece. ``deduct``: :func:`amounts`."""
+    everything = whole
+    if storeys is not None:
+        whole = of_storeys(whole, storeys)
     made = {"summary": _summary, "loads": _loads, "stability": _stability,
-            "amounts": _amounts, "down": _down, "forces": _forces,
+            "moved": _moved, "amounts": _amounts, "down": _down, "forces": _forces,
             "checks": _open, "pieces": _pieces}
     out = [f"<h1>{escape(title or tr('Report of the Structure'))}</h1>"]
+    if storeys is not None:
+        out.append(_p(tr("Of: {names}", names=escape(", ".join([
+            *whole.storeys.values(), *([tr("Foundation")] if "" in storeys
+                                       else [])])))))
     for n, key in enumerate(k for k in PARTS if k in parts):
         make = made[key]
         out.append(f"<h2>{n + 1}. {escape(tr(PARTS[key]))}</h2>" + (
-            make(whole) if key == "amounts" else make(whole, s, a)))
+            make(whole, deduct) if key == "amounts" else make(
+                everything if key in ("summary", "loads", "stability")
+                else whole, s, a)))
     return calc_memo.page("".join(out))
+
+
+# ---- in other files ---------------------------------------------------------------------------------------
+
+class _Cells(HTMLParser):
+    """The titles and the tables of a report, row by row."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rows: list = []
+        self._cells: list | None = None
+        self._words: list | None = None
+
+    def handle_starttag(self, tag, _attrs) -> None:
+        if tag == "tr":
+            self._cells = []
+        elif tag in ("td", "th", "h1", "h2", "h3", "h4", "p", "li"):
+            self._words = []
+        elif tag == "br" and self._words is not None:
+            self._words.append(" ")
+
+    def handle_endtag(self, tag) -> None:
+        words = " ".join("".join(self._words or ()).split())
+        if tag in ("td", "th") and self._cells is not None:
+            self._cells.append(words)
+        elif tag == "tr" and self._cells is not None:
+            self.rows.append(self._cells)
+            self._cells = None
+        elif tag == "table":
+            self.rows.append([])
+        elif tag in ("h1", "h2", "h3", "h4", "p", "li") and words:
+            self.rows.append([words])
+        if tag in ("td", "th", "h1", "h2", "h3", "h4", "p", "li"):
+            self._words = None
+
+    def handle_data(self, data) -> None:
+        if self._words is not None:
+            self._words.append(data)
+
+
+def saved(html: str, path) -> None:
+    """A report in a file, by its name: PDF, HTML or a CSV of its tables, for
+    a spreadsheet."""
+    path = Path(path)
+    kind = path.suffix.lower()
+    if kind in (".html", ".htm"):
+        path.write_text(html, encoding="utf-8")
+    elif kind == ".csv":
+        got = _Cells()
+        got.feed(html)
+        # With the separator and the letters the spreadsheets here expect.
+        with path.open("w", encoding="utf-8-sig", newline="") as out:
+            csv.writer(out, delimiter=";").writerows(got.rows)
+    else:
+        calc_memo.saved(html, str(path))
+
+
+def problems(s, rows, title: str) -> str:
+    """What the model says, as a report of its own: ``rows`` of
+    :class:`core.calc_model.Problem`."""
+    names = {st.key: st.name for st in s.storeys}
+    return calc_memo.page(f"<h1>{escape(title)}</h1>" + (_table([(
+        escape(names.get(p.storey, "—")), tr("Stops the calculation")
+        if p.weight == "stops" else tr("To be looked at"), escape(p.text))
+        for p in rows], (tr("Storey"), "", tr("What"))) if rows
+        else _p(tr("nothing"))))
 
