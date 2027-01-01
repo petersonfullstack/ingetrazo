@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from core import nbr6118 as code
-from core.piece_look import COLORS
+from core.piece_look import BARS
 
 #: The bars that go round the others, and those of no piece of the structure.
 AROUND, OTHER = (.56, .60, .64), (.35, .38, .42)
@@ -117,7 +117,7 @@ def rods(sets, kinds: dict) -> Rods | None:
                         b.points)
             for (closed, _n), rows in same.items():
                 p, d = np.array(rows, float), s.diameter
-                color = AROUND if closed else COLORS.get(kinds.get(host), OTHER)
+                color = AROUND if closed else BARS.get(kinds.get(host), OTHER)
                 if closed and hooks:
                     # Of a beam, they close at the top.
                     p = np.roll(p, -int((p[0, :, 2] > p[0, :, 2].max()

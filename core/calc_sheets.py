@@ -13,7 +13,8 @@ import re
 import unicodedata
 from collections import defaultdict
 
-from core import calc_criteria, calc_drawings, calc_plans, calc_slabs, nbr6118
+from core import (calc_criteria, calc_drawings, calc_plans, calc_slabs,
+                  nbr6118, slab_drawing)
 from core.calc_checks import FAIL
 from core.composition import (PAPER_SIZES_MM, PT_TO_MM, Cajetin,
                               Composicion, DesenhoItem, MarcoVista,
@@ -235,7 +236,7 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
         if asked(g.kind, g.name, g.storey):
             at = len(out)
             add("slabs", whole.storeys.get(g.storey, ""),
-                lambda room, g=g: calc_drawings.slab(whole, g, s, room))
+                lambda room, g=g: slab_drawing.slab(whole, g, s, room))
             repeated(g, at)
     for kind, draw in (("walls", calc_drawings.wall),
                        ("stairs", calc_drawings.base)):

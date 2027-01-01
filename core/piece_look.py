@@ -6,14 +6,18 @@ from __future__ import annotations
 
 from core.bim_link import CLASSES
 
-#: The colour of each structural piece, RGB 0 to 1, and of its bars; of any,
-#: the stirrups are grey. No code sets them: each project does. These six are
-#: told apart two by two, by those who do not see red or green too (at least
-#: 11 of CIE OKLab x 100), on white.
-COLORS = {"column": (.180, .357, .694), "beam": (.886, .420, 0.0),
-          "floor": (.290, .639, .490), "foundation": (.647, .059, .141),
-          "stair": (.702, .467, .851), "wall": (.816, .722, 0.0)}
+#: The colour of each structural piece, RGB 0 to 1, in the model and on the
+#: sheets. No code sets them: each project does.
+COLORS = {"column": (.16, .16, .18), "beam": (.22, .62, .66),
+          "floor": (.97, .97, .97), "foundation": (.60, .60, .60),
+          "stair": (.86, .86, .86), "wall": (.78, .78, .78)}
 COLORS |= {"pile": COLORS["foundation"], "ramp": COLORS["stair"]}
+#: Those of their bars, seen through the concrete; of any, the stirrups are
+#: grey.
+BARS = {"column": (.10, .10, .12), "beam": (.05, .42, .47),
+        "floor": (.80, .33, .05), "foundation": (.35, .20, .12),
+        "stair": (.45, .25, .60), "wall": (.15, .30, .60)}
+BARS |= {"pile": BARS["foundation"], "ramp": BARS["stair"]}
 #: What is not of the structure.
 OTHER = (.82, .83, .84)
 _KINDS = {CLASSES[c]: c for c in COLORS if c in CLASSES}

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A technical drawing as plain strokes on paper: lines, outlines, circles
 and words, in millimetres from its upper left corner, ``y`` down, in the look
-the sheets of the structure have (bars blue, stirrups green, dimensions red,
-cut concrete dotted). :class:`Draft` records them; views/draft_paint.py paints
+the sheets of the structure have (bars black, dimensions red, concrete grey,
+tables with a black head and amber words). :class:`Draft` records them; views/draft_paint.py paints
 them and formats/draft_dxf.py writes them for a CAD. Nothing here knows what
 is drawn.
 
@@ -10,7 +10,7 @@ A stroke is a list that goes to the document as it is::
 
     ["line", points, color, width, closed, fill, dash]
     ["circle", x, y, r, color, width, fill]
-    ["text", x, y, words, height, color, align, bold, angle, backed]
+    ["text", x, y, words, height, color, align, bold, angle, backed, face]
     ["cut", points, color, seed]
     ["hatch", points, color, step]
 """
@@ -21,10 +21,15 @@ import random
 
 from core.units import localized
 
-INK, DIM, BAR, HOOP, THIN = ("#1a1a1a", "#c62828", "#1246c4", "#0f7a3d",
+#: Each is of its own, by which the layers and the pens of the user know
+#: them, though those of the bars and of the outlines look the same.
+INK, DIM, BAR, HOOP, THIN = ("#1a1a1a", "#d0201a", "#161616", "#3c4146",
                              "#5f6b76")
-FACE, BEYOND, HEAD, ROW, SUM = ("#d9dde1", "#aeb5bb", "#2b3138", "#e4e7ea",
-                                "#f3f5f6")
+FACE, BEYOND = "#d9dcdf", "#d2d6d9"
+#: The tables: their head and its words, the names of the pieces, every other
+#: row and the lines between.
+HEAD, AMBER, NAMED, EVERY, GRID = ("#0c0c0c", "#ffc21a", "#dfe2e4", "#f2f3f4",
+                                   "#b4b8bb")
 CONCRETE, EARTH, SOIL = "#cfd3d6", "#efe6d8", "#a08058"
 #: How dashes go, mm of paper: on, off, …
 DASHES = {"": (), "dash": (1.6, .9), "axis": (4.0, .9, .6, .9)}
@@ -51,10 +56,17 @@ def num(value: float, places: int = 1) -> str:
     return localized("0" if text == "-0" else text)
 
 
-def text_width(words: str, height: float, bold: bool = False) -> float:
+#: The face of the titles (Montserrat, resources/fonts), and how much wider
+#: than those of Arial its letters are here.
+TITLES, BROAD = "titles", 1.33
+
+
+def text_width(words: str, height: float, bold: bool = False,
+               face: str = "") -> float:
     """How wide words are, mm, by the height of their capitals."""
     wide = sum(_WIDE.get(c, 722 if c.isupper() else 556) for c in words)
-    return wide / 1000 * height / CAPITAL * NARROW * (1.07 if bold else 1.0)
+    return wide / 1000 * height / CAPITAL * NARROW * (
+        1.07 if bold else 1.0) * (BROAD if face else 1.0)
 
 
 class Draft:
@@ -69,6 +81,8 @@ class Draft:
 
     def path(self, points, color=INK, width=.18, closed=False, fill=None,
              dash="") -> None:
+        if not len(points):
+            return
         self.marks.append(["line", [[round(float(x), 3), round(float(y), 3)]
                                     for x, y in points], color,
                            round(float(width), 3), bool(closed), fill, dash])
@@ -82,13 +96,15 @@ class Draft:
                            color, width, fill])
 
     def text(self, x, y, words, height=2.2, color=INK, align="left",
-             bold=False, angle=0.0, backed=False) -> None:
+             bold=False, angle=0.0, backed=False, face="") -> None:
         """Words on the line that goes through ``(x, y)``: from there, about
-        it (``center``) or up to it (``right``)."""
+        it (``center``) or up to it (``right``); in another ``face``, those of
+        the titles."""
         if str(words):
             self.marks.append(["text", round(float(x), 3), round(float(y), 3),
                                str(words), height, color, align, bool(bold),
-                               round(float(angle), 2), bool(backed)])
+                               round(float(angle), 2), bool(backed), *(
+                                   [face] if face else [])])
 
     def cut(self, points, color=CONCRETE, width=.5) -> None:
         """Concrete that is cut: grey, with its sand and its stones."""
@@ -148,35 +164,38 @@ class Draft:
     def title(self, x, y, number, words, scale, most=None) -> float:
         """The number, the name and the scale of a drawing; how wide: no more
         than ``most``, its words smaller, and then cut, when they are."""
-        size, room = 2.9, (most or 1e9) - 14
-        size = max(1.9, min(size, size * room / max(text_width(
-            words, size, True), 1e-6)))
-        while text_width(words, size, True) > room and len(words) > 4:
+        size, room = 4.6, (most or 1e9) - 12
+        size = max(2.4, min(size, size * room / max(text_width(
+            words, size, face=TITLES), 1e-6)))
+        while text_width(words, size, face=TITLES) > room and len(words) > 4:
             words = words[:-2].rstrip("… ") + "…"
-        wide = text_width(words, size, True) + 4
-        self.circle(x + 4, y - 1.2, 4, INK, .35)
-        self.text(x + 4, y + .2, number, 3, INK, "center", True)
-        self.text(x + 10, y - 1.9, words, size, INK, bold=True)
-        self.line(x + 8, y - 1.2, x + 10 + wide, y - 1.2, INK, .35)
-        self.text(x + 10, y + 1.9, scale, 2.1, THIN)
-        return 10 + wide
+        self.box(x, y - 5.2, 8.6, 8.6, HEAD, .1, HEAD)
+        self.text(x + 4.3, y + 1.0, number, 3.9 if len(number) < 3 else 3.0,
+                  "#ffffff", "center", face=TITLES)
+        self.text(x + 11, y - .3, words, size, INK, face=TITLES)
+        self.text(x + 11, y + 4.0, scale, 2.4, THIN, face=TITLES)
+        return 11 + text_width(words, size, face=TITLES)
 
     def table(self, x, y, title, head, rows, widths, height=2.0, row=4.6,
               strong=()) -> float:
         """A table; where it ends."""
         whole = sum(widths)
-        self.box(x, y, whole, 5.6, INK, .3, HEAD)
-        self.text(x + whole / 2, y + 3.9, title, 2.3, "#ffffff", "center",
-                  True)
+        self.box(x, y, whole, 5.6, HEAD, .1, HEAD)
+        size = min(2.6, 2.6 * (whole - 3) / max(text_width(
+            title, 2.6, True), 1e-6))
+        self.text(x + whole / 2, y + 2.8 + size / 2, title, size, AMBER,
+                  "center", True)
         y += 5.6
         for k, cells in enumerate([head, *rows]):
             bold = k == 0 or k - 1 in strong
-            self.box(x, y, whole, row, INK, .13, ROW if k == 0 else SUM
-                     if bold else None)
+            self.box(x, y, whole, row, GRID, .1, NAMED if bold and k else
+                     EVERY if k and not k % 2 else None)
+            if k == 0:
+                self.line(x, y + row, x + whole, y + row, INK, .25)
             at = x
             for i, (cell, wide) in enumerate(zip(cells, widths)):
                 if i:
-                    self.line(at, y, at, y + row, INK, .13)
+                    self.line(at, y, at, y + row, GRID, .1)
                 words = str(cell)
                 size = height * min(1.0, (wide - .8) / max(text_width(
                     words, height, bold), 1e-6))
@@ -229,8 +248,8 @@ def _around(mark) -> list:
     if kind == "circle":
         _k, x, y, r, *_more = mark
         return [(x - r, y - r), (x + r, y + r)]
-    _k, x, y, words, height, _c, align, bold, angle, _b = mark
-    wide = text_width(words, height, bold)
+    _k, x, y, words, height, _c, align, bold, angle, _b, *face = mark
+    wide = text_width(words, height, bold, *face)
     left = {"left": 0.0, "center": -wide / 2, "right": -wide}[align]
     a = math.radians(angle)
     c, s = math.cos(a), math.sin(a)

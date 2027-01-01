@@ -2,8 +2,11 @@
 """Paints the strokes of core/drafting.py, in millimetres of paper."""
 from __future__ import annotations
 
+from functools import lru_cache
+
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import (QColor, QFont, QFontDatabase, QPainterPath, QPen,
+                           QPolygonF)
 
 from core import drafting
 
@@ -22,14 +25,26 @@ def _polygon(points) -> QPolygonF:
     return QPolygonF([QPointF(x, y) for x, y in points])
 
 
+@lru_cache(maxsize=1)
+def _titles() -> str:
+    """The family of the titles, read from the files of the program."""
+    from core.paths import app_root
+    path = app_root() / "resources" / "fonts" / "Montserrat-Regular.ttf"
+    some = QFontDatabase.applicationFontFamilies(
+        QFontDatabase.addApplicationFont(str(path)))
+    return some[0] if some else "Arial"
+
+
 def _text(painter, mark) -> None:
-    _k, x, y, words, height, color, align, bold, angle, backed = mark
-    font = QFont("Arial")
+    _k, x, y, words, height, color, align, bold, angle, backed, *face = mark
+    font = QFont(_titles() if face else "Arial")
     font.setPixelSize(100)
-    font.setStretch(int(drafting.NARROW * 100))
+    if not face:
+        font.setStretch(int(drafting.NARROW * 100))
     font.setBold(bold)
-    size = height / drafting.CAPITAL / 100
-    wide = drafting.text_width(words, height, bold)
+    # The capitals of Montserrat are .70 of its size.
+    size = height / (.70 if face else drafting.CAPITAL) / 100
+    wide = drafting.text_width(words, height, bold, *face)
     left = {"left": 0.0, "center": -wide / 2, "right": -wide}[align]
     painter.save()
     painter.translate(x, y)
@@ -37,11 +52,17 @@ def _text(painter, mark) -> None:
     if backed:
         painter.fillRect(QRectF(left - .5, -height - .4, wide + 1,
                                 height * 1.3 + .4), Qt.white)
-    # As wide as it was counted, whatever the font of the machine is.
+    # As wide as it was counted, whatever the font of the machine is; that
+    # of the titles comes with the program, and is no wider than counted.
     painter.setFont(font)
     got = painter.fontMetrics().horizontalAdvance(words) * size
+    fit = wide / got if got > 0 else 1.0
+    if face and fit > 1:
+        left += {"left": 0.0, "center": .5, "right": 1.0}[align] * (
+            wide - got)
+        fit = 1.0
     painter.translate(left, 0)
-    painter.scale(size * (wide / got if got > 0 else 1.0), size)
+    painter.scale(size * fit, size)
     painter.setPen(QColor(color))
     painter.drawText(QPointF(0, 0), words)
     painter.restore()

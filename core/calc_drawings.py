@@ -1275,9 +1275,12 @@ class _Plan:
                  below: bool = False) -> None:
         self.whole, self.s, self.st = whole, s, st
         x0, y0, x1, y1 = shape.bounds
+        # The bars of a small floor are read better larger.
+        small = kind == "slabs" and x1 - x0 < 11 and y1 - y0 < 6
         self.scale = fitted(x1 - x0, y1 - y0, (room[0] - 50, room[1] - 50),
-                            scales_of(kind, (50, 75, 100, 125, 150, 200,
-                                             250))) or 500
+                            scales_of(kind, (*((25,) if small else ()), 50,
+                                             75, 100, 125, 150, 200, 250))
+                            ) or 500
         self.k = 1000.0 / self.scale
         #: Seen from under it, left and right change places.
         self.below = below
@@ -2104,73 +2107,6 @@ def on_top(r, z: tuple, f) -> bool:
         over.append(float(c[2]) - (f.z(c[0], c[1]) - f.top
                                    if f is not None else 0.0))
     return float(np.mean(over)) > sum(z) / 2
-
-
-def slab(whole, g, s, room=(560.0, 380.0)) -> list[Drawing]:
-    """The bars of the slabs of a storey: those below on one plan, those on
-    top on another, with one number for bars alike on both."""
-    floor = g.of
-    st = next(st for st in s.storeys if st.key == g.storey)
-    marks = Marks()
-    out = []
-    shape = _outline(s, st)
-    rows = [r for n in g.pieces for r in whole.sets.get(n, ())]
-    slopes = {p.id: p for p in s.read.slabs}
-
-    def high(r) -> bool:
-        return on_top(r, floor.z[int(r.host)], slopes.get(int(r.host)))
-    faces = {False: [r for r in rows if not high(r)],
-             True: [r for r in rows if high(r)]}
-    for top, some in faces.items():
-        if not some:
-            continue
-        before = {r["n"]: dict(r) for r in marks.rows}
-        p = _Plan(whole, s, st, shape, room, "slabs")
-        d = p.d
-        p.edges()
-        p.beams(names=False, width=.2)
-        p.columns()
-        taken: list = []
-        for x in s.panels:
-            if x.storey == st.key:
-                holes = unary_union([Polygon(h) for h
-                                     in x.slab.outline.interiors])
-                c = x.area.centroid if holes.is_empty else polylabel(max(
-                    shapely.get_parts(x.area.difference(holes)),
-                    key=lambda q: q.area), .10)
-                u, v = p.at((c.x, c.y))
-                d.circle(u, v, 4.2, INK, .25)
-                d.text(u, v + .9, x.name, min(2.2, 2.2 * 7.4 / max(
-                    text_width(x.name, 2.2, True), 1e-6)), INK, "center",
-                    True)
-                taken.append((u - 4.2, v - 4.2, u + 4.2, v + 4.2))
-        for c in s.read.columns:
-            x0, y0, x1, y1 = c.outline().bounds
-            taken.append((*p.at((x0, y1)), *p.at((x1, y0))))
-        for r in sorted(some, key=lambda r: r.bars[0].length):
-            studs = _tied(r) or str((r.set or {}).get(
-                "partition")) == "ring"
-            for n, bars in marks.of(r).items():
-                if studs:
-                    for b in bars:
-                        d.circle(*p.at(b.points[:, :2].mean(0)), .35, HOOP,
-                                 .2)
-                    q = p.at(np.max([b.points[:, :2].max(0) for b in bars],
-                                    0))
-                    d.leader(*q, q[0] + 6, q[1] - 6, marks.words(
-                        n, len(bars), cut=True), HOOP)
-                    continue
-                _scattered(d, p.at, marks, n, bars, taken)
-        names = ", ".join(sorted({f"h={num(f.h * 100)}"
-                                  for f in floor.fields}))
-        got = _drawing((g.kind, g.name, g.storey, int(top)), (tr(
-            "Slabs of {storey}, top bars", storey=st.name) if top else tr(
-                "Slabs of {storey}, bottom bars", storey=st.name))
-            + f" ({names})", f"1:{p.scale}", d, None,
-            [] if out else [bulk_row(whole, g)], g.pieces)
-        got.steel = _added(marks, before)
-        out.append(got)
-    return out
 
 
 def mat(whole, g, s, room=(560.0, 380.0)) -> list[Drawing]:

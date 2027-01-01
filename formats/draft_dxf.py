@@ -84,7 +84,7 @@ def write_marks(msp, names: _Names, marks, x: float, top: float) -> None:
             msp.add_circle(at((u, v)), r, dxfattribs={
                 "layer": names.ink(color), "lineweight": _weight(width)})
         elif kind == "text":
-            _k, u, v, words, height, color, side, _b, angle, _w = m
+            _k, u, v, words, height, color, side, _b, angle, _w, *_f = m
             msp.add_text(words, height=height, rotation=-angle, dxfattribs={
                 "layer": names.ink(color, True), "style": "EST"}
                 ).set_placement(at((u, v)), align=align[side])

@@ -743,3 +743,42 @@ def test_bars_over_a_beam_turn_down_no_farther_than_each_slab():
                 for end, leg in zip((p, q), s.legs):
                     if thin.area.buffer(.2).contains(shapely.Point(end)):
                         assert z - leg > floor.z[thin.piece][0] + .01
+
+
+def test_ribs_side_by_side_take_one_sort_or_two():
+    """A floor is tied with one sort of bar in all the ribs of a way, or one
+    in those of the middle and another at the sides, never rib by rib."""
+    def s(d, n=1):
+        return calc_slab_bars.Sheet("low", "CA-50", d, .61 / n, 0.0, box(
+            0, 0, 1, 1), .03, 1, "joist")
+    small, big = s(.0125), s(.016)
+    i, e, rest = calc_slab_bars._band([small, small, big, big, big, small,
+                                       small, small], [4.0] * 8)
+    assert (i, e, rest) == (2, 5, small)
+    # One by turns: all as the strongest.
+    i, e, _rest = calc_slab_bars._band([small, big] * 4, [4.0] * 8)
+    assert (i, e) in ((0, 8), (1, 8))
+    assert calc_slab_bars._band([big] * 6, [4.0] * 6)[:2] == (0, 6)
+
+
+@real
+@solved
+def test_a_floor_is_armed_evenly_and_passes():
+    """Waffle slabs on beams: in each panel and way no more than two sorts
+    below, and no bars added here and there."""
+    from core import form_code
+
+    def make(link, level):
+        beams(link, level, (0, 5), (0, 4.5))
+        kind = form_code.slab_type(link, "waffle", form_code.sizes_of(
+            "waffle"))
+        link.run("floor_create", boundary=((0, 0), (5, 0), (5, 4.5), (0, 4.5)),
+                 level=level[1], structural=True, type=kind)
+    floor, criteria, _h = floor_of(make)
+    even = calc_slab_bars.design(floor, criteria)
+    assert not even.verdict.fails
+    for turn in {x.turn for x in even.sheets if x.use == "joist"}:
+        low = {(x.d, round(x.apart, 3)) for x in even.sheets
+               if x.use == "joist" and x.face == "low" and x.turn == turn}
+        assert len(low) <= 2
+    assert not [x for x in even.sheets if x.use == "more"]

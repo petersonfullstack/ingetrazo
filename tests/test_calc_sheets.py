@@ -891,7 +891,7 @@ def test_the_sheet_is_painted_as_it_is_drawn(small):
     x = int(2 * (item.x_mm + x0 * .8 + x1 * .2))
     y = 2 * (item.y_mm + calc_sheets.OVER + y0)
     near = [image.pixelColor(x, int(y) + k) for k in (-1, 0, 1)]
-    assert any(c.blue() > c.red() + 40 for c in near)
+    assert min(c.lightness() for c in near) < 110
 
 
 def test_the_steel_by_size_and_by_metre_and_what_is_of_some_storeys(small):
@@ -1419,3 +1419,33 @@ def test_the_starters_are_not_a_mesh_of_the_footing():
     assert seen((0, 0, .65), (0, 0, .05), (2.43, 0, .05), (2.43, 0, .65))
     assert seen((0, 0, 0), (2.5, 0, 1.4))           # of a flight
     assert not seen((0, 0, 0), (.2, 0, 0))
+
+
+def test_bars_alike_side_by_side_are_said_once():
+    """On the plans of the slabs one bar stands for those beside it; those of
+    ribs say how many go in each, and far ones are of their own."""
+    from types import SimpleNamespace as Some
+
+    from core import slab_drawing
+
+    def bar(y, x0=0.0, x1=4.0):
+        return Some(points=np.array([(x0, y, 0), (x1, y, 0)], float),
+                    closed=False, length=x1 - x0)
+    mesh = [bar(.2 * k) for k in range(20)]
+    (one,) = slab_drawing.groups_of({(1, "L1"): mesh})
+    assert len(one.bars) == 20 and one.each == 1
+    assert one.apart == pytest.approx(.20)
+    ribs = [bar(.61 * k + s) for k in range(5) for s in (-.015, .015)]
+    (pair,) = slab_drawing.groups_of({(2, "L2"): ribs})
+    assert (pair.each, len(pair.bars)) == (2, 10)
+    marks = calc_drawings.Marks()
+    marks.rows = [{"n": 1, "d": 8.0, "cut": 400}, {"n": 2, "d": 12.5,
+                                                   "cut": 400}]
+    pair.ribs = True
+    assert pair.words(marks) == "10 N2 2 ø12.5 c/N  C=400"
+    assert one.words(marks) == "20 N1 ø8 c/20  C=400"
+    two = slab_drawing.groups_of({(1, "L1"): [*mesh, *(
+        bar(9 + .2 * k) for k in range(4))]})
+    assert sorted(len(g.bars) for g in two) == [4, 20]
+    other = slab_drawing.groups_of({(1, "L1"): [*mesh, bar(.1, 0, 2)]})
+    assert sorted(len(g.bars) for g in other) == [1, 20]

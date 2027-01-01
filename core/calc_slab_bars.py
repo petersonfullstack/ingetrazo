@@ -256,6 +256,10 @@ def _reach(floor: Floor, f: Field, past: float) -> Polygon:
     solid = unary_union([floor.whole.buffer(1e-4), *held]).buffer(
         -max(f.cover), join_style="mitre")
     got = grown.intersection(solid)
+    # Without what is narrower than two bars: the end of a beam beside it.
+    plain = got.buffer(-.10, join_style="mitre").buffer(
+        .10, join_style="mitre").intersection(got)
+    got = plain if plain.area > .9 * got.area else got
     if got.geom_type != "Polygon":
         got = max(shapely.get_parts(got), key=lambda g: g.area)
     return Polygon(got.exterior).simplify(.005)
@@ -1167,6 +1171,279 @@ def _girder(floor: Floor, f: Field) -> list[Mat]:
         axes, float), low + f.cover[0] + d / 2, (0, 0), f.piece)]
 
 
+# ---- as they are tied on the site ---------------------------------------------------------------
+
+def _strength(s: Sheet) -> float:
+    return s.area * _strong(s.steel)
+
+
+def _turned(a: float, b: float) -> float:
+    """How much two lines are turned from one another, degrees."""
+    return abs((a - b + 90) % 180 - 90)
+
+
+def _as_one(a: Sheet, b: Sheet) -> Sheet:
+    """Two sheets of one direction as one: the bars of the stronger over all
+    that both fill."""
+    strong = a if _strength(a) >= _strength(b) - 1e-9 else b
+    (u0, u1), (v0, v1) = a.spans()
+    way, side = a.ways
+    at = np.array(b.region.exterior.coords)[:, :2]
+    u, v = at @ way, at @ side
+    near, far = a.legs, b.legs if _turned(a.turn, b.turn) < 1 and b.ways[
+        0] @ way > 0 else b.legs[::-1]
+    # Each end as that of the one that goes farther.
+    first = near[0] if u0 <= u.min() + 1e-3 else far[0]
+    last = near[1] if u1 >= u.max() - 1e-3 else far[1]
+    return replace(
+        a, steel=strong.steel, d=strong.d, apart=strong.apart, region=_rect(
+            a.turn, (min(u0, u.min()), max(u1, u.max())), (
+                min(v0, v.min()), max(v1, v.max()))), leg=first,
+        leg_far=None if abs(first - last) < 1e-4 else last)
+
+
+def _touch(a: Sheet, b: Sheet, gap: float = .25) -> float:
+    """How much of the smaller of two sheets the other fills, each ``gap``
+    larger; 0 when they are apart."""
+    if a.face != b.face or a.lines is not None or b.lines is not None \
+            or _turned(a.turn, b.turn) > 3:
+        return 0.0
+    both = a.region.buffer(gap).intersection(b.region.buffer(gap)).area
+    return both / max(min(a.region.area, b.region.area), 1e-6)
+
+
+def _in_a_row(a: Sheet, b: Sheet) -> bool:
+    """Whether two sheets on top of one panel are the same bars one after the
+    other along a beam, or come from its two sides and cross."""
+    if a.panel != b.panel or not _touch(a, b, .15):
+        return False
+    way, side = a.ways
+    at = np.array(b.region.exterior.coords)[:, :2]
+    u, v = at @ way, at @ side
+    (u0, u1), (v0, v1) = a.spans()
+    along = min(u1, u.max()) - max(u0, u.min())
+    across = min(v1, v.max()) - max(v0, v.min())
+    return along > .6 * min(u1 - u0, np.ptp(u)) and across > -.15 or \
+        across > .8 * min(v1 - v0, np.ptp(v)) and along > .30
+
+
+def _evened(floor: Floor, d: Design, criteria) -> Design | None:
+    """The bars as they are tied on the site: one sort in each panel and way
+    below, and on top one along the whole of what holds it, in place of some
+    that change from rib to rib or that are added where a little is missing.
+    None when they fail in more than those did."""
+    allowed = {c.name for c in d.verdict.fails} if d.verdict else set()
+    for turn in range(8):
+        sheets = _ribs_evened(floor, d.sheets)
+        base = [s for s in sheets if s.use != "flange"]
+        joined_: list = []
+        for s in sorted(base, key=lambda s: s.use == "more"):
+            k = None
+            if s.lines is None and s.use in ("more", "edge", "support",
+                                             "hold", "mesh", "column", "keep"):
+                on = [(_touch(o, s), i) for i, o in enumerate(joined_)
+                      if s.use == "more" and o.panel == s.panel and o.use in (
+                          "edge", "support", "hold", "mesh", "column",
+                          "keep")
+                      or s.use == o.use != "mesh" and s.use in (
+                          "edge", "hold") and _in_a_row(o, s)]
+                best = max(on, default=(0.0, 0))
+                k = best[1] if best[0] > 0 else None
+            if k is None:
+                joined_.append(s)
+                continue
+            was = joined_[k]
+            joined_[k] = one = _as_one(was, s)
+            if turn and s.use == "more" and _strength(was) >= _strength(
+                    s) - 1e-9:            # it was short as it is
+                sizes = criteria.bars("slab_top" if s.face == "high"
+                                      else "slab_bottom")
+                got = pick(sizes, 1.07 * _strength(one), .30)
+                _steel, d_, near = next((b for b in got if b[2] >= .10),
+                                        (one.steel, one.d, APART[0]))
+                one.steel, one.d, one.apart = _steel, d_, near
+        joined_ = _within(joined_)
+        # Bars that only hold others go where others lie already.
+        kept = []
+        for s in joined_:
+            if s.use == "hold" and any(
+                    o is not s and o.use in ("edge", "support", "column")
+                    and _turned(o.turn, s.turn) < 3 and o.face == s.face
+                    and _strength(o) >= _strength(s) - 1e-9 and o.region
+                    .buffer(.02).intersection(s.region).area
+                    > .9 * s.region.area for o in joined_):
+                continue
+            kept.append(s)
+        for s in _flanges(floor, kept, criteria):
+            k = next((i for i, o in enumerate(kept) if o.use in (
+                "edge", "support") and _touch(o, s)), None)
+            got = pick([(kept[k].steel, kept[k].d)], _strength(kept[k])
+                       + _strength(s), .30, .33) if k is not None else []
+            if got:                       # those there, nearer one another
+                kept[k] = replace(kept[k], apart=got[0][2])
+            else:
+                kept.append(s)
+        tried = Design(kept, _trimmed(floor, kept), dict(d.rings), None,
+                       d.left)
+        tried.drawn += [x for x in d.drawn if x.use not in {
+            y.use for y in tried.drawn}]
+        judge(floor, tried)
+        if all(c.name in allowed for c in tried.verdict.fails):
+            return tried
+        before = len(tried.sheets)
+        _mended(floor, tried, {True: criteria.bars("slab_top"),
+                               False: criteria.bars("slab_bottom")}, criteria)
+        if len(tried.sheets) == before:
+            return None
+        d = tried
+    return None
+
+
+def _within(sheets: list) -> list:
+    """Without the sheets on top that lie in a stronger one of the same way,
+    which takes their legs."""
+    out: list = []
+    for s in sorted(sheets, key=lambda s: -s.region.area):
+        k = None if s.lines is not None or s.face == "low" else next((
+            i for i, o in enumerate(out) if o.lines is None and o.panel
+            == s.panel and o.face == s.face and "mesh" not in (o.use, s.use)
+            and _turned(o.turn, s.turn) < 3 and _strength(o) >= _strength(s)
+            - 1e-9 and o.region.intersection(s.region).area
+            > .8 * s.region.area), None)
+        if k is None:
+            out.append(s)
+        else:
+            out[k] = replace(_as_one(out[k], s), use="edge" if "edge" in (
+                out[k].use, s.use) else out[k].use)
+    return out
+
+
+def _ribs_evened(floor: Floor, sheets) -> list:
+    """The bars of the ribs, one sort for all those of a panel that go one
+    way; on top, for all from the first to the last that need them."""
+    out = [s for s in sheets if s.use != "joist"]
+    for f in floor.fields:
+        mine = [s for s in sheets if s.use == "joist" and s.panel == f.name]
+        if not f.joists or f.joists[0].rib is None:
+            out += mine
+            continue
+        for turn in dict.fromkeys(s.turn for s in mine):
+            pitch = f.joists[0].rib["pitch"]
+            ribs = [j for j in f.joists if _turned(_turn_of(j), turn) < 1]
+            here = [s for s in mine if s.turn == turn]
+            low = [s for s in here if s.face == "low"]
+            out += _lows_evened(low, ribs, turn, pitch)
+            out += _tops_evened(f, [s for s in here if s.face == "high"],
+                                ribs, turn, pitch)
+    return out
+
+
+def _lows_evened(low, ribs, turn: float, pitch: float) -> list:
+    """Those below in the ribs of one way: one sort, or one in the ribs of
+    the middle and another in those at both sides where it is worth it."""
+    if not low:
+        return []
+    a = math.radians(turn)
+    side = np.array((-math.sin(a), math.cos(a)))
+    ribs = sorted(ribs, key=lambda j: float((np.array(j.a) + j.b) @ side))
+    at = np.array([(np.array(j.a) + j.b) / 2 for j in ribs]) @ side
+    own = [low[0]] * len(ribs)
+    seen = [False] * len(ribs)
+    for s in low:
+        for p, q in s.lines:
+            k = int(np.abs(at - float((p + q) @ side / 2)).argmin())
+            if not seen[k] or _strength(s) > _strength(own[k]):
+                own[k], seen[k] = s, True
+    long = [math.dist(j.a, j.b) for j in ribs]
+    i, e, rest = _band(own, long)
+    out = []
+    for some, s in ((ribs[i:e], max(own[i:e], key=_strength)), (
+            [*ribs[:i], *ribs[e:]], rest)):
+        if some:
+            many = max(round(pitch / s.apart), 1)
+            out.append(replace(s, lines=np.array([
+                line for j in some for line in _beside(j, many, .03)])))
+    return out
+
+
+def _band(own: list, long: list) -> tuple:
+    """Of ribs side by side, each with its sheet or None, those that go
+    from ``i`` to ``e`` with the strongest of theirs, and the sheet of the
+    rest; all of them where two sorts are not worth it."""
+    n = len(own)
+
+    def best_of(some):
+        return max((s for s in some if s), key=_strength, default=None)
+    top = best_of(own)
+    best = _strength(top) * sum(long) * .93, 0, n, top
+    for i in range(n):
+        for e in range(i + 2, n + 1):
+            rest = best_of([*own[:i], *own[e:]])
+            if rest is None or n - e + i < 2 or i == 1 or n - e == 1:
+                continue
+            cost = _strength(best_of(own[i:e]) or rest) * sum(
+                long[i:e]) + _strength(rest) * (sum(long[:i]) + sum(long[e:]))
+            if cost < best[0]:
+                best = cost, i, e, rest
+    return best[1:]
+
+
+def _tops_evened(f: Field, tops, ribs, turn: float, pitch: float) -> list:
+    """Those on top of the ribs of one way: at each end of the panel, and
+    those in its middle, one sort."""
+    a = math.radians(turn)
+    way = np.array((math.cos(a), math.sin(a)))
+    side = np.array((-way[1], way[0]))
+    ends = [sorted((float(np.array(j.a) @ way), float(np.array(j.b) @ way)))
+            for j in ribs]
+    at = [float((np.array(j.a) + j.b) @ side / 2) for j in ribs]
+    rows: dict = {}
+    for s in tops:
+        for p, q in s.lines:
+            legs = s.legs
+            u, v = float(p @ way), float(q @ way)
+            if u > v:
+                u, v, legs = v, u, legs[::-1]
+            k = min(range(len(ribs)), key=lambda i: abs(at[i] - float(
+                (p + q) @ side / 2)))
+            e = ends[k]
+            kind = (u < e[0] + .3 * (e[1] - e[0]), v > e[1] - .3 * (
+                e[1] - e[0]))
+            rows.setdefault(kind, []).append((s, k, u - e[0], v - e[1], u, v,
+                                              legs))
+    out = []
+    for (first, last), some in rows.items():
+        places = sorted({at[r[1]] for r in some})
+        where = [k for k in np.argsort(at) if places[0] - 1e-6 <= at[k]
+                 <= places[-1] + 1e-6]
+        own = [max((r[0] for r in some if r[1] == k), key=_strength,
+                   default=None) for k in where]
+        i, e_, rest = _band(own, [1.0] * len(own))
+        inner = max((s for s in own[i:e_] if s), key=_strength, default=rest)
+        # How far from the end of the rib they begin and end.
+        begin = min(r[2] for r in some) if first else min(r[4] for r in some)
+        stop = max(r[3] for r in some) if last else None
+        reach = max(r[5] - ends[r[1]][0] for r in some)
+        back = min(r[4] - ends[r[1]][1] for r in some)
+        legs = [max(r[6][i] for r in some) for i in (0, 1)]
+        for top, mine in ((inner, where[i:e_]), (rest, [
+                *where[:i], *where[e_:]])):
+            n, lines = max(round(pitch / top.apart), 1), []
+            for k in mine:
+                e, v = ends[k], at[k]
+                u0 = e[0] + begin if first else e[1] + back if last \
+                    else begin
+                u1 = e[1] + stop if last else e[0] + reach
+                lines += [(way * u0 + side * (v + off), way * u1 + side * (
+                    v + off)) for off in (np.arange(n) - (n - 1) / 2)
+                    * pitch / n]
+            if lines:
+                out.append(replace(
+                    top, lines=np.array(lines), leg=legs[0], leg_far=None
+                    if abs(legs[0] - legs[1]) < 1e-4 else legs[1]))
+    return out
+
+
 # ---- the whole storey --------------------------------------------------------------------------------------
 
 def options(floor: Floor, criteria) -> dict:
@@ -1216,15 +1493,17 @@ def design(floor: Floor, criteria, prices: dict | None = None
     """The bars of a storey: the cheapest that passes, or the least short."""
     found = options(floor, criteria)
     chosen = (criteria["standard"].get("slab") or {}).get("choose")
+    even = (criteria["standard"].get("slab") or {}).get("even", True)
     tried = []
     for name in sorted(found, key=lambda n: (n != chosen, found[n].cost(
             prices))):
         d = found[name]
         judge(floor, d)
         if not d.verdict.fails:
-            return d
+            return (_evened(floor, d, criteria) if even else None) or d
         tried.append(d)
-    return min(tried, key=lambda d: len(d.verdict.fails), default=None)
+    d = min(tried, key=lambda d: len(d.verdict.fails), default=None)
+    return d and ((_evened(floor, d, criteria) if even else None) or d)
 
 
 # ---- in the model --------------------------------------------------------------------------------------------
