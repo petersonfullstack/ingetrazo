@@ -83,7 +83,12 @@ def test_what_the_tables_of_columns_do_not_reach():
         return fire_strength.column(60, ratio, load, slender, off, .30, .04)
     assert at(ratio=.05) == "steel" and at(load=.8) == "load"
     assert at(slender=85) == "length" and at(off=.16) == "eccentricity"
-    assert at(ratio=.1, load=.7, slender=80, off=.15) == "side"
+    # Over 60 cm: no less than that, and of one as wide a study of its own.
+    assert at(ratio=.1, load=.7, slender=80, off=.15).size == mm(600)
+    got = fire_strength.column(90, .1, .505, 80, .0145, .58, .04)
+    assert got == "side"
+    assert fire_strength.column(90, .1, .505, 80, .0135, .54, .04
+                                ).size > .54
 
 
 def test_how_long_the_column_of_ufu_stands():
@@ -191,7 +196,7 @@ def test_a_column_by_each_method():
     assert "0.15 of the side" in row.note
     (row,) = burnt((.19, .40), 1000, (20, 0), 2.8, (2, 3), minutes=120)
     assert row.name == calc_fire.STANDS and row.result == FAIL
-    assert "more than 600 mm" in row.note
+    assert "no less than" in row.note
     # A wall: Table 13.
     (row,) = burnt((.20, 1.20), 900, (0, 0), 2.8, (2, 8), .0125)
     assert "Table 13" in row.clause and row.result == PASS
@@ -209,6 +214,37 @@ def test_the_hot_section_is_not_of_columns():
     assert "8.3.1" in row.clause
 
 
+def test_what_one_combination_refuses_is_not_hidden_by_another():
+    """19 x 40: 500 kN and 20 kNm ask for 22 cm; 60 kN and 7 kNm are out of
+    the reach of the tables."""
+    from core.calc_lifts import Arm, stands
+    one = lift((.19, .40), 500, (20, 0), (0, 0), 2.8, cover=.03)
+    for n, m in (((500., 60.), (20, 7)), ((60., 500.), (7, 20))):
+        one.n, one.names = np.array(n), ["N1", "N2"]
+        one.ends = np.array([[[v, 0], [0, 0]] for v in m], float)
+        one.shear, one.twist = np.zeros((2, 2)), np.zeros(2)
+        one.calm, one.told = np.ones(2, bool), None
+        (row,) = calc_fire.column(one, stands(one, Arm("CA-50", .016, (2, 3))
+                                              ), "CA-50", calc_fire.Fire(60))
+        assert row.result == FAIL and row.limit == pytest.approx(.2206,
+                                                                 abs=1e-3)
+
+
+def test_a_wall_of_a_stack_in_table_13():
+    """Its top is held; γz is not of this table; slender ties are ties."""
+    one = lift((.20, 1.20), 900, (0, 0), (0, 0), 2.8, cover=.03, why="free")
+    one.calm = np.array([True])
+    from core.calc_lifts import Arm, stands
+    bars = stands(one, Arm("CA-50", .0125, (2, 8)))
+    (row,) = calc_fire.column(one, bars, "CA-50", calc_fire.Fire(60))
+    assert row.result == UNVERIFIED and "no slab holds" in row.note
+    (row,) = burnt((.20, 1.20), 900, (0, 0), 2.8, (2, 8), .0125, sways=1.35)
+    assert row.result == PASS and "Table 13" in row.clause
+    assert fire_strength.wall(60, .7015).size == mm(140)
+    (row,) = burnt((.15, .15), -100, (0, 0), 4.5, d=.0125)
+    assert row.name == calc_fire.HOT and row.result == PASS
+
+
 def test_the_web_of_a_beam_by_the_hot_section():
     """8.2.2: 14 cm at 180 minutes where the floors keep the fire in."""
     from types import SimpleNamespace
@@ -220,6 +256,7 @@ def test_the_web_of_a_beam_by_the_hot_section():
     run = SimpleNamespace(
         width=np.full(61, .12), height=np.full(61, .50), x=x, spans=[span],
         above=(np.full(61, .12), np.full(61, .10)), at=lambda v: 30,
+        under=(np.zeros(61), np.zeros(61)),
         concrete=code.Concrete(25), calm=np.array([True]),
         m=np.sin(x / 6 * math.pi)[None] * .5, n=np.zeros((1, 61)))
     rods = [Rod(v, .055, 0, 6, (0, 0), .016, "CA-50") for v in (-.02, .02)]
@@ -228,6 +265,14 @@ def test_the_web_of_a_beam_by_the_hot_section():
         180, parts), works, works) for parts in (True, False)]
     assert rows[0].name == calc_fire.THICK and rows[0].result == FAIL
     assert rows[0].limit == mm(140) and rows[1].name == calc_fire.HOT
+    # 1 cm of plaster on each side is of its width; with no slab it parts
+    # nothing from nothing.
+    f = calc_fire.Fire(180, True, .01)
+    assert calc_fire._span(run, rods, span, 30, f, works, works
+                           ).name == calc_fire.HOT
+    run.above = (np.full(61, .12), np.zeros(61))
+    assert calc_fire._span(run, rods, span, 30, calc_fire.Fire(180), works,
+                           works).name == calc_fire.HOT
 
 
 def test_a_lift_between_two_storeys_is_half_as_long():
@@ -588,3 +633,42 @@ def test_a_wall_that_is_mostly_pressed_goes_by_table_13():
     assert bent.name == calc_fire.HOT and "8.3.1" in bent.clause
     w.calm = np.array([False])
     assert calc_fire.wall(w, [], calc_fire.Fire(60))[0].result == UNVERIFIED
+
+
+def test_a_wall_lightly_pressed_or_pulled_in_part():
+    """12 cm, 90 minutes: Table 13 asks for 14 however little presses it, and
+    the wind does not make it a bent one; what pulls a stretch of it goes by
+    the hot section too; and which face has more steel counts."""
+    from core import calc_walls
+    from tests.test_calc_walls import bare
+
+    def made(t=.20, left=(.010, .15), right=(.010, .15), **forces):
+        w = bare(t=t, **forces)
+        w.heated, w.calm = (True, True), np.array([True])
+        off = t / 2 - .04
+        return w, [r for z, (d, a) in ((off, left), (-off, right))
+                   for r in calc_walls._run(w, w.parts[0], "up", z, "CA-50",
+                                            d, a, .45, "up", None)]
+    w, rods = made(.12, n=100)
+    (row,) = calc_fire.wall(w, rods, calc_fire.Fire(90))
+    assert row.result == FAIL and row.limit == mm(140)
+    # With the wind it bends; a fire has none.
+    part = w.parts[0]
+    part.f = np.concatenate([part.f, part.f])
+    part.f[1, :, 1] = 10
+    part.names, w.calm = ["N1", "V1"], np.array([True, False])
+    (row,) = calc_fire.wall(w, rods, calc_fire.Fire(90))
+    assert row.result == FAIL and row.limit == mm(140)
+    w, rods = made(n=400)
+    w.parts[0].f[0, w.parts[0].at[:, 0] > 2.9, 6] = 440
+    pressed, pulled = calc_fire.wall(w, rods, calc_fire.Fire(120))
+    assert pressed.result == PASS and "Table 13" in pressed.clause
+    assert pulled.name == calc_fire.HOT and pulled.result == FAIL
+
+    def mu(moment):
+        w, rods = made(.14, right=(.016, .10), n=350, moment=moment)
+        part = w.parts[0]
+        row = calc_fire._part(w, part, calc_walls.mats(w, rods, part),
+                              calc_fire.Fire(60), "tb")
+        return float(row.note.split("μfi = ")[1].replace(",", "."))
+    assert mu(18) > 1.2 * mu(-18)

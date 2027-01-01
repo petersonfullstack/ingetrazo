@@ -286,19 +286,28 @@ def _shared(p: Part, need: np.ndarray, way: str) -> np.ndarray:
     return np.where(many > 0, need @ near.T / np.maximum(many, 1), need)
 
 
-def pressed(w: Wall, p: Part) -> bool:
-    """Whether a part is mostly pressed: the force stays in the middle
-    third."""
-    n, m = -p.f[:, :, 6], np.abs(p.f[:, :, 1])
-    return bool(np.mean(m.max(0) <= np.maximum(n.max(0), 0) * w.t / 6)
-                >= .5) and n.max() > .05 * w.t * w.concrete.fcd
+def pressed(w: Wall, p: Part, which=slice(None)) -> bool:
+    """Whether a part is mostly pressed under ``which`` combinations: the
+    force stays in the middle third."""
+    n, m = -p.f[which][:, :, 6], np.abs(p.f[which][:, :, 1])
+    return bool(n.size) and bool(np.mean((n.max(0) > 0) & (
+        m.max(0) <= n.max(0) * w.t / 6)) >= .5)
+
+
+def upright(w: Wall, p: Part, more, least) -> list:
+    """The moments a metre of a part is pressed with, pulling its left face
+    and its right one: what bends it, or the least moment, with what it
+    leans; by combination and point."""
+    return [_shared(p, np.maximum(sign * p.f[:, :, 1], least) + more, "up")
+            * p.inner for sign in (1, -1)]
 
 
 def least_of(w: Wall, p: Part) -> dict:
     """The least steel of each face, m² a metre, and the thinnest bar
     upright."""
     ratio = code.least_ratio(w.concrete) * w.t
-    mostly = pressed(w, p)
+    mostly = pressed(w, p) and -p.f[:, :, 6].min() > .05 * w.t \
+        * w.concrete.fcd
     up = max(ratio, PRESSED * w.t / 2, .15 * float(-p.f[:, :, 6].min())
              / code.fyd("CA-50") / 2) if mostly else ratio
     return {"up": up, "along": ratio, "thin": PRESSED_BAR if mostly else THIN}
@@ -430,30 +439,30 @@ def _pressed(w: Wall, p: Part, steel: dict, keep) -> None:
         keep(compared("How slender the wall is", "15.8.1", slender, SLENDER,
                       False, "", used=slender / SLENDER))
     n = _shared(p, -p.f[:, :, 6], "up")
-    m = np.maximum(np.abs(p.f[:, :, 1]) + more, least + more)
-    m = np.where(p.inner, _shared(p, m, "up"), 0.0)
     c, j = np.unravel_index((np.maximum(n, 0) * p.inner).argmax(), n.shape)
-    spots = {(int(c), int(j)), tuple(int(v) for v in np.unravel_index(
-        (m * (n > 0)).argmax(), n.shape))}
     best = None
-    for c, j in spots:
-        if n[c, j] <= 0:
-            continue
-        bars = [(x, y * (w.t / 2 - cover - .012), steel[face, "up"][j] / 4)
-                for face, y, cover in (("left", 1, w.covers[0]), (
-                    "right", -1, w.covers[1])) for x in (
-                        -.375, -.125, .125, .375)]
-        cut = cs.Cut.rectangle(w.concrete, code.fyd("CA-50"), 1.0, w.t, bars)
-        used = cut.used(float(n[c, j]), 0.0, float(m[c, j]))
-        if best is None or used > best[0]:
-            best = used, c, j
+    for m, sign in zip(upright(w, p, more, least), (-1, 1)):
+        for c, j in {(int(c), int(j)), tuple(int(v) for v in np.unravel_index(
+                (m * (n > 0)).argmax(), n.shape))}:
+            if n[c, j] <= 0:
+                continue
+            bars = [(x, y * (w.t / 2 - cover - .012), steel[face, "up"][j]
+                     / 4) for face, y, cover in (("left", 1, w.covers[0]), (
+                         "right", -1, w.covers[1])) for x in (
+                             -.375, -.125, .125, .375)]
+            cut = cs.Cut.rectangle(w.concrete, code.fyd("CA-50"), 1.0, w.t,
+                                   bars)
+            # ``left`` is up in the section; pulled there, it presses below.
+            used = cut.used(float(n[c, j]), 0.0, sign * float(m[c, j]))
+            if best is None or used > best[0]:
+                best = used, c, j, float(m[c, j])
     if best is not None:
-        used, c, j = best
+        used, c, j, bent = best
         keep(Check("A metre of the wall, pressed and bent", "17.2.5, 15.8",
                    PASS if used <= 1.001 else FAIL, used, 1.0, False, "",
                    used=used, note=tr(
                        "{n} kN and {m} kNm at {place}, {combination}",
-                       n=_n(n[c, j], 0), m=_n(m[c, j]), place=_place(
+                       n=_n(n[c, j], 0), m=_n(bent), place=_place(
                            p.at[j]), combination=p.names[c])))
     # Where it bends more than it is pressed it is a slab: as deep as one may
     # be pressed (14.6.4.3).

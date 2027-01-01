@@ -6,9 +6,10 @@ slabs, columns and walls (tabular method, 8.2), the time a column stands
 takes (general analytic method, 8.3.1, with Annexes C and F), which is not of
 columns. kN, m, minutes, °C.
 
-Three cells of Annex E are misprinted in it and are here as in the edition of
+Four cells of Annex E are misprinted in it and are here as in the edition of
 2012, which it keeps: Table E.1 at 90 minutes, λ 60 ("55/25" for 550/25), E.5
-at 120, λ 50 ("550/45" for 600/45) and E.6 at 180, λ 50 ("500:60")."""
+at 120, λ 50 ("550/45" for 600/45), E.6 at 180, λ 50 ("500:60") and E.9 at 60,
+λ 50 ("250:25")."""
 from __future__ import annotations
 
 import math
@@ -452,7 +453,7 @@ def topping(minutes: int, one: bool) -> Asked:
 def wall(minutes: int, mu: float, faces: int = 2) -> Asked | None:
     """A column that is a wall, heated on so many faces (Table 13); None when
     it is pressed more than the table goes to."""
-    if mu > .70 + 1e-9:
+    if mu > .702:                         # what the cold check lets go by
         return None
     low, high = _pairs(_WALLS[faces][minutes])
     t = min(max((mu - .35) / .35, 0.0), 1.0)
@@ -500,6 +501,8 @@ def stands(mu: float, c1: float, length: float, b: float, h: float,
                   12.0 if many > 4 else 0.0)
 
 
+#: The widest column of the tables of Annex E: over it, a study of its own.
+WIDEST = .60
 _LOADS, _SLENDER = (.15, .3, .5, .7), (30, 40, 50, 60, 70, 80)
 _STEELS = (.1, .5, 1.0)
 
@@ -528,7 +531,8 @@ def column(minutes: int, ratio: float, load: float, slender: float,
     """The least side of a column by the general tables (Annex E): ``ratio``
     is ω, ``load`` νfi, ``slender`` λfi and ``off`` the eccentricity of the
     first order. What is out of the reach of the tables is told instead: its
-    name."""
+    name; ``side`` where they leave a column this wide to a study of its
+    own."""
     most = (.010, .25 * b, .5 * b) if b <= .4 + 1e-9 else (.025 * b, .1, .2)
     if ratio < .1 - 1e-6 or ratio > 1 + 1e-6:
         return "steel"
@@ -538,21 +542,22 @@ def column(minutes: int, ratio: float, load: float, slender: float,
         return "length"
     if off > most[2] + 1e-6:
         return "eccentricity"
-    side = least = 0.0
+    side, least, over = 0.0, 0.0, False
     for o, p in _weights(_STEELS, ratio):
         for e, q in _weights(most, off):
             table = _tabled(_STEELS[o], e)
             for s, r in _weights(_SLENDER, slender):
                 for n, t in _weights(_LOADS, load):
                     cell = table[minutes, _SLENDER[s]][n]
-                    if cell is None:
-                        return "side"     # over 60 cm
+                    if cell is None:      # over 60 cm: no less than that
+                        cell, over = [(WIDEST, .025)], True
                     w = p * q * r * t
                     least += w * cell[-1][1]
                     # With its bars farther in, it may be narrower.
                     c, width = zip(*((c, b_) for b_, c in reversed(cell)))
                     side += w * float(np.interp(c1, c, width))
-    return Asked(side, least, "Annex E")
+    return "side" if over and b >= side - 1e-6 else Asked(side, least,
+                                                          "Annex E")
 
 
 # ---- how hot it gets ------------------------------------------------------------------------

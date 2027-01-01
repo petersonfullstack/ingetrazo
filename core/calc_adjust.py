@@ -26,7 +26,7 @@ import numpy as np
 from core import (calc_design, calc_fire, calc_lifts, calc_lightest, calc_model,
                   calc_run, calc_slab_bars, nbr6118, presize)
 from core import concrete_strength as cs
-from core.calc_checks import FAIL, PASS
+from core.calc_checks import FAIL, PASS, UNVERIFIED
 from core.i18n import tr
 
 #: The goal the program suggests: the code gives none.
@@ -240,6 +240,9 @@ def usage(whole, plan) -> dict:
         for n, rows in calc_fire.group(whole, g, bars).items():
             for c in rows:
                 _count(put, names[n] if names else n, c)
+                if g.kind == "columns" and c.result == UNVERIFIED:
+                    # Smaller, no method would reach it either.
+                    put(names[n] if names else n, 1.0, c.title(), False)
     for n, got in of_steel(whole).items():
         put(n, *got)
     left = {g.key: why for g, why in plan.left}
