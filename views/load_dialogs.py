@@ -1219,6 +1219,14 @@ class StructureDialog(ModelDialog):
                 feet, v), -50.0, min(
                     s.nodes[lifts[-1].j][2] - .3, 500.0), " m", 2, tr(
                         "Begins at"))))
+        if not any(b.section.steel for b in lifts) and any(
+                r["node"] == lifts[-1].i for r in s.model["supports"]):
+            name = tr("Height of its support, for the starter bars")
+            box.addWidget(self.row(name, self.number(
+                ((kept.get(str(lifts[-1].piece)) or {}).get("stub") or 0.0)
+                * 100, lambda v: self.apply(calc_columns.hold(
+                    self._scene, feet, stub=v / 100 or None)), 0.0, 300.0,
+                " cm", 0, name, tr("that of the foundation drawn")), None))
         table = self.grid(box, [tr("Up to"), tr("Width"), tr("Depth"), tr(
             "Turned"), tr("Top end"), tr("Foot end"), tr(
                 "Buckling length over the height, across the width"), tr(

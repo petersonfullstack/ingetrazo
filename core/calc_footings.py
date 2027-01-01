@@ -77,6 +77,10 @@ class Post:
     concrete: object = None
     #: A wall: its bars are its own (:mod:`core.calc_walls`).
     wall: bool = False
+    #: How much of the steel of its bars is asked for at the foot, and how
+    #: high they go when they begin in the foundation; 0: they lap there.
+    eased: float = 1.0
+    top: float = 0.0
 
     @property
     def at(self) -> np.ndarray:
@@ -137,6 +141,8 @@ class Base:
     straps: list = field(default_factory=list)
     #: The class of exposure, for the concrete of the piles.
     exposure: int = 1
+    #: How the bars that go up into the columns are, when the criteria say.
+    starter: dict | None = None
     why: str = ""
     #: The sharpest corner of one of a free outline, degrees.
     angle: float = 90.0
@@ -409,6 +415,8 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
             pile.long, posts, buried=max(ground - pile.z[1], 0.0),
             piles=[pile], why="" if posts else tr("no column stands on it"),
             **more))
+    for b in out:
+        b.starter = criteria["column"]["starter"]
     return out
 
 
@@ -455,13 +463,15 @@ def _sides_of(plan: Polygon) -> tuple:
 
 def reached(b: Base, columns: dict) -> Base:
     """The foundation with the bars its columns have at their feet:
-    ``{piece: (member, rows of x, y, area, steel, pull)}``."""
+    ``{piece: (member, rows of x, y, area, steel, pull, how much of the steel
+    is asked for, how high they go when they are those of the column
+    itself)}``."""
     for p in b.posts:
         got = columns.get(p.piece)
         if got is None:
             p.bars, p.pull = None, 0.0
             continue
-        m, rows, p.steel, p.pull = got
+        m, rows, p.steel, p.pull, p.eased, p.top = got
         c, s = math.cos(m.turn), math.sin(m.turn)
         x, y = rows[:, 0], rows[:, 1]
         p.bars = np.column_stack([
@@ -916,39 +926,59 @@ def _starters(b: Base) -> list[Rods]:
     for p in b.posts:
         if p.bars is None or not len(p.bars):
             continue
-        d = float(p.bars[:, 2].max())
-        lb = code.basic_anchorage(b.concrete, p.steel, d, True)
-        there = code.basic_anchorage(p.concrete or b.concrete, p.steel, d,
-                                     True)
-        lap = code.compression_lap(there, d)
-        if p.pull:
-            lap = max(lap, code.tension_lap(there, d, 1.0, used=p.pull))
         foot_ = b.z[0] + b.cover + .030
-        c = p.at
-        lines = []
-        for x, y, _d in p.bars:
-            out_ = np.array((x, y)) - c
-            out_ = out_ / max(np.hypot(*out_), 1e-6)
-            beside = np.array((x, y)) - out_ * d
-            leg = max(code.hook_leg(p.steel, d), min(lb * .25, .30))
-            lines.append([(*(beside + out_ * leg), foot_), (*beside, foot_),
-                          (*beside, b.z[1] + math.ceil(lap * 100) / 100)])
-        out.append(Rods("starter", p.steel, d, lines, b.pieces[0]))
-        out.append(Rods("ring", "CA-60", .005, _rings(p, b, d),
-                        b.pieces[0], .20))
+        c, rules = p.at, getattr(
+            b, "starter", None) or calc_criteria.SUGGESTED["column"]["starter"]
+        for d in sorted({round(float(v), 4) for v in p.bars[:, 2]},
+                        reverse=True):
+            lb = code.basic_anchorage(b.concrete, p.steel, d, True)
+            there = code.basic_anchorage(p.concrete or b.concrete, p.steel, d,
+                                         True)
+            lap = code.compression_lap(there, d, p.eased)
+            if p.pull:
+                lap = max(lap, code.tension_lap(there, d, 1.0, used=p.pull))
+            leg = max(code.hook_leg(p.steel, d), rules["bend"] or min(
+                lb * .25, .30))
+            lines = []
+            for x, y, own in p.bars:
+                if abs(own - d) > 2e-4:
+                    continue
+                out_ = np.array((x, y)) - c
+                out_ = out_ / max(np.hypot(*out_), 1e-6)
+                beside = np.array((x, y)) - out_ * (0.0 if p.top else d)
+                lines.append([(*(beside + out_ * leg), foot_), (
+                    *beside, foot_), (*beside, p.top or b.z[1] + math.ceil(
+                        lap * 100) / 100)])
+            out.append(Rods("starter", p.steel, d, lines, b.pieces[0]))
+        d = float(p.bars[:, 2].max())
+        thin = float(p.bars[:, 2].min())
+        side = min(p.sides((1.0, 0.0)))
+        t, apart = {"code": (max(.005, d / 4), code.column_stirrups(
+            side, thin, p.steel)), "own": (rules["d"], rules["apart"])}.get(
+                rules["hoops"], (.005, .20))
+        t = next(v for v in (.005, .0063, .008, .010, .0125) if v >= t - 1e-6)
+        rings = [] if rules["hoops"] == "none" else _rings(
+            p, b, d, apart, 3 if rules["hoops"] == "three" else 0)
+        if rings:
+            out.append(Rods("ring", "CA-60" if t < .0055 else "CA-50", t,
+                            rings, b.pieces[0], round(apart, 3)))
     return out
 
 
-def _rings(p: Post, b: Base, d: float) -> list:
-    """The stirrups that keep the starters in place inside the footing."""
+def _rings(p: Post, b: Base, d: float, apart: float, many: int) -> list:
+    """The stirrups that keep the starters in place inside the footing, so
+    far ``apart``, or so ``many``."""
     xy = MultiPoint(p.bars[:, :2]).convex_hull
     if xy.geom_type != "Polygon":
         return []
     ring = [(*q, 0.0) for q in xy.buffer(-d / 2, join_style="mitre")
             .exterior.coords]
-    n = max(int((b.h - 2 * b.cover) / .20), 2)
-    return [[(x, y, b.z[0] + b.cover + .06 + k * .20) for x, y, _z in ring]
-            for k in range(n) if b.cover + .06 + k * .20 < b.h - b.cover]
+    low, top = b.cover + .06, b.h - b.cover
+    if many:
+        apart = (top - .01 - low) / (many - 1)
+    n = many or max(int((b.h - 2 * b.cover) / apart), 2)
+    return [[(x, y, b.z[0] + low + k * apart) for x, y, _z in ring]
+            for k in range(n) if low + k * apart < top]
 
 
 # ---- footings: the checks -------------------------------------------------------------------------------

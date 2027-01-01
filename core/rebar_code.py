@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 import math
 
+import numpy as np
+
 from core import bim_members, calc_criteria
 from core import nbr6118 as code
 from core.bim_bars import BarSet, bar_sets
@@ -97,7 +99,8 @@ def lengths(member: Member, layout: dict, steel: str, diameter: float,
         return out                       # not to be lapped (9.5.2)
     if isinstance(member, Column):
         out["splice"] = {"lap": up(code.compression_lap(lb, diameter)),
-                         "max_length": stock}
+                         "max_length": min(stock, criteria["column"][
+                             "long"] or stock)}
         return out
     # The engine laps every other bar at a place: half of them, or one more
     # of an odd number.
@@ -408,92 +411,182 @@ def typical_column(link, m: Column, criteria: Criteria,
     return made
 
 
-def _lap(lb: float, diameter: float, pull: float) -> float:
-    """The lap of bars of a column pulled with that part of what they take."""
-    pressed = code.compression_lap(lb, diameter)
+def put_column(link, m: Column, criteria: Criteria, arm, top: float = 0.0
+               ) -> list[int]:
+    """The bars of a lift as they were designed (:class:`core.calc_lifts.Arm`):
+    two sets where those between the corners are thinner; and the stirrups and
+    the ties drawn one by one where they are not one round all the bars and a
+    tie for each of the others. ``top``: how far up from its foot its main bars
+    go when they are those of the lift over it too."""
+    from core import calc_lifts, column_ties
+    rules = criteria["column"]
+    dense = rules["dense"]
+    usual = not arm.thin and (m.round or rules["ties"] == calc_criteria.SUGGESTED[
+        "column"]["ties"]) and not (dense["long"] and dense["apart"])
+    if usual and not top and not arm.from_below:
+        return typical_column(link, m, criteria, (
+            (arm.steel, arm.d, arm.count), arm.hold, arm.spacing))
+    given = {"count": arm.count[0]} if m.round else {
+        "faces": [*arm.count, *arm.count]}
+    held, t = arm.hold
+    cover = criteria.cover(m.group, m.id)
+    # The engine leaves room for stirrups of its own alone.
+    made = [] if arm.from_below else [
+        _create(link, m, "perimeter", arm.steel, d, criteria,
+                {"Longitudinal": {"face": "Perimeter"}}, **{
+                    **part, **given, "cover": cover + t},
+                lap_at_joins=not top)
+            for d, part in ([(arm.d, {"part": "corners"}), (
+                arm.thin, {"part": "between"})] if arm.thin else [(
+                    arm.d, {})])]
+    if top:
+        link.run("elements_set", ids=made, params={"splice": None, "placement":
+                                                   {"span": [0.0, top]}})
+    at = calc_lifts.levels(m.height, cover, arm.spacing, dense)
+    shapes = arm.shapes
+    if m.round:
+        r = m.size[0] / 2 - cover - t / 2
+        turn = np.arange(24) * math.tau / 24
+        shapes = [column_ties.Shape(tuple(zip(
+            r * np.cos(turn), r * np.sin(turn))), True, True)]
+    rows = []
+    for main, use in ((True, "hoop"), (False, "tie")):
+        lines = [m.model([(*q, z) for q in s.drawn(t)]).round(4).tolist()
+                 for z in at for s in shapes if s.main == main]
+        if lines:
+            rows.append({"host": m.id, "layout": "drawn", "type": bar_type(
+                link, held, t), "cover": cover, "spacing": round(
+                    arm.spacing, 4), "partition": use, "bars": lines})
+    return made + list(link.run("rebar_place", sets=rows)["ids"])
+
+
+def put_starters(link, m: Column, criteria: Criteria, arm, rows, lap: float,
+                 stub: float) -> None:
+    """The starter bars of a column that stands on what is not drawn, ``stub``
+    high: beside its own, bent at their foot."""
+    cover = criteria.cover("foundation")
+    at = np.asarray(rows, float)
+    sets = []
+    for area in sorted({round(float(a), 9) for a in at[:, 2]}, reverse=True):
+        d = math.sqrt(4 * area / math.pi)
+        lb = code.basic_anchorage(criteria.concrete("foundation"), arm.steel,
+                                  d, True)
+        leg = max(code.hook_leg(arm.steel, d), criteria["column"]["starter"][
+            "bend"] or min(lb * .25, .30))
+        foot = -stub + cover + .03
+        lines = []
+        for x, y, a in at:
+            if abs(a - area) > 1e-8:
+                continue
+            out = np.array((x, y)) / max(math.hypot(x, y), 1e-6)
+            p = np.array((x, y)) - out * d
+            lines.append(m.model([(*(p + out * leg), foot), (*p, foot), (
+                *p, lap)]).round(4).tolist())
+        sets.append({"host": m.id, "layout": "drawn", "type": bar_type(
+            link, arm.steel, round(d, 5)), "cover": cover, "spacing": 0.0,
+            "partition": "starter", "bars": lines})
+    link.run("rebar_place", sets=sets)
+
+
+def _lap(lb: float, diameter: float, pull: float, eased: float = 1.0
+         ) -> float:
+    """The lap of bars of a column pulled with that part of what they take;
+    pressed, ``eased`` to the steel that is asked for."""
+    pressed = code.compression_lap(lb, diameter, eased)
     return max(pressed, code.tension_lap(lb, diameter, 1.0, used=pull)) \
         if pull else pressed
 
 
 def starters(link, criteria: Criteria, members: Members,
              columns: list[Column], ask: bool = True,
-             pulls: dict | None = None) -> int:
+             pulls: dict | None = None, eased: dict | None = None) -> int:
     """How the bars of the ``columns`` go on into the one above. Those that
     fit in it run a lap up, longer where they stand aside of its own; for
     those that do not, starter bars of the one above come down into them,
     which stop the cover short of their top. Without ``ask`` only what is
     already so is put right: the starter bars there are, and the laps.
     ``pulls``: how much of what they take the bars of a column are pulled
-    with at its foot, by its number. How many sets changed."""
+    with at its foot, by its number; ``eased``: how much of their steel is
+    asked for there. How many sets changed."""
     sets = _by_host(link)
     changes, more, gone = [], [], []
 
     def high_pull(above) -> float:
         return max((pulls or {}).get(h.id, 0.0) for h in above)
 
+    def part(above) -> float:
+        return max((eased or {}).get(h.id, 1.0) for h in above)
+
     def parted(m: Column) -> tuple:
-        """Its main bars, and its starter ones."""
-        main, down = None, []
+        """Its main bars, those at the corners and the others by themselves
+        when they are two sets, and its starter ones."""
+        main, down = [], []
         for s in sets.get(m.id, []):
             if layout_of(s) == "Longitudinal" and known_steel(s):
-                if min(b.start for b in main_lines(m, [s])) < -.05:
-                    down.append(s)
-                else:
-                    main = main or s
+                (down if min(b.start for b in main_lines(m, [s])) < -.05
+                 else main).append(s)
         return main, down
     for m in columns:
-        own, above = parted(m)[0], members.over(m)
-        if own is None or not above:
+        mains, above = parted(m)[0], members.over(m)
+        if not mains or not above:
             continue
-        lines = main_lines(m, [own])
+        lines = main_lines(m, mains)
         if all(any(goes_up(high, m, b, criteria.cover(high.group, high.id))
                    for high in above) for b in lines):
-            if _placed(own):
-                continue
-            params = {} if own.set.get("lap_at_joins") or not ask else {
-                "lap_at_joins": True}
-            far = []
-            for high in above:
-                theirs = parted(high)[0]
-                if theirs is not None:
-                    far += [aside(high, m, b, main_lines(high, [theirs]))
-                            for b in lines]
-            lb = code.basic_anchorage(criteria.concrete(
-                m.group, m.id), own.grade, own.diameter, True)
-            want = up(_lap(lb, own.diameter, high_pull(above))
-                      + max(far, default=0.0))
-            splice = own.set.get("splice") or {
-                "max_length": criteria["stock"], "lap": 0.0}
-            if (max(far, default=0.0) or high_pull(above)) and splice[
-                    "lap"] < want - 1e-3:
-                params["splice"] = {**splice, "lap": want}
-            changes.append((own, params))
+            for own in mains:
+                if _placed(own):
+                    continue
+                params = {} if own.set.get("lap_at_joins") or not ask else {
+                    "lap_at_joins": True}
+                far = []
+                for high in above:
+                    theirs = parted(high)[0]
+                    if theirs:
+                        far += [aside(high, m, b, main_lines(high, theirs))
+                                for b in main_lines(m, [own])]
+                lb = code.basic_anchorage(criteria.concrete(
+                    m.group, m.id), own.grade, own.diameter, True)
+                want = up(_lap(lb, own.diameter, high_pull(above), part(
+                    above)) + max(far, default=0.0))
+                splice = own.set.get("splice") or {
+                    "max_length": criteria["stock"], "lap": 0.0}
+                if (max(far, default=0.0) or high_pull(above)) and splice[
+                        "lap"] < want - 1e-3 or ask and part(above) < 1 \
+                        and splice["lap"] > want + 1e-3:
+                    params["splice"] = {**splice, "lap": want}
+                changes.append((own, params))
             continue
         there = [d for high in above for d in parted(high)[1]]
         if not ask and not there:
             continue
-        if not _placed(own):
-            changes.append((own, {"lap_at_joins": False, "placement": {
-                "span": [0.0, round(m.height - criteria.cover(
-                    m.group, m.id), 4)]}}))
+        for own in mains:
+            if not _placed(own):
+                changes.append((own, {"lap_at_joins": False, "placement": {
+                    "span": [0.0, round(m.height - criteria.cover(
+                        m.group, m.id), 4)]}}))
         for high in above:
-            theirs, down = parted(high)
-            if theirs is None:
-                continue
-            deep, lap = (code.basic_anchorage(criteria.concrete(
-                c.group, c.id), theirs.grade, theirs.diameter, True)
-                for c in (m, high))
-            faces = [f["count"] for f in theirs.set.get("faces") or ()]
-            given = {
-                "host": high.id, "layout": "perimeter", "type": theirs.type,
-                "cover": theirs.set["cover"], "from": -up(deep),
-                "to": up(_lap(lap, theirs.diameter, high_pull([high]))),
-                **({"faces": faces} if faces else {"count": len(
-                    theirs.bars)})}
-            if any(_serves(d, given, theirs) for d in down):
+            theirs_, down = parted(high)
+            wanted = []
+            for theirs in theirs_:
+                deep, lap = (code.basic_anchorage(criteria.concrete(
+                    c.group, c.id), theirs.grade, theirs.diameter, True)
+                    for c in (m, high))
+                faces = [f["count"] for f in theirs.set.get("faces") or ()]
+                which = theirs.set.get("part")
+                wanted.append(({
+                    "host": high.id, "layout": "perimeter",
+                    "type": theirs.type, "cover": theirs.set["cover"],
+                    "from": -up(deep),
+                    "to": up(_lap(lap, theirs.diameter, high_pull([high]),
+                                  part([high]))),
+                    **({"part": which.lower()} if which else {}),
+                    **({"faces": faces} if faces else {"count": len(
+                        theirs.bars)})}, theirs))
+            if not wanted or all(any(_serves(d, *w) for d in down)
+                                 for w in wanted):
                 continue
             gone += [int(d.id) for d in down]
-            more.append(given)
+            more += [given for given, _t in wanted]
     changed = _put(link, changes)
     if more or gone:
         link.run("rebar_place", sets=more, remove=gone)
@@ -509,6 +602,7 @@ def _serves(bars: BarSet, given: dict, main: BarSet) -> bool:
             and bars.set["cover"] >= main.set["cover"] - 1e-3
             and (bars.set.get("faces") or []) == (
                 main.set.get("faces") or [])
+            and bars.set.get("part") == main.set.get("part")
             and len(bars.bars) == len(main.bars))
 
 

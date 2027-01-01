@@ -45,6 +45,8 @@ class Check:
     #: The limit there would be with the bars pulled for all they take, of
     #: those that wait for the forces.
     wants: float = 0.0
+    #: The same with them pressed for all they take, where less may do.
+    full: float = 0.0
     #: The formula with its numbers, for the report.
     how: str = ""
 

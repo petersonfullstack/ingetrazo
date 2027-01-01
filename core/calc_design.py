@@ -28,7 +28,7 @@ from core.bim_link import BimCommand
 from core.calc_beams import Unfit
 from core.calc_checks import FAIL, FORCE, PASS, UNVERIFIED, Check, Report
 from core.i18n import tr
-from core.rebar_check import known_steel
+from core.rebar_check import known_steel, lent
 
 #: What a line may cost over its own bars to have those of another like it.
 ALIKE = 1.10
@@ -86,6 +86,10 @@ class Whole:
     volumes: dict = field(default_factory=dict)
     #: The :class:`core.calc_model.Structure` it is of.
     structure: object = field(default=None, repr=False)
+    #: The pieces the user looked over with the bars they have now, and those
+    #: of the columns that are to have the same bars.
+    looked: frozenset = frozenset()
+    alike: list = field(default_factory=list)
     _looking: object = field(default=None, repr=False)
 
     @cached_property
@@ -109,13 +113,45 @@ class Whole:
                 bars, steel = calc_lifts.stands(lift, arm), arm.steel
             else:
                 got = calc_lifts.bars_in(lift, [
-                    s for s in self.sets.get(n, ()) if known_steel(s)])
+                    s for s in self.bars(n) if known_steel(s)])
                 if got is None:
                     continue
                 bars, steel = got[:2]
+            top = 0.0
+            if arm.from_below if arm is not None else n in self.lent:
+                # They begin in the foundation and go up through the lift.
+                g = next(g for g in self.groups if n in g.pieces)
+                k = next(i for i, o in enumerate(g.of) if o.piece == n)
+                third = g.of[k + 1] if k + 1 < len(g.of) else None
+                top = lift.member.z[1] + _past(self, third, arms or {},
+                                               self.criteria)
             out[n] = (lift.member, bars, steel, calc_lifts.pulled(
-                lift, bars, steel))
+                lift, bars, steel), calc_lifts.handed(lift, bars, steel), top)
         return out
+
+    @cached_property
+    def lent(self) -> dict:  # noqa: F811
+        """The main bars of the columns that are those of what is under them
+        (:func:`core.rebar_check.lent`)."""
+        return lent(self.members, self.sets)
+
+    def bars(self, piece: int) -> list:
+        """The sets of a piece, with those that go on through it."""
+        return [*self.sets.get(piece, ()), *self.lent.get(piece, ())]
+
+    def beside(self, g: Group) -> list[Group]:
+        """The stacks of columns that are to have the same bars, by the word
+        of the user: this one alone, when it is in none or its sizes are not
+        those of the others any more."""
+        for some in self.alike:
+            if set(g.pieces) & set(some):
+                def sizes(o) -> list:
+                    return [(k.size, k.member.round, round(
+                        k.member.height, 2), k.concrete) for k in o.of]
+                return [o for o in self.groups if o.kind == "columns"
+                        and o.of and set(o.pieces) & set(some)
+                        and sizes(o) == sizes(g)]
+        return [g]
 
     def held(self, g: Group) -> bool:
         """Whether its bars stay as they are."""
@@ -284,7 +320,8 @@ def read(scene) -> Whole | None:
              "foundation", "pile", "connection") for r in link.project["elements"].values())
          else 0], sort_keys=True))
     now = (link.project["revision"], link.phase, of, json.dumps(
-        [data.get(k) for k in ("armed", "locks", "prices")],
+        [data.get(k) for k in ("armed", "locks", "prices", "reviewed",
+                               "together")],
         sort_keys=True))
     kept = getattr(link, "design", None)
     if kept is not None and kept.now == now:
@@ -309,7 +346,10 @@ def read(scene) -> Whole | None:
             int(n) for n in calc_store.section(scene, "locks") or {}), made,
         members, now, {st.key: st.name for st in s.storeys}, marks,
         kept.found if kept is not None and kept.now[2] == of else {},
-        volumes=_volumes(link), structure=s)
+        volumes=_volumes(link), structure=s, looked=frozenset(
+            int(n) for n, was in (calc_store.section(
+                scene, "reviewed") or {}).items() if marks.get(int(n)) == was),
+        alike=calc_store.section(scene, "together") or [])
     return link.design
 
 
@@ -435,7 +475,8 @@ def verify(whole: Whole, g: Group) -> Found:
         return Found(g, {n: list(verdict.rows) for n in g.pieces}, verdict)
     checks, rows = {}, []
     for lift in g.of:
-        got = calc_lifts.bars_in(lift, known[lift.piece])
+        got = calc_lifts.bars_in(lift, known[lift.piece] + whole.lent.get(
+            lift.piece, []))
         if got is None:
             some = [_none(tr("no bars yet"))]
             rows.append((lift, None, some))
@@ -499,7 +540,8 @@ def _settled(c: Check, found: list) -> Check | None:
     """A check that waited for the forces, now that they are known."""
     if c.name == "Laps of the main bars":
         part = next((f.value for f in found if f.name == PULLED), 0.0)
-        want = max(c.limit, c.wants * part)
+        eased = next((f.value for f in found if f.name == HANDED), 1.0)
+        want = max(c.limit, c.wants * part, c.full * eased)
         good = c.value >= want - 5e-4
         return replace(c, result=PASS if good else FAIL, limit=want,
                        note=tr("pulled with {p} % of what they take",
@@ -512,6 +554,7 @@ def _settled(c: Check, found: list) -> Check | None:
 #: How much of what they take the bars of a column are pulled with where they
 #: are lapped.
 PULLED = "Pull on the laps of the main bars"
+HANDED = "Steel the laps hand on"
 
 
 # ---- new bars -----------------------------------------------------------------------------------
@@ -597,6 +640,13 @@ class Arming(threading.Thread):
             g.kind == "footings", -(float(abs(g.of.m).max())
                                     if g.kind == "beams" and g.of else 0.0)))
         feet = None
+        joined: dict = {}
+        # The columns whose bars begin in a foundation that is worked out too.
+        begin = {p.piece for g in order if g.kind == "footings" and g.of
+                 is not None and not g.of.why and not (whole.locked & set(
+                     g.pieces) or whole.held(g) and not self.again)
+                 for p in getattr(g.of, "posts", ())} if c["column"][
+                     "starter"]["whole"] else set()
         for g in order:
             if self._stop_.is_set():
                 return None
@@ -636,7 +686,16 @@ class Arming(threading.Thread):
                 else:
                     plan.slabs.append((g, got))
             else:
-                got = calc_lifts.stacked(g.of, c, prices)
+                # Those the user wants alike, by the forces of all of them.
+                mine = whole.beside(g)
+                key = mine[0].key
+                if key not in joined:
+                    joined[key] = calc_lifts.stacked([
+                        calc_lifts.together(list(rows)) for rows in zip(
+                            *(o.of for o in mine))], c, prices)
+                got = joined[key]
+                if got[0] is not None and g.of[0].piece in begin:
+                    got = [replace(got[0], from_below=True), *got[1:]]
                 rows = [(k, a) for k, a in zip(g.of, got) if a is not None]
                 for k, a in zip(g.of, got):
                     if a is None:
@@ -713,23 +772,38 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
                     link.run("elements_set", ids=[n], params={"splice": {
                         "lap": lap, "max_length": most}})
         members, columns = whole.members, []
-        pulls = {}
+        pulls, eased = {}, {}
         for g, some in plan.columns:
             new = {lift.piece: arm for lift, arm in some}
+            order = [k.piece for k in g.of]
             for lift, arm in some:
-                _column(link, lift, arm, criteria)
+                # Bars that go on through the lift over it, which has none.
+                k = order.index(lift.piece)
+                high, third = ([*g.of[k + 1:k + 3], None, None])[:2]
+                on = high is not None and (
+                    new[high.piece].from_below if high.piece in new
+                    else high.piece in whole.lent)
+                _column(link, lift, arm, criteria, on and (
+                    lift.member.height + high.member.height + _past(
+                        whole, third, new, criteria)))
                 columns.append(lift.member)
+                if lift.stub:
+                    rows_ = calc_lifts.stands(lift, arm)
+                    rebar_code.put_starters(
+                        link, lift.member, criteria, arm, rows_,
+                        calc_lifts.lap_at_foot(lift, rows_, arm.steel),
+                        lift.stub)
             for lift in g.of:             # those that stay, by their bars
                 if lift.piece in new:
                     arm = new[lift.piece]
                     bars, steel = calc_lifts.stands(lift, arm), arm.steel
                 else:
-                    got = calc_lifts.bars_in(lift, whole.sets.get(
-                        lift.piece, ()))
+                    got = calc_lifts.bars_in(lift, whole.bars(lift.piece))
                     if got is None:
                         continue
                     bars, steel = got[:2]
                 pulls[lift.piece] = calc_lifts.pulled(lift, bars, steel)
+                eased[lift.piece] = calc_lifts.handed(lift, bars, steel)
             # The ones under them lap into them.
             columns += [low.member for low, high in zip(g.of, g.of[1:])
                         if high.piece in new and low.piece not in new]
@@ -737,7 +811,8 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
             ids = {m.id for m in columns}
             rebar_code.starters(link, criteria, members, [
                 m for m in members.of("column") if m.id in ids or any(
-                    o.id in ids for o in members.over(m))], pulls=pulls)
+                    o.id in ids for o in members.over(m))], pulls=pulls,
+                eased=eased)
         rebar_code.lap_stirrups(link, [
             m for g, _d in plan.beams for m in (
                 members.all[n] for n in g.pieces)])
@@ -754,11 +829,21 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
     return _Step(BimCommand(work), after)
 
 
-def _column(link, lift, arm, criteria) -> None:
+def _column(link, lift, arm, criteria, top: float = 0.0) -> None:
     """The bars of a lift: its main ones, the stirrups and the ties. How far
     they lap into the next one is of :func:`core.rebar_code.starters`."""
-    rebar_code.typical_column(link, lift.member, criteria, (
-        (arm.steel, arm.d, arm.count), arm.hold, arm.spacing))
+    rebar_code.put_column(link, lift.member, criteria, arm, top or 0.0)
+
+
+def _past(whole: Whole, lift, arms: dict, criteria) -> float:
+    """How far past the foot of ``lift`` the bars that come up to it go: a lap
+    beside its own, or the cover short of where nothing stands on it."""
+    if lift is None:
+        return -criteria.cover("column")
+    arm = arms.get(lift.piece)
+    got = (calc_lifts.stands(lift, arm), arm.steel) if arm is not None \
+        else calc_lifts.bars_in(lift, whole.bars(lift.piece))
+    return calc_lifts.lap_at_foot(lift, *got[:2]) if got else 0.0
 
 
 def lock(scene, pieces, on: bool):
@@ -771,6 +856,31 @@ def lock(scene, pieces, on: bool):
         else:
             kept.pop(str(n), None)
     return calc_store.set_sections(scene, locks=kept or None)
+
+
+def group(scene, whole: Whole, stacks: list[Group]):
+    """The step that wants the same bars in some stacks of columns; of one
+    alone, that takes it out of those it was with."""
+    mine = {n for g in stacks for n in g.pieces}
+    rest = []
+    for some in whole.alike:
+        left = [n for n in some if n not in mine]
+        if sum(bool(set(g.pieces) & set(left)) for g in whole.groups
+               if g.kind == "columns") > 1:
+            rest.append(left)
+    if len(stacks) > 1:
+        rest.append(sorted(mine))
+    return calc_store.set_sections(scene, together=rest or None)
+
+
+def reviewed(scene, pieces, on: bool):
+    """The step that keeps that the user looked over some pieces as they are
+    now, or that it was not so."""
+    kept = dict(calc_store.section(scene, "reviewed") or {})
+    now = signs(scene.bim, list(pieces)) if on else {}
+    for n in map(str, pieces):
+        kept.pop(n, None)
+    return calc_store.set_sections(scene, reviewed={**kept, **now} or None)
 
 
 def accept(scene, pieces):

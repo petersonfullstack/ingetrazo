@@ -64,6 +64,14 @@ class Column(Member):
         return np.stack([out[:, 0] * c + out[:, 1] * s,
                          out[:, 1] * c - out[:, 0] * s, out[:, 2]], 1)
 
+    def model(self, points) -> np.ndarray:
+        """Where ``points`` along its width, its depth and up from its base
+        are in the model."""
+        x, y, z = np.array(points, dtype=float).reshape(-1, 3).T
+        c, s = math.cos(self.turn), math.sin(self.turn)
+        return np.stack([self.at[0] + x * c - y * s, self.at[1] + x * s
+                         + y * c, self.z[0] + z], 1)
+
     def plan(self) -> np.ndarray:
         """Its outline in plan (a round one's box)."""
         w, d = self.size[0] / 2, self.size[1] / 2

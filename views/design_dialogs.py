@@ -1112,6 +1112,8 @@ class ColumnsDialog(WholeDialog):
         self._stack, self._lift = "", 0
         self._arms: dict = {}
         self._working: Working | None = None
+        #: The arrangement being chosen by hand, and the lift it is for.
+        self._own: tuple = (None, None)
         super().__init__(window, tr("Column Schedule and Bars"), (1360, 820))
 
     def read(self) -> None:
@@ -1160,7 +1162,12 @@ class ColumnsDialog(WholeDialog):
             self.check(held, lambda on: self.apply(calc_design.lock(
                 self._scene, [n for q, _f in some for n in q.pieces], on)),
                 tr("Keep these bars when all are designed")),
+            self.check(set(g.pieces) <= self.whole.looked, lambda on:
+                       self.apply(calc_design.reviewed(self._scene, [
+                           n for q, _f in some for n in q.pieces], on)),
+                       tr("Reviewed")),
             self.button(tr("Report…"), lambda: self.report(g))))
+        box.addWidget(self._beside(g))
         left = QWidget()
         side = QVBoxLayout(left)
         side.setContentsMargins(0, 0, 6, 0)
@@ -1174,8 +1181,102 @@ class ColumnsDialog(WholeDialog):
         side = QVBoxLayout(right)
         side.setContentsMargins(6, 0, 0, 0)
         self._drawn(side, lift, got)
+        self._by_hand(side, some, lift, got)
         self._choices(side, some, lift, got)
         self.halves(box, left, right, (820, 520))
+
+    def _beside(self, g) -> QWidget:
+        """The columns that are to have the same bars as this one."""
+        mine = self.whole.beside(g)
+        sizes = [(k.size, k.member.round) for k in g.of]
+        others = [q for q in self.whole.groups if q.kind == "columns"
+                  and q.of and q not in mine and [
+                      (k.size, k.member.round) for k in q.of] == sizes]
+
+        def add(name) -> None:
+            if name:
+                self.apply(calc_design.group(self._scene, self.whole, [
+                    *mine, next(q for q in others if q.name == name)]))
+        parts = [tr("Designed with the same bars as"), QLabel("<b>" + (
+            ", ".join(q.name for q in mine if q is not g) or "—") + "</b>")]
+        if others:
+            parts.append(self.choice("", [("", tr("Add…")), *(
+                (q.name, q.name) for q in others)], add, tr(
+                    "Designed with the same bars as")))
+        if len(mine) > 1:
+            parts.append(self.button(tr("Apart"), lambda: self.apply(
+                calc_design.group(self._scene, self.whole, [g]))))
+        return self.row(*parts, None)
+
+    def _by_hand(self, box, some, lift, got) -> None:
+        """The bars of the lift chosen one by one, held against its forces
+        before they are taken."""
+        key = (lift.piece, self.whole.marks.get(lift.piece))
+        if self._own[0] != key:
+            self._own = key, calc_lifts.as_arm(lift, got)
+        arm = self._own[1]
+
+        def put(**change) -> None:
+            self._own = key, replace(arm, **change)
+            self.later()
+
+        def faces(way):
+            def set_(v) -> None:
+                count = list(arm.count)
+                count[way] = int(v) + 2
+                put(count=tuple(count))
+            return set_
+        mains = list(dict.fromkeys([(arm.steel, arm.d),
+                                    *self.criteria.bars("column_main")]))
+        hoops = list(dict.fromkeys([arm.hold, *self.criteria.bars(
+            "column_stirrup")]))
+        box.addWidget(QLabel("<b>" + tr("Bars by hand") + "</b>"))
+        name = tr("Corners")
+        parts = [name if not lift.member.round else tr("Bars"), self.choice(
+            (arm.steel, arm.d), [(b, bar_text("", b[1])) for b in sorted(
+                mains, key=lambda b: b[1])], lambda b: put(
+                    steel=b[0], d=b[1]), name)]
+        if lift.member.round:
+            parts.append(self.number(arm.count[0], lambda v: put(
+                count=(int(v),)), 6, 60, "", 0, tr("How many")))
+        else:
+            for way, text in ((0, tr("Faces X, each")), (1, tr(
+                    "Faces Y, each"))):
+                parts += [text, self.number(arm.count[way] - 2, faces(way),
+                                            0, 40, "", 0, text)]
+            parts.append(self.choice(arm.thin, [(0.0, tr(
+                "as the corners"))] + [(d, bar_text("", d)) for d in
+                                       dict.fromkeys(d for _s, d in mains)
+                                       if abs(d - arm.d) > 1e-6], lambda d:
+                put(thin=d), tr("Faces")))
+        name = tr("Stirrups")
+        parts += [name, self.choice(arm.hold, [(b, bar_text(*b)) for b in
+                                               hoops], lambda b: put(hold=b),
+                                    name), self.number(
+            arm.spacing * 100, lambda v: put(spacing=v / 100), 5, 20, " cm",
+            0, tr("Every"))]
+        box.addWidget(self.row(*parts, None))
+        why = calc_lifts.fits(lift, self.criteria, arm)
+        text, tone, fine = why, RED, False
+        if not why:
+            lifts = [f.lifts[self._lift][0] for _g, f in some]
+            rows = [calc_lifts.by_hand(k, self.criteria, arm) for k in lifts]
+            bad = [c for _a, checks in rows for c in checks
+                   if c.result == FAIL]
+            used = max(a.used for a, _c in rows)
+            fine, tone = not bad, RED if bad else GREEN
+            text = f"{rows[0][0].text()} · {percent(used)} · " \
+                f"{number_text(rows[0][0].kg, 1)} kg" + "".join(
+                    f" · {c.title()}" for c in {c.name: c for c in bad
+                                                }.values())
+        said = QLabel(text)
+        said.setWordWrap(True)
+        said.setStyleSheet(f"color: {tone}")
+        box.addWidget(said)
+        box.addWidget(self.row(self.button(
+            tr("Take these bars"), lambda: self._take(some, arm), tr(
+                "They stay when all are designed again, also when they do "
+                "not pass"), not why), None))
 
     def _schedule(self, box, groups, chosen) -> None:
         table = self.grid(box, [
@@ -1186,7 +1287,8 @@ class ColumnsDialog(WholeDialog):
         table.verticalHeader().setDefaultSectionSize(25)
         rows = []
         for some in groups:
-            name = ", ".join(g.name for g, _f in some)
+            name = ", ".join(g.name for g, _f in some) + (" ✓" if all(
+                set(g.pieces) <= self.whole.looked for g, _f in some) else "")
             g, _f = next(((g, f) for g, f in some if g is chosen), some[0])
             most = {k: max((f.lifts[k] for _q, f in some), key=lambda r: max(
                 (c.used or 0 for c in r[2]), default=0))
@@ -1203,11 +1305,13 @@ class ColumnsDialog(WholeDialog):
             result = next(q for q in RESULTS if q in results)
             corner = faces = held = ratio = "—"
             if got is not None:
-                size = f"ø {localized(f'{_size(got[0]) * 1000:g}')}"
+                arm = calc_lifts.as_arm(lift, got)
+                size, thin = (f"ø {localized(f'{d * 1000:g}')}" for d in (
+                    arm.d, arm.thin or arm.d))
                 corner = f"{len(got[0])} {size}" if lift.member.round \
                     else f"4 {size}"
                 more = len(got[0]) - 4
-                faces = f"{more} {size}" if more > 0 and not \
+                faces = f"{more} {thin}" if more > 0 and not \
                     lift.member.round else "—"
                 held = f"ø {localized(f'{got[2][1] * 1000:g}')} " \
                     f"{tr('every')} {got[2][2] * 100:.0f}"
@@ -1239,8 +1343,9 @@ class ColumnsDialog(WholeDialog):
         if got is not None:
             bars, steel = got[0], got[1]
             d = _size(bars)
-            section.show_section(lift.size, [(x, y, d, LOW) for x, y, _a
-                                             in bars], lift.cover, tr(
+            section.show_section(lift.size, [
+                (x, y, math.sqrt(4 * a / math.pi), LOW) for x, y, a in bars
+                ], lift.cover, tr(
                 "{n} bars, {area} cm²", n=len(bars), area=number_text(
                     bars[:, 2].sum() * 1e4)), lift.member.round)
             cut = calc_lifts.cut_of(lift, bars, steel)
@@ -1325,8 +1430,7 @@ class ColumnsDialog(WholeDialog):
         out = []
         for arm in calc_lifts.options(hard, self.criteria,
                                       self.whole.prices):
-            hoop = (*arm.hold, arm.spacing, (arm.count[-1], arm.count[0])
-                    if len(arm.count) > 1 else (2, 2))
+            hoop = (*arm.hold, arm.spacing, calc_lifts.legs_of(arm.shapes))
             bad = False
             for k in lifts:
                 if k is not hard:

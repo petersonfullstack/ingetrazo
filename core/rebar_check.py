@@ -10,11 +10,11 @@ that was not looked at."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
-from core import bim_members
+from core import bim_members, column_ties
 from core import nbr6118 as code
 from core.bim_bars import BarSet, bar_sets
 from core.bim_members import Beam, Column, Member, Members, Slab
@@ -39,11 +39,16 @@ def _is_main(bars: BarSet) -> bool:
 
 
 def _is_stirrup(bars: BarSet) -> bool:
-    return layout_of(bars) == "Stirrups"
+    """What goes round all the bars; those of a column may be drawn."""
+    return layout_of(bars) == "Stirrups" or _drawn_as(bars, "hoop")
 
 
 def _is_tie(bars: BarSet) -> bool:
-    return layout_of(bars) == "Ties"
+    return layout_of(bars) == "Ties" or _drawn_as(bars, "tie")
+
+
+def _drawn_as(bars: BarSet, use: str) -> bool:
+    return layout_of(bars) == "Drawn" and bars.set.get("partition") == use
 
 
 @dataclass(frozen=True)
@@ -207,6 +212,8 @@ def _hooks(stirrups: list[BarSet]) -> list[Check]:
     """The hooks that close the stirrups (9.4.6.1)."""
     out = []
     for bars in stirrups:
+        if layout_of(bars) == "Drawn":    # with those of the code
+            continue
         hooks = next(iter(bars.set["layout"].values())).get("hooks")
         if hooks is None:
             return [Check("Hooks of the stirrups", "9.4.6.1", FAIL,
@@ -396,7 +403,16 @@ def _column(m: Column, sets, criteria: Criteria, below, above=(),
             "Starter bars against the main ones", "17.3.5.3.1",
             _steel_area(_places(own), 0.0), rest, unit="cm²", slack=1e-6,
             otherwise=FORCE, fix="starters"))
-    if not stands:
+    drawn = [b for s in sets if _drawn_as(s, "starter") for b in _lines(
+        m, [s], axis=2)]
+    if not stands and drawn:
+        # They lap with the main bars as those of a lift below would.
+        out.append(compared(
+            "Starter bars against the main ones", "17.3.5.3.1", sum(
+                code.area(b.diameter) for b in drawn), _steel_area(
+                    places, .10), unit="cm²", slack=1e-6))
+        below = [*below, *drawn]
+    elif not stands:
         out.append(Check(
             "Starter bars at the base of the column", "9.5.2.3", UNVERIFIED,
             note=tr("they come with the design of the foundation")))
@@ -469,30 +485,10 @@ def _column_stirrups(m: Column, places, stirrups, ties, criteria) -> list:
     if m.round:
         return out
     # Held against buckling: at a corner, near one, or by a tie (18.2.4).
-    reach = code.buckling_reach(least)
-    ends = np.array([p for s in ties for b in s.bars
-                     for p in m.local(b.points)[:, :2]]).reshape(-1, 2)
     spots = np.array([(g[0].v, g[0].z) for g in places])
-    corner = [abs(v) > abs(spots[:, 0]).max() - .01
-              and abs(z) > abs(spots[:, 1]).max() - .01 for v, z in spots]
-    corners = spots[np.array(corner)]
-    loose = 0
-    for p, is_corner in zip(spots, corner):
-        if is_corner or (len(ends) and np.linalg.norm(
-                ends - p, axis=1).min() < .02):
-            continue
-        held = False
-        for c in corners:
-            way = p - c
-            if min(abs(way)) > .01 or np.hypot(*way) > reach + 1e-6:
-                continue
-            # No more than two bars in that stretch, the corner's apart.
-            between = [q for q in spots if q is not c and not (
-                q == c).all() and min(abs(q - c)) < .01
-                and np.hypot(*(q - c)) <= reach + 1e-6
-                and (q - c) @ way > 0]
-            held |= len(between) <= 2
-        loose += not held
+    loose = int((~column_ties.holds(
+        [s for some in shapes_in(m, stirrups + ties).values() for s in some],
+        spots, thick, code.buckling_reach(least))).sum())
     out.append(compared("Bars not held against buckling", "18.2.4",
                         float(loose), 0.0, False, "n", note=tr(
                             "add ties") if loose else ""))
@@ -502,6 +498,18 @@ def _column_stirrups(m: Column, places, stirrups, ties, criteria) -> list:
         out.append(compared("Distance between ties", "18.2.4", _gaps(
             at, 0.0, m.height), most, False, fix="stirrups"))
     return out
+
+
+def shapes_in(m: Column, sets) -> dict:
+    """What goes round the bars of a column, by height."""
+    out: dict = {}
+    for s in sets:
+        for b in s.bars:
+            p = m.local(b.points)
+            shape = column_ties.read(p, b.closed)
+            out.setdefault(round(float(p[:, 2].mean()), 2), {})[
+                tuple(np.round(np.ravel(shape.points), 3))] = shape
+    return {z: list(v.values()) for z, v in out.items()}
 
 
 def _column_laps(m: Column, places, below, criteria) -> list:
@@ -533,7 +541,10 @@ def _column_laps(m: Column, places, below, criteria) -> list:
                              bar.diameter, code.MOST_LAPPED, False, "mm"))
             continue
         lb = code.basic_anchorage(concrete, bar.steel, bar.diameter, True)
-        pressed = code.compression_lap(lb, bar.diameter)
+        full = code.compression_lap(lb, bar.diameter)
+        eased = criteria["column"]["short"]
+        pressed = code.compression_lap(lb, bar.diameter, 0.0) if eased \
+            else full
         pulled = code.tension_lap(lb, bar.diameter, 1.0)
         if length < pulled - 5e-4:
             out.append(compared(
@@ -542,8 +553,8 @@ def _column_laps(m: Column, places, below, criteria) -> list:
                         most=localized(f"{pulled * 100:.0f} cm")),
                 fix=fix))
             if out[-1].result == PASS:
-                out[-1] = Check(**{**out[-1].__dict__, "result": FORCE,
-                                   "wants": pulled})
+                out[-1] = replace(out[-1], result=FORCE, wants=pulled,
+                                  full=full if eased else 0.0)
         else:
             out.append(compared("Laps of the main bars", "9.5.2.2", length,
                                 pulled))
@@ -1468,6 +1479,36 @@ def _mark(s: BarSet) -> int:
         b.points.tobytes() for b in s.bars)))
 
 
+def lent(members: Members, sets: dict) -> dict:
+    """The main bars of the columns that have none of their own, for those of
+    the lift under them or of the foundation go on through them: ``{piece:
+    sets}``, each with the bars that do."""
+    out: dict = {}
+    below = [(s, b, b.points[:, 2].min(), b.points[:, 2].max())
+             for some in sets.values() for s in some if known_steel(s)
+             and (_is_main(s) or _drawn_as(s, "starter")) for b in s.bars
+             if not b.closed]
+    for m in members.of("column"):
+        if m.why or any(map(_is_main, sets.get(m.id, ()))):
+            continue
+        mine: dict = {}
+        for s, b, low, high in below:
+            if low > m.z[0] + .05 or high < m.z[1] - .12:
+                continue
+            p = m.local(b.points)
+            k = int(np.abs(np.diff(p[:, 2])).argmax())
+            if (np.abs(p[k, :2]) < np.array(m.size) / 2).all():
+                # Without what is bent of them in the foundation.
+                mine.setdefault(s.id, (s, []))[1].append(replace(
+                    b, points=b.points[k:k + 2]))
+        if mine:
+            out[m.id] = [replace(s, host=str(m.id), bars=tuple(bars), set={
+                **s.set, "layout": {"Longitudinal": {"face": "Perimeter",
+                                                     "count": len(bars)}}})
+                for s, bars in mine.values()]
+    return out
+
+
 def check(link, criteria: Criteria, kept: dict | None = None,
           forces: dict | None = None) -> list[Report]:
     """Every piece of concrete of the project against the rules, the worst
@@ -1480,6 +1521,8 @@ def check(link, criteria: Criteria, kept: dict | None = None,
     for s in bar_sets(link):
         if s.host is not None:
             sets.setdefault(int(s.host), []).append(s)
+    for n, more in lent(members, sets).items():
+        sets[n] = sets.get(n, []) + more
     main = {n: [s for s in found if _is_main(s) and known_steel(s)]
             for n, found in sets.items()}
     marks = {n: tuple(map(_mark, found)) for n, found in sets.items()}

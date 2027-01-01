@@ -11,10 +11,10 @@ publish = false
 # of our copy, which adds what the structural design needs (bars placed one by one or lapped over supports, tapered pads,
 # belled piles, sloping slabs, steel joints with their details and lists) to its 0.18.0.
 [dependencies]
-cc_core = { git = "https://github.com/petersonfullstack/constructcraft", rev = "bf16c1a803a5643bc85609a1d9c5f3b72314e649" }
-cc_geom = { git = "https://github.com/petersonfullstack/constructcraft", rev = "bf16c1a803a5643bc85609a1d9c5f3b72314e649" }
-cc_views = { git = "https://github.com/petersonfullstack/constructcraft", rev = "bf16c1a803a5643bc85609a1d9c5f3b72314e649" }
-cc_engine = { git = "https://github.com/petersonfullstack/constructcraft", rev = "bf16c1a803a5643bc85609a1d9c5f3b72314e649" }
+cc_core = { git = "https://github.com/petersonfullstack/constructcraft", rev = "f275f35fc2bccd2498c2e74e31753d066b6cdced" }
+cc_geom = { git = "https://github.com/petersonfullstack/constructcraft", rev = "f275f35fc2bccd2498c2e74e31753d066b6cdced" }
+cc_views = { git = "https://github.com/petersonfullstack/constructcraft", rev = "f275f35fc2bccd2498c2e74e31753d066b6cdced" }
+cc_engine = { git = "https://github.com/petersonfullstack/constructcraft", rev = "f275f35fc2bccd2498c2e74e31753d066b6cdced" }
 glam = "0.34"
 serde_json = "1"
 

@@ -11,11 +11,11 @@ depth."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from core import calc_columns, calc_fire
+from core import calc_columns, calc_fire, column_ties
 from core import concrete_strength as cs
 from core import nbr6118 as code
 from core.bim_members import Column
@@ -75,6 +75,11 @@ class Lift:
     #: From the face of the beam to the top, less the cover, when no column
     #: goes on: how far its bars are held there.
     top: float | None = None
+    #: How high what it stands on is, by the user, where no foundation is
+    #: drawn: its starter bars are of the column.
+    stub: float = 0.0
+    #: Whether its laps are as long as the steel that is asked for needs.
+    eased: bool = False
     #: In a fire (:mod:`core.calc_fire`): what it has to stand, the
     #: combinations without wind, γz, and whether it is the ``last`` of its
     #: stack, ``between`` two others or the ``first``.
@@ -151,6 +156,10 @@ def lifts(s, a: Answer, members, criteria, scene) -> tuple:
             one = out[-1]
             one.place = "first" if k == 0 else "last" if k == len(
                 rows) - 1 else "between"
+            one.eased = criteria["column"]["short"]
+            if k == 0:
+                one.stub = ((s.held or {}).get("columns") or {}).get(str(
+                    row.piece), {}).get("stub", 0.0)
             one.fire = calc_fire.of(criteria, "column", row.piece,
                                     calc_fire.under(s, m.z[1]))
     return out, left
@@ -333,6 +342,15 @@ class Arm:
     kg: float = 0.0
     hours: float = 0.0
 
+    #: The bars between the corners when they are of another diameter.
+    thin: float = 0.0
+    #: What goes round them at each level (:class:`core.column_ties.Shape`);
+    #: none of a round one, whose stirrup is its own.
+    shapes: tuple = ()
+    #: Whether its main bars are those of the lift under it, or of the
+    #: foundation, that go on through it.
+    from_below: bool = False
+
     @property
     def many(self) -> int:
         return self.count[0] if len(self.count) == 1 else 2 * sum(
@@ -340,7 +358,8 @@ class Arm:
 
     @property
     def area(self) -> float:
-        return self.many * code.area(self.d)
+        return self.many * code.area(self.d) if not self.thin else \
+            4 * code.area(self.d) + (self.many - 4) * code.area(self.thin)
 
     def cost(self, prices: dict | None = None) -> float:
         p = prices or {}
@@ -350,8 +369,10 @@ class Arm:
             hour or HOUR_KG * steel)
 
     def text(self) -> str:
-        size = localized(f"{self.d * 1000:g}")
-        return f"{self.many} ø {size}"
+        size, thin = (localized(f"{v * 1000:g}") for v in (self.d,
+                                                           self.thin))
+        return f"4 ø {size} + {self.many - 4} ø {thin}" if self.thin \
+            else f"{self.many} ø {size}"
 
 
 def stands(lift: Lift, arm: Arm) -> np.ndarray:
@@ -363,12 +384,17 @@ def stands(lift: Lift, arm: Arm) -> np.ndarray:
         turn = np.arange(arm.many) * math.tau / arm.many
         return np.column_stack([r * np.cos(turn), r * np.sin(turn),
                                 np.full(arm.many, one)])
-    w, h = (s / 2 - lift.cover - t - arm.d / 2 for s in lift.size)
     nx, ny = arm.count
-    rows = [(x, y, one) for y in (-h, h) for x in np.linspace(-w, w, nx)]
-    rows += [(x, y, one) for x in (-w, w) for y in np.linspace(
-        -h, h, ny)[1:-1]]
-    return np.array(rows)
+
+    def rows(d) -> list:
+        """All of them as if they were of ``d``, those at the corners
+        first."""
+        w, h = (s / 2 - lift.cover - t - d / 2 for s in lift.size)
+        return [(x, y, code.area(d)) for y in (-h, h) for x in (-w, w)] + [
+            (x, y, code.area(d)) for y in (-h, h) for x in np.linspace(
+                -w, w, nx)[1:-1]] + [(x, y, code.area(d)) for x in (-w, w)
+                                     for y in np.linspace(-h, h, ny)[1:-1]]
+    return np.array(rows(arm.d)[:4] + rows(arm.thin or arm.d)[4:])
 
 
 def cut_of(lift: Lift, bars: np.ndarray, steel: str) -> cs.Cut:
@@ -438,6 +464,10 @@ def verify(lift: Lift, bars: np.ndarray, steel: str, hoops: tuple,
         out.append(Check("Pull on the laps of the main bars", "9.5.2.2",
                          PASS, pull, unit="%", note=tr(
                              "of what they take, at the foot")))
+    if laps and lift.eased:
+        out.append(Check("Steel the laps hand on", "9.5.2.3", PASS, handed(
+            lift, bars, steel), unit="%", note=tr(
+                "of what there is, at the foot")))
     _shear(lift, out, bars, hoops)
     if lift.wall:
         _wall(lift, out, bars, steel, hoops)
@@ -479,6 +509,33 @@ def pulled(lift: Lift, bars, steel: str) -> float:
         return 0.0
     return float(cut_of(lift, bars, steel).pulled_with(
         lift.n[some], *ends[some].T).max())
+
+
+def handed(lift: Lift, bars, steel: str) -> float:
+    """The part of its steel that is asked for at its foot, which its laps
+    have to hand on (9.4.2.5); all of it unless the criteria say so."""
+    if not lift.eased:
+        return 1.0
+    foot = points(lift)[0][:1]
+    low, high = 0.0, 1.0
+    for _k in range(8):
+        mid = (low + high) / 2
+        if _worst(cut_of(lift, bars * (1, 1, mid), steel), foot)[0] <= 1:
+            high = mid
+        else:
+            low = mid
+    return high
+
+
+def lap_at_foot(lift: Lift, bars, steel: str) -> float:
+    """How far the bars that come up have to go on beside those of a lift."""
+    d = math.sqrt(4 * float(bars[:, 2].max()) / math.pi)
+    lb = code.basic_anchorage(lift.concrete, steel, d, True)
+    lap, pull = code.compression_lap(lb, d, handed(lift, bars, steel)), \
+        pulled(lift, bars, steel)
+    if pull:
+        lap = max(lap, code.tension_lap(lb, d, 1.0, used=pull))
+    return math.ceil(lap * 100 - 1e-6) / 100
 
 
 def _shear(lift, out, bars, hoops) -> None:
@@ -592,11 +649,12 @@ def _wall(lift, out, bars, steel, hoops) -> None:
 
 # ---- what serves it -----------------------------------------------------------------------------
 
-def _counts(lift: Lift, d: float, t: float) -> list[tuple]:
-    """How many bars may stand on each side, laps counted (18.4.2.2)."""
-    gap = code.clear_between(d, lift.aggregate) + 2 * d
+def _counts(lift: Lift, d: float, t: float, rules: dict) -> list[tuple]:
+    """How many bars may stand on each side, laps counted (18.4.2.2), by the
+    ``rules`` of the criteria."""
+    gap = max(code.clear_between(d, lift.aggregate), rules["gap"]) + 2 * d
     side = min(lift.size)
-    most = code.column_apart(side)
+    most = min(code.column_apart(side), rules["apart"] or math.inf)
     if lift.member.round:
         around = math.pi * (lift.size[0] - 2 * (lift.cover + t) - d)
         low = max(6, math.ceil(around / most - 1e-6))
@@ -604,48 +662,94 @@ def _counts(lift: Lift, d: float, t: float) -> list[tuple]:
     rows = []
     for s in lift.size:
         inside = s - 2 * (lift.cover + t) - d
-        low = max(2, 1 + math.ceil(inside / most - 1e-6))
+        low = max(3 if rules["face"] and s >= rules["face"] - 1e-6 else 2,
+                  1 + math.ceil(inside / most - 1e-6))
         rows.append(range(low, int(inside / gap + 1e-6) + 2))
     return [(a, b) for a in rows[0] for b in rows[1]]
 
 
-def stirrups_of(lift: Lift, criteria, d: float, steel: str,
-                count: tuple) -> list[tuple]:
-    """The stirrups that go with bars of ``d``: thicker or closer ones as the
-    shear asks for them, ``(steel, diameter, distance, legs each way)``."""
-    legs = (2, 2) if len(count) == 1 else (count[1], count[0])
-    most = code.column_stirrups(min(lift.size), d, steel)
+def shaped(lift: Lift, arm: Arm, rules: dict) -> tuple:
+    """What goes round the bars of ``arm`` at each level."""
+    return () if lift.member.round else tuple(column_ties.laid(
+        lift.size, stands(lift, arm), max(arm.d, arm.thin), arm.hold[1],
+        rules["ties"]))
+
+
+def legs_of(shapes) -> tuple:
+    """How many legs take the shear each way."""
+    return tuple(sum(s.legs(way) for s in shapes) for way in (0, 1)
+                 ) if shapes else (2, 2)
+
+
+def stirrups_of(lift: Lift, criteria, arm: Arm) -> list[tuple]:
+    """The stirrups that go with the bars of ``arm``: thicker or closer ones
+    as the shear asks for them, ``(steel, diameter, distance, legs each way,
+    what they are like)``."""
+    rules = criteria["column"]
+    table = rules["round" if lift.member.round else "sizes"].get(
+        f"{arm.d * 1000:g}") or {}
+    # The thinnest of them is the first to buckle.
+    most = min(code.column_stirrups(min(lift.size), arm.thin or arm.d,
+                                    arm.steel), table.get("apart") or 1.0)
     out = []
     for held, t in criteria.bars("column_stirrup"):
-        if t < max(.005, d / 4) - 1e-6:
+        if t < max(.005, arm.d / 4) - 1e-6:
             continue
+        shapes = shaped(lift, replace(arm, hold=(held, t)), rules)
         for s in (.20, .15, .12, .10, .09, .08, .07, .06, .05):
             if s <= most + 1e-6:
-                out.append((held, t, s, legs))
-    return out
+                out.append((held, t, s, legs_of(shapes), shapes))
+        if most < .20 and round(most, 3) not in (
+                .15, .12, .10, .09, .08, .07, .06, .05):
+            out.append((held, t, math.floor(most * 100 + 1e-6) / 100,
+                        legs_of(shapes), shapes))
+    return sorted(out, key=lambda h: (h[1], -h[2]))
 
 
-def weigh(lift: Lift, arm: Arm) -> Arm:
+def weigh(lift: Lift, arm: Arm, dense: dict | None = None) -> Arm:
     """How much steel and work the lift takes with those bars."""
     high = lift.member.height
-    lap = code.compression_lap(code.basic_anchorage(
-        lift.concrete, arm.steel, arm.d, True), arm.d)
-    main = arm.area * STEEL * (high + lap)
+
+    def lap(d) -> float:
+        return 0.0 if arm.from_below else code.compression_lap(code.basic_anchorage(
+            lift.concrete, arm.steel, d, True), d)
+    four = arm.area if not arm.thin else 4 * code.area(arm.d)
+    main = STEEL * (four * (high + lap(arm.d)) + (arm.area - four) * (
+        high + lap(arm.thin or arm.d)))
     t = arm.hold[1]
     if lift.member.round:
         ring = math.pi * (lift.size[0] - 2 * lift.cover - t) + .10
-        ties = 0.0
     else:
-        w, h = (s - 2 * lift.cover - t for s in lift.size)
-        ring = 2 * (w + h) + 2 * code.stirrup_tail(t, 135)
-        ties = (arm.count[0] - 2) * (h + .12) + (arm.count[1] - 2) * (
-            w + .12)
-    many = math.floor(high / arm.spacing) + 1
-    held = many * (ring + ties) * code.area(t) * STEEL
+        ring = sum(s.long + 2 * code.stirrup_tail(t, 135) * s.closed
+                   for s in arm.shapes)
+    many = len(levels(lift.member.height, lift.cover, arm.spacing, dense))
+    held = many * ring * code.area(t) * STEEL
     arm.kg = main + held
     arm.hours = main * HOURS.get(round(arm.d, 4), .1) + held * HOURS.get(
         round(t, 4), .25)
     return arm
+
+
+def levels(high: float, cover: float, apart: float, dense: dict | None = None
+           ) -> list[float]:
+    """The heights of the stirrups of a lift, as the engine puts them, or
+    nearer to one another at its ends where the criteria say so."""
+    low, top = cover, high - cover
+    long, near = (float((dense or {}).get(k) or 0.0) for k in (
+        "long", "apart"))
+
+    def even(a, b, most) -> list:
+        n = max(math.ceil((b - a) / most - 1e-6), 1)
+        return [a + (b - a) * k / n for k in range(n + 1)]
+    if not long or not near or near >= apart - 1e-6:
+        n = math.floor((top - low) / apart + 1e-9)
+        return [low + (top - low - n * apart) / 2 + k * apart
+                for k in range(n + 1)]
+    if 2 * long >= top - low:
+        return even(low, top, near)
+    return [*even(low, low + long, near), *even(low + long, top - long, apart
+                                                )[1:-1],
+            *even(top - long, top, near)]
 
 
 def options(lift: Lift, criteria, prices: dict | None = None) -> list[Arm]:
@@ -659,39 +763,130 @@ def options(lift: Lift, criteria, prices: dict | None = None) -> list[Arm]:
         first = tuple(chosen["first"])
         mains = sorted(mains, key=lambda b: abs(b[1] - first[1]))[
             :max(int(chosen.get("sizes", 2)), 1)]
+    rules = criteria["column"]
+    tables = rules["round" if lift.member.round else "sizes"]
+    lowest = max(code.COLUMN_LEAST, rules["least"])
+    highest = min(MOST, rules["most"] / 2 or MOST)
     all_, _told = points(lift)
     side, out = min(lift.size), []
     for steel, d in mains:
-        if d > side / 8 + 1e-6 or d < .010 - 1e-6:
+        table = tables.get(f"{d * 1000:g}") or {}
+        if d > side / 8 + 1e-6 or d < .010 - 1e-6 or not table.get(
+                "from", 0.0) - 1e-6 <= side <= (table.get("to") or 99) + 1e-6:
             continue
-        least = max(.15 * lift.most / code.fyd(steel), code.COLUMN_LEAST
-                    * lift.area)
-        t0 = max(.005, d / 4)
-        tried = 0
-        for count in sorted(_counts(lift, d, t0), key=lambda c: (
-                c[0] if len(c) == 1 else sum(c), abs(c[0] - c[-1]))):
-            arm = Arm(steel, d, count)
-            if not least - 1e-7 <= arm.area <= MOST * lift.area + 1e-7:
-                continue
-            hoops = stirrups_of(lift, criteria, d, steel, count)
-            if not hoops:
-                break
-            arm.hold = hoops[0][:2]
+        least = max(.15 * lift.most / code.fyd(steel), lowest * lift.area)
+        between = [0.0] if lift.member.round else [
+            0.0 if abs(v - d) < 1e-6 else v for v in table.get("faces") or [d]
+            if v <= d + 1e-6]
+        for thin in between:
+            out += _served(lift, criteria, Arm(steel, d, (2, 2), thin=thin),
+                           least, highest * lift.area, all_)
+    out.sort(key=lambda a: a.cost(prices))
+    if rules["even"] and out:
+        # The same on its four faces, where that is not much more steel.
+        same = next((a for a in out if len(a.count) == 2 and a.count[
+            0] == a.count[1]), None)
+        if same is not None and same.kg <= out[0].kg * (1 + rules["even"]):
+            out.remove(same)
+            out.insert(0, same)
+    return out
+
+
+def as_arm(lift: Lift, got: tuple | None) -> Arm:
+    """The bars the model has in a lift (:func:`bars_in`) as an arrangement:
+    of those that are not the same on opposite faces, the most."""
+    if got is None:
+        return Arm("CA-50", .010, (6,) if lift.member.round else (2, 2))
+    rows, steel, hoop = got[:3]
+    d = np.sqrt(4 * rows[:, 2] / math.pi).round(4)
+    more = {"hold": hoop[:2], "spacing": round(hoop[2], 3) or .15}
+    if lift.member.round:
+        return Arm(steel, float(d.max()), (len(rows),), **more)
+    at = column_ties.corners(rows)
+    far = np.abs(rows[:, :2]).max(0)
+    between = [max(int(((abs(rows[:, 1 - way] - s * far[1 - way]) < .012)
+                        & ~at).sum()) for s in (-1, 1)) for way in (0, 1)]
+    big = float(d[at].max()) if at.any() else float(d.max())
+    thin = float(d[~at].max()) if (~at).any() else big
+    return Arm(steel, big, tuple(n + 2 for n in between), thin=0.0 if abs(
+        thin - big) < 1e-4 else thin, **more)
+
+
+def by_hand(lift: Lift, criteria, arm: Arm) -> tuple[Arm, list[Check]]:
+    """An arrangement the user chose, with what goes round its bars, what it
+    weighs and how it stands."""
+    arm = replace(arm, shapes=shaped(lift, arm, criteria["column"]))
+    bars = stands(lift, arm)
+    checks = verify(lift, bars, arm.steel, (
+        *arm.hold, arm.spacing, legs_of(arm.shapes)))
+    arm.used = max((c.used or 0.0 for c in checks), default=0.0)
+    return weigh(lift, arm, criteria["column"]["dense"]), checks
+
+
+def fits(lift: Lift, criteria, arm: Arm) -> str:
+    """Why the bars of ``arm`` do not fit in the section; empty when they
+    do."""
+    counts = _counts(lift, max(arm.d, arm.thin), arm.hold[1], {
+        **criteria["column"], "apart": 0.0, "face": 0.0})
+    if arm.count in counts:
+        return ""
+    return tr("The bars stand too near to one another for their laps, or "
+              "farther apart than the code lets (NBR 6118, 18.4.2.2)")
+
+
+def together(rows: list) -> Lift:
+    """Lifts of one size as a single one with the forces of all of them, to
+    have the same bars."""
+    first = rows[0]
+    if len(rows) == 1:
+        return first
+    return replace(
+        first, name=", ".join(r.name for r in rows), told=None,
+        n=np.concatenate([r.n for r in rows]), ends=np.concatenate([
+            r.ends for r in rows]), shear=np.concatenate([
+                r.shear for r in rows]), twist=np.concatenate([
+                    r.twist for r in rows]),
+        names=[f"{r.name}: {n}" for r in rows for n in r.names],
+        calm=None if first.calm is None else np.concatenate([
+            r.calm for r in rows]), buckling=tuple(max(
+                (r.buckling[way] for r in rows), key=lambda b: b.length)
+                for way in (0, 1)), sways=max(r.sways for r in rows),
+        cover=max(r.cover for r in rows), top=None if all(
+            r.top is None for r in rows) else min(
+                r.top for r in rows if r.top is not None))
+
+
+def _served(lift: Lift, criteria, like: Arm, least: float, most: float, all_
+            ) -> list[Arm]:
+    """What serves of the diameters of ``like``, the fewest bars first."""
+    rules, out, tried = criteria["column"], [], 0
+    for count in sorted(_counts(lift, like.d, max(.005, like.d / 4), rules),
+                        key=lambda c: (c[0] if len(c) == 1 else sum(c),
+                                       abs(c[0] - c[-1]))):
+        arm = replace(like, count=count)
+        if arm.thin and arm.many == 4 \
+                or not least - 1e-7 <= arm.area <= most + 1e-7:
+            continue
+        hoops = stirrups_of(lift, criteria, arm)
+        if not hoops:
+            break
+        arm.hold = hoops[0][:2]
+        bars = stands(lift, arm)
+        used = _worst(cut_of(lift, bars, arm.steel), all_)[0]
+        if used > 1.002:
+            continue
+        for hoop in hoops:
+            arm.hold = hoop[:2]
             bars = stands(lift, arm)
-            used = _worst(cut_of(lift, bars, steel), all_)[0]
-            if used > 1.002:
-                continue
-            for hoop in hoops:
-                got = verify(lift, bars, steel, hoop, laps=False)
-                if not any(c.result == FAIL for c in got):
-                    arm.hold, arm.spacing = hoop[:2], hoop[2]
-                    arm.used = used
-                    out.append(weigh(lift, arm))
-                    break
-            tried += 1
-            if tried > 8:
-                break                     # more bars of it only weigh more
-    return sorted(out, key=lambda a: a.cost(prices))
+            got = verify(lift, bars, arm.steel, hoop[:4], laps=False)
+            if not any(c.result == FAIL for c in got):
+                arm.spacing, arm.shapes, arm.used = hoop[2], hoop[4], used
+                out.append(weigh(lift, arm, rules["dense"]))
+                break
+        tried += 1
+        if tried > 8:
+            break                         # more bars of it only weigh more
+    return out
 
 
 def stacked(rows: list, criteria, prices: dict | None = None) -> list:
@@ -703,10 +898,13 @@ def stacked(rows: list, criteria, prices: dict | None = None) -> list:
     for k in range(len(rows) - 1, -1, -1):
         lift = rows[k]
         found = options(lift, criteria, prices)
+        rules = criteria["column"]
         fits = [a for a in found if above is None or above[1] is None or (
-            a.d >= above[1].d - 1e-6 and a.steel == above[1].steel and (
-                lift.size != above[0].size or all(
-                    p >= q for p, q in zip(a.count, above[1].count))))]
+            not rules["thick"] or a.d >= above[1].d - 1e-6 and a.steel
+            == above[1].steel and (a.thin or a.d) >= (
+                above[1].thin or above[1].d) - 1e-6) and (
+                    not rules["many"] or lift.size != above[0].size or all(
+                        p >= q for p, q in zip(a.count, above[1].count)))]
         # Of the cheapest, the first that also stands in a fire, before the
         # first that is not known not to.
         some, unsure = fits or found or [None], None
@@ -720,6 +918,22 @@ def stacked(rows: list, criteria, prices: dict | None = None) -> list:
             if unsure is None and FAIL not in burnt:
                 unsure = out[k] = a
         above = (lift, out[k] or (above[1] if above else None))
+    k = 0
+    while k < len(rows) - 1:
+        low, high = rows[k:k + 2]
+        a, b = out[k:k + 2]
+        k += 1
+        if not a or not b or low.size != high.size or low.concrete \
+                != high.concrete or low.member.height + high.member.height \
+                > criteria["column"]["join"] + 1e-6:
+            continue
+        # The lower bars, which are no fewer, go on through both.
+        arm, checks = by_hand(high, criteria, replace(
+            a, from_below=True, spacing=min(a.spacing, b.spacing),
+            hold=max(a.hold, b.hold, key=lambda h: h[1])))
+        if not any(c.result == FAIL for c in checks):
+            out[k] = arm
+            k += 1
     return out
 
 
@@ -729,7 +943,8 @@ def bars_in(lift: Lift, sets) -> tuple | None:
     """What the model has in the lift: the bars that go by the middle of it,
     their steel, the stirrups and what comes up at its foot; None without
     bars."""
-    from core.rebar_check import _is_main, _lines, _places, layout_of
+    from core.rebar_check import (_is_main, _is_stirrup, _is_tie, _lines,
+                                  _places, shapes_in)
     m = lift.member
     main = [s for s in sets if _is_main(s)]
     lines = _lines(m, main, axis=2)
@@ -738,25 +953,15 @@ def bars_in(lift: Lift, sets) -> tuple | None:
         return None
     rows = np.array([(g[0].v, g[0].z, code.area(max(b.diameter for b in g)))
                      for g in _places(middle)])
-    hoops = [s for s in sets if layout_of(s) == "Stirrups"]
-    ties = [s for s in sets if layout_of(s) == "Ties"]
+    hoops = [s for s in sets if _is_stirrup(s)]
     if hoops:
         at = sorted({round(float(m.local(b.points)[:, 2].mean()), 3)
                      for s in hoops for b in s.bars})
         apart = max((b - a for a, b in zip(at, at[1:])), default=m.height)
-        legs = [2, 2]
-        for s in ties:
-            level = {}
-            for b in s.bars:
-                p = m.local(b.points)
-                way = int(np.ptp(p[:, 1]) > np.ptp(p[:, 0]))
-                level.setdefault((round(float(p[:, 2].mean()), 2), way),
-                                 []).append(1)
-            for way in (0, 1):
-                legs[way] += max((len(v) for (_z, w), v in level.items()
-                                  if w == way), default=0)
+        level = max(shapes_in(m, [s for s in sets if _is_stirrup(s) or _is_tie(
+            s)]).values(), key=len)
         hoop = (hoops[0].grade, min(s.diameter for s in hoops), apart,
-                tuple(legs))
+                (2, 2) if m.round else legs_of(level))
     else:
         hoop = ("CA-60", .005, 0.0, (0, 0))
     foot = [b for b in lines if b.start < -.05]

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QHeaderView, QLabel, QSplitter,
                                QWidget)
 
 from core import (calc_criteria, calc_design, calc_footings, calc_memo,
-                  calc_store, rebar_check, rebar_code)
+                  calc_store, column_ties, rebar_check, rebar_code)
 from core import nbr6118 as code
 from core.bim_bars import bar_sets
 from core.bim_members import GROUP
@@ -96,8 +96,9 @@ class CriteriaDialog(CalcDialog):
         super().__init__(window, tr("Project Criteria"), (1060, 780), [
             (tr("Concrete"), "concrete"), (tr("Steel and bars"), "bars"),
             (tr("Cover"), "cover"), (tr("Coefficients"), "coefficients"),
-            (tr("Beams and columns"), "design"), (tr("Steel structure"),
-                                                  "metal"),
+            (tr("Beams and columns"), "design"), (tr("Bars of the columns"),
+                                                  "columns"),
+            (tr("Steel structure"), "metal"),
             (tr("Fire"), "fire"),
             (tr("Foundation soil"), "soil"),
             (tr("Prices"), "prices")])
@@ -396,6 +397,139 @@ class CriteriaDialog(CalcDialog):
                 c["margin"][kind], lambda v, k=kind: self.change(
                     margin={k: v}), 1, 2, "", 2, name), tr(
                         "Margin of the engineer; 1 is the code"))
+
+    def columns(self, box) -> None:
+        """What the bars of the columns keep to over the code."""
+        c, k = self.criteria, self.criteria["column"]
+        self.head(box)
+        table = self.grid(box, [tr("Bars of the columns"), tr("Value"), tr(
+            "Whose")], (0, 2))
+        yours, given = tr("Your choice"), "NBR 6118, "
+
+        def put(part, key, unit):
+            """A field of a part of them, or of them all."""
+            return lambda v: self.change(column={part: {
+                **k[part], key: v / unit}} if part else {key: v / unit})
+
+        def size(text, key, most, clause, part="", unit=100.0, suffix=" cm",
+                 places=1, none=tr("of the code")) -> None:
+            self.line(table, text, self.number(
+                (k[part] if part else k)[key] * unit, put(part, key, unit),
+                0.0, most, suffix, places, text, none), f"{yours}" + (
+                    f" · {given}{clause}" if clause else ""))
+
+        def tick(text, key, clause, part="") -> None:
+            self.line(table, text, self.check(
+                (k[part] if part else k)[key], lambda on: self.change(
+                    column={part: {**k[part], key: on}} if part
+                    else {key: on}), "", text), f"{yours}" + (
+                        f" · {given}{clause}" if clause else ""))
+        size(tr("Clear between the main bars, at the least"), "gap", 15,
+             "18.4.2.2")
+        size(tr("From bar to bar, at the most"), "apart", 40, "18.4.2.2")
+        size(tr("Side from which a face has bars between its corners"),
+             "face", 200, "")
+        size(tr("Steel of the section, at the least"), "least", 4,
+             "17.3.5.3.1", unit=100.0, suffix=" %", places=2)
+        size(tr("Steel of the section with its laps, at the most"), "most", 8,
+             "17.3.5.3.2", suffix=" %", places=2)
+        size(tr("The same bars on the four faces, for so much more steel"),
+             "even", 50, "", suffix=" %", places=0, none=tr("no"))
+        tick(tr("Below, bars no thinner than those of the lift above"),
+             "thick", "")
+        tick(tr("Below, no fewer bars than in the lift above"), "many", "")
+        tick(tr("Laps shortened by the steel there is to spare"), "short",
+             "9.5.2.3")
+        size(tr("Longest upright bar"), "long", 15, "", unit=1.0,
+             suffix=" m", places=2, none=tr("as it is bought"))
+        size(tr("Two lifts with the same bars and no lap, when together no "
+                "higher than"), "join", 12, "", unit=1.0, suffix=" m",
+             places=2, none=tr("no"))
+        tick(tr("The bars of the column begin in the foundation, with no "
+                "lap at its foot"), "whole", "", "starter")
+        ties = k["ties"]
+
+        def tie(key):
+            return lambda v: self.change(column={"ties": {**ties, key: v}})
+        for key, text, kinds in (
+                ("form", tr("The ties"), column_ties.FORMS),
+                ("each", tr("Bars that are tied"), column_ties.EACH)):
+            self.line(table, text, self.choice(ties[key], [
+                (v, tr(words)) for v, words in kinds.items()], tie(key),
+                text), f"{yours} · {given}18.2.4")
+        size(tr("From a bar that is not tied to one that is, at the most"),
+             "free", 40, "18.2.4", "ties", none=tr("any"))
+        tick(tr("Two stirrups that lap, in sections over 2 to 1 of 40 to "
+                "150 cm"), "over", "", "ties")
+        tick(tr("Closed stirrups inside, round up to three bars"), "loops",
+             "18.2.4", "ties")
+        tick(tr("A diamond, in sections of 40 to 120 cm that are nearly "
+                "square"), "diamond", "18.2.4", "ties")
+        size(tr("Stirrups nearer to one another at the ends, along"), "long",
+             200, "", "dense", places=0, none=tr("no"))
+        size(tr("There, every"), "apart", 20, "18.4.3", "dense", places=0,
+             none=tr("no"))
+        size(tr("Points of a concrete wall whose bars have to do, at the "
+                "least"), "walls", 100, "", suffix=" %", places=0)
+        size(tr("Bend of the starter bars in the foundation"), "bend", 100,
+             "9.4.2", "starter")
+        start = k["starter"]
+
+        def starter(key):
+            return lambda v: self.change(column={"starter": {**start, key: v}})
+        name = tr("Stirrups of the starter bars in the foundation")
+        self.line(table, name, self.choice(start["hoops"], [
+            (v, tr(words)) for v, words in calc_criteria.HOOPS.items()],
+            starter("hoops"), name), yours)
+        if start["hoops"] == "own":
+            self.line(table, tr("Those stirrups"), self.row(self.choice(
+                start["d"], [(d, bar_text("", d)) for d in (
+                    .005, .0063, .008, .010)], starter("d"), tr(
+                        "Those stirrups")), self.number(
+                    start["apart"] * 100, lambda v: starter("apart")(v / 100),
+                    5, 30, " cm", 0, tr("Every"))), yours)
+        mains = [d for _s, d in c.bars("column_main")]
+        for shape, head in (("sizes", tr("Bar at the corners")), (
+                "round", tr("Bar of round columns"))):
+            own = k[shape]
+            faces = mains if shape == "sizes" else []
+            grid = self.grid(box, [head, *(tr("{d} between", d="ø " + localized(
+                f"{d * 1000:g}")) for d in faces), tr("Stirrups every"),
+                tr("Least side"), tr("Greatest side")], (0,))
+            for d in dict.fromkeys(mains):
+                name = f"{d * 1000:g}"
+                row = own.get(name) or {}
+
+                def keep(change, name=name, row=row, shape=shape, own=own):
+                    kept = {a: b for a, b in {**row, **change}.items() if b}
+                    self.change(column={shape: {
+                        **{a: b for a, b in own.items() if a != name},
+                        **({name: kept} if kept else {})}})
+                cells = []
+                for other in faces:
+                    if other > d + 1e-6:
+                        cells.append("—")
+                        continue
+                    on = row.get("faces") or [d]
+                    cells.append(self.check(
+                        other in on, lambda yes, other=other, on=on, d=d,
+                        keep=keep: keep({"faces": [] if (new := sorted({
+                            v for v in on if v != other} | (
+                                {other} if yes else set()))) in ([], [d])
+                                else new}), "",
+                        f"{bar_text('', d)} · {bar_text('', other)}"))
+                for key, most, none in (("apart", 20, tr("of the code")), (
+                        "from", 500, tr("any")), ("to", 500, tr("any"))):
+                    cells.append(self.number(
+                        (row.get(key) or 0.0) * 100, lambda v, key=key, keep=
+                        keep: keep({key: v / 100}), 0, most, " cm", 1,
+                        f"{head} {name} · {key}", none))
+                self.line(grid, bar_text("", d), *cells)
+            grid.setFixedHeight(44 + 38 * grid.rowCount())
+        table.setMinimumHeight(360)
+        self.hint(box, tr("With thinner bars ticked between the corners the "
+                          "program tries them too and takes what costs "
+                          "less."))
 
     def metal(self, box) -> None:
         c, m = self.criteria, self.criteria["metal"]

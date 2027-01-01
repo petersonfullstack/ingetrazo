@@ -114,6 +114,8 @@ class Wall:
     #: its left and its right face have no earth nor water against them.
     fire: object = None
     heated: tuple = (True, True)
+    #: The part of its points whose bars have to do (the criteria).
+    meets: float = 1.0
     #: The combinations without wind, which a fire is taken from.
     calm: np.ndarray | None = None
 
@@ -169,7 +171,7 @@ def walls_of(s, a, criteria) -> list[Wall]:
                                       calc_fire.under(s, first.z[1])),
                     heated=tuple(side not in (own.get("earth"), own.get(
                         "liquid")) for side in ("left", "right")),
-                    calm=a.calm())
+                    calm=a.calm(), meets=criteria["column"]["walls"])
         held = [z - low for z in holding(s, first) if z > low + .30]
         if wall.over:
             held.append(first.z[1] - low)
@@ -402,7 +404,12 @@ def verify(w: Wall, rods) -> Verdict:
             used = np.where(p.inner & (need > 1e-7), need / np.maximum(
                 got, 1e-9), 0.0)
             used = out.maps[k][key] = np.minimum(used, 10.0)
-            j = int(used.argmax())
+            # The worst of the part of its points that has to do.
+            inside = np.flatnonzero(p.inner)
+            inside = inside[np.argsort(used[inside], kind="stable")]
+            j = int(inside[max(math.ceil(w.meets * len(inside) - 1e-9), 1)
+                           - 1]) if len(inside) else 0
+            past = int((used[inside] > 1.001).sum()) if w.meets < 1 else 0
             name = "Upright bars of the wall" if way == "up" \
                 else "Level bars of the wall"
             keep(Check(
@@ -410,7 +417,10 @@ def verify(w: Wall, rods) -> Verdict:
                 float(got[j]), float(need[j]), unit="cm²/m", used=float(
                     used[j]), note=tr("{face}, {place}, {combination}",
                                       face=_face(face), place=_place(p.at[j]),
-                                      combination=p.names[by[j]])))
+                                      combination=p.names[by[j]]) + (
+                    " · " + tr("{n} of {all} points are over, as the "
+                               "criteria let", n=past, all=len(inside))
+                    if past else "")))
             # Where most of it is: neither in an opening nor at an edge.
             c = p.spot[[np.argsort(got)[len(got) // 4]]]
             middle = float(np.quantile(got, .25))

@@ -60,6 +60,10 @@ CLASSES = {1: "CC1: a house of up to two storeys, a farm building",
 MORTARS = {"cement": "Cement and sand, all of it",
            "lime": "Lime and sand, 67 % of it",
            "gypsum": "Gypsum that holds on by itself, 2.5 times it"}
+#: The stirrups that keep the starter bars in place in a foundation.
+HOOPS = {"usual": "ø 5 every 20 cm", "code": "As those of the column",
+         "three": "Three of ø 5", "own": "As it is said here",
+         "none": "None"}
 #: How the work goes up, for what weighs all along (NBR 6118, 11.4.1.4): each
 #: floor laid level on columns that have shortened already, with all that is
 #: permanent or with its own weight alone; or the whole at once.
@@ -110,6 +114,34 @@ SUGGESTED = {
     # maker gives of the steel deck: fy (MPa), the effective
     # area (m²/m, 0 for the one of its shape), the constants of its tests
     # (MPa) and their coefficient.
+    # Of the columns, over what the code asks, 0 where it is the code alone:
+    # the clear ``gap`` between the main bars and how far ``apart`` they may
+    # stand, the side from which a ``face`` has bars between its corners, the
+    # ``least`` and the ``most`` steel, as parts of the section. By the bar
+    # at the corners, in mm, for ``sizes`` and for ``round`` ones: those that
+    # may stand between them, the most between the stirrups and the sides it
+    # is for. The ``ties`` (:mod:`core.column_ties`). How ``long`` the ends
+    # with stirrups nearer to one another are, and how far ``apart`` those
+    # stand. How much more steel is taken for the same bars on the four faces
+    # (``even``); whether a lift has bars no ``thick``er and no fewer
+    # (``many``) than the one under it; whether laps are ``short``ened by the
+    # steel there is to spare (9.4.2.5). The longest upright bar, and two
+    # lifts that are no higher than ``join`` together have the same bars, with
+    # no lap between them. How the ``starter`` bars go up from the foundation:
+    # lapped to those of the column or as its own, ``whole``; the ``bend`` at
+    # their foot,
+    # and the stirrups that keep them in place in it (:data:`HOOPS`). The
+    # part of the points of a wall of concrete whose bars have to do
+    # (``walls``): less than all of them is the word of the engineer.
+    "column": {"gap": 0.0, "apart": 0.0, "face": 0.0, "least": 0.0,
+               "most": 0.0, "sizes": {}, "round": {},
+               "ties": {"form": "hooks", "each": 1, "free": 0.0,
+                        "over": False, "loops": False, "diamond": False},
+               "dense": {"long": 0.0, "apart": 0.0}, "even": 0.0,
+               "thick": True, "many": True, "short": False, "long": 0.0,
+               "join": 0.0, "walls": 1.0,
+               "starter": {"whole": False, "bend": 0.0, "hoops": "usual", "d": .005,
+                           "apart": .20}},
     # In a fire (NBR 15200): the time the structure is asked to stand, minutes
     # (None: not said; 0: exempt), of the storeys under the ground when it is
     # another; whether the floors keep the fire in one storey; the plaster
@@ -149,7 +181,7 @@ class Criteria:
         kept = self.data.get(key, SUGGESTED[key])
         # What came later than a document has its usual value there.
         return {**SUGGESTED[key], **kept} if key in (
-            "margin", "design", "metal", "fire") else kept
+            "margin", "design", "metal", "fire", "column") else kept
 
     def own(self, piece) -> dict:
         """What the piece (the engine's number) has of its own."""
@@ -266,6 +298,16 @@ def refusal(criteria: Criteria) -> str | None:
                 "pieces"].values()))):
         return tr("The time a structure stands in a fire is of 30, 60, 90, "
                   "120 or 180 minutes (NBR 15200)")
+    k = criteria["column"]
+    if k["apart"] > .40 + 1e-9:
+        return tr("The bars of a column stand 40 cm apart at the most "
+                  "(NBR 6118, 18.4.2.2)")
+    if k["most"] > code.COLUMN_MOST + 1e-9 or k["most"] and k[
+            "most"] < max(k["least"], 2 * code.COLUMN_LEAST):
+        return tr("The steel of a column goes from 0.4 % to 8 %, laps counted "
+                  "(NBR 6118, 17.3.5.3)")
+    if not .9 - 1e-9 <= k["walls"] <= 1 + 1e-9:
+        return tr("At least 90 % of the points of a wall have to do")
     if any(k < 1 for k in criteria["margin"].values()):
         return tr("The margin of the engineer is never under 1")
     for use, (_group, name) in USES.items():
@@ -291,7 +333,7 @@ def _merged(kept: dict, change: dict) -> dict:
     out = copy.deepcopy(kept)
     for key, value in change.items():
         if key in ("grade", "cover", "bars", "margin", "design",
-                   "standard", "metal", "fire"):
+                   "standard", "metal", "fire", "column"):
             out[key] = {**out.get(key, {}), **value}
         else:
             out[key] = copy.deepcopy(value)

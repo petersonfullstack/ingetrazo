@@ -124,6 +124,13 @@ class Marks:
         self._known: dict = {}
         self._shapes: dict = {}
 
+    def named(self, s, bar) -> int | None:
+        """The number a bar already has."""
+        shape = self._like(s, bar, _shape(bar))
+        return next((n for key, n in self._known.items() if key[:3] == (
+            s.grade, round(s.diameter * 1000, 1), bar.closed)
+            and key[4] == shape), None)
+
     def of(self, s, bars=None, tag: str = "") -> dict:
         """The numbers of the bars of a set: ``{n: bars}``. ``tag``: what they
         are of, said with them."""
@@ -995,6 +1002,12 @@ def _stack(d: Draft, whole, lifts, marks: Marks, k: float, three,
                                BAR, .3)
                     pulled.append((n, bars, m))
                 here.append((n, s, bars))
+        # Those that come through from below are in its section alone.
+        for s in whole.lent.get(lift.piece, ()):
+            by: dict = {}
+            for b in s.bars:
+                by.setdefault(marks.named(s, b), []).append(b)
+            here += [(n, s, some) for n, some in by.items() if n]
         own = _column_cut(m, here)
         key = (tuple(round(v, 3) for v in lift.size), tuple(sorted((
             n, round(x_, 2), round(y_, 2)) for x_, y_, n, _d in own["bars"])),

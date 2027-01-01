@@ -1,0 +1,290 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The stirrups and the ties of a rectangular column, in its section: one
+closed stirrup round all its bars or two that lap, and what holds the bars
+between the corners against buckling (NBR 6118, 18.2.4): hooked ties in S, at
+135° or at 180°, closed ones, loops round a few bars and a diamond. Every
+shape is a line through the middle of the bar, in metres from the middle of
+the section: x across its width, y along its depth."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from core import nbr6118 as code
+
+#: How a tie holds a bar at each end.
+FORMS = {"hooks": "Hooks of 135° and 180°", "135": "Hooks of 135°",
+         "180": "Hooks of 180°", "S": "In S", "closed": "Closed"}
+#: Which of the bars between the corners are tied: every one, one in so many,
+#: or those alone that the code asks for (0).
+EACH = {1: "Every bar", 2: "One in 2", 3: "One in 3",
+        0: "Only those the code asks for"}
+#: Bars nearer than this to a line of bars are in it.
+LINE = .012
+#: Two stirrups that lap: from what ratio of the sides, for what long sides,
+#: how long one may be, and how much they lap: at the least, at the most, and
+#: that as a part of the one they make.
+OVER = {"ratio": 2.0, "from": .40, "to": 1.50, "long": 1.00, "least": .20,
+        "most": .50, "part": 2 / 3}
+#: A loop inside the other one: its least side and the bars within its side.
+LOOP = {"side": .15, "bars": 3}
+#: A diamond: the most of the ratio of the sides, and the sides it is for.
+DIAMOND = {"ratio": 1.25, "from": .40, "to": 1.20}
+
+
+@dataclass(frozen=True)
+class Shape:
+    """One bent bar: ``main`` for what goes round the corners."""
+
+    points: tuple
+    closed: bool
+    main: bool = False
+
+    @property
+    def long(self) -> float:
+        p = np.array([*self.points, *(self.points[:1] if self.closed
+                                      else ())])
+        return float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum())
+
+    def legs(self, way: int) -> int:
+        """How many of its sides go along x (0) or along y (1)."""
+        p = np.array([*self.points, *(self.points[:1] if self.closed
+                                      else ())])
+        d = np.abs(np.diff(p, axis=0))
+        long = np.ptp(p[:, way])
+        return int(((d[:, way] > .8 * long) & (d[:, 1 - way] < .35 * d[
+            :, way])).sum()) if long > .05 else 0
+
+
+    def drawn(self, t: float) -> list:
+        """Its line with the hooks that close it at its first corner."""
+        if not self.closed:
+            return [*self.points]
+        p = np.array(self.points)
+        into = p.mean(0) - p[0]
+        # Along it, when it is no wider than the bars it goes round.
+        way = np.where(np.abs(into) < .025, 0.0, np.sign(into))
+        way = way / np.linalg.norm(way)
+        tip = p[0] + way * (t + code.stirrup_tail(t, 135))
+        beside = np.array((-way[1], way[0])) * t
+        return [tuple(tip), *self.points, self.points[0], tuple(tip + beside)]
+
+
+def read(points, closed: bool) -> Shape:
+    """The shape of a bar of the model, its points across the section."""
+    p = [tuple(float(v) for v in q[:2]) for q in np.asarray(points, float)]
+    if not closed and len(p) > 5 and math.dist(p[1], p[-2]) < .004:
+        return Shape(tuple(p[1:-2]), True)
+    return Shape(tuple(p), closed)
+
+
+def holds(shapes, spots, d: float, reach: float) -> np.ndarray:
+    """Which of the bars ``spots`` the ``shapes`` keep from buckling: those at
+    the corners of what is closed and those near them, and those a tie goes
+    round."""
+    p = np.asarray(spots, float)[:, :2]
+    out, at = np.zeros(len(p), bool), []
+    for s in shapes:
+        q = np.array(s.points)
+        if s.closed:
+            near = np.linalg.norm(p[:, None] - q[None], axis=2).min(1)
+            at += [v for v, n in zip(p, near) if n < d * 1.5 + .012]
+        else:
+            # Its ends stand at the bars, or its hooks go round them.
+            ends = q if len(q) == 2 else np.array([
+                (q[1] + q[2]) / 2, (q[-2] + q[-3]) / 2])
+            out |= np.linalg.norm(p[:, None] - ends[None], axis=2).min(
+                1) < max(.02, d)
+    return out | held(p, at, reach) if at else out
+
+
+def corners(spots) -> np.ndarray:
+    """Which of the bars stand at a corner."""
+    p = np.abs(np.asarray(spots, float)[:, :2])
+    return (p[:, 0] > p[:, 0].max() - .01) & (p[:, 1] > p[:, 1].max() - .01)
+
+
+def held(spots, at, reach: float) -> np.ndarray:
+    """Which of the bars ``spots`` are held by the corners of stirrups that
+    stand ``at`` some of them: those no farther than 20 times the stirrup
+    along a side, when no more than two are in that stretch (18.2.4)."""
+    p = np.asarray(spots, float)[:, :2]
+    out = np.zeros(len(p), bool)
+    for c in np.asarray(at, float).reshape(-1, 2):
+        for k, q in enumerate(p):
+            way = q - c
+            if np.hypot(*way) < LINE:
+                out[k] = True
+                continue
+            if min(abs(way)) > .01 or np.hypot(*way) > reach + 1e-6:
+                continue
+            near = [o for o in p if np.hypot(*(o - c)) >= LINE and min(abs(
+                o - c)) < .01 and np.hypot(*(o - c)) <= reach + 1e-6
+                and (o - c) @ way > 0]
+            out[k] |= len(near) <= 2
+    return out
+
+
+def _sides(p) -> list[tuple]:
+    """The bars between the corners of the two sides across y and of the two
+    across x: ``(way, the coordinate they stand at, [(where along, where
+    the one in front of it is)])``."""
+    far = np.abs(p).max(0)
+    out = []
+    for way in (0, 1):
+        low = [k for k in range(len(p)) if p[k, 1 - way] < -far[1 - way]
+               + LINE and abs(p[k, way]) < far[way] - LINE]
+        out.append((way, sorted(float(p[k, way]) for k in low)))
+    return out
+
+
+def chosen(at: list, each: int, free: float, need: list, far: float) -> list:
+    """Which of the bars that stand ``at`` along a side, between corners at
+    ``±far``, are tied: those of ``need``, one in ``each``, and as many more
+    as leave none over ``free`` from one that is (0: any distance)."""
+    if each == 1:
+        return [True] * len(at)
+    out = list(need)
+    if each:
+        for k in range(len(at)):
+            last = max((i for i in range(k) if out[i]), default=-1)
+            if k - last >= each:
+                out[k] = True
+    while free:
+        loose = [(min(abs(v - w) for w, t in zip(
+            [-far, far, *at], [True, True, *out]) if t), k)
+            for k, v in enumerate(at) if not out[k]]
+        if not loose or max(loose)[0] <= free + 1e-6:
+            break
+        out[max(loose)[1]] = True
+    return out
+
+
+def _tie(a, b, form: str, r: float, t: float) -> Shape:
+    """A tie from the bar at ``a`` to the one at ``b``, its line ``r`` from
+    the middle of them."""
+    a, b = np.array(a, float), np.array(b, float)
+    u = (b - a) / max(np.linalg.norm(b - a), 1e-9)
+    n = np.array((-u[1], u[0]))
+    if form == "closed":
+        return Shape(tuple(map(tuple, (
+            a - u * r + n * r, a - u * r - n * r, b + u * r - n * r,
+            b + u * r + n * r))), True)
+
+    def hook(at, back, leg, angle: int) -> list:
+        """Its tip, over the bar, and down on the side of its ``leg``."""
+        over = at - back * r
+        if angle == 180:
+            turn, way = over - leg * r, back
+        else:
+            turn, way = over - leg * r * .41, (back - leg) / math.sqrt(2)
+        return [turn + way * (r + code.stirrup_tail(t, angle)), turn,
+                over + leg * r]
+    first, second = {"135": (135, 135), "hooks": (135, 180)}.get(
+        form, (180, 180))
+    return Shape(tuple(map(tuple, (
+        *hook(a, u, n, first), *hook(b, -u, -n if form == "S" else n, second)[
+            ::-1]))), False)
+
+
+def _ring(x0, x1, y0, y1, main=False) -> Shape:
+    return Shape(((x0, y0), (x1, y0), (x1, y1), (x0, y1)), True, main)
+
+
+def laid(size, spots, d: float, t: float, rules: dict) -> list[Shape]:
+    """What goes round the bars ``spots`` of a section of ``size`` at each
+    level, by the ``rules`` of the criteria: ``d`` is the thickest of them
+    and ``t`` the stirrup."""
+    p = np.asarray(spots, float)[:, :2]
+    far = np.abs(p).max(0)
+    r = (d + t) / 2
+    x, y = far + r
+    shapes, at = [], []
+    long = int(np.argmax(size))
+    short, side = min(size), max(size)
+    sides = dict(_sides(p))
+    cut = _lapping(sides[long], far[long], r) if rules.get("over") \
+        and side >= OVER["ratio"] * short - 1e-6 and OVER["from"] - 1e-6 \
+        <= side <= OVER["to"] + 1e-6 else None
+    if cut:
+        # Each goes from an end to a bar past the middle.
+        for a, b in cut:
+            shapes.append(_ring(a - r, b + r, -y, y, True) if long == 0
+                          else _ring(-x, x, a - r, b + r, True))
+            at += [(v, w) if long == 0 else (w, v) for v in (a, b)
+                   for w in (-far[1 - long], far[1 - long])]
+    else:
+        shapes.append(_ring(-x, x, -y, y, True))
+        at = [(sx * far[0], sy * far[1]) for sx in (-1, 1) for sy in (-1, 1)]
+    if rules.get("diamond") and side <= DIAMOND["ratio"] * short + 1e-6 \
+            and short >= DIAMOND["from"] - 1e-6 and side <= DIAMOND["to"] \
+            + 1e-6 and all(any(abs(v) < LINE for v in s)
+                           for s in sides.values()):
+        k = r * math.sqrt(2)
+        shapes.append(Shape(((0, -far[1] - k), (far[0] + k, 0), (
+            0, far[1] + k), (-far[0] - k, 0)), True))
+        at += [(0, -far[1]), (far[0], 0), (0, far[1]), (-far[0], 0)]
+    reach = code.buckling_reach(t)
+    ok = held(p, at, reach)
+    for way, bars in sides.items():
+        def spot(v, end, way=way):
+            w = end * far[1 - way]
+            return (v, w) if way == 0 else (w, v)
+
+        def fine(v, which=ok):
+            return all(any(np.hypot(*(q - spot(v, e))) < LINE and f
+                           for q, f in zip(p, which)) for e in (-1, 1))
+        # What a corner stands at needs no tie.
+        bare = [v for v in bars if not any(np.hypot(*np.subtract(
+            c, spot(v, -1))) < LINE for c in at)]
+        picks = chosen(bare, int(rules.get("each", 1)), float(rules.get(
+            "free", 0.0)), [not fine(v) for v in bare], float(far[way]))
+        tied = [v for v, on in zip(bare, picks) if on]
+        if rules.get("loops"):
+            tied = _loops(shapes, tied, bare, spot, r, way, reach)
+        shapes += [_tie(spot(v, -1), spot(v, 1), rules.get("form", "hooks"),
+                        r, t) for v in tied]
+    return shapes
+
+
+def _lapping(at: list, far: float, r: float) -> tuple | None:
+    """Where two stirrups that lap go from and to along the long side; None
+    when no bars of it serve."""
+    whole = 2 * (far + r)
+    best = None
+    for a in at:
+        for b in at:
+            over = b - a + 2 * r
+            one = max(b + far, far - a) + 2 * r
+            if b <= a or one > OVER["long"] + 1e-6 or over < OVER["least"] \
+                    - 1e-6 or over > min(OVER["most"], OVER["part"] * whole
+                                         ) + 1e-6:
+                continue
+            uneven = abs(a + b)
+            if best is None or (uneven, over) < best[0]:
+                best = (uneven, over), ((-far, b), (a, far))
+    return best and best[1]
+
+
+def _loops(shapes: list, tied: list, bars: list, spot, r: float, way: int,
+           reach: float) -> list:
+    """Closed loops round neighbours of a side, two of the tied ones at the
+    corners of each and the ones between them near enough; what is left for
+    ties."""
+    left, rest = list(tied), []
+    while left:
+        a = left.pop(0)
+        b = next((v for v in reversed(left) if v - a + 2 * r >= LOOP[
+            "side"] - 1e-6 and sum(a - 1e-6 <= w <= v + 1e-6 for w in bars
+                                   ) <= LOOP["bars"] and all(
+            min(w - a, v - w) <= reach for w in left if w <= v)), None)
+        if b is None:
+            rest.append(a)
+            continue
+        end = abs(spot(a, 1)[1 - way]) + r
+        shapes.append(_ring(a - r, b + r, -end, end) if way == 0
+                      else _ring(-end, end, a - r, b + r))
+        left = [v for v in left if v > b + 1e-6]
+    return rest

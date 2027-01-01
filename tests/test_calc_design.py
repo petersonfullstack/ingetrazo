@@ -8,11 +8,14 @@ import copy
 import json
 import time
 
+import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication, QComboBox, QTableWidget
 
-from core import (bim_link, calc_beam_bars, calc_criteria, calc_design, calc_memo,
-                  calc_model, calc_store, rebar_check, rebar_code)
+from core import (bim_link, calc_beam_bars, calc_criteria, calc_design,
+                  calc_lifts, calc_memo, calc_model, calc_store, rebar_check,
+                  rebar_code)
+from core import nbr6118 as code
 from core.calc_checks import FAIL, FORCE, PASS, UNVERIFIED
 from core.calc_design import BY_HAND, CALCULATED, Arming, Plan
 from formats import igz
@@ -571,3 +574,155 @@ def test_laps_where_the_column_above_is_smaller():
     h.run(calc_design.put(h.scene, w, Plan(columns=[(g, [(low, arm_)])]),
                           True))
     assert all(c.result == PASS for c in laps(calc_design.read(h.scene)))
+
+
+# ---- what the criteria say of the bars of the columns -------------------------------------------
+
+def _columns(h, kinds=("columns",), **column):
+    """The columns armed again by those criteria, and what there is of them:
+    nothing fails, neither by the forces nor by the detailing."""
+    c = calc_criteria.changed(calc_criteria.of(h.scene), column=column)[0]
+    h.run(calc_criteria.keep(h.scene, c))
+    w = calc_design.read(h.scene)
+    h.run(calc_design.put(h.scene, w, Arming(w, [
+        g for g in w.groups if g.kind in kinds], True).work()))
+    w = calc_design.read(h.scene)
+    bad = [(r.name, x.name) for r in rebar_check.check(h.link, w.criteria)
+           for x in r.checks if r.kind == "column" and x.result == FAIL]
+    assert not bad, bad
+    assert not [x for g in w.groups if g.kind in kinds
+                for x in w.look(g).all if x.result == FAIL]
+    return w
+
+
+def _sets(w, piece) -> dict:
+    out: dict = {}
+    for s in w.sets.get(piece, ()):
+        key = s.set.get("partition") or next(iter(s.set["layout"]))
+        out.setdefault((key, s.set.get("part")), []).append(s)
+    return out
+
+
+@pytest.fixture(scope="module")
+def tall():
+    """The two rooms on columns of 20 x 80."""
+    def make(link, level):
+        out = two_rooms(link, level)
+        for t in link.types("column"):
+            link.run("type_set", type=t["id"], params={"section": {
+                "Rectangular": {"width": .20, "depth": .80}}})
+        return out
+    h = House(make)
+    keep(h)
+    return h
+
+
+def test_the_bars_between_the_corners_may_be_thinner(tall):
+    """By hand: 4 of 16 and 4 of 10; they come back from the model as they
+    were given, and lap into the lift above."""
+    w = calc_design.read(tall.scene)
+    g = next(g for g in w.groups if g.kind == "columns")
+    arm, checks = calc_lifts.by_hand(g.of[0], w.criteria, calc_lifts.Arm(
+        "CA-50", .016, (2, 4), ("CA-60", .005), .12, thin=.010))
+    assert arm.text() == "4 ø 16 + 4 ø 10"
+    assert arm.area == pytest.approx(4 * code.area(.016) + 4 * code.area(.010))
+    tall.run(calc_design.put(tall.scene, w, Plan(columns=[(g, [
+        (k, arm) for k in g.of])]), True))
+    w = calc_design.read(tall.scene)
+    for lift, got, _c in w.look(g).lifts:
+        back = calc_lifts.as_arm(lift, got)
+        assert (back.d, back.thin, back.count) == (.016, .010, (2, 4))
+        sets = _sets(w, lift.piece)
+        assert len(sets["Longitudinal", "Corners"][0].bars) == 4
+        assert len(sets["Longitudinal", "Between"][0].bars) == 4
+    low = w.sets[g.of[0].piece]
+    assert all(max(b.points[:, 2].max() for b in s.bars) > 3.2 for s in low
+               if "Longitudinal" in s.set["layout"])
+
+
+def test_what_goes_round_the_bars_of_a_column(tall):
+    usual = calc_criteria.SUGGESTED["column"]["ties"]
+    w = _columns(tall, apart=.30, ties={**usual, "over": True, "form": "S"})
+    g = next(g for g in w.groups if g.kind == "columns")
+    sets = _sets(w, g.of[0].piece)
+    heights = {round(b.points[:, 2].mean(), 2) for s in sets["hoop", None]
+               for b in s.bars}
+    assert len(sets["hoop", None][0].bars) == 2 * len(heights)
+    # Nearer to one another at the ends of the lift.
+    w = _columns(tall, apart=0, ties=usual, dense={"long": .5, "apart": .08})
+    sets = _sets(w, g.of[0].piece)
+    z = sorted({round(float(b.points[1, 2]), 3) for b in sets[
+        "hoop", None][0].bars})
+    gaps = np.diff(z)
+    assert gaps[:5].max() < .081 and gaps[-5:].max() < .081 \
+        and gaps.max() > .10
+    _columns(tall, dense={"long": 0, "apart": 0})
+
+
+def test_bars_that_go_on_through_two_lifts(tall):
+    """Two lifts of 3 m with the bars of the lower one and no lap."""
+    w = _columns(tall, join=6.2)
+    g = next(g for g in w.groups if g.kind == "columns")
+    low, high = g.of
+    assert ("Longitudinal", None) not in _sets(w, high.piece)
+    assert max(b.points[:, 2].max() for s in _sets(w, low.piece)[
+        "Longitudinal", None] for b in s.bars) == pytest.approx(
+            6 - .025, abs=.02)
+    (_l, a, _c), (_h, b, _d) = w.look(g).lifts
+    assert len(a[0]) == len(b[0])
+    w = _columns(tall, join=0)
+    assert ("Longitudinal", None) in _sets(w, high.piece)
+
+
+def test_columns_with_the_same_bars_by_the_word_of_the_user(tall):
+    w = calc_design.read(tall.scene)
+    stacks = [g for g in w.groups if g.kind == "columns"][:3]
+    tall.run(calc_design.group(tall.scene, w, stacks))
+    w = calc_design.read(tall.scene)
+    assert w.beside(stacks[0]) == stacks
+    both = calc_lifts.together([g.of[0] for g in stacks])
+    assert len(both.n) == sum(len(g.of[0].n) for g in stacks)
+    w = _columns(tall)
+    arms = {calc_lifts.as_arm(*w.look(g).lifts[0][:2]).text() for g in stacks}
+    assert len(arms) == 1
+    # Looked over, till its bars change.
+    pieces = stacks[0].pieces
+    tall.run(calc_design.reviewed(tall.scene, pieces, True))
+    assert set(pieces) <= calc_design.read(tall.scene).looked
+    tall.run(calc_design.group(tall.scene, w, [stacks[0]]))
+    w = calc_design.read(tall.scene)
+    assert w.beside(stacks[0]) == [stacks[0]] and len(w.beside(stacks[1])) == 2
+    k = stacks[0].of[0]
+    arm = calc_lifts.by_hand(k, w.criteria, calc_lifts.Arm(
+        "CA-50", .020, (2, 5), ("CA-60", .005), .15))[0]
+    tall.run(calc_design.put(tall.scene, w, Plan(columns=[(stacks[0], [
+        (k, arm)])]), True))
+    assert k.piece not in calc_design.read(tall.scene).looked
+
+
+def test_starter_bars_with_no_foundation_and_those_that_are_the_column(tall):
+    from core import bim_link, calc_columns
+    feet = [tall.ids[f"c{n}1"] for n in range(6)]
+    tall.run(calc_columns.hold(tall.scene, feet, stub=.5))
+    keep(tall)
+    w = _columns(tall)
+    (starter,), = [_sets(w, feet[0])["starter", None]]
+    assert min(b.points[:, 2].min() for b in starter.bars) > -.5
+    tall.run(calc_columns.hold(tall.scene, feet, stub=None))
+
+    def pads(link, _scene):
+        kind = link.run("footing_type_create", width=1.2, length=1.6,
+                        thickness=.45)["type"]
+        link.run("footings_under_columns", columns=feet, type=kind)
+    tall.run(bim_link.BimCommand(pads))
+    tall.run(calc_criteria.keep_values(tall.scene, "soil", pressure=300))
+    keep(tall)
+    w = _columns(tall, ("columns", "footings"), short=True, starter={
+        "whole": True, "bend": .20, "hoops": "three", "d": .005,
+        "apart": .20})
+    foot = next(g for g in w.groups if g.kind == "footings")
+    sets = _sets(w, foot.pieces[0])
+    assert len(sets["ring", None][0].bars) == 3
+    assert sets["starter", None][0].bars[0].points[:, 2].max() > 3.2
+    lent = foot.of.posts[0].piece
+    assert ("Longitudinal", None) not in _sets(w, lent) and w.lent[lent]
