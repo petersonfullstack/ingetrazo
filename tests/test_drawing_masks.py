@@ -124,6 +124,19 @@ def test_a_survey_keeps_its_place_when_its_corner_moves(tmp_path):
     assert (a0, a1, b0, b1) == pytest.approx((x0 - 9, x1, y0, y1), abs=2e-3)
 
 
+def test_three_drawings_of_one_survey_lie_as_they_do_there(tmp_path):
+    """Whatever their order and their levels."""
+    d = Doc()
+    for name, x, level in (("a", 0, "n1"), ("b", 37, "n2"), ("c", 80, "n0")):
+        path = plan(tmp_path / f"{name}.dxf", far=(350e6 + x * 1e3, 7.4e9))
+        d.run(drawing_masks.AddMask(d.scene, level, path, path, .001))
+    assert [d.box(f"n{k}")[0] for k in (1, 2, 0)] == pytest.approx(
+        [0, 37, 80], abs=.01)
+    for _k in range(3):
+        d.history.undo()
+    assert drawing_masks.survey(d.scene) == ()
+
+
 def test_other_levels_and_what_is_refused(doc):
     doc.run(drawing_masks.copied(doc.scene, doc.one, "n2"))
     two = drawing_masks.of(doc.scene)

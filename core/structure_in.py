@@ -987,7 +987,7 @@ def put(scene, found: Found, columns: bool = True, beams: bool = True,
         return done
     step = BimCommand(work)
     first = [s for s in (_new_levels(scene, found),) if s is not None]
-    if found.off and not drawing_masks.survey(scene, kept=True):
+    if found.off and not drawing_masks.survey(scene):
         # The next file of the same work goes by it.
         first.append(SetPluginDataCommand(drawing_masks.SURVEY,
                                           list(found.off)))

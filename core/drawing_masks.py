@@ -38,14 +38,10 @@ def of(scene) -> list[Group]:
                   key=lambda g: (-high.get(g.ext[KEY]["level"], 0.0), g.name))
 
 
-def survey(scene, kept: bool = False) -> tuple:
+def survey(scene) -> tuple:
     """What is taken off the coordinates of a survey in a document, () where
-    no file had any; ``kept``: only what is written in it."""
-    own = (scene.plugin_data or {}).get(SURVEY)
-    if own or kept:
-        return tuple(own or ())
-    return next((tuple(g.ext[KEY]["offset"][:2]) for g in of(scene)
-                 if any(g.ext[KEY]["offset"][:2])), ())
+    no file had any."""
+    return tuple((scene.plugin_data or {}).get(SURVEY) or ())
 
 
 def _stood(group) -> float:
@@ -107,10 +103,16 @@ class AddMask(Command):
                                 "off": []}}
 
     def do(self, scene) -> None:
+        self._data = scene.plugin_data
+        off = self.group.ext[KEY]["offset"][:2]
+        if any(off) and not survey(scene):
+            # The first of a survey: the next files go by it.
+            scene.plugin_data = {**(self._data or {}), SURVEY: list(off)}
         scene.groups.append(self.group)
         scene.version += 1
 
     def undo(self, scene) -> None:
+        scene.plugin_data = self._data
         scene.groups.remove(self.group)
         scene.selection.discard(self.group)
         scene.version += 1
