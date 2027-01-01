@@ -50,9 +50,9 @@ SIDELESS = {"steel": "ω is not between 0.1 and 1.0",
             "eccentricity": "the force is off by more than half of the side",
             "bars": "its bars are on two sides alone",
             "side": "it leaves columns this wide to a study of their own"}
-#: A beam pulled over this part of what its bars take is not one of the
-#: tables of beams, which are of bending alone (8.2.5).
-PULLED = .05
+#: A beam that is pulled is not one of the tables of beams, which are of
+#: bending alone (8.2.5); under this part of its bars it is of the numbers.
+PULLED = 1e-3
 #: How far from what holds it the edge of a slab may be and still be held.
 HELD = .10
 #: From this time on the bars on top have to go far into the span (8.2.2).
@@ -247,10 +247,10 @@ def _span(run, rods, span, k: int, f: Fire, low, high) -> Check:
     ends = [(e, int(at[0 if e == 0 else -1])) for e in (0, 1)
             if (span.left, span.right)[e] is not None]
     # It is of a frame when what holds it bends it back.
-    bent = [(e, j) for e, j in ends if -bends[:, j].min() > .10 * max(
+    bent = [(e, j) for e, j in ends if -bends[:, j].min() > 1e-3 * max(
         sag.max(), 1e-6)]
-    frame = bool(bent) and span.held and (f.minutes < LONG or all(
-        _support_steel(run, rods, span, j, e, high) for e, j in bent))
+    frame = bool(bent) and span.held and all(
+        _support_steel(run, rods, span, j, e, high) for e, j in bent)
     free = not span.held
     why = ""
     tie = bool(mains) and pulls[here].max() > PULLED * sum(
@@ -779,7 +779,7 @@ def stair(g, rods, f: Fire) -> list[Check]:
     for face, use in (("low", "along"), ("high", "top")):
         some = [r for r in rods if r.use == use and r.apart]
         m = PART * g.m.get((face, "along"), 0.0)
-        if m <= .25 * g.concrete.fctd * g.h ** 2 / 6:
+        if m <= 1e-3 * g.concrete.fctd * g.h ** 2:
             continue
         # What the folds pull is taken by part of the bars.
         bent = float(cs.flexure(g.concrete, code.fyd("CA-50"), m / PART, 1.0,

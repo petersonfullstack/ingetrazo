@@ -31,12 +31,9 @@ from core.steel_strength import MPA, Profile, Unfit
 from core.units import localized
 
 CODE = "NBR 8800, "
-#: Beside a moment of this part of what it takes elastic, that of its own
-#: weight, an angle is still one that is only pulled or pressed (5.3.5.4.1 c).
-ONLY_ITSELF = .10
-#: Under this part of its shear strength the twist of an open section is that
-#: of rounding, and is left out.
-NO_TWIST = .05
+#: Under this part of its shear strength the twist of an open section is only
+#: of the numbers.
+NO_TWIST = 1e-3
 
 
 @dataclass
@@ -474,13 +471,15 @@ def joints_of(s: Structure, answer, link, members, criteria, bases) -> None:
                 x += math.copysign(min(deep / 2, abs(into) / 4), into)
         odd = np.array([ODD if c.kind == "exceptional" else 1.0
                         for c in found])
+        tip = b if end == "end" else a
+        tip = float(np.abs(_at(m.of, factors, tip, tip + into)[:, MY]).max())
         f = _at(m.of, factors, x, x + into) * m.margin / odd[:, None]
         j = calc_joints.Joint(
             int(row["id"]), row.get("mark") or f"[{row['id']}]", kind, p[
                 "params"], p.get("spec") or {}, derived, piece, profile,
             m.fy, m.fu, f[:, N], f[:, VZ], f[:, VY], f[:, MY], f[:, MZ],
             [c.id for c in found], side)
-        j.end = end
+        j.end, j.tip = end, tip
         j.meets = tuple(sorted({b.piece for b in near._here(node)}))
         if isinstance(profile, Cold):
             # NBR 14762 asks for a part of what an axial bar takes, and not
@@ -927,8 +926,7 @@ def _stretch(m, part, a, b, x, here, all_, odd, found, first, last,
                 if angle else ""))
         slim = c.ratio if c else max(lx, ly) / p.least_r if angle else max(
             lx / p.rx, ly / p.ry)
-        # Of what is a pressed bar, and not a beam with some force along it.
-        if m.kind != "beam" or c is None or (press / nc).max() > .10:
+        if press.max() > .05:
             tell(Check("Slenderness", CODE + "5.3.7", PASS if slim
                        <= steel.PRESSED else FAIL, slim, steel.PRESSED,
                        False, "n", used=slim / steel.PRESSED, how=tr(
@@ -1111,11 +1109,16 @@ def _holds(m: Member, a: float, b: float) -> str:
               "Criteria that it is fixed to it, if it is")
 
 
+def own_bend(m) -> float:
+    """The moment of its own weight in a bar, kNm, with the largest of its
+    factors."""
+    return 1.5 * nbr6120.STEEL * m.kg / 7850 * m.long ** 2 / 8 + 1e-3
+
+
 def _angle(m, p, fy, ga, mx, my, tell) -> bool:
-    """The moment of its own weight in an angle that is pulled or pressed;
-    False when it is more than that."""
-    worst = max(mx.max(), my.max()) / (p.wx * fy / steel.GA1[0])
-    if worst <= ONLY_ITSELF:
+    """Whether an angle has nothing across it but its own weight, as the one
+    that is only pulled or pressed (5.3.5.4.1 c)."""
+    if max(mx.max(), my.max()) <= own_bend(m):
         return True
     tell(Check("Bent", CODE + "5.3.5.4.5", UNVERIFIED, unit="", note=tr(
         "a single angle in bending: the code has no rule")))

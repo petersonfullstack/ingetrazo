@@ -107,8 +107,6 @@ GIRDERS = {
     "TR 20745": (.20, .007, .0042, .005), "TR 25856": (.25, .008, .005, .006),
     "TR 30856": (.30, .008, .005, .006)}
 PITCH, CHORDS = .20, .09
-#: How near the top of the beam the top chord has to come, over the cover.
-NEAR_TOP = .05
 
 
 @dataclass
@@ -383,12 +381,14 @@ def judge(run: Run, d: Design) -> Verdict:
     got = beams.verify(run, rods, sorted(hoops, key=lambda h: h.x), d.ledge)
     if d.lattice and not d.loops:
         x = (d.lattice.a + d.lattice.b) / 2
+        # Its top chord is level with the bars of the other face.
         h = float(run.height[run.at(x)])
         gap = h - run.cover - (run.cover + d.lattice.sizes[3]
                                + d.lattice.sizes[0])
         got.rows.append((x, compared(
-            "The girder reaches the top of the beam", "", gap, NEAR_TOP,
-            False)))
+            "The girder reaches the top of the beam", "18.3.3.2", gap, max(
+                (b.d for b in d.bars if b.face == "high"), default=0.0),
+            False, slack=1e-6)))
         got.rows += _beside_chords(run, d, x)
     got.rows += _too_near(run, rods)
     d.verdict = got
@@ -471,12 +471,19 @@ def _tip(run: Run, end: int, d: float, top: bool, steel: str) -> tuple:
     if hold is None or hold.kind == "other":
         edge = span.high if end else span.low
         if top and hold is None and beams.tip_load(run, span) is not None:
-            leg = _up(min(beams.LONG_LEG * d, most))
+            leg = _up(min(code.basic_anchorage(run.concrete, steel, d, False),
+                          most))
         return edge - way * (run.cover + d / 2), leg if top else 0.0
     far = (hold.within or (hold.low, hold.high))[1 if end else 0]
-    if top and hold.kind == "column":
-        leg = max(beams.LONG_LEG * d, run.rules["top"])
     x = far - way * (run.cover + d / 2)
+    if top and hold.kind == "column":
+        # Bent in the corner, it is held along its curve and its leg
+        # (18.2.2, 9.4.2.4).
+        into = max((x - (span.high if end else span.low)) * way, 0.0)
+        bend = min((beams.CURVED[steel] + 1) * d / 2, into)
+        leg = max(code.hook_leg(steel, d), .10, run.rules["top"],
+                  code.basic_anchorage(run.concrete, steel, d, False)
+                  + .43 * bend - into)
     if not top and not run.rules["bend"]:
         # Straight where it is held without a bend (18.3.2.4.1).
         face = span.high if end else span.low

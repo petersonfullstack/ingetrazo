@@ -34,8 +34,8 @@ LEAST_WAYS = 7
 MOST = code.COLUMN_MOST / 2
 #: How many arrangements are tried against the fire.
 BURNS = 12
-#: Part of what the struts take from which the torsion of a column is told.
-TWIST = .05
+#: Part of what the struts take under which torsion is only of the numbers.
+TWIST = 1e-3
 
 
 @dataclass
@@ -520,10 +520,13 @@ def pulled(lift: Lift, bars, steel: str) -> float:
 
 
 def handed(lift: Lift, bars, steel: str) -> float:
-    """The part of its steel that is asked for at its foot, which its laps
-    have to hand on (9.4.2.5); all of it unless the criteria say so."""
-    if not lift.eased:
-        return 1.0
+    """The part of its steel that its laps have to hand on at its foot; all
+    of it unless the criteria say so."""
+    return at_foot(lift, bars, steel) if lift.eased else 1.0
+
+
+def at_foot(lift: Lift, bars, steel: str) -> float:
+    """The part of its steel that is asked for at its foot (9.4.2.5)."""
     foot = points(lift)[0][:1]
     low, high = 0.0, 1.0
     for _k in range(8):

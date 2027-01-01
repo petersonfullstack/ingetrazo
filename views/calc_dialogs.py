@@ -470,6 +470,10 @@ class CriteriaDialog(CalcDialog):
         self.line(table, name, self.number(
             d["loaded"], of("loaded"), .5, 70, "", 1, name),
             f"{yours} · {given}17.3.2.1.2")
+        name = tr("Widest crack of what holds water")
+        self.line(table, name, self.number(
+            c["tight"] * 1000, lambda v: self.change(tight=v / 1000), 0, .4,
+            " mm", 2, name, tr("not said")), f"{yours} · {given}13.4.3")
         name = tr("Second order of the columns")
         self.line(table, name, self.choice(d["second"], [
             ("curvature", tr("approximate curvature")),

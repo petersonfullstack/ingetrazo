@@ -105,7 +105,7 @@ def lengths(member: Member, layout: dict, steel: str, diameter: float,
     # The engine laps every other bar at a place: half of them, or one more
     # of an odd number.
     count = layout[kind].get("count", 0) if kind == "Longitudinal" else 0
-    share = math.ceil(count / 2) / count if count else .5
+    share = math.ceil(count / 2) / count if count else .51
     out["splice"] = {"lap": up(code.tension_lap(lb, diameter, share)),
                      "max_length": stock}
     if isinstance(member, Beam) and kind in ("Longitudinal", "Sides"):

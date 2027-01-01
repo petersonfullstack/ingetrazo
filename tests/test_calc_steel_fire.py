@@ -335,7 +335,8 @@ def test_the_moment_of_a_beam_in_a_fire(frame):
     critical = steel.sideways(p, float(x[-1]), cb)
     takes = 1.4 * ky * p.zx * fy * hot.eased(math.sqrt(
         ky * p.zx * fy / (ke * critical)), fy)
-    assert row.used == pytest.approx(asks / takes, rel=.02)
+    # And the little it is twisted (5.5.2.3), some 2 % of it.
+    assert asks / takes < row.used == pytest.approx(asks / takes, rel=.04)
 
 
 @real

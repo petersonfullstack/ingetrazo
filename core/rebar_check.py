@@ -414,12 +414,19 @@ def _column(m: Column, sets, criteria: Criteria, below, above=(),
                     places, .10), unit="cm²", slack=1e-6))
         below = [*below, *drawn]
         d = max(b.diameter for b in drawn)
-        # Bent at the foot, as in a foundation (22.6.4.1.2).
-        out.append(compared(
-            "Bars of the column held in the foundation", "22.6.4.1.2",
-            -min(b.start for b in drawn), .7 * code.basic_anchorage(
-                criteria.concrete("foundation"), drawn[0].steel, d, True),
-            slack=5e-3))
+        # Pressed, they are held with no hook, by as much of their steel as is
+        # asked for there, which the design of the foundation knows (9.4.2.1,
+        # 9.4.2.5).
+        lb = code.basic_anchorage(criteria.concrete("foundation"),
+                                  drawn[0].steel, d, True)
+        into = -min(b.start for b in drawn)
+        name = "Bars of the column held in the foundation"
+        if code.anchorage(lb, d, used=0.0) - 5e-3 <= into < lb - 5e-3:
+            out.append(Check(name, "22.6.4.1.2", UNVERIFIED, into, lb,
+                             note=tr("less serves when not all of their steel "
+                                     "is asked for: the calculation says")))
+        else:
+            out.append(compared(name, "22.6.4.1.2", into, lb, slack=5e-3))
     elif not stands:
         out.append(Check(
             "Starter bars at the base of the column", "9.5.2.3", UNVERIFIED,
@@ -1365,6 +1372,12 @@ def _in_deck(m: Slab, sets, criteria) -> list:
             (beside, criteria.in_deck("side"), "Cover beside the sheet")):
         if some:
             out.append(_cover(min(some), m, criteria, least, name))
+            where = {"Cover over the sheet": "deck_low",
+                     "Cover beside the sheet": "deck_side"}.get(name)
+            if where and not criteria["cover"].get(where):
+                # No code read here gives it: it is of the maker.
+                out[-1] = replace(out[-1], result=UNVERIFIED, note=tr(
+                    "say in Criteria the cover the maker of the sheet asks"))
     return out
 
 
@@ -1377,10 +1390,6 @@ def _slab_laps(m: Slab, meshes, concrete) -> list:
         lines = {at for at, _a, _b in cuts}
         share = code.lapped_share([(a, b) for _at, a, b in cuts],
                                   len(lines))
-        # Every other bar of a mesh is half of any strip of it, though an odd
-        # number of them has one more.
-        if abs(share - .5) * len(lines) <= .5 + 1e-6:
-            share = .5
         above = float(np.mean([b.points[0, 2] for b in s.bars])) - m.z[0]
         lb = code.basic_anchorage(concrete, s.grade, s.diameter,
                                   code.good_bond(m.thickness, above))
@@ -1416,7 +1425,7 @@ def _other(m: Member, sets, criteria: Criteria) -> list[Check]:
             lb = code.basic_anchorage(concrete, s.grade, s.diameter, False)
             laps.append(compared(
                 "Laps of the bars", "9.5.2.2", splice["lap"],
-                code.tension_lap(lb, s.diameter, .5), fix="lap"))
+                code.tension_lap(lb, s.diameter, 1.0), fix="lap"))
     out += _worst(laps)
     strange = sorted({s.grade or "?" for s in sets if not known_steel(s)})
     if strange:

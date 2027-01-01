@@ -54,23 +54,23 @@ def line(load, shape, cover=.03):
 
 
 def test_a_corbel_and_a_cantilever_by_hand():
-    # 50 kN/m on a ledge 15 x 25: 10 cm out, 21,75 cm deep: a corbel whose
-    # arm is .5 d and goes on to the leg that hangs it.
+    # 50 kN/m on a ledge 15 x 25: at its tip, 21,75 cm deep: a corbel whose
+    # arm goes on to the leg that hangs it.
     h, run = line((50.0, 0.0), Shape(.15, 0.0, .25))
     want = ledge.asked(h, run.concrete, .03, .005)
     d = .25 - .03 - .0025
-    m = 50 * (.5 * d + .03 + .0025)
-    z = .975 * d
+    m = 50 * (.15 + .03 + .0025)
+    z = .965 * d
     assert want["corbel"]
     assert want["need"] == pytest.approx(max(m / z / (500e3 / 1.15),
                                              .0015 * .25), rel=.03)
     assert want["strut"] == 50 and want["shear"] == 0
-    # 30 cm out and 12 deep: 20 cm against 8,7.
+    # 30 cm out and 12 deep: 30 cm against 8,7.
     h, run = line((50.0, 0.0), Shape(.30, 0.0, .12))
     want = ledge.asked(h, run.concrete, .03, .005)
     d = .12 - .0325
     assert not want["corbel"] and want["shear"] == 50
-    m = 50 * (.20 + .0325)
+    m = 50 * (.30 + .0325)
     x = (d - (d * d - 1.6 * m / (.68 * 25e3 / 1.4)) ** .5) / .8
     assert want["need"] == pytest.approx(m / (d - .4 * x) / (500e3 / 1.15),
                                          rel=.01)
@@ -81,7 +81,7 @@ def test_one_leg_hangs_what_lies_at_one_side():
     assert Held(shape, .2, (30.0, 30.0)).hang == 60
     assert Held(shape, .2, (30.0, 10.0)).hang == 60
     assert Held(shape, .2, (30.0, 30.0)).turn == pytest.approx(0)
-    assert Held(shape, .2, (30.0, 10.0)).turn == pytest.approx(20 * .20)
+    assert Held(shape, .2, (30.0, 10.0)).turn == pytest.approx(20 * .25)
 
 
 def test_use_on_one_side_alone_turns_it_more():
@@ -91,14 +91,14 @@ def test_use_on_one_side_alone_turns_it_more():
     whole = ((0.0, 5.0),)
     h = Held(shape, .2, (14.0, 14.0), (14.0, 14.0), (6.0, 6.0), (whole,
                                                                 whole))
-    assert h.turn == pytest.approx((14 - 6) * .20)
-    assert h.twists(run)[0] == pytest.approx(8 * .20 * 2.5, rel=.01)
+    assert h.turn == pytest.approx((14 - 6) * .25)
+    assert h.twists(run)[0] == pytest.approx(8 * .25 * 2.5, rel=.01)
     # On the first 2 m of 5: most of it goes to the end that is near.
     h = Held(shape, .2, (14.0, 0.0), (14.0, 0.0), (6.0, 0.0), ((
         (0.0, 2.0),), ()))
     t = h.twists(run)
-    assert t[0] == pytest.approx(14 * .2 * 2 * 4 / 5, rel=.02)
-    assert t[-1] == pytest.approx(14 * .2 * 2 * 1 / 5, rel=.06)
+    assert t[0] == pytest.approx(14 * .25 * 2 * 4 / 5, rel=.02)
+    assert t[-1] == pytest.approx(14 * .25 * 2 * 1 / 5, rel=.06)
 
 
 def test_smooth_stitching_is_worth_less():
@@ -219,14 +219,15 @@ def test_a_slab_on_ledges_from_the_load_to_the_sheet():
             run.v[:, i] - run.v[:, j]).max()) / long - 25 * .2 * .5, rel=.02)
         # The worst metre has more than that.
         assert even < load < 1.5 * even
-        assert run.ledge.turn == pytest.approx(even * (.10 + .10))
+        assert run.ledge.turn == pytest.approx(even * (.10 + .15))
         assert run.ledge.twists(run).max() == pytest.approx(
-            even * .20 * long / 2, rel=.01)
+            even * .25 * long / 2, rel=.01)
         assert not [c.name for _x, c in found.verdict.rows
                     if c.result == FAIL]
         names = {c.name for _x, c in found.verdict.rows}
-        assert {"Bars across the ledge", "Stitching bars of the ledge",
-                "Bars on each side, torsion"} <= names
+        # At the tip of 15 cm over 15 of depth it is no corbel.
+        assert {"Bars across the ledge", "Bars on each side, torsion"} \
+            <= names
         back = calc_beam_bars.read_back(run, w.sets)
         mine = next(d for k, d in asked.items() if k == n)
         assert back.ledge.d == mine.ledge.d
@@ -328,15 +329,22 @@ def test_slabs_of_other_kinds_lie_on_the_ledge_too(sort):
 
 
 def test_a_slab_that_pulls_its_ledge():
-    """22.5.1.2 d: a half of 300 kN/m pulls 1,2 · 150 / fyd more of its bars,
-    and turns the web by it."""
+    """22.5.1.2 d: a half of 300 kN/m pulls 150 / fyd more of its bars, turns
+    the ledge about them by 3.5 cm, and the web by it."""
     concrete = Concrete(30)
     still = ledge.Held(Shape(.15, 0.0, .25), .20, (300.0, 0.0), off=.05)
     pulled = ledge.Held(Shape(.15, 0.0, .25), .20, (300.0, 0.0), pull=.5,
                         off=.05)
     a, b = (ledge.asked(h, concrete, .03, .01)["need"]
             for h in (still, pulled))
-    assert b - a == pytest.approx(1.2 * 150 / (500e3 / 1.15), rel=1e-6)
+    d, fyd = .25 - .035, 500e3 / 1.15
+
+    def bent(m):
+        x = (d - (d * d - 1.6 * m / (.68 * 30e3 / 1.4)) ** .5) / .8
+        return m / (d - .4 * x) / fyd
+    m = 300 * (.15 + .035)
+    assert b - a == pytest.approx(
+        bent(m + 150 * .035) - bent(m) + 150 / fyd, rel=.01)
     assert pulled.turn - still.turn == pytest.approx(300 * .5 * .05)
 
 

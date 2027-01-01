@@ -20,9 +20,9 @@ from core.steel_strength import MPA, Profile, Unfit
 from core.units import localized
 
 CODE = "NBR 8800, "
-#: The part of its plastic moment under which an end is taken as free to turn
-#: by a joint that is.
-HINGE = .05
+#: The part of its plastic moment under which the moment of an end that is
+#: free to turn is only of the numbers.
+HINGE = 1e-3
 #: The washers of anchors, by their diameter (Table 18), mm.
 WASHERS = {19: 6.3, 22: 6.3, 25: 8.0, 32: 9.5, 38: 9.5, 44: 12.5, 50: 16.0}
 RIGID = ("end_rigid", "end_rigid_both", "flange_welds", "flange_plates",
@@ -80,8 +80,11 @@ class Joint:
     spread: float = 1.0
     #: Whether the least force of 6.1.5.2 is not asked of it.
     light: bool = False
-    #: Of its member, the end it is at: ``start``, ``end`` or ``base``.
+    #: Of its member, the end it is at: ``start``, ``end`` or ``base``; and
+    #: the moment at that very end: an end free to turn has none there, and
+    #: beside it what its shear makes.
     end: str = ""
+    tip: float = math.inf
 
     @property
     def title(self) -> str:
@@ -251,7 +254,8 @@ def _beam(j: Joint, tell: _Tell, steel, bolts, fw) -> None:
     v = _least(j)
     if j.kind not in RIGID and j.kind != "beam_splice":
         plastic = prof.zx * j.fy if prof.shape != "angle" else 0.0
-        if plastic and np.abs(j.m).max() > HINGE * plastic / js.A1:
+        if plastic and min(np.abs(j.m).max(), j.tip) \
+                > HINGE * plastic / js.A1:
             tell.share(FREE, "6.1.3", np.abs(
                 j.m) / (HINGE * plastic / js.A1), tr(
                     "the analysis has {m} there: say in Supports that this "
@@ -701,11 +705,9 @@ def _gusset(j, tell, steel, bolts, fw) -> None:
         free = p["clearance"] + p["edge"]
     else:
         raise Unfit(tr("a brace of this shape on a plate"))
-    tell.ask("Plate pulled", "6.5.3", pull, js.plate_pull(
-        wide * t, (wide - (p["hole"] + .002 if prof.shape == "angle"
-                           else 0.0)) * t, fy, fu))
-    tell.ask("Plate pressed", "6.5.4", np.maximum(-n, 0), js.plate_press(
-        wide, t, 1.2 * max(free, .02), fy))
+    tell.open("Plate pulled and pressed", "6.5.3, 6.5.4", tr(
+        "the code does not say how much of the plate works with the brace "
+        "nor how it buckles"))
     long = sum(w["length"] * (2 if w["both"] else 1) for w in welds)
     if long:
         tell.ask("Weld of the plate", "6.2.5", whole, js.fillet(

@@ -332,9 +332,10 @@ def _steady(b: Strip, n, rows) -> None:
     if h.max() < .5:
         return
     if b.tied:
-        rows.append(Check("Sliding", "NBR 6122, 6.2.1.1.2", PASS, float(
-            h.max()), unit="kN/m", note=tr("the floor on the ground beside "
-                                           "it holds it")))
+        rows.append(Check("Sliding", "NBR 6122, 7.6.3", UNVERIFIED, float(
+            h.max()), unit="kN/m", note=tr(
+                "the floor on the ground beside it takes it: that the floor "
+                "takes this push is for a check of its own")))
         return
     rough = b.soil.get("friction")
     k = np.unravel_index((h / held).argmax(), h.shape)

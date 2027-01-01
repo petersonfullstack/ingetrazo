@@ -84,10 +84,13 @@ class Post:
     concrete: object = None
     #: A wall: its bars are its own (:mod:`core.calc_walls`).
     wall: bool = False
-    #: How much of the steel of its bars is asked for at the foot, and how
+    #: How much of the steel of its bars their laps hand on, and how
     #: high they go when they begin in the foundation; 0: they lap there.
     eased: float = 1.0
     top: float = 0.0
+    #: How much of their steel is asked for at the foot, which the foundation
+    #: has to hold.
+    asked: float = 1.0
 
     @property
     def at(self) -> np.ndarray:
@@ -502,14 +505,14 @@ def _sides_of(plan: Polygon) -> tuple:
 def reached(b: Base, columns: dict) -> Base:
     """The foundation with the bars its columns have at their feet:
     ``{piece: (member, rows of x, y, area, steel, pull, how much of the steel
-    is asked for, how high they go when they are those of the column
-    itself)}``."""
+    their laps hand on, how high they go when they are those of the column
+    itself, how much of it is asked for at the foot)}``."""
     for p in b.posts:
         got = columns.get(p.piece)
         if got is None:
             p.bars, p.pull = None, 0.0
             continue
-        m, rows, p.steel, p.pull, p.eased, p.top = got
+        m, rows, p.steel, p.pull, p.eased, p.top, p.asked = got
         c, s = math.cos(m.turn), math.sin(m.turn)
         x, y = rows[:, 0], rows[:, 1]
         p.bars = np.column_stack([
@@ -1203,12 +1206,12 @@ def _sized(b: Base, rows) -> None:
     rows.append(compared("Least side of a footing", "NBR 6122, 7.7.1",
                          float(side), b.rules["side"]))
     if b.angle < 89.0:
-        # A rule of the program: the bars of the mesh leave more than that
-        # bare.
-        rows.append(compared(
-            "Sharpest corner of the footing, degrees", "", b.angle, b.rules[
-                "corner"], unit="", slack=.1, note=tr(
-                "sharper than that the bars do not reach it")))
+        # No code gives the least: it is told, by what the user asked.
+        if b.angle < b.rules["corner"] - .1:
+            rows.append(Check(
+                "Sharpest corner of the footing, degrees", "", UNVERIFIED,
+                b.angle, b.rules["corner"], unit="", note=tr(
+                    "sharper than that the bars do not reach it")))
 
 
 # ---- footings of plain concrete ------------------------------------------------------------------------
@@ -1439,7 +1442,8 @@ def _flexible(b: Base, want, rods, rows) -> None:
 def punched(p: Post, plan, d: float, there: float, ratio: float, concrete,
             under) -> Check:
     """A column against punching at 2d from it, or as far as there is footing
-    (19.5.3.2): ``there`` is the depth at that place and ``under(ring, k)``
+    (19.5.3.2; nearer than 2d, by 2d over how far it is: Bastos, *Sapatas*,
+    Eq. 1.21): ``there`` is the depth at that place and ``under(ring, k)``
     what the ground takes within it."""
     at = np.array(plan.exterior.coords)
     far = min(shapely.distance(p.plan, LineString(e)) for e in zip(
@@ -1475,10 +1479,12 @@ def _held(b: Base, rows) -> None:
             continue
         d = float(p.bars[:, 2].max())
         lb = code.basic_anchorage(b.concrete, p.steel, d, True)
-        # Bent at the foot, on the mesh, as in Bastos, 1.6.5.4.
+        # Pressed, they are held with no hook, by as much of their steel as is
+        # asked for there (9.4.2.1, 9.4.2.5).
         rows.append(compared(
             "Bars of the column held in the foundation", "22.6.4.1.2",
-            b.h - b.cover - .030, .7 * lb, note=p.name))
+            b.h - b.cover - .030, code.anchorage(lb, d, used=min(
+                p.asked, 1.0)), note=p.name))
 
 
 # ---- the strap beam ---------------------------------------------------------------------------------------
@@ -1579,7 +1585,8 @@ def _half_way(b: Base, strap, mine, x, m, d: float, least: float, rows
     if not short:
         return
     end, r = min(short, key=lambda s: s[0])
-    hold = code.basic_anchorage(b.concrete, r.steel, r.d, strap[4] <= .60)
+    hold = code.basic_anchorage(b.concrete, r.steel, r.d, code.good_bond(
+        strap[4], strap[4] - .05))
     rest = x + start >= end - hold - d
     need, _p, _x = cs.flexure(b.concrete, code.fyd("CA-50"), max(float(
         -m[:, rest].min()), 0), wide, d)
@@ -1818,7 +1825,8 @@ def _strap_bars(b: Base, strap, criteria) -> list[Rods]:
             float(-m[:, rest].min()), 0), wide, d)
         whole = min(max(math.ceil(max(float(less), least) * 1.001
                                   / code.area(s) - 1e-3), 2), n)
-        stop = half + code.basic_anchorage(b.concrete, steel, s, high <= .60)
+        stop = half + code.basic_anchorage(
+            b.concrete, steel, s, code.good_bond(high, high - .05))
     lines = []
     for k in range(n):
         layer, i = divmod(k, row)
@@ -2154,7 +2162,7 @@ def _cap(b: Base, rods) -> Verdict:
     for (p, q), f in bands.items():
         have = _band_steel(b, rods, p, q)
         need = f / fy
-        if f > .3 * most:
+        if f > 1e-3 * most:
             rows.append(compared(
                 "Bars of the cap over its piles", "22.7.4.1.1", have, need,
                 unit="cm²", slack=1e-6 + .001 * need, used=_used(need, have),

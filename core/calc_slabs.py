@@ -732,23 +732,24 @@ class Mat:
             way = go / long
             u = (at - p) @ way
             v = (at - p) @ np.array((-way[1], way[0]))
-            # No gap between bars whose spacing was rounded.
-            on = (np.abs(v) <= self.apart / 2 + 1e-4) & (u >= 0) & (
-                u <= long)
+            # No gap between bars whose spacing was rounded; past the last
+            # one, as far as a space from it, it is spread over more.
+            v = np.maximum(np.abs(v) - 1e-4, 1e-9)
+            on = (v <= self.apart) & (u >= 0) & (u <= long)
             if on.any():
                 gone = np.minimum(u[on] + gain[0], long - u[on] + gain[1])
+                thin = np.minimum(self.apart / 2 / v[on], 1.0)
                 # Where two pieces of one bar are lapped each does its part.
                 line = rows.setdefault(round(float(p @ across), 3),
                                        np.zeros(len(at)))
                 line[on] = np.minimum(line[on] + np.minimum(
-                    gone / max(hold, 1e-6), 1.0), 1.0)
+                    gone / max(hold, 1e-6), 1.0) * thin, thin)
         return np.max(list(rows.values()), 0) if rows else np.zeros(len(at))
 
 
 def hold_of(f: Field, mat: Mat) -> float:
-    """lb of a bar of a slab: good bond when it is thin or below
-    (9.3.2.1)."""
-    good = not mat.top or f.h <= .60
+    """lb of a bar of a slab (9.3.1, 9.4.2.4)."""
+    good = not mat.top or top_bond(f.h)
     return code.basic_anchorage(f.concrete, mat.steel, mat.d, good)
 
 
@@ -815,7 +816,7 @@ def crossing(floor: Floor, mats, side: Side) -> float:
                     m.steel] / code.YIELD["CA-50"]
         inside = shapely.contains_xy(f.area.buffer(1e-3), *at.T)
         if inside.any():
-            worst.append(float(np.quantile(got[inside], .1)))
+            worst.append(float(got[inside].min()))
     return min(worst, default=0.0)
 
 
@@ -987,7 +988,6 @@ def _bending(f, mats, z, rows, out) -> None:
     for name, top in (("Bottom steel", False), ("Top steel", True)):
         most, by = f.shifted[top]
         have = taken(f, mats, f.spot, z, top)
-        # What is next to nothing asks for no bars of its own.
         plain = _plain(f)
         used = np.where(most > plain, most / np.maximum(have, 1e-9),
                         0.0)
@@ -1026,9 +1026,14 @@ def _thick(floor, f, rows) -> None:
 
 
 def _plain(f: Field) -> float:
-    """A moment the concrete takes without steel, far from cracking it: the
-    twist of a corner or the ripple of the mesh."""
-    return .25 * f.concrete.fctd * f.h ** 2 / 6
+    """What of a moment is only of the numbers, kNm on a metre."""
+    return 1e-3 * f.concrete.fctd * f.h ** 2
+
+
+def top_bond(h: float) -> bool:
+    """Whether the bars on top of a plate are well placed to bond
+    (9.3.1)."""
+    return code.good_bond(h, h - .03)
 
 
 def _in_field(f: Field, mats, top: bool, way: float) -> float:
@@ -1116,8 +1121,7 @@ def _least_top(floor, f, mats, rows) -> None:
                 area += on * m.area * code.YIELD[m.steel] / code.YIELD[
                     "CA-50"]
                 many += on / m.apart
-        return float(np.quantile(area, .1)), 1 / max(float(np.quantile(
-            many, .1)), 1e-3)
+        return float(area.min()), 1 / max(float(many.min()), 1e-3)
     least = least_of(f)
     for s in floor.sides:
         if f.name not in (s.left, s.right) or s.long < .40:
@@ -1204,9 +1208,7 @@ def _both(turn: float) -> tuple:
 
 def _softer(f: Field, mats, z, m, at) -> float:
     """How many times more a plate bends once cracked, where it bends the
-    most: each way by its moment there (17.3.2.1.1, 19.3.1), over a strip
-    half its span wide, as at the corner of a column it says nothing of the
-    plate."""
+    most: each way by its moment there (17.3.2.1.1, 19.3.1)."""
     if f.stiff:
         return 1 / f.stiff
     gross = f.h ** 3 / 12
@@ -1218,10 +1220,6 @@ def _softer(f: Field, mats, z, m, at) -> float:
     for way in _both(f.turn):
         turn = math.degrees(math.atan2(way[1], way[0]))
         mw = across(m, np.array([turn]))[0]
-        off = at[:, None] - at[None]
-        near = (np.abs(off @ way) <= .10) & (np.abs(off @ np.array(
-            (-way[1], way[0]))) <= f.spans[0] / 4 + 1e-6)
-        mw = mw @ (near / near.sum(1, keepdims=True)).T
         c, j = np.unravel_index(np.abs(mw).argmax(), mw.shape)
         v = float(mw[c, j])
         top = v < 0

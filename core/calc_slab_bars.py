@@ -354,7 +354,7 @@ def _extras(f, turn, need, base: Sheet, bars) -> list | None:
             return None
         steel, d, apart = got[0]
         hold = code.basic_anchorage(f.concrete, steel, d, base.face == "low"
-                                    or f.h <= .60)
+                                    or slabs.top_bond(f.h))
         far = max(hold, 10 * d) + 1.5 * f.h
         rect = _rect(turn, (at[:, 0].min() - far, at[:, 0].max() + far),
                      (at[:, 1].min() - step / 2, at[:, 1].max() + step / 2))
@@ -446,7 +446,8 @@ def _top(floor: Floor, criteria, first=None) -> tuple:
             left.append(side.beam)
             continue
         steel, d, apart = got[0]
-        hold = code.basic_anchorage(thin.concrete, steel, d, thin.h <= .60)
+        hold = code.basic_anchorage(thin.concrete, steel, d,
+                                    slabs.top_bond(thin.h))
         # Down to the cover of the slab each end is in.
         legs = [_leg(p or host, d) for p in (item and item[0]
                                              for item in reach)]
@@ -583,7 +584,7 @@ def _over_columns(floor: Floor, criteria) -> tuple:
                     continue
                 steel, d, apart = got[0]
                 hold = code.basic_anchorage(f.concrete, steel, d,
-                                            f.h <= .60)
+                                            slabs.top_bond(f.h))
                 more = 1.5 * f.h + max(.7 * hold, 10 * d)
                 side = _step(f) / 2
                 rect = _rect(turn, (
@@ -1161,12 +1162,16 @@ def placed(floor: Floor, d: Design, types: dict, stock: float) -> list:
                  *[(*q, up[1])] * bool(s.legs[1])] for p, q in s.lines])})
             continue
         ends = s.bars()
-        if len(ends) and np.hypot(*(ends[:, 1] - ends[:, 0]).T).max() \
-                + sum(s.legs) > stock:
+        long = int((np.hypot(*(ends[:, 1] - ends[:, 0]).T) + sum(s.legs)
+                    > stock).sum()) if len(ends) else 0
+        if long:
             f = by[s.host]
+            good = s.face == "low" or slabs.top_bond(f.h)
+            # Every other bar in a section: one more than half of an odd
+            # number of them.
             row["lap"] = math.ceil(code.tension_lap(code.basic_anchorage(
-                f.concrete, s.steel, s.d, s.face == "low" or f.h <= .60),
-                s.d, .5) * 100) / 100
+                f.concrete, s.steel, s.d, good), s.d, math.ceil(
+                    long / 2) / long) * 100) / 100
             # What is bent is of the bar too.
             row["most"] = stock - 2 * max(s.legs)
         out.append({**row, "layout": "slab_top" if s.face == "high"

@@ -10,7 +10,7 @@ import pytest
 from core import calc_criteria, calc_design, calc_footings, form_code
 from core import nbr6118 as code
 from core import rebar_check as rc
-from core.calc_checks import FAIL, PASS
+from core.calc_checks import FAIL, PASS, UNVERIFIED
 from tests.test_calc_model import House, room, solved
 from tests.test_calc_run import keep
 from tests.test_calc_stairs import stair
@@ -215,7 +215,9 @@ def test_the_cover_of_a_slab_on_a_deck():
                 boundary=np.array([(0, 0), (4, 0), (4, 3), (0, 3)]),
                 deck={"fill": .075, "rib": .12, "rib_top": .18,
                       "sheet": .0008}, ribs=((0, .5, 4, .5), (0, .8, 4, .8)))
-    c = calc_criteria.Criteria(sorts={"1": "deck"})
+    quiet = calc_criteria.Criteria(sorts={"1": "deck"})
+    c, _ = calc_criteria.changed(quiet, cover={"deck_low": .015,
+                                               "deck_side": .015})
     mesh = _set("m", {"SlabStraight": {"top": True, "angle_deg": 0}}, [
         [(0, 1, 3.11), (4, 1, 3.11)]], .006)
 
@@ -229,6 +231,9 @@ def test_the_cover_of_a_slab_on_a_deck():
     assert got["Cover beside the sheet"].value == pytest.approx(
         half - .005 - .0008)
     assert all(r.result == PASS for r in got.values())
+    # No code gives it: until it is said nobody verifies it.
+    got = {r.name: r for r in rc._in_deck(m, [rib(.5, 3.025)], quiet)}
+    assert {r.result for r in got.values()} == {UNVERIFIED}
     near = {r.name: r for r in rc._in_deck(m, [rib(.555, 3.018)], c)}
     assert near["Cover over the sheet"].result == FAIL
     assert near["Cover beside the sheet"].result == FAIL

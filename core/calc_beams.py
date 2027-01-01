@@ -30,12 +30,9 @@ from core.units import localized
 STEP = .05
 #: Two ends nearer than this are one.
 SAME = 2e-3
-#: Under this part of what the struts take the torsion is only what rounding
-#: leaves.
-NO_TORSION = .01
-#: The leg, in diameters, of a top bar bent down into the last column that
-#: holds all it takes (Leonhardt and Mönnig, in Bastos, "Vigas", 14.4).
-LONG_LEG = 35
+#: The pin, in diameters, of a bar bent in the corner of a frame that pulls
+#: all it takes, by its steel (NBR 6118, 18.2.2).
+CURVED = {"CA-25": 10, "CA-50": 15, "CA-60": 18}
 #: The sags allowed, over the span (Table 13.3): seen; of the load of use;
 #: after the walls are up, with its most in metres; and the camber.
 SEEN, FELT, WALLS, WALLS_MOST, CAMBER = 250, 350, 500, .010, 350
@@ -64,8 +61,6 @@ SWUNG = {
                "museum.admin", "club.admin", "prison.admin")}
 #: A steel this small is of the rounding, m².
 NOTHING = 5e-6
-#: What an end past the support may carry before it is a corbel, kN.
-CORBEL = 10.0
 
 
 class Unfit(Exception):
@@ -192,6 +187,8 @@ class Hung:
     part: float
     combination: str
     under: bool = False
+    #: Half of its width.
+    half: float = 0.0
 
 
 @dataclass
@@ -253,6 +250,8 @@ class Run:
     #: The combinations without wind, which it is taken from.
     calm: np.ndarray | None = None
     #: What its bars keep to over the code (:data:`core.calc_criteria`).
+    #: Its ends that are corbels, ``(where, words)``.
+    corbels: list = field(default_factory=list)
     rules: dict = field(default_factory=lambda: dict(
         calc_criteria.SUGGESTED["beam"]))
 
@@ -443,7 +442,7 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
             raise Unfit(tr("nothing holds it"))
         spans.append(Span(p, q, left.high if left else ends[0],
                           right.low if right else ends[1], left, right))
-    spans, told_ = _stubs(spans, x, f, stretches)
+    spans, corbels = _stubs(spans, x, f, stretches)
     for k, span in enumerate(spans):
         span.goes = (k > 0, k < len(spans) - 1)
         if span.high - span.low < .10:
@@ -494,11 +493,12 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
         max(criteria.cover("beam", m.id) for m in pieces),
         max(criteria.exposure("beam", m.id) for m in pieces),
         max(criteria.aggregate("beam", m.id) for m in pieces), float(
-            criteria["hook"]), how, told_,
+            criteria["hook"]), how, [why for _x, why in corbels],
         dead=_read(of, dead, cuts)[0, :, VZ], braced=braced, pull=pull,
         steady=uses_over(s, line), points=_points(of, rows, margin),
         calm=a.calm(), fires=_fires(s, criteria, line, pieces),
         rules=criteria["beam"])
+    run.corbels = corbels
     if any(shapes):
         from core import ledge
         run.ledge = ledge.held(s, line, run)
@@ -559,7 +559,7 @@ def _fires(s, criteria, line, pieces) -> dict:
 def _stubs(spans, x, f, stretches) -> tuple:
     """The spans without the ends that go a little past their support, and
     what to say of them. One that carries something is a corbel."""
-    out, notes = list(spans), []
+    out, corbels = list(spans), []
     for k in (0, -1):
         span = out[k]
         if span.held or span not in out:
@@ -571,16 +571,17 @@ def _stubs(spans, x, f, stretches) -> tuple:
             continue
         here = (x >= span.a - 1e-9) & (x <= span.b + 1e-9)
         shear = float(np.abs(f[:, here, VZ]).max())
-        if shear > CORBEL or len(out) < 2:
-            raise Unfit(tr(
-                "an end {free} cm out of its support, no longer than the beam "
-                "is deep, with {v} kN: a corbel, which asks for struts and "
-                "ties (22.5.1)", free=f"{free * 100:.0f}",
-                v=localized(f"{shear:.0f}")))
+        why = tr("an end {free} cm out of its support, no longer than the "
+                 "beam is deep, with {v} kN: a corbel, which asks for struts "
+                 "and ties (22.5.1)", free=f"{max(free, 0) * 100:.0f}",
+                 v=localized(f"{shear:.0f}"))
+        if len(out) < 2:
+            raise Unfit(why)
         out.remove(span)
-        notes.append(tr("its end {free} cm past the support has no bars of "
-                        "its own", free=f"{max(free, 0) * 100:.0f}"))
-    return out, notes
+        # Nothing but what it weighs, it is a part of the support.
+        if shear > 1.5 * m.width * m.height * max(free, .05) * 25.0:
+            corbels.append((span.middle, why))
+    return out, corbels
 
 
 def uses_over(s, line) -> tuple | None:
@@ -770,7 +771,7 @@ def _hung(s, line, of, names, rows, stretches, margin, members) -> list:
                                 - m.height) < .025:
                 part = max(1 - step / m.height, 0.0)
         out.append(Hung(at, o.name, float(drop[i]), part, names[i].id,
-                        under))
+                        under, bar.width / 2))
     return out
 
 
@@ -778,16 +779,14 @@ def _redistribute(run: Run, s) -> None:
     """The moments over the inner supports brought down, and the spans given
     what they lose (14.6.4.3)."""
     kept = float(run.how["redistribute"])
-    sways = bool(s.sway) and any(
-        c.nature in ("wind", "tilt") for c in s.cases)
-    least = .90 if sways else .75
+    least = .75
     run.kept = max(kept, least)
     if run.kept > 1 - 1e-9:
         return
     if kept < least - 1e-9:
         run.notes.append(tr(
-            "the moments over the supports go down by {a} %, not {b} %: the "
-            "building sways (14.6.4.3)", a=f"{(1 - least) * 100:.0f}",
+            "the moments over the supports go down by {a} %, not {b} %: it is "
+            "the most there is (14.6.4.3)", a=f"{(1 - least) * 100:.0f}",
             b=f"{(1 - kept) * 100:.0f}"))
     # The root of a cantilever keeps all of its own, and in service the
     # moments are those of the analysis (14.5.3).
@@ -966,14 +965,11 @@ def asked(run: Run, rods=(), hoop: tuple = ("CA-60", .005),
                             flange=run.under, most=most, n=n,
                             arm=d_high - run.height / 2)
     pos = run.m >= 0
-    # The least steel is for where the moment is the most: from there on it
-    # goes down as the moment does.
     least_low = _least(run, steel, True, d_low)
     least_high = _least(run, steel, False, d_high)
     some = 1e-3 * run.width * run.height ** 2 * c.fctm
-    more_low = _raised(run, a1, least_low, run.m.max(0) > some, [
-        (s.a, s.b) for s in run.spans])
-    more_high = _raised(run, a2, least_high, run.m.min(0) < -some, zones(run))
+    more_low = _raised(a1, least_low, run.m.max(0) > some)
+    more_high = _raised(a2, least_high, run.m.min(0) < -some)
     a1, a2 = a1 * more_low, a2 * more_high
     low = np.where(pos, a1, p2)
     high = np.where(pos, p1, a2)
@@ -1003,7 +999,7 @@ def asked(run: Run, rods=(), hoop: tuple = ("CA-60", .005),
             s = shear_of(run, dd, b, alone)
             tube = cs.Torsion.of(c, b, h, run.cover + _t + .005, run.how[
                 "angle"] if run.how["model"] == 2 else 45.0)
-            forgets = max(float(run.how["no_torsion"]), NO_TORSION)
+            forgets = max(float(run.how["no_torsion"]), 1e-3)
             turns = np.where(t < forgets * tube.strut, 0.0, t)
             whole = v / s.strut + turns / tube.strut
             by_t = tube.leg(turns, held)
@@ -1060,17 +1056,12 @@ def zones(run: Run) -> list[tuple]:
     return [(p, q) for p, q in zip(cuts, cuts[1:]) if q - p > .05]
 
 
-def _raised(run: Run, need, least, where, parts) -> np.ndarray:
-    """What the steel of each part is multiplied by for the most of it to be
-    the least there may be (17.3.5.2.1)."""
-    out, top = np.ones(len(run.x)), need.max(0)
-    for p, q in parts:
-        here = (run.x >= p - 1e-9) & (run.x <= q + 1e-9)
-        some = here & where & (top > 0)
-        if some.any():
-            j = np.flatnonzero(some)[int(top[some].argmax())]
-            out[here] = max(1.0, least[j] / top[j])
-    return out
+def _raised(need, least, where) -> np.ndarray:
+    """What the steel of each place is multiplied by, for it to be no less
+    than the least wherever that face is pulled (17.3.5.2.1)."""
+    top = need.max(0)
+    some = where & (top > 1e-9)
+    return np.where(some, np.maximum(1.0, least / np.maximum(top, 1e-9)), 1.0)
 
 
 def _near_supports(run: Run, d) -> np.ndarray:
@@ -1186,16 +1177,34 @@ def holding_of(run: Run, r: Rod, end: int) -> float:
                               code.good_bond(h, r.z))
     hold = next((k for k in run.holds if k.low - .02 <= x <= k.high + .02),
                 None)
-    low = r.z < h / 2
-    if hold and hold.kind == "column" and not low and r.legs[end] >= \
-            LONG_LEG * r.d - 2e-3:
-        # Bent down into the column with a long leg, it holds all from the
-        # face on, if it goes in the least there is.
-        face = hold.low if end else hold.high
-        into = abs(x - face)
-        if into >= max(.3 * lb, 10 * r.d, .10) - 5e-3:
-            return max(into, 10 * r.d + 1e-3)
     return max((.7 if _hooked(run, r, end) else 1.0) * lb, 10 * r.d + 1e-3)
+
+
+def curved_in(run: Run, r: Rod, end: int, rods=()) -> tuple | None:
+    """Of a top bar bent down into the last column: what its curve and its leg
+    add to its length, how much of its stress the curve may take and how far
+    from its end the curve begins (18.2.2; 9.4.2.4, along the bar). None when
+    it is not one."""
+    x = r.b if end else r.a
+    hold = next((k for k in run.holds if k.low - .02 <= x <= k.high + .02),
+                None)
+    if r.side or hold is None or hold.kind != "column" or r.legs[
+            end] <= 0 or r.z < run.height[run.at(x)] / 2:
+        return None
+    into = abs(x - (hold.low if end else hold.high))
+    # Bars over one another bend in one plane: the pin of each is that of
+    # all of them where they are near.
+    near = 2 * code.clear_between(r.d, run.aggregate, True) + r.d
+    many = 1 + sum(o is not r and not o.side and abs(o.v - r.v) < r.d / 2
+                   and 0 < abs(o.z - r.z) < near and o.legs[end] > 0
+                   and abs((o.b if end else o.a) - x) < .05 for o in rods)
+    asks = CURVED[r.steel] * many
+    bend = min((asks + 1) * r.d / 2, into)
+    pin = 2 * bend / r.d - 1
+    if pin < code.pin(r.steel, r.d) / r.d - 1e-6:
+        return None
+    more = r.legs[end] - (2 - math.pi / 2) * bend
+    return more, min(pin / asks, 1.0), bend
 
 
 def worth(run: Run, rods, low: bool, side: bool = False) -> np.ndarray:
@@ -1211,7 +1220,17 @@ def worth(run: Run, rods, low: bool, side: bool = False) -> np.ndarray:
         for end, away in ((0, run.x - r.a), (1, r.b - run.x)):
             whole = holding_of(run, r, end)
             none = 0.0 if r.legs[end] > 0 else 10 * r.d
-            grow = grow * np.clip((away - none) / (whole - none), 0, 1)
+            part = np.clip((away - none) / (whole - none), 0, 1)
+            curve = curved_in(run, r, end, rods)
+            if curve is not None:
+                more, most, bend = curve
+                lb = code.basic_anchorage(run.concrete, r.steel, r.d,
+                                          code.good_bond(run.height[run.at(
+                                              r.b if end else r.a)], r.z))
+                part = np.maximum(part, np.where(away > 0, np.clip(
+                    np.minimum((away + more) / lb, most + np.maximum(
+                        away - bend, 0) / lb), 0, 1), 0))
+            grow = grow * part
         out += r.area * grow
     return out
 
@@ -1335,6 +1354,8 @@ def verify(run: Run, rods, hoops, ledge_bars=None) -> Verdict:
     _cracks(run, rows, rods)
     _sideways(run, rows, rods, steel)
     _flange(run, rows)
+    rows += [(x, Check("Corbel at its end", "22.5.1", UNVERIFIED, unit="",
+                       note=why)) for x, why in run.corbels]
     if run.ledge is not None:
         from core import ledge
         rows += ledge.verify(run.ledge, run, ledge_bars)
@@ -1491,6 +1512,9 @@ def _tips(run, rows, want, rods, steel) -> None:
         at = next((q for q, _p in run.points if abs(q - tip) < float(
             run.height[run.at(span.middle)])), tip)
         way = 1 if end else -1
+        # From the inner face of the beam that comes down there.
+        at -= way * next((g.half for g in run.hung if abs(g.x - at) < .10),
+                         0.0)
         c = int(load.argmax())
         need = want.lever[k] * float(load[c]) / code.fyd(steel)
         got = 0.0
@@ -1498,11 +1522,9 @@ def _tips(run, rows, want, rods, steel) -> None:
             j = run.at((r.a + r.b) / 2)
             if r.side or r.z < run.height[j] / 2:
                 continue
-            into = ((r.b if end else r.a) - at) * way + .05
+            into = ((r.b if end else r.a) - at) * way
             if into > 0 and r.a < span.middle < r.b:
-                got += r.area * (1.0 if r.legs[end] >= LONG_LEG * r.d - 2e-3
-                                 else min(into / holding_of(run, r, end),
-                                          1.0))
+                got += r.area * min(into / holding_of(run, r, end), 1.0)
         rows.append((tip, compared(
             "Top steel held at the tip", "18.3.2.4", got, need, unit="cm²",
             slack=max(1e-7, .001 * need), used=_used(need, got), note=tr(
@@ -1628,7 +1650,7 @@ def _stage(run, rods, peak: int, m, n, gross) -> tuple:
     a, deep = _steel_at(run, rods, peak, low)
     p, d2 = _steel_at(run, rods, peak, not low)
     if a <= 0:
-        second = i * .1
+        second = i * 1e-3             # cracked with no bar, nothing holds it
     else:
         _x, second = cs.cracked(b, h - deep, a, ratio, pressed=p,
                                 d2=d2, flange=tee if tee[1] else None)
@@ -1853,8 +1875,7 @@ def _around(there, b: float, h: float, low: bool, x: float) -> float:
 def _sideways(run, rows, rods, steel) -> None:
     """Bending across it, where no floor keeps it straight: the section with
     all its bars, both ways at once."""
-    much = np.abs(run.side) > .05 * np.maximum(np.abs(run.m), 1.0)
-    if not (much & (np.abs(run.side) > .5)).any():
+    if not (np.abs(run.side) > 1e-3 * np.maximum(np.abs(run.m), 1.0)).any():
         return
     worst, where = 0.0, 0
     cuts: dict = {}

@@ -175,7 +175,7 @@ def test_a_wall_free_at_its_top_and_with_water():
     wall, = [g.of for g in calc_design.read(h.scene).groups
              if g.kind == "walls"]
     part = wall.parts[0]
-    assert wall.free and wall.widest == calc_walls.TIGHT
+    assert wall.free and wall.leaks
     middle = (part.at[:, 1] < .01) & (abs(part.at[:, 0] - 6) < 1)
     moment = part.f[:, middle, 1]
     assert abs(moment).max() == pytest.approx(1.4 * 10 * 8 / 6, rel=.04)

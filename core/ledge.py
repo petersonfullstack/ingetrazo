@@ -23,9 +23,9 @@ from core.calc_checks import compared
 from core.i18n import tr
 from core.units import localized
 
-#: Where the load is on a ledge, as a part of it from the web: as the slab
-#: bends, it goes to the tip.
-REACH = 2 / 3
+#: Where the load is on a ledge, as a part of it from the web: what it lies on
+#: is not said, so at its tip, the farthest there is (22.5.1.1).
+REACH = 1.0
 #: How near the underside of a slab is to the top of a ledge it lies on, m.
 NEAR = .035
 STEEL = 7850.0
@@ -193,11 +193,6 @@ def _type(link, like: int, web: float, height: float, s: Shape,
 
 
 # ---- what comes down on it --------------------------------------------------------------------------------
-
-#: What pulls the top of a ledge asks for a fifth more of its bars, which are
-#: under it.
-PULLED = 1.20
-
 
 @dataclass
 class Held:
@@ -453,8 +448,17 @@ def into_columns(s, runs, lifts) -> dict:
             some = [(c, end) for c in lifts for end in (0, 1)
                     if abs(c.z[end] - top) < .60 and math.dist(
                         c.member.at, at) < max(c.size) / 2 + .30]
+            def stiff(c) -> float:
+                """4EI/L of a lift, the way the ledge turns it."""
+                a = c.member.turn
+                wide, deep = c.size
+                u = (abs(side @ (math.cos(a), math.sin(a))), abs(
+                    side @ (-math.sin(a), math.cos(a))))
+                return wide * deep * (wide ** 2 * u[0] ** 2 + deep ** 2
+                                      * u[1] ** 2) / max(c.z[1] - c.z[0], .5)
+            whole = sum(stiff(c) for c, _e in some)
             for c, end in some:
-                part = total / len(some) * c.thin
+                part = total * stiff(c) / whole * c.thin
                 a = c.member.turn
                 ways = (abs(side @ (math.cos(a), math.sin(a))), abs(
                     side @ (-math.sin(a), math.cos(a))))
@@ -516,9 +520,12 @@ def asked(h: Held, concrete, cover: float, d: float) -> dict:
         # To the leg of the stirrups that hangs it; one very short works as
         # if it were half as long as it is deep.
         arm = max(a, .5 * deep) + cover + d / 2
-        need = float(cs.flexure(concrete, code.fyd("CA-50"), load * arm, 1.0,
-                                deep)[0]) + PULLED * h.pull * load \
-            / code.fyd("CA-50")
+        # What pulls it is at its top, over the bars: it pulls them and
+        # turns the ledge about them.
+        pull = h.pull * load
+        need = float(cs.flexure(
+            concrete, code.fyd("CA-50"), load * arm + pull * (
+                cover + d / 2), 1.0, deep)[0]) + pull / code.fyd("CA-50")
         out["need"], out["least"] = max((out["need"], out["least"]), (
             need, False))
         out["load"] = max(out["load"], load)

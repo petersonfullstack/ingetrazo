@@ -30,7 +30,7 @@ from core.units import localized
 
 #: The side of the pieces a raft is cut in, m, and how many it has at most.
 MESH, MANY = .50, 4000
-#: How many times over the water the weight is (NBR 6122, 6.2.1.1.2).
+#: How many times over the water the weight is (NBR 6122, 6.2.1.1.3).
 FLOATS = 1.1
 #: From one chair under the top mesh to the next, m.
 CHAIRS = 1.0
@@ -301,7 +301,7 @@ def _ground(b: Raft, rows) -> None:
         up = WATER * (top - water - b.z[0])
         held = b.weight + b.dead / b.plan.area
         rows.append(compared(
-            "Raised by the water", "NBR 6122, 6.2.1.1.2", held / up, FLOATS,
+            "Raised by the water", "NBR 6122, 6.2.1.1.3", held / up, FLOATS,
             unit="", slack=1e-3, used=FLOATS * up / held, note=tr(
                 "{up} kN/m² up against {down} of what is permanent",
                 up=localized(f"{up:.1f}"), down=localized(f"{held:.1f}"))))

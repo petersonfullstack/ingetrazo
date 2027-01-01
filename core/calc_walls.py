@@ -23,7 +23,8 @@ from core import concrete_strength as cs
 from core import nbr6118 as code
 from core import slab_strength as slab
 from core.calc_beams import _used
-from core.calc_checks import FAIL, PASS, Check, Judged, compared
+from core.calc_checks import (FAIL, PASS, UNVERIFIED, Check, Judged,
+                              compared)
 from core.calc_footings import Design, Rods
 from core.calc_shells import holding
 from core.calc_slab_bars import pick
@@ -39,10 +40,9 @@ TIES, BESIDE = .60, .0125
 #: What a wall that mostly presses has at the least of all its section, and
 #: the thinnest bar then (17.3.5.3, 18.4.2.1).
 PRESSED, PRESSED_BAR = .004, .010
-#: The widest crack of a wall that holds water, m.
-TIGHT = .2e-3
-#: A strip this wide shares what the points of it ask for, m.
-SHARE = .50
+#: A wall is looked at by strips three times as wide as it is thick, 1 m at
+#: the most (15.9.3).
+SHARE, WIDEST = 3.0, 1.0
 #: How far from an edge its bars are looked for, m.
 EDGE = .08
 #: How slender a wall may be (15.8.1).
@@ -118,6 +118,8 @@ class Wall:
     meets: float = 1.0
     #: The combinations without wind, which a fire is taken from.
     calm: np.ndarray | None = None
+    #: Whether it holds water and nobody said how little it may crack.
+    leaks: bool = False
 
     @property
     def free(self) -> bool:
@@ -163,8 +165,11 @@ def walls_of(s, a, criteria) -> list[Wall]:
         # foundations.
         harsh = max(criteria.exposure(g, piece) for g in (
             ("column", "foundation") if "earth" in own else ("column",)))
-        wall = Wall(first.name, (piece,), [], first.concrete, covers, TIGHT
-                    if "liquid" in own else cs.WIDEST[harsh], criteria.aggregate("column", piece), max(
+        widest = cs.WIDEST[harsh]
+        if "liquid" in own and criteria["tight"]:
+            widest = min(widest, criteria["tight"])
+        wall = Wall(first.name, (piece,), [], first.concrete, covers,
+                    widest, criteria.aggregate("column", piece), max(
                             (g.top - g.low for g in ground), default=0.0),
                     any(w.z[1] <= low + .05 and w.z[0] < low - .1
                         for w in beside),
@@ -173,7 +178,8 @@ def walls_of(s, a, criteria) -> list[Wall]:
                                       calc_fire.under(s, first.z[1])),
                     heated=tuple(side not in (own.get("earth"), own.get(
                         "liquid")) for side in ("left", "right")),
-                    calm=a.calm(), meets=criteria["column"]["walls"])
+                    calm=a.calm(), meets=criteria["column"]["walls"],
+                    leaks="liquid" in own and not criteria["tight"])
         held = [z - low for z in holding(s, first) if z > low + .30]
         if wall.over:
             held.append(first.z[1] - low)
@@ -284,7 +290,8 @@ def _shared(p: Part, need: np.ndarray, way: str) -> np.ndarray:
     wall."""
     across = 0 if way == "up" else 1
     off = np.abs(p.at[:, None] - p.at[None])
-    near = (off[:, :, across] <= SHARE) & (off[:, :, 1 - across] < .10) \
+    half = min(SHARE * p.shell.thickness, WIDEST) / 2
+    near = (off[:, :, across] <= half) & (off[:, :, 1 - across] < .10) \
         & p.inner[None]
     many = near.sum(1)
     return np.where(many > 0, need @ near.T / np.maximum(many, 1), need)
@@ -310,8 +317,7 @@ def least_of(w: Wall, p: Part) -> dict:
     """The least steel of each face, m² a metre, and the thinnest bar
     upright."""
     ratio = code.least_ratio(w.concrete) * w.t
-    mostly = pressed(w, p) and -p.f[:, :, 6].min() > .05 * w.t \
-        * w.concrete.fcd
+    mostly = pressed(w, p)
     up = max(ratio, PRESSED * w.t / 2, .15 * float(-p.f[:, :, 6].min())
              / code.fyd("CA-50") / 2) if mostly else ratio
     return {"up": up, "along": ratio, "thin": PRESSED_BAR if mostly else THIN}
@@ -353,11 +359,13 @@ def mats(w: Wall, rods, p: Part) -> dict:
     return out
 
 
-def _have(w: Wall, some, at) -> np.ndarray:
-    """The steel of the mats at each point, m² of CA-50 a metre."""
+def _have(w: Wall, some, at, held: bool = True) -> np.ndarray:
+    """The steel of the mats at each point, m² of CA-50 a metre: as much of
+    it as its anchorage holds there, or all that is placed."""
     out = np.zeros(len(at))
     for m in some:
-        hold = code.basic_anchorage(w.concrete, m.steel, m.d, True)
+        hold = code.basic_anchorage(w.concrete, m.steel, m.d, True) \
+            if held else 0.0
         out += m.over(at, hold) * m.area * code.YIELD[m.steel] / code.YIELD[
             "CA-50"]
     return out
@@ -423,9 +431,12 @@ def verify(w: Wall, rods) -> Verdict:
                     " · " + tr("{n} of {all} points are over, as the "
                                "criteria let", n=past, all=len(inside))
                     if past else "")))
-            # Where most of it is: neither in an opening nor at an edge.
-            c = p.spot[[np.argsort(got)[len(got) // 4]]]
-            middle = float(np.quantile(got, .25))
+            # Where the least of it is placed.
+            placed = _have(w, have.get(key, ()), p.spot, held=False)
+            j = inside[int(placed[inside].argmin())] if len(inside) \
+                else int(placed.argmin())
+            c = p.spot[[j]]
+            middle = float(placed[j])
             keep(compared(
                 "Least upright bars of a face" if way == "up"
                 else "Least level bars of a face", "17.3.5", middle,
@@ -531,6 +542,10 @@ def _sheared(w: Wall, p: Part, steel: dict, keep) -> None:
 
 def _cracked(w: Wall, p: Part, have: dict, keep) -> None:
     """The widest crack (17.3.3)."""
+    if w.leaks:
+        keep(Check("Crack of a wall that holds water", "13.4.3", UNVERIFIED,
+                   note=tr("the code asks for less than its table without "
+                           "saying how much: say it in Criteria")))
     cracks = cs.cracking(w.concrete, w.t ** 3 / 12, w.t / 2, "rect",
                          for_sag=False)
     for (face, way), some in have.items():

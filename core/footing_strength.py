@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The strength of foundations: what the ground gives back under a footing of
 any outline (NBR 6122:2022, 7.6), the bending of the footing by the section of
-CEB-70, caps on piles by struts and ties (Blévot; NBR 6118, 22.7) and the pile
+CEB-70, caps on piles by struts and ties (Blévot, in P. S. Bastos,
+*Blocos de Fundação*; NBR 6118, 22.7) and the pile
 itself (NBR 6122, Table 4). A moment ``mx`` pushes the side of the greater x
 down, ``my`` that of the greater y. kN and m."""
 from __future__ import annotations
@@ -24,11 +25,12 @@ ARM = .85
 #: as the steepest.
 FLAT, STEEP = 40.0, 55.0
 #: What the struts take, of fcd, at the column and over the pile, by how many
-#: piles there are (Blévot), and what is lost of it with time.
+#: piles there are (Blévot, in Bastos, *Blocos*), and what is lost of it with time.
 STRUTS = {1: (1.0, 1.0), 2: (1.4, 1.4), 3: (1.75, 1.75), 4: (2.1, 2.1),
           5: (2.6, 2.1)}
 LASTS = .95
-#: What Blévot's tests ask of the tie over two piles, over the theory.
+#: What Blévot's tests ask of the tie over two piles, over the theory (in
+#: Bastos, *Blocos*).
 TWO = 1.15
 #: Piles cast in the ground (NBR 6122:2022, Table 4): the least ratio of
 #: steel, the metres of it from the head (0: the whole pile) and the stress

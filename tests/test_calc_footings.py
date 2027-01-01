@@ -33,7 +33,8 @@ def post(n, side, at=(0, 0), m=(0, 0), h=(0, 0), name="P1", piece=1) -> Post:
                      for sx in (-1, 1) for sy in (-1, 1)])
     turn[:, :2] += at
     return Post(piece, name, box(x - a / 2, y - b / 2, x + a / 2, y + b / 2),
-                1.4 * f, f, .8 * n, turn, "CA-50", 0.0, Concrete(25))
+                1.4 * f, f, .8 * n, turn, "CA-50", 0.0, Concrete(25),
+                asked=.7)
 
 
 def base(posts, plan, h, *, grade=25, cover=.04, edge=None, **more) -> Base:
@@ -699,11 +700,10 @@ def test_the_limits_of_a_free_outline():
     b = base([post(400, (.30, .30))], plan, .50)
     b.angle = calc_footings._sharpest(plan)
     rows = calc_footings.verify(b, []).rows
-    assert named(rows, "Sharpest corner of the footing, degrees")[
-        0].result == PASS
+    assert not named(rows, "Sharpest corner of the footing, degrees")
     rows = calc_footings.verify(_ruled(b, corner=88.0, side=2.1), []).rows
     assert named(rows, "Sharpest corner of the footing, degrees")[
-        0].result == FAIL
+        0].result == UNVERIFIED
     assert named(rows, "Least side of a footing")[0].result == FAIL
     with pytest.raises(calc_criteria.Refused):
         calc_criteria.changed(calc_criteria.Criteria(), footing={"side": .5})

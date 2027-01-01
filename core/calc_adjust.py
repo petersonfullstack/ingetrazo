@@ -40,9 +40,9 @@ STEP = .05
 #: The least heights and sides it goes down to, m: of a beam, of a column
 #: (13.2.3, with no γn) and of a pad (NBR 6122, 7.7.1).
 LEAST = {"beam": .25, "column": .19, "footing": .60, "slab": .08}
-#: The least section of a column (13.2.3), m², and the part of it in bars that
-#: counts as all used: more of it does not lap well.
-LEAST_AREA, FULL = .036, .03
+#: The least section of a column (13.2.3), m², and the most of it in bars out of the
+#: laps, half of the 8 % there may be with them (17.3.5.3.2).
+LEAST_AREA, FULL = .036, .04
 #: The checks the bars answer, by their unit.
 OF_BARS = ("cm²", "cm²/m", "cm")
 

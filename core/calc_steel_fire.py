@@ -223,8 +223,8 @@ def _stretch(m, part, a, b, x, rows, all_, found, f, bowed=False
                                                * p.iy))]
     mx, my = (np.abs(v[:, :, w]).max(1) * g for w, g in zip((MY, MZ), more))
     vz, vy = (np.abs(v[:, :, w]).max(1) for w in (VZ, VY))
-    if angle and (m.kind == "column" or max(mx.max(), my.max()) / (
-            p.wx * fy) > of.ONLY_ITSELF):
+    if angle and (m.kind == "column" or max(mx.max(), my.max())
+                  > of.own_bend(m)):
         raise Unfit(tr("a single angle in bending: the code has no rule"))
     up, down = (np.maximum(w, 0.0) * more[0] for w in (
         v[:, :, MY].max(1), -v[:, :, MY].min(1)))

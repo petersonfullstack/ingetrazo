@@ -137,7 +137,8 @@ class Whole:
                 top = g.of[k].member.z[1] + _past(self, third, arms or {},
                                                   self.criteria)
             out[n] = (lift.member, bars, steel, calc_lifts.pulled(
-                lift, bars, steel), calc_lifts.handed(lift, bars, steel), top)
+                lift, bars, steel), calc_lifts.handed(lift, bars, steel), top,
+                calc_lifts.at_foot(lift, bars, steel))
         return out
 
     @cached_property

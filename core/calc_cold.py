@@ -98,7 +98,7 @@ def stretch(m, part, a, b, x, here, all_, found, first, last, tell) -> float:
         ratio("Pressed", "C.3", press[k], nc, "kN", tr(
             "{c}: Nc,Sd = {n}; Lx {lx}, Ly {ly}; ", c=at(k), n=of._kn(
                 press[k]), lx=of._m(lx), ly=of._m(ly)) + _of(c))
-        if m.kind != "beam" or press[k] / nc > .10:
+        if press[k] > .05:
             slender("9.7.4", steel.PRESSED)
     # Bent, with what the axial force adds (Annex C of NBR 8800).
     up, down = np.maximum(f[:, :, MY].max(1), 0), np.maximum(

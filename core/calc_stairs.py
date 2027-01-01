@@ -884,10 +884,9 @@ def least_of(g: Stair) -> dict:
 
 
 def _plain(g: Stair, face: str, way: str) -> bool:
-    """Whether the concrete takes by itself what pulls a face there, the pull
-    of the folds with it: far from cracking."""
+    """Whether what pulls a face there is only of the numbers."""
     return g.steel[face, way] * code.fyd("CA-50") * .9 * g.d \
-        <= .25 * g.concrete.fctd * g.h ** 2 / 6
+        <= 1e-3 * g.concrete.fctd * g.h ** 2
 
 
 #: The names of the bars by what they are for.

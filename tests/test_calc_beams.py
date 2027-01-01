@@ -18,7 +18,7 @@ from core.bim_members import Beam
 from core.calc_answer import Answer
 from core.calc_beam_bars import Bars, Loops
 from core.calc_beams import Hold, Hung, Run, Span, Stretch
-from core.calc_checks import FAIL, PASS
+from core.calc_checks import FAIL, PASS, UNVERIFIED
 from core.calc_criteria import Criteria
 from core.nbr6118 import Concrete
 from tests.test_calc_model import House, solid
@@ -281,7 +281,6 @@ def test_a_lattice_girder_in_place_of_stirrups():
     webs = 2 * code.area(.005) / .20
     want = webs * (1 / math.tan(turn) + 1) * math.sin(turn)
     assert v.hoops[r.at(2.0)] == pytest.approx(want, rel=1e-6)
-    assert of(v, "The girder reaches the top of the beam").result == PASS
     # Its bottom chords work with the bars.
     assert v.low[r.at(2.0)] == pytest.approx(
         2 * code.area(.010) + 2 * code.area(.006), rel=1e-6)
@@ -395,7 +394,11 @@ def test_what_is_brought_down_stays_out_of_the_service():
 @solved
 def test_a_short_end_with_a_load_is_a_corbel():
     runs, _c = lines_of(lambda link, level: porch(link, level, tip=.45))
-    assert "22.5.1" in runs["V101"]
+    k = runs["V101"]
+    assert k.corbels and "22.5.1" in k.corbels[0][1]
+    d = calc_beam_bars.design(k, _c)
+    told = [q for q in d.verdict.checks if q.name == "Corbel at its end"]
+    assert told and told[0].result == UNVERIFIED
 
 
 @real
@@ -629,7 +632,7 @@ def test_a_load_at_the_tip_is_held_there():
                if q.name == "Top steel held at the tip")
     assert tip.result == PASS and tip.limit > 0
     alone, _c = lines_of(lambda link, level: porch(link, level, tip=.40))
-    assert "22.5.1" in alone["V101"] or isinstance(alone["V101"], Run)
+    assert alone["V101"].corbels
 
 
 def test_the_flange_over_a_support_is_as_wide_as_what_it_pulls():

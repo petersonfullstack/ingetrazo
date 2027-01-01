@@ -135,6 +135,9 @@ SUGGESTED = {
     "grade": {"foundation": 25, "column": 25, "beam": 25, "slab": 25},
     "exposure": 2, "dry_inside": False, "reduced_cover": False,
     "screed": False, "cover": {},
+    # The widest crack of what holds water, m: the code asks for less than
+    # its table and does not say how much (13.4.3). 0: not said.
+    "tight": 0.0,
     # Of some groups or sorts of piece alone: the class of aggressiveness,
     # the largest gravel and its rock.
     "exposures": {}, "gravel": {}, "rocks": {},
