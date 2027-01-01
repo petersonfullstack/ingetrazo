@@ -108,8 +108,9 @@ class Answer:
         if key not in self._combos:
             cases = [self._cases[i] for i in self.order if i in self._cases]
             found = combinations.ultimate(
-                cases, "steel" if steel else "concrete", lighter=True) \
-                if kind == "ultimate" else combinations.service(cases, kind)
+                cases, "steel" if steel else "concrete", lighter=True,
+                own=self.s.factors) if kind == "ultimate" \
+                else combinations.service(cases, kind, self.s.factors)
             if column:
                 found = [combinations.on_columns(c, cases) for c in found]
             # In service, what pushes it sideways is of the first order and

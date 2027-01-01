@@ -93,6 +93,53 @@ class Combination:
             for (_a, k), (name, sides) in said.items())
 
 
+#: The states a combination of the user's own may be of.
+STATES = {"ultimate": "Ultimate", "quasi": "Service, almost permanent",
+          "frequent": "Service, frequent", "rare": "Service, rare"}
+
+
+def groups(cases) -> dict:
+    """What a combination of the user's own gives a factor to: ``{key: (name,
+    the cases of it)}``, the loads of one action together and the wind from
+    each side by itself."""
+    out: dict = {}
+    for c in cases:
+        if c.nature in ("tilt", "set"):
+            continue
+        key = c.id if c.way or not c.action else c.action
+        out.setdefault(key, (c.name, []))[1].append(c.id)
+    return out
+
+
+def _gammas(code: str, own: dict | None) -> dict:
+    """The factors of a code by kind, with those the user has in their
+    place."""
+    said = ((own or {}).get("gamma") or {}).get(code) or {}
+    return {kind: tuple(k if u is None else u for k, u in zip(
+        row, said.get(kind) or (None,) * 4))
+        for kind, row in GAMMA[code].items()}
+
+
+def _psis(c: Case, own: dict | None) -> tuple:
+    said = ((own or {}).get("psi") or {}).get(c.sort or c.nature)
+    return c.psi or (tuple(said) if said else c.psis())
+
+
+def _mine(cases, state: str, own: dict | None) -> list[Combination]:
+    """The user's own combinations of a state."""
+    there, out = groups(cases), []
+    for n, row in enumerate((own or {}).get("mine") or ()):
+        if row["state"] != state:
+            continue
+        factors = {i: float(k) for key, k in row["factors"].items()
+                   if k and key in there for i in there[key][1]}
+        if factors:
+            out.append(Combination(
+                f"U{n + 1}", "normal" if state == "ultimate" else state,
+                factors, "", row["name"]))
+    return out
+
+
 def _actions(cases) -> list[list[Case]]:
     """The variable loads by action, each as it was first met."""
     out: dict = {}
@@ -141,12 +188,14 @@ def _beside(cases, plumb: float, moved: float, still: bool) -> list[dict]:
     return out
 
 
-def ultimate(cases, code: str = "concrete",
-             lighter: bool = False) -> list[Combination]:
+def ultimate(cases, code: str = "concrete", lighter: bool = False,
+             own: dict | None = None) -> list[Combination]:
     """The combinations of the ultimate limit state. ``lighter``: also those
     with the permanent loads at 1.0, where their weight helps; the wind
-    always has them."""
-    gammas = GAMMA[code]
+    always has them. ``own``: what the user has of their own — ``gamma`` by
+    code and kind, ``psi`` by sort, and ``mine``, combinations added to
+    these (:func:`core.calc_loads.put_factors`)."""
+    gammas = _gammas(code, own)
     dead = [c for c in cases if c.nature == "dead"]
     actions = _actions(cases)
     out: dict = {}
@@ -184,23 +233,23 @@ def ultimate(cases, code: str = "concrete",
             for light in (False, True) if lighter or wind else (False,):
                 put("normal", {**permanent("normal", light), **{
                     c.id: gamma(c, "normal") * (1.0 if main
-                                                else c.psis()[0])
+                                                else _psis(c, own)[0])
                     for c, main in taken}}, action[0].action or action[0].id)
     # A special or an exceptional load takes the place of the main one.
     for kind in ("special", "exceptional"):
         for c in cases:
             if c.nature != kind:
                 continue
-            own = c.gamma if c.gamma is not None else (
+            whole = c.gamma if c.gamma is not None else (
                 gammas[kind][1] if kind == "special" else 1.0)
             for taken in _spread(actions, -1):
-                put(kind, {**permanent(kind, False), c.id: own, **{
-                    o.id: gamma(o, kind) * o.psis()[0]
+                put(kind, {**permanent(kind, False), c.id: whole, **{
+                    o.id: gamma(o, kind) * _psis(o, own)[0]
                     for o, _m in taken}}, c.id)
-    return list(out.values())
+    return [*out.values(), *_mine(cases, "ultimate", own)]
 
 
-def service(cases, kind: str) -> list[Combination]:
+def service(cases, kind: str, own: dict | None = None) -> list[Combination]:
     """The combinations of service of a kind (NBR 6118, 11.8.3.2)."""
     dead = {c.id: 1.0 for c in cases if c.nature == "dead"}
     actions = _actions(cases)
@@ -223,10 +272,10 @@ def service(cases, kind: str) -> list[Combination]:
         for taken in _spread(actions, k):
             if any(main for _c, main in taken):
                 put({**dead, **{
-                    c.id: (1.0 if first is None else c.psis()[first])
-                    if main else c.psis()[rest] for c, main in taken}},
+                    c.id: (1.0 if first is None else _psis(c, own)[first])
+                    if main else _psis(c, own)[rest] for c, main in taken}},
                     action[0].action or action[0].id)
-    return list(out.values())
+    return [*out.values(), *_mine(cases, kind, own)]
 
 
 def on_columns(combination: Combination, cases) -> Combination:

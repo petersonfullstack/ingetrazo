@@ -120,7 +120,8 @@ def factors(s: Structure) -> str:
     Changing them asks for no new analysis, but the greatest of the forces
     are others."""
     return json.dumps([[c.id, c.nature, c.sort, c.action, c.way, c.side,
-                        c.less, c.gamma, c.psi] for c in s.cases])
+                        c.less, c.gamma, c.psi] for c in s.cases]
+                      + [s.factors] * bool(s.factors))
 
 
 def rows(s: Structure, results, answer: Answer) -> list[dict]:

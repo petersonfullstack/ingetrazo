@@ -1357,3 +1357,22 @@ def test_the_window_makes_storeys():
     d.close()
     s = load_dialogs.StructureDialog(h.window)
     s.close()
+
+
+def test_a_column_that_begins_on_another_is_told():
+    """In line it is the same column; 15 cm aside, or of another name, it is
+    one that begins there."""
+    def make(at, **more):
+        def drawn(link, level):
+            out = room(link, level)
+            out["high"] = link.run("column_create", position=at,
+                                   level=level[1], height=3, **more)["id"]
+            return out
+        return drawn
+
+    def told(h):
+        return [p for p in h.now().problems if p.code == "born-on"]
+    assert not told(House(make(ROOM[0]), (0, 3)))
+    (p,) = told(h := House(make((.15, 0)), (0, 3)))
+    assert p.weight == calc_model.TELLS and "15" in p.text
+    assert set(p.pieces) == {h.ids["high"], h.ids["c0"]}

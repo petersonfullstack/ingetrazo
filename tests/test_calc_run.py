@@ -1121,3 +1121,66 @@ def test_a_document_closed_in_the_middle_closes_the_window(house):
     _wait(house, lambda: not d.isVisible())
     run.join(10)
     assert not run.is_alive()
+
+
+# ---- loads of the user's own in the windows ------------------------------------------------
+
+def test_they_are_kept_and_reach_the_forces():
+    h = House(room, (0, 3))
+    a = keep(h)
+    was = a.combos("ultimate")[1].max()
+    h.run(calc_loads.put_factors(h.scene, gamma={"concrete": {
+        "normal": [2.0, None, None, None]}}))
+    s, now, late = calc_run.answer_of(h.scene)
+    assert not late and s.factors["gamma"]
+    assert now.combos("ultimate")[1].max() == 2.0 > was
+    # What is put by hand and taken away leaves them there.
+    h.run(calc_loads.put_case(h.scene, {"name": "K", "nature": "use",
+                                        "sort": "store"}))
+    h.run(calc_loads.drop_case(h.scene, "k1"))
+    assert calc_loads.by_hand(h.scene)["factors"]["gamma"]
+    for bad in ({"gamma": {"steel": {"normal": [4.0, None, None, None]}}},
+                {"psi": {"home": [.4, .6, .2]}}):
+        with pytest.raises(calc_loads.Refused):
+            calc_loads.put_factors(h.scene, **bad)
+    h.run(calc_loads.put_factors(h.scene, gamma={}))
+    assert not calc_store.section(h.scene, "loads")
+
+
+def test_loads_given_to_the_pieces_clicked():
+    h = House(lambda link, level: room(link, level, **solid(link, .12)),
+              (0, 3))
+    d = load_dialogs.LoadsDialog(_Views(h.scene, h.history))
+    page = [p[1] for p in d._pages].index("hand")
+    d.tabs.setCurrentIndex(page)
+    s = d.structure
+    d._new.update(kind="line", value=6.0)
+    d._give()
+    beams = [s.bars[ln.bars[0]] for ln in s.lines[:2]]
+    for b in beams:
+        d.pick(b.piece)
+    d.pick(s.panels[0].piece)             # not a beam: nothing
+    items = calc_loads.by_hand(h.scene)["items"]
+    assert len(items) == 2 and all(i["value"] == 6 for i in items)
+    for i, b in zip(items, beams):
+        assert math.dist(*i["points"]) == pytest.approx(b.length, abs=1e-3)
+    d._drop()
+    # To a slab, all over it; then the first one moved and said again.
+    d._new.update(kind="area", value=.5)
+    d._give()
+    d.pick(s.panels[0].piece)
+    d._drop()
+    i = calc_loads.by_hand(h.scene)["items"][0]
+    d._move(i)
+    d._placed(1.0, 2.0)
+    j = calc_loads.by_hand(h.scene)["items"][0]
+    assert j["points"][0] == [1.0, 2.0] and j["id"] == i["id"]
+    assert math.dist(*j["points"]) == pytest.approx(math.dist(*i["points"]))
+    d._alike(j)
+    assert d._new["value"] == 6 and "points" not in d._new
+    # Half a kN on each metre of the slab, as the analysis has it.
+    row = next(r for r in h.now().table if r["name"] == "N1")
+    assert row["hand"] > .5 * 20
+    factors = [p[1] for p in d._pages].index("factors")
+    d.tabs.setCurrentIndex(factors)
+    d.close()

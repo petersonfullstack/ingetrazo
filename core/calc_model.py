@@ -210,6 +210,11 @@ class Structure:
     by: set = field(default_factory=set)
 
     @property
+    def factors(self) -> dict:
+        """What the user has of their own for the combinations."""
+        return self.hand.get("factors") or {}
+
+    @property
     def ready(self) -> bool:
         return not any(p.weight == STOPS for p in self.problems)
 
@@ -607,8 +612,28 @@ class _Make:
             if below[c.id]:
                 for low in below[c.id]:   # not over its middle
                     self.stub(ends[low.id][-1][0], node)
+                self._over(c, below[c.id], st)
             else:
                 self._foot(c, node, st)
+
+    def _over(self, c, lows: list, storey) -> None:
+        """Told of a column that begins on another and is not all on it, or
+        that has another name: its bars start there and its load turns the
+        one under it."""
+        low = min(lows, key=lambda o: math.dist(o.at, c.at))
+        under = unary_union([o.outline(.01) for o in lows])
+        past = c.outline().difference(under).area / c.outline().area
+        other = c.mark and low.mark and c.mark != low.mark
+        if past < .02 and not other:
+            return
+        self.tell("born-on", tr(
+            "{name} begins on {low}, {cm} cm off its axis, {part} % of it "
+            "past the one below: its bars start there, and what is off turns "
+            "the one that carries it",
+            name=c.mark or self._word(c), low=low.mark or self._word(low),
+            cm=localized(f"{math.dist(low.at, c.at) * 100:.1f}"),
+            part=f"{past * 100:.0f}"), [c.id, *(o.id for o in lows)], c.at,
+            storey.key if storey else "", TELLS)
 
     def _hold_column(self, c, lifts: list) -> None:
         """Its ends held in part, by the user's choice: 0 turns freely, 1 is

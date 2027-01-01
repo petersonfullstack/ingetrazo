@@ -166,7 +166,33 @@ def keep_less(scene, on: bool):
 def by_hand(scene) -> dict:
     kept = calc_store.section(scene, "loads") or {}
     return {"items": list(kept.get("items") or ()),
-            "cases": list(kept.get("cases") or ())}
+            "cases": list(kept.get("cases") or ()),
+            **({"factors": kept["factors"]} if kept.get("factors") else {})}
+
+
+def put_factors(scene, **change):
+    """The step that keeps the factors of the user's own: ``gamma`` ``{code:
+    {kind: [permanent, of use, wind, temperature]}}``, None where the code's
+    stands; ``psi`` ``{sort: [ψ0, ψ1, ψ2]}``; and ``mine``, combinations
+    ``{"name", "state", "factors": {group: factor}}`` added to those of the
+    code (:func:`core.combinations.groups`)."""
+    kept = by_hand(scene)
+    now = {**(kept.pop("factors", None) or {}), **change}
+    for rows in (now.get("gamma") or {}).values():
+        if any(k is not None and not 0 <= k <= 3 for row in rows.values()
+               for k in row):
+            raise Refused(tr("The factor of the loads goes from 0 to 3"))
+    for row in (now.get("psi") or {}).values():
+        if not 1.0 >= row[0] >= row[1] >= row[2] >= 0.0:
+            raise Refused(tr("Of the three factors each is no larger than the "
+                             "one before it, and none is over 1"))
+    now = {k: v for k, v in now.items() if v}
+    return _keep_loads(scene, {**kept, **({"factors": now} if now else {})})
+
+
+def _keep_loads(scene, kept: dict):
+    return calc_store.set_sections(scene, loads=kept if any(
+        kept.values()) else None)
 
 
 def _free_id(rows, letter: str) -> str:
@@ -201,22 +227,30 @@ def put_item(scene, item: dict):
     tank: the height of the water), ``end`` that at the other end of a line;
     ``nature`` ``dead`` or ``use``, with its ``sort``, or a ``case`` of the
     user's own; ``weight``, of the empty tank, kN/m²."""
-    if why := bad_item(item):
-        raise Refused(why)
+    return put_items(scene, [item])
+
+
+def put_items(scene, new):
+    """The step that keeps some of them at once."""
     kept = by_hand(scene)
-    item = dict(item)
-    item.setdefault("id", _free_id(kept["items"], "c"))
-    items = [item if o["id"] == item["id"] else o for o in kept["items"]]
-    if item not in items:
-        items.append(item)
+    items = kept["items"]
+    for item in new:
+        if why := bad_item(item):
+            raise Refused(why)
+        item = dict(item)
+        item.setdefault("id", _free_id(items, "c"))
+        items = [item if o["id"] == item["id"] else o for o in items]
+        if item not in items:
+            items.append(item)
     return calc_store.set_sections(scene, loads={**kept, "items": items})
 
 
 def drop_item(scene, i: str):
     kept = by_hand(scene)
-    kept["items"] = [o for o in kept["items"] if o["id"] != i]
-    return calc_store.set_sections(
-        scene, loads=kept if kept["items"] or kept["cases"] else None)
+    return _keep_loads(scene, {**kept, "items": [
+        o for o in kept["items"] if o["id"] != i]})
+
+
 
 
 def put_case(scene, case: dict):
@@ -241,7 +275,6 @@ def put_case(scene, case: dict):
 def drop_case(scene, i: str):
     """The step that takes away a case and what was put in it."""
     kept = by_hand(scene)
-    kept = {"cases": [o for o in kept["cases"] if o["id"] != i],
-            "items": [o for o in kept["items"] if o.get("case") != i]}
-    return calc_store.set_sections(
-        scene, loads=kept if kept["items"] or kept["cases"] else None)
+    return _keep_loads(scene, {
+        **kept, "cases": [o for o in kept["cases"] if o["id"] != i],
+        "items": [o for o in kept["items"] if o.get("case") != i]})

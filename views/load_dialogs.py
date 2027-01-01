@@ -157,6 +157,11 @@ class LoadsDialog(ModelDialog):
         self._new: dict = {"kind": "point", "value": 0.0, "nature": "dead",
                            "sort": "home"}
         self._placing: list | None = None
+        #: While loads are given to the pieces clicked; the load by hand being
+        #: moved; the combination of the user's own being changed.
+        self._giving = False
+        self._moving: dict | None = None
+        self._mine = 0
         self._code, self._show = "concrete", "normal"
         #: What is in the form of each page: ``(where, key)``; and the place
         #: its use is being chosen from.
@@ -167,7 +172,8 @@ class LoadsDialog(ModelDialog):
             (tr("Walls and roofs"), "walls"), (
                 tr("Concrete walls and stairs"), "ground"), (
                     tr("By hand"), "hand"),
-            (tr("Combinations"), "combos"), (tr("Sum"), "sums")])
+            (tr("Combinations"), "combos"), (tr("Factors"), "factors"),
+            (tr("Sum"), "sums")])
 
     def read(self) -> None:
         super().read()
@@ -229,6 +235,10 @@ class LoadsDialog(ModelDialog):
 
     def pick(self, piece: int) -> None:
         """A slab clicked in the plan is the one in the form."""
+        if self._giving and self._pages[self.tabs.currentIndex()][
+                1] == "hand":
+            self._given(piece)
+            return
         if any(p.piece == piece for p in self.structure.panels):
             self._row["slabs"], self._place_of = ("slabs", str(piece)), None
         super().pick(piece)
@@ -570,12 +580,28 @@ class LoadsDialog(ModelDialog):
         box.addWidget(self.row(*row))
         need = calc_loads.KINDS[n["kind"]][2]
         self.tied(box, self.storey.level)
-        if self._placing is None:
+        if self._placing is None and not self._giving \
+                and self._moving is None:
             place = self.button(tr("Place it in the plan"), self._place,
                                 tr("Then click where it is"), bool(
                                     n["value"]) and not self.storey.alone)
             place.setObjectName("main")
             tools = [place]
+            on = {"line": tr("Give it to beams"), "area": tr(
+                "Give it to slabs")}.get(n["kind"])
+            if on:
+                tools.append(self.button(on, self._give, tr(
+                    "Then click each one in the plan: it goes all over it"),
+                    bool(n["value"]) and not self.storey.alone))
+        elif self._giving:
+            tools = [QLabel("<b>" + (tr("Click the beams") if n["kind"]
+                                     == "line" else tr("Click the slabs"))
+                            + "</b>"), self.button(tr("Done"), self._drop)]
+        elif self._moving is not None:
+            tools = [QLabel("<b>" + tr(
+                "Click where {name} goes: its first point is put there",
+                name=self._moving["name"]) + "</b>"), self.button(
+                    tr("Cancel"), self._drop)]
         else:
             told = {1: tr("Click the point"), 2: tr("Click its two ends"),
                     3: tr("Click its corners, then Finish")}[need]
@@ -595,7 +621,7 @@ class LoadsDialog(ModelDialog):
         plan.items = [(i["kind"], i["points"], self._worth(i)) for i in
                       self.by_hand["items"]
                       if self._here(i)]
-        plan.placing = self._placing
+        plan.placing = [] if self._moving is not None else self._placing
         plan.placed.connect(self._placed)
         self.halves(box, left, plan, (620, 560))
 
@@ -644,9 +670,14 @@ class LoadsDialog(ModelDialog):
             self.line(table, i["name"], named.get(i["level"], "—"),
                       self.number(i["value"], put, 0.0, 5000.0, " "
                                   + calc_loads.KINDS[i["kind"]][1], 2,
-                                  i["name"]), where, self.small(
-                          "delete", tr("Remove"), lambda i=i: self.apply(
-                              calc_loads.drop_item(self._scene, i["id"]))))
+                                  i["name"]), where, self.row(
+                          self.small("move", tr("Move it in the plan"),
+                                     lambda i=i: self._move(i), self._here(i)),
+                          self.small("copy", tr("The same for other places"),
+                                     lambda i=i: self._alike(i)),
+                          self.small("delete", tr("Remove"), lambda i=i: self
+                                     .apply(calc_loads.drop_item(
+                                         self._scene, i["id"])))))
         if not self.by_hand["items"]:
             self.line(table, tr("None yet."), "", "", "", "")
 
@@ -694,10 +725,57 @@ class LoadsDialog(ModelDialog):
         self.later()
 
     def _drop(self) -> None:
-        self._placing = None
+        self._placing = self._moving = None
+        self._giving = False
         self.later()
 
+    def _give(self) -> None:
+        self._giving = True
+        self.later()
+
+    def _move(self, item: dict) -> None:
+        self._drop()
+        self._moving = item
+
+    def _alike(self, item: dict) -> None:
+        """What is said of one, ready for other places."""
+        self._drop()
+        self._new = {k: v for k, v in item.items() if k not in (
+            "id", "points", "level", "up", "name")}
+        self._new.setdefault("nature", "dead")
+
+    def _given(self, piece: int) -> bool:
+        """The load all along a beam, or all over a slab."""
+        s, kind = self.structure, self._new["kind"]
+        places = []
+        if kind == "line":
+            line = next((ln for ln in s.lines if piece in ln.pieces
+                         and ln.storey == self._storey), None)
+            bars = [s.bars[b] for b in line.bars if s.bars[b].piece == piece
+                    ] if line is not None else []
+            if bars:                      # from its first end to its last
+                ends = [p for b in bars for p in (b.a, b.b)]
+                places = [max(((p, q) for p in ends for q in ends),
+                              key=lambda e: math.dist(*e))]
+        elif kind == "area":
+            places = [list(p.area.exterior.coords)[:-1] for p in s.panels
+                      if p.piece == piece and p.storey == self._storey]
+        if not places:
+            return False
+        self.try_to(lambda: calc_loads.put_items(self._scene, [
+            self._made(points, n) for n, points in enumerate(places)]))
+        return True
+
     def _placed(self, x: float, y: float) -> None:
+        if self._moving is not None:
+            item, self._moving = self._moving, None
+            x0, y0 = item["points"][0][:2]
+            points = [[round(p[0] + x - x0, 4), round(p[1] + y - y0, 4)]
+                      for p in item["points"]]
+            self.try_to(lambda: calc_loads.put_item(self._scene, {
+                **item, "points": points}))
+            self.later()
+            return
         self._placing.append((x, y))
         need = calc_loads.KINDS[self._new["kind"]][2]
         if need < 3 and len(self._placing) == need:
@@ -705,15 +783,20 @@ class LoadsDialog(ModelDialog):
         else:
             self.later()
 
-    def _finish_item(self) -> None:
+    def _made(self, points, more: int = 0) -> dict:
+        """The load being said, at those points of the storey."""
         n = {k: v for k, v in self._new.items() if v not in (None, "")}
         n.setdefault("name", f"{tr(calc_loads.KINDS[n['kind']][0])} "
-                     f"{len(self.by_hand['items']) + 1}")
+                     f"{len(self.by_hand['items']) + 1 + more}")
         if not n.get("end"):
             n.pop("end", None)
-        n.update(points=[list(p) for p in self._placing],
+        n.update(points=[[round(float(v), 4) for v in p[:2]] for p in points],
                  level=self.storey.level, up=round(self.storey.height(
-                     *self._placing[0]) - self._level_z(self.storey.level), 4))
+                     *points[0][:2]) - self._level_z(self.storey.level), 4))
+        return n
+
+    def _finish_item(self) -> None:
+        n = self._made(self._placing)
         self._placing = None
         self.try_to(lambda: calc_loads.put_item(self._scene, n))
 
@@ -737,10 +820,11 @@ class LoadsDialog(ModelDialog):
                 ("steel", tr("steel (NBR 8800:2024)"))], to("_code"),
                 tr("For")), self.choice(self._show, kinds, to("_show"), tr(
                     "Combinations")), None))
+        own = self.structure.factors
         found = combinations.ultimate(
-            cases, self._code, lighter=True) \
+            cases, self._code, lighter=True, own=own) \
             if self._show == "normal" else combinations.service(
-                cases, self._show)
+                cases, self._show, own)
         text = tr("{n} combinations of {m} cases.", n=len(found),
                   m=len(cases))
         left = [name for name, there in (
@@ -759,7 +843,128 @@ class LoadsDialog(ModelDialog):
         for c in found[:200]:
             self.line(table, c.id, c.text(cases), c.clause.replace(
                 "Table", tr("Table")))
+
+    def factors(self, box) -> None:
+        """The factors of each limit state, and combinations of one's own."""
+        if not self.ready(box):
+            return
+        own = self.by_hand.get("factors") or {}
+        heads = [tr("Permanent"), tr("Of use"), tr("Wind"), tr("Temperature")]
+        box.addWidget(self.row(tr("Ultimate limit state"), self.choice(
+            self._code, [("concrete", tr("concrete (NBR 6118)")), (
+                "steel", tr("steel (NBR 8800:2024)"))], lambda v: (setattr(
+                    self, "_code", v), self.later()), tr("For")), None))
+        left, right = QWidget(), QWidget()
+        side, other = QVBoxLayout(left), QVBoxLayout(right)
+        side.setContentsMargins(0, 0, 6, 0)
+        other.setContentsMargins(6, 0, 0, 0)
+        table = self.grid(side, [tr("Combination"), *heads], (0,))
+        table.verticalHeader().setDefaultSectionSize(34)
+        gamma = own.get("gamma") or {}
+        under = False
+        for kind, words in (("normal", "Normal"), ("special", "Special, of "
+                            "short stay"), ("exceptional", "Exceptional")):
+            usual = combinations.GAMMA[self._code][kind]
+            said = (gamma.get(self._code) or {}).get(kind) or [None] * 4
+
+            def put(k, v, kind=kind, said=said, usual=usual) -> None:
+                new = list(said)
+                new[k] = None if not v or v == usual[k] else v
+                mine = {**(gamma.get(self._code) or {}), kind: new}
+                mine = {q: r for q, r in mine.items() if any(
+                    x is not None for x in r)}
+                all_ = {**gamma, self._code: mine}
+                self.try_to(lambda: calc_loads.put_factors(
+                    self._scene, gamma={q: r for q, r in all_.items() if r}))
+            under |= any(a is not None and a < b
+                         for a, b in zip(said, usual))
+            self.line(table, tr(words), *(self.number(
+                said[k] or 0.0, lambda v, k=k, put=put: put(k, v), 0, 3, "",
+                2, f"{tr(words)} · {heads[k]}", number_text(usual[k], 2))
+                for k in range(4)))
+        if under:
+            label = QLabel("<b>" + tr(
+                "A factor under the one of the code is the word of the "
+                "engineer.") + "</b>")
+            label.setStyleSheet(f"color: {AMBER}")
+            label.setWordWrap(True)
+            side.addWidget(label)
+        table = self.grid(other, [tr("What loads of use and others are "
+                                     "reduced by"), "ψ0", "ψ1", "ψ2"], (0,))
+        table.verticalHeader().setDefaultSectionSize(34)
+        psi = own.get("psi") or {}
+        for sort, words in (*SORTS.items(), ("wind", "Wind"), (
+                "heat", "Temperature")):
+            usual = combinations.PSI[sort]
+            said = psi.get(sort) or usual
+
+            def give(k, v, sort=sort, said=said, usual=usual) -> None:
+                new = list(said)
+                new[k] = v
+                rows = {q: r for q, r in psi.items() if q != sort}
+                if tuple(new) != usual:
+                    rows[sort] = new
+                self.try_to(lambda: calc_loads.put_factors(
+                    self._scene, psi=rows))
+            self.line(table, tr(words), *(self.number(
+                said[k], lambda v, k=k, give=give: give(k, v), 0, 1, "", 2,
+                f"{tr(words)} · ψ{k}") for k in range(3)))
+        for part in (left, right):
+            part.setMinimumHeight(220)
+        self.halves(box, left, right, (620, 600))
         self._cases(box)
+        self._own_combos(box, own.get("mine") or [])
+
+    def _own_combos(self, box, mine: list) -> None:
+        cases = self.structure.cases
+
+        def keep(rows) -> None:
+            self.try_to(lambda: calc_loads.put_factors(self._scene,
+                                                       mine=rows))
+
+        def change(k, **more) -> None:
+            keep([{**r, **more} if i == k else r for i, r in enumerate(mine)])
+        named = combinations.groups(cases)
+        if mine:
+            self._mine = min(self._mine, len(mine) - 1)
+            table = self.grid(box, [tr("Combination of your own"), tr("For"),
+                                    tr("What adds up"), ""], (2,))
+            table.setMaximumHeight(46 + 38 * min(len(mine), 4))
+            for k, r in enumerate(mine):
+                words = " + ".join(
+                    f"{number_text(v, 2)} × {named[g][0]}"
+                    for g, v in r["factors"].items() if g in named and v)
+                self.line(table, self.edit(r["name"], lambda v, k=k: change(
+                    k, name=v or tr("Mine")), tr("Name")), self.choice(
+                        r["state"], [(s, tr(w)) for s, w in
+                                     combinations.STATES.items()],
+                        lambda v, k=k: change(k, state=v), tr("For")),
+                    words or "—", self.row(self.button(
+                        tr("Factors…"), lambda k=k: (setattr(
+                            self, "_mine", k), self.later())), self.small(
+                                "delete", tr("Remove"), lambda k=k: keep([
+                                    q for i, q in enumerate(mine)
+                                    if i != k]))))
+            one = mine[self._mine]
+            cells = []
+            for key, (name, _ids) in named.items():
+                cells += [name, self.number(
+                    one["factors"].get(key) or 0.0, lambda v, key=key: change(
+                        self._mine, factors={**one["factors"], key: v}), 0, 3,
+                    "", 2, f"{one['name']} · {name}", "—")]
+            for k in range(0, len(cells), 8):
+                box.addWidget(self.row(f"<b>{one['name']}</b>" if not k
+                                       else "", *cells[k:k + 8], None))
+        box.addWidget(self.row(self.button(
+            tr("Add a combination"), lambda: (setattr(
+                self, "_mine", len(mine)), keep([*mine, {
+                    "name": tr("Mine {n}", n=len(mine) + 1),
+                    "state": "ultimate", "factors": {
+                        k: 1.0 for k, (_n, ids) in named.items()
+                        if any(c.id in ids and c.nature == "dead"
+                               for c in cases)}}])), tr(
+                                   "Worked out beside those of the code")),
+            None))
 
     def sums(self, box) -> None:
         if not self.ready(box):

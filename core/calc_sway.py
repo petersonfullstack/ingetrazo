@@ -137,7 +137,7 @@ def heaviest(s, case, code: str = "concrete") -> tuple:
     loads = {c: sum(n for n, _x, _y in rows.values())
              for c, rows in weights(s).items()}
     best, most = {}, -1.0
-    for c in combinations.ultimate(s.cases, code, lighter=False):
+    for c in combinations.ultimate(s.cases, code, own=s.factors):
         if case.id not in c.factors or c.kind != "normal":
             continue
         down = {k: v for k, v in c.factors.items() if k in loads}

@@ -374,7 +374,8 @@ def _loads(_whole, s, _a) -> str:
                              "wind", "tilt": "out of plumb", "set":
                              "imposed", "heat": "temperature"}.get(
                                  c.nature, c.nature)), " / ".join(
-                                     num(v, 1) for v in c.psis())
+                                     num(v, 2) for v in combinations._psis(
+                                         c, s.factors))
          if c.nature in ("use", "wind", "heat") else "—") for c in s.cases], (
              tr("Case"), "", "ψ0 / ψ1 / ψ2")))
     metal = any(b.section.steel for b in s.bars.values())
@@ -384,7 +385,8 @@ def _loads(_whole, s, _a) -> str:
                 "Service, frequent")), ("rare", tr("Service, rare"))):
         found = combinations.ultimate(
             s.cases, "steel" if kind == "steel" else "concrete",
-            lighter=True) if kind in ("normal", "steel") else combinations.service(s.cases, kind)
+            lighter=True, own=s.factors) if kind in ("normal", "steel") \
+            else combinations.service(s.cases, kind, s.factors)
         out.append(f"<h4>{name}</h4>" + _table([(
             escape(c.id), escape(c.text(s.cases)), escape(c.clause.replace(
                 "Table", tr("Table")))) for c in found[:60]], (

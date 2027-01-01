@@ -254,3 +254,38 @@ def test_criteria_kept_for_other_projects():
     QSettings().setValue("calc/criteria", "{}x")
     assert calc_criteria.own_standard() is None
     QSettings().remove("calc/criteria")
+
+
+# ---- factors and combinations of the user's own ------------------------------------------
+
+def test_the_users_own_factors_by_limit_state():
+    cases = [OWN, HOME, *WINDS]
+    own = {"gamma": {"concrete": {"normal": [1.5, None, None, None]}},
+           "psi": {"home": [.7, .6, .4]}}
+    found = _factors(combinations.ultimate(cases, own=own))
+    assert {"g": 1.5, "q": 1.4, "w0": .84} in found
+    assert {"g": 1.5, "q": round(1.4 * .7, 6), "w0": 1.4} in found
+    # Of that code alone, and the service by the ψ of the user.
+    assert {"g": 1.35, "q": 1.5, "w0": .84} in _factors(
+        combinations.ultimate(cases, "steel", own=own))
+    assert {"g": 1.0, "q": .4} in _factors(
+        combinations.service(cases, "quasi", own))
+
+
+def test_a_combination_of_the_users_own():
+    sides = [Case("a", "Use", "use", "home", action="q", side="a"),
+             Case("b", "Use", "use", "home", action="q", side="b")]
+    cases = [OWN, *sides, *WINDS]
+    assert {k: v[1] for k, v in combinations.groups(cases).items()} == {
+        "g": ["g"], "q": ["a", "b"], "w0": ["w0"], "w1": ["w1"]}
+    own = {"mine": [{"name": "Crane", "state": "ultimate", "factors": {
+        "g": 1.3, "q": 1.1, "w1": 1.0, "gone": 2.0}},
+                    {"name": "Later", "state": "rare", "factors": {"g": 1}}]}
+    (c,) = [c for c in combinations.ultimate(cases, own=own)
+            if c.id.startswith("U")]
+    assert c.factors == {"g": 1.3, "a": 1.1, "b": 1.1, "w1": 1.0}
+    assert (c.id, c.clause) == ("U1", "Crane")
+    assert [c.id for c in combinations.service(cases, "rare", own)
+            if c.clause == "Later"] == ["U2"]
+    assert not [c for c in combinations.service(cases, "quasi", own)
+                if c.id.startswith("U")]
