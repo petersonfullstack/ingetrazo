@@ -1078,13 +1078,15 @@ def test_the_loads_of_a_storey_by_hand(house):
     try:
         s = house.now()
         st = s.storeys[0]
-        got = calc_plans.on_beams(s, st)[beam.id]
-        assert got["g"] == pytest.approx(5.0, rel=.02) and not got["q"]
+        # By hand, it is said once, by its name.
+        assert beam.id not in calc_plans.on_beams(s, st)
+        assert st.key not in s.stands
         whole = SimpleNamespace(structure=s, sheet={})
         (d,) = calc_plans.loads(whole, s, st)
         words = words_of(d)
         assert "g = 3" in words and "q = 1.5" in words   # .12 x 25
-        assert any("5 kN/m" in w for w in words)
+        assert [w for w in words if "kN/m" in w and "(" not in w] == [
+            "Wall: g 5 kN/m"]
     finally:
         house.history.undo()
 
@@ -1133,9 +1135,9 @@ def test_the_maps_drawn_are_those_asked(house):
 
 def test_the_typical_details_follow_the_criteria(house):
     whole = said_of(house, details={"off": ["edge"], "own": [{
-        "name": "Mine", "w": 40.0, "h": 20.0, "scale": "1:5", "marks": [
+        "id": "d1", "name": "Mine", "w": 40.0, "h": 20.0, "scale": "1:5", "marks": [
             ["line", [[0, 0], [40, 20]], "#1a1a1a", .2, False, None, ""]]}]})
-    got = {d.key[2] or d.key[1]: d for d in rows_of(whole, "details")}
+    got = {d.title if d.key[2] else d.key[1]: d for d in rows_of(whole, "details")}
     assert list(got) == ["hooks", "laps", "cover", "opening", "starter",
                          "Mine"]
     c = whole.criteria
@@ -1288,3 +1290,105 @@ def test_the_window_takes_what_is_asked(tmp_path):
     d._say(block=None, details=None)
     assert not calc_store.section(h.scene, "sheets")
     d.close()
+
+
+# ---- of the review ----------------------------------------------------------------------
+
+def test_what_is_on_a_sheet_stays_whatever_is_chosen_now(house):
+    whole = said_of(house)
+    house.scene.compositions = calc_sheets.laid(calc_sheets.drawings(
+        whole, whole.structure, ("beams", "slabs", "columns"), "A1"), "A1",
+        whole)
+    there = {tuple(d.key) for c in house.scene.compositions
+             for d in c.drawings if d.role == "drawing"}
+    whole = said_of(house, only={"pieces": ["V101"]}, bends=False)
+    got = calc_sheets.renewed(house.scene, whole, whole.structure)
+    assert all(change for _d, change in got["changes"])
+    assert not got["more"] and not got["new"]
+    house.run(calc_sheets.SheetsCommand(**got))
+    assert there == {tuple(d.key) for c in house.scene.compositions
+                     for d in c.drawings if d.role == "drawing"}
+    assert not calc_sheets.stale(house.scene, whole)
+    house.scene.compositions = []
+
+
+def test_a_wall_on_a_slab_is_on_the_plan_of_the_loads():
+    def make(link, level, wall=False):
+        out = room(link, level, **solid(link, .12))
+        if wall:
+            out["w"] = link.run("wall_create", start=(1, 2), end=(3, 2),
+                                level=level[1], height=1.0)["id"]
+        return out
+    h = House(lambda link, level: make(link, level, True), (0, 3))
+    s = h.now()
+    st = s.storeys[0]
+    (w,) = s.read.walls
+    ((kind, _case, points, much),) = s.stands[st.key]
+    assert kind == "line" and much == pytest.approx((w.load, w.load))
+    assert np.ptp(np.array(points)[:, 0]) == pytest.approx(2, abs=.2)
+    (d,) = calc_plans.loads(SimpleNamespace(structure=s, sheet={}), s, st)
+    assert f"g {drafting.num(w.load, 2)} kN/m" in words_of(d)
+    bare = House(make, (0, 3)).now()
+    assert calc_plans.said_of(bare, bare.storeys[0]) != calc_plans.said_of(
+        s, st)
+
+
+def test_a_field_of_a_title_block_with_an_example_in_it(tmp_path):
+    import ezdxf
+
+    from formats import draft_in
+    doc = ezdxf.new("R2010", units=4)
+    b = doc.blocks.new("SELO")
+    b.add_lwpolyline([(0, 0), (180, 0), (180, 50), (0, 50)], close=True)
+    b.add_attdef("NUMERO", (10, 10), dxfattribs={"height": 5})
+    b.add_attdef("CIDADE", (10, 30), dxfattribs={"height": 5})
+    doc.modelspace().add_blockref("SELO", (0, 0)).add_auto_attribs(
+        {"NUMERO": "EST-00", "CIDADE": "Sapiranga"})
+    doc.saveas(tmp_path / "a.dxf")
+    marks, *_more = draft_in.strokes_of(tmp_path / "a.dxf")
+    assert {m[3] for m in marks if m[0] == "text"} == {"{NUMERO}",
+                                                       "Sapiranga"}
+
+
+def test_sheets_there_are_take_the_title_block_and_the_margins(house):
+    whole = said_of(house)
+    comps = house.scene.compositions = calc_sheets.laid(calc_sheets.drawings(
+        whole, whole.structure, ("beams",), "A1"), "A1", whole)
+    c = comps[0]
+    number, was = c.cajetin.campos[2][1], c.to_dict()
+    whole = said_of(house, engineer="Someone", margins=[25, 10, 10, 10],
+                    block={"name": "x", "w": 150, "h": 60, "marks": [
+                        ["line", [[0, 0], [150, 60]], "#1a1a1a", .2, False,
+                         None, ""]]})
+    house.run(calc_sheets.DressCommand(comps, whole.sheet))
+    assert c.sides_mm() == (25, 10, 10, 10)
+    assert (c.cajetin.w_mm, c.cajetin.campos[5][1]) == (150, "Someone")
+    assert c.cajetin.campos[2][1] == number
+    assert c.cajetin.x_mm + 150 == pytest.approx(831)
+    house.history.undo()
+    assert c.to_dict() == was
+    house.scene.compositions = []
+
+
+def test_a_column_too_high_for_its_scale_goes_to_the_next(house):
+    whole = said_of(house, scales={"columns": 10})
+    (d,) = rows_of(whole, "columns", paper="A3")
+    assert d.scale.startswith("1:20")
+    assert d.h <= calc_sheets.room_of("A3")[1]
+
+
+def test_a_detail_of_the_user_keeps_its_place_and_its_lines(house):
+    own = {"id": "d1", "name": "One", "w": 40.0, "h": 20.0, "scale": "",
+           "marks": [["line", [[0, 0], [40, 20]], "#1a1a1a", .3, False, None,
+                      ""]]}
+    whole = said_of(house, details={"own": [own]}, pens={"outline": 3.0})
+    d = next(d for d in rows_of(whole, "details") if d.title == "One")
+    house.scene.compositions = calc_sheets.laid([("details", "", d)], "A2",
+                                                whole)
+    item = house.scene.compositions[0].drawings[0]
+    assert item.marks[0][3] == .3
+    whole = said_of(house, details={"own": [{**own, "name": "Two"}]})
+    (c, change), = calc_sheets.renewed(
+        house.scene, whole, whole.structure)["changes"]
+    assert c is item and change["title"] == "Two"
+    house.scene.compositions = []

@@ -10728,5 +10728,10 @@
  "beside the sheet, in its ribs": "ao lado da chapa, na nervura",
  "Cover over the sheet": "Cobrimento sobre a chapa",
  "Cover beside the sheet": "Cobrimento ao lado da chapa",
- "of the group": "do grupo"
+ "of the group": "do grupo",
+ "Put them on the {n} sheets there are": "Aplicar nas {n} pranchas prontas",
+ "The title block, the margins and the engineer; the drawings stay where they are": "O carimbo, as margens e o responsável; os desenhos ficam onde estão",
+ "New sheets have them by themselves.": "As pranchas novas já saem com eles.",
+ "{n} sheets changed.": "{n} pranchas alteradas.",
+ "Foundations, the cuts and the plan of the foundation are of no storey: they are drawn whole while they are ticked.": "Fundações, cortes e planta da fundação não são de um pavimento: saem inteiros enquanto estiverem marcados."
 }

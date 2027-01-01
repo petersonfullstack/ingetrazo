@@ -228,6 +228,10 @@ class SheetsDialog(WholeDialog):
         edit.setMinimumWidth(420)
         box.addWidget(self.row(tr("Only these pieces"), edit, tr(
             "by their names, with commas between them"), None))
+        if only:
+            self.hint(box, tr("Foundations, the cuts and the plan of the "
+                              "foundation are of no storey: they are drawn "
+                              "whole while they are ticked."))
 
     # ---- how they are drawn ---------------------------------------------------------------------------
     def looks(self, box) -> None:
@@ -331,6 +335,14 @@ class SheetsDialog(WholeDialog):
                                              "Width of the title block")),
                 self.button(tr("That of the program"), lambda: self._say(
                     block=None))] if block else ()), None))
+        there = calc_sheets.made_here(self._scene)
+        if there:
+            box.addWidget(self.row(self.button(
+                tr("Put them on the {n} sheets there are", n=len(there)),
+                lambda: self._dress(there), tr(
+                    "The title block, the margins and the engineer; the "
+                    "drawings stay where they are")), tr(
+                        "New sheets have them by themselves."), None))
         self.hint(box, tr(
             "Draw the title block alone in the CAD, and write where each "
             "thing goes: {fields}. An attribute with one of those names does "
@@ -347,6 +359,12 @@ class SheetsDialog(WholeDialog):
                 block["w"], block["h"]), 1)
         else:
             box.addStretch(1)
+
+    def _dress(self, sheets) -> None:
+        if self.apply(calc_sheets.DressCommand(sheets, self._said())):
+            self._told = tr("{n} sheets changed.", n=len(sheets)), GREEN
+            self._shown()
+        self.later()
 
     def _read(self, title: str) -> tuple | None:
         """A file of a CAD as strokes: ``(name, strokes, w, h, mm of a
@@ -532,6 +550,7 @@ class SheetsDialog(WholeDialog):
             2, 999))) if t not in names)
         self._told = ("", "")
         self._part("details", "own", [*own, {
+            "id": f"d{1 + max((int(d['id'][1:]) for d in own), default=0)}",
             "name": name, "w": round(w * k, 2), "h": round(h * k, 2),
             "marks": drafting.scaled(marks, k), "scale": f"1:{n}" if n
             else "", **({"real": round(real, 2)} if real else {})}])

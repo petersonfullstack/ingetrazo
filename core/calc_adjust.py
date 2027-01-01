@@ -364,11 +364,18 @@ def _reducible(g) -> bool:
                         GOAL) is not None for size in rows)
 
 
+#: What is near its limit however large the piece is: the cover against the
+#: fire, and the height of a footing of plain concrete, made no more than the
+#: least for its sides.
+LEAST_FORM = (calc_fire.AXIS, "Slope from the column to the edge, degrees",
+              "Mean height of a footing with no bars")
+
+
 def _count(put, n: int, c) -> None:
     if c.result == FAIL:                  # whether it says by how much or not
         put(n, max(c.used or 0.0, 1.01), c.title(), True)
     elif c.used is not None and c.result == PASS and c.unit not in OF_BARS \
-            and c.name != calc_fire.AXIS:     # of the cover, not of the size
+            and c.name not in LEAST_FORM:
         put(n, c.used, c.title(), False)
 
 

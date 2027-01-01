@@ -204,6 +204,10 @@ class Structure:
     #: (:func:`core.calc_loads.uses`, :func:`core.calc_loads.by_hand`).
     kept: dict = field(default_factory=dict)
     hand: dict = field(default_factory=dict)
+    #: What is on the slabs, as :class:`core.calc_carry.Carry` put it there.
+    on: dict = field(default_factory=dict)
+    stands: dict = field(default_factory=dict)
+    by: set = field(default_factory=set)
 
     @property
     def ready(self) -> bool:
@@ -1671,7 +1675,8 @@ def build(link, scene, criteria) -> Structure:
         make.problems, carry.table(), tuple(make.on_ground), read,
         carry.hits, carry.sideways.report, make.sway, make.plates,
         make.where, frozenset(make.propped), make.shells, make.feet,
-        held, make.walls_take, carry.over, kept, hand)
+        held, make.walls_take, carry.over, kept, hand,
+        carry.on, dict(carry.stands), carry.by)
 
 
 def now(scene) -> Structure | None:

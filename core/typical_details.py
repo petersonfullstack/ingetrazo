@@ -31,7 +31,7 @@ def drawings(whole, own=(), kinds=None) -> list[Drawing]:
             out.append(Drawing(("details", key, "", 0), tr(words), "", marks,
                                w, h))
     for d in own:
-        out.append(Drawing(("details", "own", d["name"], 0), d["name"],
+        out.append(Drawing(("details", "own", d["id"], 0), d["name"],
                            d.get("scale", ""), moved(d["marks"], 0, 0),
                            d["w"], d["h"]))
     return out

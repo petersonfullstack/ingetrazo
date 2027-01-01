@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from core.calc_sheets import field_of
 from core.drafting import INK, Draft
 
 #: What one unit of the file is, mm, by its ``$INSUNITS``.
@@ -143,7 +144,8 @@ def _words(d: Draft, e, ink, k: float) -> None:
     from ezdxf.enums import TextEntityAlignment as Align
     words = e.dxf.get("text", "")
     tag = "" if e.dxftype() == "TEXT" else e.dxf.get("tag", "")
-    if e.dxftype() == "ATTDEF" or tag and not words.strip():
+    if e.dxftype() == "ATTDEF" or tag and (not words.strip() or field_of(
+            tag) is not None):
         words = "{" + tag + "}"           # what goes there is the sheet's
     words = words.replace("%%d", "°").replace("%%c", "ø").replace(
         "%%p", "±").replace("%%D", "°").replace("%%C", "ø").replace(

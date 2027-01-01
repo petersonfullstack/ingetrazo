@@ -48,10 +48,24 @@ class Carry:
         self.hits: tuple = ()
         #: What each panel is used for.
         self.over: dict = {}
+        #: For the plan of the loads: the zones of each storey (:meth:`zones`),
+        #: what stands or lies on its slabs beside them, ``(kind, case, its
+        #: points, how much at each end)``, and the loads put by hand.
+        self.on: dict = {}
+        self.stands: dict = defaultdict(list)
+        self.by: set = set()
+        self._told = True                 # whether what comes is kept there
+        self._hand = False
 
     # ---- a load where it stands ------------------------------------------------------
     def put(self, case: str, load: dict) -> None:
         self.make.loads[case].append(load)
+        if self._hand:
+            self.by.add(id(load))
+
+    def stand(self, st, kind, case, points, *much) -> None:
+        if self._told and not self._hand:
+            self.stands[st.key].append((kind, case, points, much))
 
     def count(self, storey: str, column: str, kn: float) -> None:
         self.make.sums[storey][column] += kn
@@ -95,6 +109,8 @@ class Carry:
             if part.area < 1e-4:
                 continue
             done += part.area * q
+            for ring in _parts(part):
+                self.stand(st, "area", case, list(ring.exterior.coords), q)
             if p.angle is not None:
                 self._on_ribs(case, p, part, q)
             elif part.area >= p.area.area * (1 - 1e-6):
@@ -180,6 +196,7 @@ class Carry:
                     part.coords[0], part.coords[-1]))
                 for u, v in take(*us):
                     c, d = self._on(a, way, u), self._on(a, way, v)
+                    self.stand(st, "line", case, [c, d], share(u), share(v))
                     if p.angle is None:
                         f = [[0.0, 0.0, -share(x), *couple, 0.0]
                              for x in (u, v)]
@@ -288,6 +305,7 @@ class Carry:
         for p in self.panels[st.key]:
             if not p.area.buffer(.002).contains(Point(at)):
                 continue
+            self.stand(st, "point", case, [tuple(at[:2])], kn)
             if p.angle is None:
                 self.put(case, {"type": "spot", "slabs": [p.id],
                                 "at": list(at), "f": [0, 0, -kn, 0, 0, 0]})
@@ -306,14 +324,19 @@ class Carry:
     def all(self) -> None:
         self.case("own", tr("Own weight"))
         self.weights()
-        zones = {st.key: self.zones(st) for st in self.make.storeys}
+        zones = self.on = {st.key: self.zones(st)
+                           for st in self.make.storeys}
+        self._told = False                # that of the zones is said by them
         self.uses(zones)
+        self._told = True
         self.covers()
         self.vehicles(zones)
         self.walls()
         calc_stairs.carry(self.make, self)
         self.roofs()
+        self._hand = True
         self.by_hand()
+        self._hand = False
         self.sideways = calc_wind.Sideways(self, self.make.wind,
                                            self.make.sway)
         self.sideways.blow()

@@ -936,8 +936,7 @@ def column(whole, groups, room=(560.0, 380.0), three: bool = True
     g = groups[0]
     lifts = g.of
     out = []
-    scale = said("scales").get("columns") or next((s for s in (
-        25, 50, 75) if max(
+    scale = next((s for s in scales_of("columns", (25, 50, 75)) if max(
         k.member.height for k in lifts) * 1000 / s <= room[1] - 40), 100)
     k = 1000.0 / scale
     parts, tall = [[]], 0.0

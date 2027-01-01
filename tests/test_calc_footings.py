@@ -877,6 +877,34 @@ def test_the_adjustment_makes_a_plain_footing_higher():
     assert less[0] < 1.6 and less[2] >= (less[0] - .3) * 3 ** .5 / 2 - 1e-6
 
 
+def test_a_loose_plain_footing_comes_down():
+    """3 x 3 m under 300 kN: its ground counts, not its slope, which is at
+    its limit in any of them."""
+    from core import calc_adjust
+    c = calc_adjust.Case("footing", "P1", (1,), (3.0, 3.0, 1.0), (
+        3.0, 3.0, 1.0), column=(.3, .3))
+    for _n in range(30):
+        w, length, h = c.size
+        b = _ruled(base([post(300, (.30, .30))], (length, w), h, soil={
+            "pressure": 200}), plain=True)
+        used: dict = {}
+
+        def put(n, much, rules, fails, used=used) -> None:
+            old = used.get(n, (0.0, "", False))
+            used[n] = (max(much, old[0]), rules if much > old[0]
+                       else old[1], old[2] or fails)
+        for row in calc_footings.verify(b, []).rows:
+            if row.name != "Sliding":     # this one has nothing on the ground
+                calc_adjust._count(put, -1, row)
+        calc_adjust._read([c], used)
+        new = calc_adjust.stepped(c, calc_adjust.GOAL)
+        if new is None:
+            break
+        c.size = new
+    assert max(c.size[:2]) <= 1.60 and c.used <= 1.0, c
+    assert c.used > .5 or c.stops
+
+
 def test_a_document_of_before_has_the_bars_of_its_beams():
     """Its strap beams had those; the piles go into the cap as far as they
     did."""

@@ -13,7 +13,7 @@ import re
 import unicodedata
 from collections import defaultdict
 
-from core import calc_design, calc_drawings, calc_plans, nbr6118
+from core import calc_drawings, calc_plans, calc_slabs, nbr6118
 from core.calc_checks import FAIL
 from core.composition import (PAPER_SIZES_MM, PT_TO_MM, Cajetin,
                               Composicion, DesenhoItem, expand_fields)
@@ -157,8 +157,8 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
     for kind, draw in (("forms", calc_drawings.forms), ("loads",
                                                         calc_plans.loads)):
         for st in s.storeys if kind in kinds else ():
-            if not st.alone and asked(kind, st.name, st.key) and chosen(
-                    whole, storey=st.key):
+            if not st.alone and asked(kind, st.name, st.key) and (
+                    keys is not None or chosen(whole, storey=st.key)):
                 add(kind, st.name, lambda room, st=st, draw=draw:
                     draw(whole, s, st, room))
     if "cuts" in kinds and asked("cuts"):
@@ -168,7 +168,9 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
             whole, s, room))
     groups: dict = defaultdict(list)
     for g in whole.groups:
-        if g.of is None or not chosen(whole, g.name, g.storey):
+        # What is on a sheet already is made again whatever is chosen now.
+        if g.of is None or keys is None and not chosen(whole, g.name,
+                                                       g.storey):
             continue
         if any(whole.sets.get(n) for n in g.pieces):
             groups[g.kind].append(g)
@@ -182,7 +184,7 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
             whole, g, s, room)) if kind == "raft" else (
                 lambda room, g=g: calc_drawings.base(whole, g, room)))
     if "columns" in kinds:
-        stacks = [g for g in groups["columns"]]
+        stacks = [g for g in groups["columns"] if asked(g.kind, g.name)]
         for some in calc_drawings.alike(whole, stacks):
             if any(asked(g.kind, g.name) for g in some):
                 add("columns", "", lambda room, some=some:
@@ -250,8 +252,9 @@ def item_of(whole, d) -> DesenhoItem:
     return DesenhoItem(
         w_mm=round(max(d.w, min(_title_wide(d.title), 170.0)), 2),
         h_mm=round(d.h + OVER + STAMP * bool(bad), 2), title=d.title,
-        scale=d.scale, marks=inked(
-            d.marks, whole.sheet.get("pens")), steel=d.steel, amounts=[
+        scale=d.scale, marks=d.marks if d.key[:2] == (
+            "details", "own") else inked(d.marks, whole.sheet.get(
+                "pens")), steel=d.steel, amounts=[
             list(a) for a in d.amounts], key=list(d.key), pieces=list(
                 d.pieces), sign=sign(whole, d), stamp=tr(
                     "DOES NOT PASS: not to be built") if bad else "")
@@ -324,7 +327,7 @@ def _shown(whole, kind: str, name: str, storey: str, part) -> list:
     the foundation, by where it is and how big, and what comes down on it;
     and what else such a drawing says."""
     if kind == "details":
-        return next((d.marks for d in _details(whole)
+        return next(([d.title, d.scale, *d.marks] for d in _details(whole)
                      if tuple(d.key) == (kind, name, storey, part)), [])
     s = whole.structure
     names = s.names()
@@ -366,8 +369,10 @@ def _shown(whole, kind: str, name: str, storey: str, part) -> list:
     if kind == "loads" and st is not None:
         rows += calc_plans.said_of(s, st)
     if kind == "isolines":
-        rows += [["m", g.name, calc_design.forces(g)] for g in whole.groups
-                 if g.kind == "slabs" and g.storey == storey]
+        rows += [["m", f.name, r(at), [r(float(x)) for x in v]]
+                 for g in whole.groups if g.kind == "slabs"
+                 and g.storey == storey and g.of is not None
+                 for f, at, v in calc_slabs.mapped(g.of, None, part)]
     return rows
 
 
@@ -677,12 +682,16 @@ def strokes(comp, item: DesenhoItem) -> list:
     return d.marks
 
 
+def field_of(name: str) -> int | None:
+    """The row a field of a title block is filled from (:data:`FIELDS`)."""
+    return FIELDS.get("".join(c for c in unicodedata.normalize(
+        "NFD", name.casefold()) if c.isalpha() or c == "_"))
+
+
 def _filled(words: str, rows) -> str:
     """The words of a title block of the user with their ``{fields}``."""
     def one(found) -> str:
-        name = "".join(c for c in unicodedata.normalize(
-            "NFD", found.group(1).casefold()) if c.isalpha() or c == "_")
-        row = FIELDS.get(name)
+        row = field_of(found.group(1))
         return found.group(0) if row is None or row >= len(rows) \
             else str(rows[row][1])
     return expand_fields(re.sub(r"\{([^{}]+)\}", one, words))
@@ -905,6 +914,44 @@ class SheetsCommand(Command):
         scene.version += 1
 
 
+class DressCommand(Command):
+    """The title block, the margins and the engineer said now, on the sheets
+    there are already; their drawings stay where they are."""
+
+    keeps_paint = keeps_groups = True
+
+    def __init__(self, comps, sheet: dict) -> None:
+        self.comps, self.sheet = list(comps), sheet
+        self._before: list = []
+
+    def do(self, scene) -> None:
+        self._before = []
+        for c in self.comps:
+            own = next((d for d in c.drawings if d.role == "lists"), None)
+            new = empty(paper_of(c), "", 0, "", sheet=self.sheet)
+            block = new.cajetin
+            if c.cajetin is not None:
+                block.campos = [list(row) for row in c.cajetin.campos]
+                for k, key in ((5, "engineer"), (6, "crea")):
+                    if len(block.campos) > k and self.sheet.get(key):
+                        block.campos[k][1] = self.sheet[key]
+            self._before.append((c, c.cajetin, c.margin_mm, c.margins_mm,
+                                 own, own and (own.x_mm, own.y_mm, own.h_mm)))
+            c.cajetin, c.margin_mm = block, new.margin_mm
+            c.margins_mm = new.margins_mm
+            if own is not None:
+                at = new.drawings[0]
+                own.x_mm, own.y_mm, own.h_mm = at.x_mm, at.y_mm, at.h_mm
+        scene.version += 1
+
+    def undo(self, scene) -> None:
+        for c, block, margin, sides, own, at in self._before:
+            c.cajetin, c.margin_mm, c.margins_mm = block, margin, sides
+            if own is not None:
+                own.x_mm, own.y_mm, own.h_mm = at
+        scene.version += 1
+
+
 # ---- kept up to date ------------------------------------------------------------------------------------------
 
 def stale(scene, whole) -> list:
@@ -965,8 +1012,10 @@ def renewed(scene, whole, s, three: bool = True) -> dict:
             g.kind == "columns" and g.name in lost for g in whole.groups)
         columns = columns and any(d.key[0] == "columns" for _c, d in here)
         if columns:
+            on = {n for _c, d in here for n in d.pieces}
             keys |= {("columns", g.name, "") for g in whole.groups
-                     if g.kind == "columns"}
+                     if g.kind == "columns" and (chosen(whole, g.name)
+                                                 or on & set(g.pieces))}
             mine = [(c, d) for c, d in here if d.key[0] == "columns"
                     or any(d is x for _c2, x in mine)]
         for g in whole.groups:
