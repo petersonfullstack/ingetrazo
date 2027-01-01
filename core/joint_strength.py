@@ -172,18 +172,25 @@ def on_concrete(fck: float, spread: float, gc: float = 1.4) -> float:
     return .85 * fck / gc * min(max(spread, 1.0), 2.0)
 
 
+#: How much of the column the plate is held by, across and along: of an I
+#: (6.7.2.1), of a round tube and of a rectangular one (NBR 16239, 8.2.1).
+HELD = {"i": (.95, .80), "round_tube": (.80, .80), "rect_tube": (.95, .95)}
+
+
 def base(n: float, m: float, *, d, bf, tw, lx, ly, a, a1, a2, count: int,
          inside: bool, fy: float, fub: float, crd: float, fck: float,
-         gc: float = 1.4) -> dict:
-    """A column base of an I or H (6.7.2) under ``n``, pressed positive, and a
+         gc: float = 1.4, shape: str = "i", bolt: float = 0.0) -> dict:
+    """A column base of an I or H (6.7.2), or of a tube (NBR 16239, 8.2) with
+    anchors of the diameter ``bolt``, under ``n``, pressed positive, and a
     moment about its strong axis: ``{"case", "used", "tp", "db", "ft",
     "vrd", "ok"}`` — how much of the concrete is used, the thickness and the
     diameter it asks for, what each anchor is pulled with and the shear that
     its friction takes. ``inside``: with the anchors between the flanges."""
     m = abs(m)
     fyd = fy / A1
-    mm = (lx - .95 * d) / 2
-    nn = (ly - .80 * bf) / 2
+    tube = shape != "i"
+    mm = (lx - HELD[shape][0] * d) / 2
+    nn = (ly - HELD[shape][1] * bf) / 2
     n0 = math.sqrt(d * bf) / 4
     most = min(.2 * fck / gc, 4000.0) * lx * ly
     out = {"used": 0.0, "tp": 0.0, "db": 0.0, "ft": 0.0, "vrd": 0.0,
@@ -191,7 +198,8 @@ def base(n: float, m: float, *, d, bf, tw, lx, ly, a, a1, a2, count: int,
 
     def reach(lc: float, lam: float | None) -> float:
         if lc >= mm:
-            return max(mm, nn, *(() if lam is None else (lam * n0,)))
+            return max(mm, nn, *(() if lam is None or tube
+                                 else (lam * n0,)))
         return max(math.sqrt(max(lc * (2 * mm - lc), 0.0)), nn)
 
     def rod(ft: float) -> float:
@@ -202,10 +210,14 @@ def base(n: float, m: float, *, d, bf, tw, lx, ly, a, a1, a2, count: int,
         if inside:
             l0 = min((.5 * count - 1) * a2 + 1.75 * (a2 - tw), d)
             return math.sqrt(count * ft * max(a2 - tw, 0.0) / (l0 * fyd))
-        return math.sqrt(2 * count * ft * max(mm - a1, 0.0) / (ly * fyd))
+        # Of a tube each anchor bends as much plate as is beside it.
+        along = min(count * (bolt + mm - a1), ly) if tube else ly
+        return math.sqrt(2 * count * ft * max(mm - a1, 0.0) / (max(
+            along, 1e-6) * fyd))
     if n > 1e-6:                                                   # C1 to C3
         e = m / n
-        x = 4 * d * bf / (d + bf) ** 2 * n / (lx * ly * crd)
+        x = 0.0 if tube else 4 * d * bf / (d + bf) ** 2 * n / (
+            lx * ly * crd)
         lam = 1.0 if x >= 1 else min(2 * math.sqrt(x) / (
             1 + math.sqrt(1 - x)), 1.0)
         if e <= .5 * (lx - n / (crd * ly)) + 1e-9:
@@ -218,8 +230,10 @@ def base(n: float, m: float, *, d, bf, tw, lx, ly, a, a1, a2, count: int,
             return out
         half = lx / 2 + a
         root = half ** 2 - 2 * n * (e + a) / (crd * ly)
-        out.update(case="C3", used=2 * n * (e + a) / (crd * ly) / half ** 2)
-        if inside or root < 0:
+        # A tube is not let come as near to where it would turn over.
+        out.update(case="C3", used=(2.25 if tube else 2) * n * (e + a) / (
+            crd * ly) / half ** 2)
+        if inside or root < 0 or out["used"] > 1.0005:
             out["ok"] = False
             return out
         lc = half - math.sqrt(root)
@@ -238,8 +252,10 @@ def base(n: float, m: float, *, d, bf, tw, lx, ly, a, a1, a2, count: int,
     half = lx / 2 + a
     pushed = 2 * max(m - n * a, 0.0) / (crd * ly)
     root = half ** 2 - pushed
-    out.update(case="T3", used=pushed / half ** 2)
-    if inside or root < 0:
+    # Of a tube with e + a, as it is written.
+    out.update(case="T3", used=(2.25 * (m + n * a) / (crd * ly) if tube
+                                else pushed) / half ** 2)
+    if inside or root < 0 or out["used"] > 1.0005:
         out["ok"] = False
         return out
     lc = half - math.sqrt(root)

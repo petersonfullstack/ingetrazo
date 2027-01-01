@@ -74,8 +74,8 @@ def test_a_pulled_bar_of_the_examples_of_2024():
 
 def test_what_the_code_has_no_rule_for_is_refused():
     with pytest.raises(steel.Unfit):
-        steel.profile({"material": "cold_formed", "name": "U", "shape":
-                       "cold_u", "params": {}})
+        steel.profile({"material": "cold_formed", "name": "L", "shape":
+                       "angle", "params": {}})
     angle = Profile("L", "angle", .10, .075, .008, .008, 0.0, False)
     with pytest.raises(steel.Unfit):
         steel.compression(angle, 250e3, 2, 2, 2)

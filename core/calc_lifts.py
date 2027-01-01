@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from core import calc_columns
+from core import calc_columns, calc_fire
 from core import concrete_strength as cs
 from core import nbr6118 as code
 from core.bim_members import Column
@@ -31,6 +31,8 @@ from core.units import localized
 LEAST_WAYS = 7
 #: The most steel out of the laps, which double it (17.3.5.3.2).
 MOST = code.COLUMN_MOST / 2
+#: How many arrangements are tried against the fire.
+BURNS = 12
 #: Part of what the struts take from which the torsion of a column is told.
 TWIST = .05
 
@@ -73,6 +75,13 @@ class Lift:
     #: From the face of the beam to the top, less the cover, when no column
     #: goes on: how far its bars are held there.
     top: float | None = None
+    #: In a fire (:mod:`core.calc_fire`): what it has to stand, the
+    #: combinations without wind, γz, and whether it is the ``last`` of its
+    #: stack, ``between`` two others or the ``first``.
+    fire: object = None
+    calm: np.ndarray | None = None
+    sways: float = 1.0
+    place: str = "first"
     #: What :func:`points` found.
     told: tuple | None = field(default=None, repr=False)
 
@@ -88,6 +97,12 @@ class Lift:
     def wall(self) -> bool:
         return not self.member.round and max(self.size) > code.COLUMN_WALL \
             * min(self.size) + 1e-6
+
+    def axis(self, bars) -> float:
+        """From the axis of the bars to the nearest face."""
+        if self.member.round:
+            return self.size[0] / 2 - float(np.hypot(*bars[:, :2].T).max())
+        return float((np.array(self.size) / 2 - np.abs(bars[:, :2])).min())
 
     @property
     def slender(self) -> float:
@@ -133,6 +148,11 @@ def lifts(s, a: Answer, members, criteria, scene) -> tuple:
                 continue
             out.append(lift_of(s, a, stack, row, m, criteria, long[row.bar],
                                deep, k == len(rows) - 1, hits.get(row.piece)))
+            one = out[-1]
+            one.place = "first" if k == 0 else "last" if k == len(
+                rows) - 1 else "between"
+            one.fire = calc_fire.of(criteria, "column", row.piece,
+                                    calc_fire.under(s, m.z[1]))
     return out, left
 
 
@@ -170,7 +190,7 @@ def lift_of(s, a: Answer, stack, row, m: Column, criteria, buckling, deep,
                criteria.cover(m.group, m.id), criteria["aggregate"],
                criteria["design"]["second"], thin, notes, max(
                    high - criteria.cover(m.group, m.id), 0.0) if last
-               else None)
+               else None, calm=a.calm(True), sways=a.sways)
     if hit:
         _struck(s, a, out, of, hit, margin * thin)
     return out
@@ -206,6 +226,7 @@ def _struck(s, a: Answer, lift: Lift, of, hit, k: float) -> None:
     lift.ends = np.concatenate([lift.ends, add_m])
     lift.shear = np.concatenate([lift.shear, add_v])
     lift.twist = np.concatenate([lift.twist, [0.0, 0.0]])
+    lift.calm = np.concatenate([lift.calm, [False, False]])
     lift.names = [*lift.names, *names]
     lift.notes.append(tr("a vehicle may run into it: {force} kN at {z} m",
                          force=f"{max(along, across):.0f}",
@@ -686,7 +707,13 @@ def stacked(rows: list, criteria, prices: dict | None = None) -> list:
             a.d >= above[1].d - 1e-6 and a.steel == above[1].steel and (
                 lift.size != above[0].size or all(
                     p >= q for p, q in zip(a.count, above[1].count))))]
-        out[k] = (fits or found or [None])[0]
+        # Of the cheapest, the first that also stands in a fire.
+        some = fits or found or [None]
+        out[k] = next((a for a in some[:BURNS] if a is not None
+                       and lift.fire and not any(
+                           c.result == FAIL for c in calc_fire.column(
+                               lift, stands(lift, a), a.steel, lift.fire))),
+                      some[0])
         above = (lift, out[k] or (above[1] if above else None))
     return out
 

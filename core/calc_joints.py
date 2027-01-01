@@ -12,9 +12,10 @@ from dataclasses import dataclass
 import numpy as np
 
 from core import joint_strength as js
-from core import calc_store, steel_code, steel_strength
+from core import calc_store, cold_formed, steel_code, steel_strength
 from core.calc_checks import FAIL, PASS, UNVERIFIED, Check
 from core.i18n import tr
+from core.cold_formed import Cold
 from core.steel_strength import MPA, Profile, Unfit
 from core.units import localized
 
@@ -161,13 +162,13 @@ class _Tell:
         self.j, self.rows = joint, {}
 
     def ask(self, name: str, clause: str, asked, takes: float,
-            note: str = "", unit: str = "kN") -> None:
+            note: str = "", unit: str = "kN", code: str = CODE) -> None:
         asked = np.abs(np.broadcast_to(np.asarray(asked, float),
                                        self.j.n.shape))
         k = int(asked.argmax())
         used = float(asked[k]) / takes if takes > 0 else math.inf
         self.put(Check(
-            name, CODE + clause, PASS if used <= 1.0005 else FAIL, takes,
+            name, code + clause, PASS if used <= 1.0005 else FAIL, takes,
             float(asked[k]), True, unit, note, used=min(used, 99.0),
             how=f"{self.j.mark} · {self.j.names[k]}"))
 
@@ -210,6 +211,11 @@ def verify(j: Joint) -> list[Check]:
     if j.derived.get("warning"):
         tell.open("Strength of the joint", "6", tr(steel_code.WHY.get(
             j.derived["warning"], j.derived["warning"])))
+        return list(tell.rows.values())
+    if isinstance(j.profile, Cold) and j.kind not in ("shear_tab", "clip"):
+        tell.open("Strength of the joint", "10", tr(
+            "of a profile bent from a sheet only the joints with bolts "
+            "through its web are worked out (NBR 14762, 10.3)"))
         return list(tell.rows.values())
     try:
         {"base_fixed": _base, "base_hinged": _base, "gusset": _gusset,
@@ -290,8 +296,8 @@ def _tab(j, tell, steel, bolts, fw, v, n, e: float) -> None:
     edge = min(p["edge"], p["edge_end"] or p["edge"])
     tell.ask("Holes of the plate", "6.3.3.3", most, js.bearing(
         _clear(p, edge), t, d, fu))
-    tell.ask("Holes of the beam", "6.3.3.3", most, js.bearing(
-        _clear(p, max(p["standoff"] - p["clearance"], edge)), web, d, j.fu))
+    beside = _clear(p, max(p["standoff"] - p["clearance"], edge))
+    _beam_holes(j, tell, most, d, beside)
     gross, net = high * t, (high - rows * hole) * t
     tell.ask("Plate in shear", "6.5.5", v, js.plate_shear(gross, net, fy, fu))
     if np.abs(n).max() > .05:
@@ -311,6 +317,16 @@ def _tab(j, tell, steel, bolts, fw, v, n, e: float) -> None:
              .60 * fu * t * high / js.A2)
 
 
+def _beam_holes(j, tell, most, d: float, clear: float) -> None:
+    """The holes in the web of the beam; of one bent from a sheet by the rule
+    of its own."""
+    thin = isinstance(j.profile, Cold)
+    tell.ask("Holes of the beam", "10.3.4, 10.3.5" if thin else "6.3.3.3",
+             most, cold_formed.bolt_hole(j.profile, j.fu, d, clear) if thin
+             else js.bearing(clear, j.profile.tw, d, j.fu),
+             code=cold_formed.CODE if thin else CODE)
+
+
 def _angles(j, tell, steel, bolts, fw, v) -> None:
     """Two angles on the web: bolted or welded to it, bolted to the
     support."""
@@ -328,8 +344,8 @@ def _angles(j, tell, steel, bolts, fw, v) -> None:
         else:
             tell.ask("Bolts on the beam", "6.3.3.2", most, 2 * js.bolt_shear(
                 d, fub, threads, 2 * t + web))
-            tell.ask("Holes of the beam", "6.3.3.3", most, js.bearing(
-                _clear(p, p["gauge"] - p["clearance"]), web, d, j.fu))
+            _beam_holes(j, tell, most, d, _clear(p, p["gauge"] - p[
+                "clearance"]))
             tell.ask("Holes of the angles", "6.3.3.3", most / 2, js.bearing(
                 _clear(p, edge), t, d, fu))
     else:
@@ -733,26 +749,37 @@ def _base(j, tell, steel, bolts, fw) -> None:
     """A base plate with its anchors (6.7)."""
     p, prof, (fy, _fu) = j.params, j.profile, steel
     fub = bolts[0]
-    if prof.shape != "i":
-        raise Unfit(tr("the base of a column that is not an I or an H: it is "
-                       "of NBR 16239"))
+    tube = prof.shape in ("rect_tube", "round_tube")
+    code, clauses = (CODE, ("6.7.1.3", "6.7.2", "6.7.2.2")) if not tube \
+        else ("NBR 16239, ", ("8.1.4", "8.2.2", "8.2.2"))
+    if prof.shape != "i" and not tube:
+        raise Unfit(tr("the base of a column that is neither an I, an H nor a "
+                       "tube"))
+    if tube and max(prof.d, prof.b) > .51:
+        raise Unfit(tr("the base of a tube over 510 mm (NBR 16239, 8.1.1)"))
     if not j.fck:
         raise Unfit(tr("no foundation is seen under it"))
     inside = p["rows"] == 1
     count = p["rows"] * p["columns"]
     lx, ly = p["length"], p["width"]
     crd = js.on_concrete(j.fck * MPA, j.spread)
-    a = p["spacing"] / 2 if not inside else 0.0
     if not (inside or 4 <= count <= 8):
         raise Unfit(tr("a base with {n} anchors: the code has from 4 to 8",
                        n=count))
     plastic = prof.zx * j.fy / js.A1
     weak = prof.zy * j.fy / js.A1
-    if np.abs(j.mz).max() > HINGE * weak:
-        tell.open("Moment about the weak axis", "6.7.1.3", tr(
-            "the code has bases bent about the strong axis alone; there are "
+    both = tube and count == 4 and not inside
+    if np.abs(j.mz).max() > HINGE * weak and not both:
+        tell.open("Moment about the weak axis", clauses[0], tr(
+            "the code has bases bent about one axis alone; there are "
             "{m}", m=localized(f"{np.abs(j.mz).max():.1f}") + " kNm"))
-    m = np.abs(j.m)
+    # With an anchor at each corner a tube is bent both ways: the moments go
+    # together on each axis, which asks for no less than they do apart.
+    m = np.abs(j.m) + (np.abs(j.mz) if both else 0.0)
+    way = prof.d, prof.b, lx, ly, p["spacing"], p["gauge"] or p["spacing"]
+    ways = [way]
+    if both and np.abs(j.mz).max() > HINGE * weak:
+        ways.append((way[1], way[0], way[3], way[2], way[5], way[4]))
     if inside:
         if m.max() > HINGE * plastic:
             tell.share(FREE, "6.1.3", m / (
@@ -762,17 +789,24 @@ def _base(j, tell, steel, bolts, fw) -> None:
                     m=localized(f"{m.max():.1f}") + " kNm"))
         m = 0 * m
     v = np.hypot(j.v, j.w)
+    if tube:                              # 8.2.1
+        tell.put(Check(
+            "Base plate past the tube", code + "8.2.1", PASS if min(
+                lx - prof.d, ly - prof.b) >= .0245 else FAIL,
+            min(lx - prof.d, ly - prof.b), .025, True, "mm"))
     worst: dict = {}
     ta = next((t for d, t in WASHERS.items() if abs(
         d - p["bolt_diameter"] / .001) < .6), 6.3) * .001
     slides = []
-    for k in range(len(j.n)):
+    for k, (d, b, wide, other, apart, gauge) in (
+            (k, way) for k in range(len(j.n)) for way in ways):
         got = js.base(
-            -float(j.n[k]), float(m[k]), d=prof.d, bf=prof.b, tw=prof.tw,
-            lx=lx, ly=ly, a=a if a else 1.0, a1=(
-                lx - p["spacing"]) / 2 if not inside else 0.0,
-            a2=p["gauge"] or p["spacing"], count=count, inside=inside, fy=fy,
-            fub=fub, crd=crd, fck=j.fck * MPA)
+            -float(j.n[k]), float(m[k]), d=d, bf=b, tw=prof.tw,
+            lx=wide, ly=other, a=1.0 if inside else apart / 2, a1=(
+                wide - apart) / 2 if not inside else 0.0,
+            a2=gauge, count=count, inside=inside, fy=fy,
+            fub=fub, crd=crd, fck=j.fck * MPA, shape=prof.shape,
+            bolt=p["bolt_diameter"])
         for key in ("used", "tp", "db", "ft"):
             if got[key] >= worst.get(key, (-1,))[0]:
                 worst[key] = got[key], k, got["case"]
@@ -787,7 +821,7 @@ def _base(j, tell, steel, bolts, fw) -> None:
         slides.append((v[k] / takes if takes > 0 else 99.0, k, by, takes))
     if "bad" in worst:
         _one, k, case = worst["bad"]
-        tell.put(Check("Plate of the base", CODE + "6.7.2", FAIL, unit="",
+        tell.put(Check("Plate of the base", code + clauses[1], FAIL, unit="",
                        used=1.5, note=tr(
                            "case {c}: the plate is too small for {n} and {m}",
                            c=case, n=_kn(-float(j.n[k])), m=localized(
@@ -796,9 +830,9 @@ def _base(j, tell, steel, bolts, fw) -> None:
         return
     for name, clause, key, has, unit, scale in (
             ("Concrete under the plate", "6.6.5", "used", 1.0, "", 1),
-            ("Thickness of the base plate", "6.7.2.2", "tp", p["thickness"],
+            ("Thickness of the base plate", clauses[2], "tp", p["thickness"],
              "mm", 2),
-            ("Diameter of the anchors", "6.7.2.2", "db", p["bolt_diameter"],
+            ("Diameter of the anchors", clauses[2], "db", p["bolt_diameter"],
              "mm", 2)):
         asked, k, case = worst[key]
         if key != "used" and asked <= 0:
@@ -810,7 +844,7 @@ def _base(j, tell, steel, bolts, fw) -> None:
                 asked, 1.0, False, "", tr("case {c}", c=case),
                 used=min(asked, 99.0), how=f"{j.mark} · {j.names[k]}"))
             continue
-        tell.put(Check(name, CODE + clause, PASS if used <= 1.0005 else FAIL,
+        tell.put(Check(name, code + clause, PASS if used <= 1.0005 else FAIL,
                        has, asked, True, unit, used=min(used, 99.0),
                        note=tr("case {c}", c=case),
                        how=f"{j.mark} · {j.names[k]}"))
@@ -819,13 +853,26 @@ def _base(j, tell, steel, bolts, fw) -> None:
             "the code has four of them; here there are {n}", n=count))
     used, k, by, takes = max(slides)
     tell.put(Check(
-        "Shear at the base", CODE + ("6.7.2.5" if by else "6.7.2.2"),
+        "Shear at the base", CODE + "6.7.2.5" if by else code + clauses[2],
         PASS if used <= 1.0005 else FAIL, takes, float(v[k]), True, "kN",
         used=min(used, 99.0), how=f"{j.mark} · {j.names[k]}", note=tr(
             "only with the washers of the anchors welded to the plate")
         if by and used <= 1.0005 else tr(
             "it asks for a shear plate under the base (6.7.2.4)")
         if used > 1.0005 else ""))
+    if tube:                              # one fillet all round it
+        if not p["penetration"]:
+            size = p["weld_flange"] or p["weld"]
+            round_ = prof.shape == "round_tube"
+            long = math.pi * prof.d if round_ else 2 * (prof.d + prof.b)
+            wx, wy = (math.pi * prof.d ** 2 / 4,) * 2 if round_ else (
+                prof.d * (prof.b + prof.d / 3),
+                prof.b * (prof.d + prof.b / 3))
+            pulled = np.maximum(j.n, 0) / long + np.abs(j.m) / wx + np.abs(
+                j.mz) / wy
+            tell.ask("Weld of the tube", "6.2.5", np.hypot(
+                pulled, 2 * v / long) * long, js.fillet(size, fw) * long)
+        return
     if not p["penetration"]:              # the fillets about the column
         off = m / (prof.d - prof.tf) + j.n * prof.b * prof.tf / prof.a
         if off.max() > 0 and p["weld_flange"]:

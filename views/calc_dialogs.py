@@ -98,6 +98,7 @@ class CriteriaDialog(CalcDialog):
             (tr("Cover"), "cover"), (tr("Coefficients"), "coefficients"),
             (tr("Beams and columns"), "design"), (tr("Steel structure"),
                                                   "metal"),
+            (tr("Fire"), "fire"),
             (tr("Foundation soil"), "soil"),
             (tr("Prices"), "prices")])
 
@@ -418,6 +419,17 @@ class CriteriaDialog(CalcDialog):
             m["slab_holds"], lambda on: self.change(metal={
                 "slab_holds": on}), "", name),
             tr("With connectors, or the flange within the concrete"))
+        name = tr("Steel of the profiles bent from a sheet")
+        self.line(table, name, self.choice(m["cold"], [
+            (k, f"{k} · fy {fy}, fu {fu} MPa")
+            for k, (fy, fu) in calc_criteria.ALL_STEELS.items()],
+            lambda v: self.change(metal={"cold": v}), name),
+            f"{yours} · NBR 14762, {tr('Table')} 1")
+        name = tr("The roof, screwed to the purlins, holds their top flange")
+        self.line(table, name, self.check(
+            m["tiles_hold"], lambda on: self.change(metal={
+                "tiles_hold": on}), "", name),
+            f"{yours} · NBR 14762, {tr('Annex')} F")
         name = tr("Look at how the floors move under who walks")
         self.line(table, name, self.check(
             m["walk"], lambda on: self.change(metal={"walk": on}), "", name),
@@ -429,6 +441,10 @@ class CriteriaDialog(CalcDialog):
                     "damps": v / 100}), 0, 6, " %", 1, name, tr("none")),
                 tr("Ceilings and ducts 1 %, partitions up to the ceiling 2 "
                    "to 5 %") + f" · {given}{tr('Table')} I.2")
+        self.hint(box, tr("The roof holds the purlins when it is of steel "
+                          "tiles of 0.45 mm, 25 mm high at the least, with "
+                          "screws of 5.5 mm and washers every 300 mm at the "
+                          "most (NBR 14762, Annex F)."))
         self.hint(box, tr("Of the slabs on a steel deck, from the table of "
                           "the maker (NBR 8800, Annex N). Without the "
                           "constants of its tests, whether the sheet slides "
@@ -448,6 +464,51 @@ class CriteriaDialog(CalcDialog):
                 deck[key] * k, lambda v, key=key, k=k: self.change(metal={
                     "deck": {**deck, key: v / k}}), 0, most, unit, places,
                 text, none), "")
+
+    def fire(self, box) -> None:
+        f = self.criteria["fire"]
+        self.head(box)
+        self.hint(box, tr(
+            "How long each piece has to stand comes from the technical "
+            "instruction of the fire brigade of the state, or from NBR 14432, "
+            "by the use and the height of the building. The concrete is "
+            "verified by NBR 15200; a steel structure in a fire is of NBR "
+            "14323 and is not verified."))
+        table = self.grid(box, [tr("In a fire"), tr("Value"), tr("Whose")],
+                          (0, 2))
+        yours, given = tr("Your choice"), "NBR 15200, "
+
+        def put(key):
+            return lambda v: self.change(fire={key: v})
+        times = [(t, f"{t} min") for t in (30, 60, 90, 120, 180)]
+        name = tr("Time it has to stand (TRRF)")
+        self.line(table, name, self.choice(f["time"], [
+            (None, tr("Choose…")), (0, tr("exempt")), *times], put("time"),
+            name), f"{yours} · NBR 14432")
+        name = tr("Of the storeys under the ground")
+        self.line(table, name, self.choice(f["below"], [
+            (None, tr("the same")), (0, tr("exempt")), *times], put("below"),
+            name), f"{yours} · NBR 14432")
+        name = tr("The floors keep the fire in one storey")
+        self.line(table, name, self.check(f["parts"], put("parts"), "", name),
+                  f"{yours} · {given}8.2, 8.3")
+        for kind, name in (("beam", tr("Plaster on the beams")),
+                           ("column", tr("Plaster on the columns")),
+                           ("slab", tr("Plaster under the slabs"))):
+            self.line(table, name, self.number(
+                f["plaster"][kind] * 1000, lambda v, k=kind: self.change(
+                    fire={"plaster": {**f["plaster"], k: v / 1000}}), 0, 50,
+                " mm", 0, name, tr("none")), f"{yours} · {given}8.2")
+        name = tr("What the plaster is of")
+        self.line(table, name, self.choice(f["mortar"], [
+            (k, tr(words)) for k, words in calc_criteria.MORTARS.items()],
+            put("mortar"), name), f"{yours} · {given}8.2")
+        name = tr("Laid on the slabs, of cement")
+        self.line(table, name, self.number(
+            f["floor"] * 1000, lambda v: self.change(fire={
+                "floor": v / 1000}), 0, 100, " mm", 0, name, tr("none")),
+            tr("It counts for the thickness that keeps the fire below, not "
+               "of a flat slab"))
 
     def soil(self, box) -> None:
         known = calc_criteria.soil(self._scene)
@@ -807,7 +868,12 @@ class BarsDialog(CalcDialog):
             tr("Cover, at least"), self.number(
                 (own.get("cover") or 0.0) * 100, lambda v: put(
                     cover=v / 100 or None), 0.0, 15.0, " cm", 1,
-                tr("Cover, at least"), tr("of the code")), None)
+                tr("Cover, at least"), tr("of the code")),
+            *(() if group == "foundation" else (tr("In a fire"), self.choice(
+                own.get("fire"), [
+                    (None, tr("of the project")), (0, tr("exempt")),
+                    *((t, f"{t} min") for t in (30, 60, 90, 120, 180))],
+                lambda t: put(fire=t), tr("In a fire")))), None)
 
     def _set(self, table, s) -> None:
         kind = rebar_check.layout_of(s)

@@ -19,8 +19,8 @@ from PySide6.QtWidgets import (QFileDialog, QHeaderView, QLabel, QMessageBox,
                                QTextBrowser, QVBoxLayout, QWidget)
 
 from core import (calc_adjust, calc_beam_bars, calc_beams, calc_criteria,
-                  calc_design, calc_lifts, calc_memo, calc_report, calc_run,
-                  calc_slab_bars, rebar_code)
+                  calc_design, calc_fire, calc_lifts, calc_memo, calc_report,
+                  calc_run, calc_slab_bars, rebar_code)
 from core import nbr6118 as code
 from core.calc_beam_bars import Bars
 from core.calc_checks import (FAIL, FORCE, PASS, RESULTS, UNVERIFIED,
@@ -413,8 +413,14 @@ class DesignDialog(WholeDialog):
                 text, ink = tr("{n} of {m} are not verified.", n=loose,
                                m=len(self._rows)), AMBER
             else:
-                text, ink = tr("All the {m} that are calculated pass; fire is "
-                               "not verified.", m=len(self._rows)), GREEN
+                text, ink = tr("All the {m} that are calculated pass.", m=len(
+                    self._rows)), GREEN
+                if not calc_fire.asked(self.whole.criteria):
+                    text += " " + tr("Fire is not verified.")
+                elif any(g.kind in ("steel", "footings")
+                         for g, _f in self._rows):
+                    text += " " + tr("Steel and foundations are not verified "
+                                     "in a fire.")
         self._head.setText(f"<b>{text}</b>")
         self._head.setStyleSheet(f"color: {ink}" if ink else "")
 

@@ -15,6 +15,7 @@ from core import (bim_link, calc_criteria, calc_design, calc_joints, calc_lighte
                   rebar_code)
 from core import nbr6118 as code
 from core.calc_checks import FAIL, PASS, UNVERIFIED
+from core.cold_formed import Cold
 from core.i18n import tr
 from views import theme
 from views.calc_dialogs import COLORS, number_text
@@ -372,10 +373,14 @@ class SteelBarDialog(WholeDialog):
 
     def _own(self, box, g) -> None:
         own = self.criteria.own(g.pieces[0])
+        bent = any(isinstance(p.profile, Cold) for p in g.of.parts)
+        usual, known = (self.criteria["metal"]["cold"],
+                        calc_criteria.ALL_STEELS) if bent else (
+            self.criteria["steel"], calc_criteria.STEELS)
         row = [tr("Steel"), self.choice(own.get("steel"), [
-            (None, tr("of the project ({k})", k=self.criteria["steel"])),
+            (None, tr("of the project ({k})", k=usual)),
             *((k, f"{k} · fy {fy}, fu {fu} MPa")
-              for k, (fy, fu) in calc_criteria.STEELS.items())],
+              for k, (fy, fu) in known.items())],
             lambda k: self._put(g, steel=k), tr("Steel")),
             self.check(any(n in self.whole.locked for n in g.pieces),
                        lambda on: self.apply(calc_design.lock(

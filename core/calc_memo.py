@@ -8,7 +8,7 @@ from html import escape
 
 import numpy as np
 
-from core import calc_lifts, calc_steel
+from core import calc_fire, calc_lifts, calc_steel
 from core import concrete_strength as cs
 from core import nbr6118 as code
 from core.calc_checks import (FAIL, FORCE, PASS, RESULTS, UNVERIFIED, code_of)
@@ -81,11 +81,12 @@ def _materials(c: code.Concrete, cover: float, exposure: int | None) -> str:
     return _table(rows)
 
 
-def _foot(more=()) -> str:
+def _foot(checks, more=()) -> str:
+    burnt = any(c.name in calc_fire.NAMES for c in checks)
     return "<h3>" + tr("What is not in it") + "</h3>" + "".join(
-        _p(escape(t)) for t in more) + _p(tr(
-        "Fire is not verified. An engineer checks this report and signs "
-        "it."))
+        _p(escape(t)) for t in more) + _p(" ".join((
+            *(() if burnt else (tr("Fire is not verified."),)),
+            tr("An engineer checks this report and signs it."))))
 
 
 def body(html: str) -> str:
@@ -164,7 +165,8 @@ def beam(verdict, storey: str = "") -> str:
                     s["camber"] * 100, 1)) if s["camber"] else "")))
     out += ["<h3>" + tr("What was verified") + "</h3>", _checks(
         sorted(verdict.checks, key=lambda c: (list(RESULTS).index(c.result),
-                                              -(c.used or 0)))), _foot()]
+                                              -(c.used or 0)))), _foot(
+        verdict.checks)]
     return page("".join(out))
 
 
@@ -328,7 +330,7 @@ def column(name: str, rows, storeys: dict) -> str:
                 ratio=num(area / lift.area * 100), t=num(
                     got[2][1] * 1000, 1), s=num(got[2][2] * 100, 0))))
         out.append(_checks(checks))
-    out.append(_foot())
+    out.append(_foot([c for _l, _g, checks in rows for c in checks]))
     return page("".join(out))
 
 
@@ -356,7 +358,7 @@ def slab(name: str, floor, verdict, sheets=()) -> str:
                 + escape(tr("below") if s.face == "low" else tr("on top"))
                 for s in mine))))
         out.append(_checks(sorted(rows.get(f.name, ()), key=_order)))
-    out.append(_foot())
+    out.append(_foot([c for some in rows.values() for c in some]))
     return page("".join(out))
 
 
@@ -442,7 +444,8 @@ def piece(name: str, of, verdict) -> str:
     if getattr(of, "why", ""):
         out.append(_p(escape(of.why)))
     out += ["<h3>" + tr("What was verified") + "</h3>", _checks(sorted(
-        verdict.checks if verdict is not None else (), key=_order)), _foot()]
+        verdict.checks if verdict is not None else (), key=_order)), _foot(
+        verdict.checks if verdict is not None else ())]
     return page("".join(out))
 
 
@@ -502,7 +505,7 @@ def steel(verdict, storey: str = "") -> str:
     if not verdict.joints:
         out.append(_p(tr("No joint is drawn at its ends: they are not "
                          "verified.")))
-    out.append(_foot(calc_steel.left_out(m)))
+    out.append(_foot((), calc_steel.left_out(m)))
     return page("".join(out))
 
 

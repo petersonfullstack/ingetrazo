@@ -20,7 +20,7 @@ from functools import cached_property
 import numpy as np
 
 from core import (bim_members, calc_beam_bars, calc_beams, calc_criteria,
-                  calc_footings, calc_lifts, calc_raft, calc_run,
+                  calc_fire, calc_footings, calc_lifts, calc_raft, calc_run,
                   calc_slab_bars, calc_slabs, calc_stairs, calc_steel,
                   calc_store, calc_walls, rebar_code)
 from core.bim_bars import bar_sets
@@ -391,6 +391,7 @@ def verify(whole: Whole, g: Group) -> Found:
             verdict = calc_beam_bars.judge(g.of, back)
         else:
             verdict = calc_beams.verify(g.of, rods, hoops)
+        verdict.rows += calc_fire.beam(g.of, rods)
         have = _across(whole, g)
         if have is not None:
             verdict.rows = [(x, replace(
@@ -406,6 +407,8 @@ def verify(whole: Whole, g: Group) -> Found:
                              in g.pieces})
         verdict = calc_slabs.verify(g.of, on, rings)
         checks = {n: [] for n in g.pieces}
+        for name, rows in calc_fire.group(whole, g, on).items():
+            verdict.rows[name] += rows
         for f in g.of.fields:
             checks[f.piece] += verdict.rows[f.name]
         return Found(g, checks, verdict)
@@ -415,6 +418,7 @@ def verify(whole: Whole, g: Group) -> Found:
             return Found(g, {n: [_none(g.why or tr("no bars yet"))] for n
                              in g.pieces})
         verdict = ALONE[g.kind].verify(g.of, rods)
+        verdict.rows += calc_fire.group(whole, g, rods).get(g.pieces[0], [])
         return Found(g, {n: list(verdict.rows) for n in g.pieces}, verdict)
     if g.kind == "footings":
         base = calc_footings.reached(g.of, whole.reach)
@@ -437,6 +441,8 @@ def verify(whole: Whole, g: Group) -> Found:
             rows.append((lift, None, some))
         else:
             some = calc_lifts.verify(lift, *got)
+            if lift.fire is not None:
+                some += calc_fire.column(lift, *got[:2], lift.fire)
             rows.append((lift, got, some))
         checks.setdefault(lift.piece, []).extend(some)
     for n in g.pieces:

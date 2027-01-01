@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The lightest profile that passes (NBR 8800) for the bars of steel of one
+"""The lightest profile that passes (NBR 8800, NBR 14762) for the bars of steel of one
 size, tried one by one with the forces there are, out of the series each is
 of. What sags and what moves under who walks go by its stiffness."""
 from __future__ import annotations
@@ -24,7 +24,7 @@ def series_of(link, name: str) -> tuple[str, dict]:
     first: ``{designation: profile}``."""
     row = link.query("profile_get", profile=name)
     code = (row.get("catalog") or {}).get("series", "")
-    if not code or row["material"] != "steel":
+    if not code or row["material"] not in ("steel", "cold_formed"):
         return "", {}
     kept = getattr(link, "steel_series", None)
     if kept is None:
@@ -34,7 +34,7 @@ def series_of(link, name: str) -> tuple[str, dict]:
         for r in link.query("profile_catalog", series=code)["rows"]:
             try:
                 out.append((r["designation"], profile({
-                    "name": r["designation"], "material": "steel",
+                    "name": r["designation"], "material": row["material"],
                     "shape": row["shape"], "catalog": {"series": code},
                     "params": r["params"]})))
             except Unfit:

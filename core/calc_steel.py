@@ -20,11 +20,13 @@ import numpy as np
 from shapely.geometry import LineString, Point
 
 from core import calc_criteria, calc_read, calc_walk, nbr6120
+from core import calc_cold
 from core import steel_strength as steel
 from core.calc_answer import MY, MZ, N, T, UZ, VY, VZ, Along
 from core.calc_checks import FAIL, PASS, UNVERIFIED, Check
 from core.calc_model import Structure
 from core.i18n import tr
+from core.cold_formed import Cold
 from core.steel_strength import MPA, Profile, Unfit
 from core.units import localized
 
@@ -70,6 +72,10 @@ class Member:
     #: it: by part of the length, ``(from, to)``.
     slab: list = field(default_factory=list)
     fixed: bool = False
+    #: Whether the roof, screwed to it, holds its top flange.
+    tiled: bool = False
+    #: Where it goes on over another bar that carries it.
+    rests: list = field(default_factory=list)
     #: Where something comes to it and does not hold it sideways.
     idle: list = field(default_factory=list)
     #: ``(where, kN by case, how long along it)`` of what stands on it.
@@ -228,9 +234,11 @@ class _Profiles:
         return self.kept[kind]
 
 
-def _steel(criteria, piece) -> tuple[float, float]:
-    fy, fu = calc_criteria.STEELS[criteria.own(piece).get(
-        "steel", criteria["steel"])]
+def _steel(criteria, piece, profile) -> tuple[float, float]:
+    usual = criteria["metal"]["cold"] if isinstance(profile, Cold) \
+        else criteria["steel"]
+    fy, fu = calc_criteria.ALL_STEELS[criteria.own(piece).get(
+        "steel", usual)]
     return fy * MPA, fu * MPA
 
 
@@ -244,6 +252,17 @@ def members_of(s: Structure, answer, link, criteria, scene) -> list[Member]:
              if s.uses.get(p.id) and all(u.startswith("roof.")
                                          for u in s.uses[p.id])}
     on_top = _standing(s, answer)
+    posts = {n for b in s.bars.values() if b.kind == "column"
+             for n in (b.i, b.j)}
+    posts |= {n for q in s.model["members"] if q["kind"] == "stub"
+              for n in (q["i"], q["j"]) if {q["i"], q["j"]} & posts}
+    # The bars of steel that go by each node, but for rods.
+    by_node = defaultdict(list)
+    for line in s.lines:
+        size = s.bars[line.bars[0]].section
+        if size.steel and min(size.size) > .03:
+            for n in line.nodes:
+                by_node[n].append(line)
     said = {k: ((s.held or {}).get(k) or {}) for k in ("beams", "columns")}
 
     for line in s.lines:
@@ -277,7 +296,25 @@ def members_of(s: Structure, answer, link, criteria, scene) -> list[Member]:
                    tuple(line.pieces), of, parts, _merged(strong),
                    _merged(weak), storey=line.storey, stiff=stiff,
                    margin=criteria["margin"]["beam"], fixed=fixed)
-        m.fy, m.fu = _steel(criteria, line.pieces[0])
+        m.fy, m.fu = _steel(criteria, line.pieces[0], parts[0].profile)
+        # The roof lies on what is level and carries no other bar.
+        carries = False
+        for n, w in zip(line.nodes[1:-1], at[1:-1]):
+            others = [q for q in by_node[n] if q is not line]
+            if not others or any(abs(u - w) < .06 for u, _n in of.marks):
+                continue
+            # Where neither ends, the one that is surely the lesser goes on
+            # over the other; in doubt the roof helps none of them.
+            if all(n not in (q.nodes[0], q.nodes[-1]) and _bears(
+                    s, line, by_node, posts) < _bears(s, q, by_node, posts)
+                    for q in others):
+                m.rests.append(w)
+            else:
+                carries = True
+        m.tiled = criteria["metal"]["tiles_hold"] and (
+            line.storey == "bars" or line.storey in roofs) and abs(
+                s.nodes[line.nodes[0]][2] - s.nodes[line.nodes[-1]][2]
+                ) < .02 * at[-1] and not carries
         m.idle = _merged(idle)
         m.answer = answer
         for piece in line.pieces:
@@ -335,7 +372,7 @@ def members_of(s: Structure, answer, link, criteria, scene) -> list[Member]:
                    _merged(strong), _merged(weak), stiff=stiff,
                    margin=criteria["margin"]["column"], beta=(
                        beta[1], beta[0]))
-        m.fy, m.fu = _steel(criteria, lifts[0].piece)
+        m.fy, m.fu = _steel(criteria, lifts[0].piece, parts[0].profile)
         m.answer = answer
         for piece in mine:
             own_ = [s.bars[k.bar] for k in lifts if k.piece == piece]
@@ -343,6 +380,20 @@ def members_of(s: Structure, answer, link, criteria, scene) -> list[Member]:
                              own_[0].i, own_[-1].j)
         out.append(m)
     return out
+
+
+def _bears(s: Structure, line, by_node, posts) -> tuple:
+    """How likely a line is to carry the ones it crosses, to be compared:
+    first by how many of its ends are on columns, then by how near one another
+    the others cross it, in tenths of a metre."""
+    at, x = [], 0.0
+    for k, n in enumerate(line.nodes):
+        if k:
+            x += math.dist(s.nodes[line.nodes[k - 1]], s.nodes[n])
+        if k in (0, len(line.nodes) - 1) or len(by_node[n]) > 1:
+            at.append(x)
+    return (sum(n in posts for n in (line.nodes[0], line.nodes[-1])),
+            -round(10 * x / max(len(at) - 1, 1)))
 
 
 def _climb(answer, lifts) -> Along:
@@ -407,8 +458,14 @@ def joints_of(s: Structure, answer, link, members, criteria, bases) -> None:
             m.fy, m.fu, f[:, N], f[:, VZ], f[:, VY], f[:, MY], f[:, MZ],
             [c.id for c in found], side)
         j.end = end
-        j.light = m.kind == "bar" and kind != "gusset" and (
-            side is None or not side.column)
+        if isinstance(profile, Cold):
+            # NBR 14762 asks for a part of what an axial bar takes, and not
+            # for the least force of NBR 8800.
+            j.n = calc_cold.joint_force(
+                profile, m.fy, abs(into), j.n, np.tensordot(
+                    factors, m.of.v[:, _within(m, *sorted((a, b))), MY], 1))
+        j.light = isinstance(profile, Cold) or m.kind == "bar" \
+            and kind != "gusset" and (side is None or not side.column)
         if kind.startswith("base"):
             foot = under.get(piece)
             if foot is not None:
@@ -594,7 +651,15 @@ def left_out(m: Member) -> list[str]:
                       "give (4.12)."))
     if m.kind != "column" and len(m.joints) < 2 * len(m.pieces):
         out.append(tr("Where no joint is drawn, its web over what it stands "
-                      "on, free or held, is not verified (5.7.8)."))
+                      "on, free or held, is not verified (NBR 8800, 5.7.8; "
+                      "NBR 14762, Annex D)."))
+    if m.kind == "bar" and len(m.joints) < 2 * len(m.pieces):
+        out.append(tr("The welded nodes of trusses are not verified (NBR "
+                      "16239, 6)."))
+    if m.kind == "bar" and any(isinstance(p.profile, Cold) for p in m.parts):
+        out.append(tr("A bar that only keeps others from buckling asks of its "
+                      "joints half of what it takes pressed (NBR 14762, 10.1 "
+                      "a): it is not verified."))
     if any(j.params.get("stiffener") for j in m.joints):
         out.append(tr("The welds of the stiffeners are not verified "
                       "(5.7.9)."))
@@ -757,6 +822,9 @@ def _stretch(m, part, a, b, x, here, all_, odd, found, first, last,
     if part.mixed is not None:
         return _composite(m, part, a, b, x, here, all_, odd, found, first,
                           last, tell)
+    if isinstance(p, Cold):
+        return calc_cold.stretch(m, part, a, b, x, here, all_, found, first,
+                                 last, tell)
     ga = np.where(odd, steel.GA1[1], steel.GA1[0])
     pull, press = f[:, :, N].max(1), -f[:, :, N].min(1)
     pull, press = (np.maximum(v, 0.0) for v in (pull, press))
@@ -1129,6 +1197,9 @@ def _sag(m: Member, answer, tell) -> None:
                 u = u - u[:, end][:, None]
             i, j = np.unravel_index(np.abs(u).argmax(), u.shape)
             value = abs(float(u[i, j]))
+            if isinstance(part.profile, Cold):
+                value /= calc_cold.softer(part.profile, rows[i] @ m.of.v[
+                    :, here, MY])
             bound = min(limit, most) if most and some is not None else limit
             tell(part.piece, Check(
                 name, f"{CODE}{clause}", PASS if value <= bound * 1.0005
@@ -1143,11 +1214,16 @@ def _crushed(m: Member, rows, moments, tell) -> None:
     for x, by_case, bearing in m.loads:
         part = next((p for p in m.parts if p.a - 1e-6 <= x <= p.b + 1e-6),
                     None)
-        if part is None or part.profile is None or part.profile.shape != "i":
+        if part is None or part.profile is None:
             continue
         p = part.profile
         force = float((rows @ by_case).max()) * m.margin
         near = min(x - m.of.x[0], m.of.x[-1] - x)
+        if isinstance(p, Cold):
+            calc_cold.crushed(m, p, force, bearing, near,
+                              lambda c, n=part.piece: tell(n, c))
+        if p.shape != "i":
+            continue
         there = _sampled(m.of.x.astype(float), moments, [x])[:, 0]
         if there.max() > 0 and not any(abs(w - x) < .06 for w in m.weak):
             low, high, _both = _between(m.weak, x, float(m.of.x[0]), float(

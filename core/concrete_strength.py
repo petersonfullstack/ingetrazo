@@ -314,6 +314,20 @@ _DEPTHS = np.concatenate([-1 / np.linspace(.02, 1.5, 10), np.linspace(
     [1e6]])
 
 
+def strains(h: np.ndarray, d: np.ndarray) -> tuple:
+    """Of sections ``h`` high whose farthest bar is ``d`` deep, the depths of
+    the neutral axis and the slopes of the strain (domains 1 to 5, Figure
+    17.1): ``slope * (x - depth)``."""
+    x = _DEPTHS[None, :] * h[:, None]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        slope = np.where(
+            x < CRUSHED / (CRUSHED + PULLED) * d[:, None],
+            PULLED / (d[:, None] - x), np.where(
+                x > h[:, None], PEAK / (x - 3 / 7 * h[:, None]),
+                CRUSHED / x))
+    return x, slope
+
+
 @lru_cache(maxsize=512)
 def _pressed(concrete, fibres: bytes, corners: bytes, way: bytes,
              far: bytes) -> tuple:
@@ -327,13 +341,7 @@ def _pressed(concrete, fibres: bytes, corners: bytes, way: bytes,
     top = (corners @ way).max(0)
     h = top - (corners @ way).min(0)
     deep = top[:, None] - (fibres[:, :2] @ way).T
-    x = _DEPTHS[None, :] * h[:, None]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        slope = np.where(
-            x < CRUSHED / (CRUSHED + PULLED) * d[:, None],
-            PULLED / (d[:, None] - x), np.where(
-                x > h[:, None], PEAK / (x - 3 / 7 * h[:, None]),
-                CRUSHED / x))
+    x, slope = strains(h, d)
     c = _stress(concrete, slope[:, :, None] * (
         x[:, :, None] - deep[:, None, :])) * fibres[:, 2]
     return (x, slope, c.sum(2), c @ fibres[:, 0], c @ fibres[:, 1])

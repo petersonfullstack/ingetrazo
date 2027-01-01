@@ -124,6 +124,22 @@ class Answer:
             self._combos[key] = (found, rows)
         return self._combos[key]
 
+    def calm(self, column: bool = False) -> np.ndarray:
+        """Which of the ultimate combinations have no wind and are of every
+        day: those a fire is taken from (NBR 15200, 8.1)."""
+        found, _rows = self.combos("ultimate", False, column)
+        return np.array([c.kind != "exceptional" and not any(
+            k and self._cases[i].nature == "wind"
+            for i, k in c.factors.items()) for c in found], bool)
+
+    @property
+    def sways(self) -> float:
+        """γz, the greatest of the cases that push it sideways; 1.0 of a
+        structure that nothing pushes."""
+        rows = (self.summary.get("sway") or {}).get("cases") or {}
+        return max((9.9 if r["gz"] is None else r["gz"]
+                    for r in rows.values()), default=1.0)
+
     def summed(self, of: Along, which: str) -> np.ndarray:
         """The rows of a line under a case (``case:…``) or a combination
         (``combo:kind:id``)."""

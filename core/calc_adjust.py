@@ -23,8 +23,8 @@ from pathlib import Path
 
 import numpy as np
 
-from core import (calc_design, calc_lightest, calc_model, calc_run, nbr6118,
-                  presize)
+from core import (calc_design, calc_fire, calc_lifts, calc_lightest, calc_model,
+                  calc_run, calc_slab_bars, nbr6118, presize)
 from core import concrete_strength as cs
 from core.calc_checks import FAIL, PASS
 from core.i18n import tr
@@ -235,6 +235,11 @@ def usage(whole, plan) -> dict:
         old = out.get(n, (0.0, "", False))
         out[n] = (max(used, old[0]), rules if used > old[0] else old[1],
                   old[2] or fails)
+
+    def burnt(g, bars, names=None) -> None:
+        for n, rows in calc_fire.group(whole, g, bars).items():
+            for c in rows:
+                _count(put, names[n] if names else n, c)
     for n, got in of_steel(whole).items():
         put(n, *got)
     left = {g.key: why for g, why in plan.left}
@@ -257,7 +262,11 @@ def usage(whole, plan) -> dict:
         for n in _whose(g):
             for c in v.checks:
                 _count(put, n, c)
+        if g.kind != "footings":
+            burnt(g, v.rods if g.kind == "beams" else d.rods)
     for g, rows in plan.columns:
+        burnt(g, {k.piece: (calc_lifts.stands(k, a), a.steel)
+                  for k, a in rows})
         for lift, arm in rows:
             part = arm.area / (lift.area * FULL)
             put(lift.piece, part, tr("steel in the section"), False)
@@ -269,6 +278,8 @@ def usage(whole, plan) -> dict:
         for f in g.of.fields:
             for c in d.verdict.rows[f.name]:
                 _count(put, f.piece, c)
+        burnt(g, calc_slab_bars.mats(g.of, d.sheets, d.drawn),
+              {f.name: f.piece for f in g.of.fields})
     return out
 
 
@@ -341,7 +352,8 @@ def _reducible(g) -> bool:
 def _count(put, n: int, c) -> None:
     if c.result == FAIL:                  # whether it says by how much or not
         put(n, max(c.used or 0.0, 1.01), c.title(), True)
-    elif c.used is not None and c.result == PASS and c.unit not in OF_BARS:
+    elif c.used is not None and c.result == PASS and c.unit not in OF_BARS \
+            and c.name != calc_fire.AXIS:     # of the cover, not of the size
         put(n, c.used, c.title(), False)
 
 
@@ -422,6 +434,10 @@ def _smaller(c: Case, goal: float) -> tuple | None:
 
 
 def _larger(c: Case) -> tuple:
+    # Against the fire it is the narrow side that counts.
+    burns = c.rules in {tr(n) for n in calc_fire.NAMES}
+    if c.kind == "beam" and burns:
+        return round(c.size[0] + STEP, 4), c.size[1]
     if c.kind == "beam":
         return c.size[0], round(c.size[1] + STEP, 4)
     if c.kind == "slab":
@@ -429,7 +445,7 @@ def _larger(c: Case) -> tuple:
     if c.kind == "column":
         if c.round:
             return (round(c.size[0] + STEP, 4),)
-        slender = c.rules == tr("slenderness")
+        slender = burns or c.rules == tr("slenderness")
         k = int(np.argmax(c.size)) if max(c.size) < 3 * min(
             c.size) and not slender else int(np.argmin(c.size))
         return tuple(round(v + STEP * (i == k), 4) for i, v in enumerate(

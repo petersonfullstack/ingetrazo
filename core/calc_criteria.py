@@ -18,6 +18,7 @@ from PySide6.QtCore import QSettings
 
 from core import calc_store
 from core import nbr6118 as code
+from core.cold_formed import STEELS as SHEETS
 from core.i18n import tr
 from core.units import localized
 
@@ -42,6 +43,8 @@ STEELS = {"MR250": (250, 400), "AR350": (350, 450), "A36": (250, 400),
           "A572 Gr 50": (345, 450), "A992": (345, 450),
           "A500 Gr B": (290, 400), "NBR 8261 Gr B": (290, 400),
           "NBR 8261 Gr C": (317, 427)}
+#: Of every profile, those bent from a sheet too (NBR 14762, Table 1).
+ALL_STEELS = {**STEELS, **SHEETS}
 #: What stiffens a beam in torsion, as a part of its whole stiffness
 #: (14.6.6.2): 15 %, or none at the ultimate limit state.
 TORSION = (0.15, 0.0)
@@ -52,6 +55,10 @@ CLASSES = {1: "CC1: a house of up to two storeys, a farm building",
               "2.5 m",
            3: "CC3: over five storeys, basements, schools, hospitals, halls, "
               "industry, canopies"}
+#: What is under the floors and on beams and columns, of its worth in a fire
+#: as concrete (NBR 15200, 8.2).
+MORTARS = {"cement": "Cement and sand, all of it",
+           "lime": "Lime and sand, 67 % of it"}
 #: How the work goes up, for what weighs all along (NBR 6118, 11.4.1.4): each
 #: floor laid level on columns that have shortened already, with all that is
 #: permanent or with its own weight alone; or the whole at once.
@@ -102,7 +109,18 @@ SUGGESTED = {
     # maker gives of the steel deck: fy (MPa), the effective
     # area (m²/m, 0 for the one of its shape), the constants of its tests
     # (MPa) and their coefficient.
-    "metal": {"slab_holds": False, "walk": True, "damps": 0.0, "deck": {
+    # In a fire (NBR 15200): the time the structure is asked to stand, minutes
+    # (None: not said; 0: exempt), of the storeys under the ground when it is
+    # another; whether the floors keep the fire in one storey; the plaster
+    # by kind of piece and of what it is, and what is laid on the slabs, m.
+    "fire": {"time": None, "below": None, "parts": True,
+             "plaster": {"beam": 0.0, "column": 0.0, "slab": 0.0},
+             "mortar": "cement", "floor": 0.0},
+    # Also of them: the steel of the profiles bent from a sheet, and whether
+    # the roof, screwed to the purlins, holds their top flange (NBR 14762,
+    # Annex F).
+    "metal": {"slab_holds": False, "cold": "CF-26", "tiles_hold": False,
+              "walk": True, "damps": 0.0, "deck": {
         "fy": 280.0, "area": 0.0, "m": 0.0, "k": 0.0, "gamma": 1.25}},
     "design": {"model": 1, "angle": 45.0, "near": True, "flange": True,
                "redistribute": 1.0, "no_torsion": 0.0, "loaded": 1.0,
@@ -130,7 +148,7 @@ class Criteria:
         kept = self.data.get(key, SUGGESTED[key])
         # What came later than a document has its usual value there.
         return {**SUGGESTED[key], **kept} if key in (
-            "margin", "design", "metal") else kept
+            "margin", "design", "metal", "fire") else kept
 
     def own(self, piece) -> dict:
         """What the piece (the engine's number) has of its own."""
@@ -230,8 +248,9 @@ def refusal(criteria: Criteria) -> str | None:
                   "taken off (NBR 6118, 14.6.4.3)")
     if not 0 <= d["short"] <= .05 + 1e-9:
         return tr("The steel of a beam may be short by 5 % at the most")
-    if criteria["steel"] not in STEELS or any(
-            own.get("steel", "MR250") not in STEELS
+    if criteria["steel"] not in STEELS or criteria["metal"]["cold"] \
+            not in ALL_STEELS or any(
+            own.get("steel", "MR250") not in ALL_STEELS
             for own in criteria["pieces"].values()):
         return tr("The steel of the profiles is not one of the list")
     for own in criteria["pieces"].values():
@@ -240,6 +259,12 @@ def refusal(criteria: Criteria) -> str | None:
                       or not 20 <= mixed.get("fck", 30) <= 50):
             return tr("The concrete of a composite column goes from C20 to "
                       "C50 (NBR 8800, M.1)")
+    f = criteria["fire"]
+    if any(t not in (None, 0, 30, 60, 90, 120, 180) for t in (
+            f["time"], f["below"], *(own.get("fire") for own in criteria[
+                "pieces"].values()))):
+        return tr("The time a structure stands in a fire is of 30, 60, 90, "
+                  "120 or 180 minutes (NBR 15200)")
     if any(k < 1 for k in criteria["margin"].values()):
         return tr("The margin of the engineer is never under 1")
     for use, (_group, name) in USES.items():
@@ -265,7 +290,7 @@ def _merged(kept: dict, change: dict) -> dict:
     out = copy.deepcopy(kept)
     for key, value in change.items():
         if key in ("grade", "cover", "bars", "margin", "design",
-                   "standard", "metal"):
+                   "standard", "metal", "fire"):
             out[key] = {**out.get(key, {}), **value}
         else:
             out[key] = copy.deepcopy(value)

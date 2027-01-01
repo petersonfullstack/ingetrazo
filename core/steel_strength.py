@@ -302,8 +302,8 @@ def _profile(name, shape, series, sizes) -> Profile:
 def profile(row: dict) -> Profile:
     """The profile as the engine has it (``profile_get``)."""
     if row["material"] == "cold_formed":
-        raise Unfit(tr("{p} is cold formed, of NBR 14762, which is not worked "
-                       "out here", p=row["name"]))
+        from core import cold_formed
+        return cold_formed.profile(row)
     return _profile(row["name"], row["shape"], (row.get("catalog") or {}).get(
         "series", ""), tuple(sorted(row["params"].items())))
 

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from shapely.geometry import LineString, Point
 
+from core import calc_fire
 from core import concrete_strength as cs
 from core import nbr6118 as code
 from core.bim_members import Beam
@@ -245,6 +246,10 @@ class Run:
     kept: float = 1.0
     #: Whether a wall holds it all along.
     wall: bool = False
+    #: In a fire (:mod:`core.calc_fire`): what each piece has to stand.
+    fires: dict = field(default_factory=dict)
+    #: The combinations without wind, which it is taken from.
+    calm: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         if self.braced is None:
@@ -273,7 +278,8 @@ class Run:
         out = replace(self, n=self.n[rows], v=self.v[rows], m=self.m[rows],
                       t=self.t[rows], side=self.side[rows],
                       names=[self.names[k] for k in rows],
-                      points=[(x, p[rows]) for x, p in self.points])
+                      points=[(x, p[rows]) for x, p in self.points],
+                      calm=None if self.calm is None else self.calm[rows])
         return out
 
     @property
@@ -477,7 +483,8 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
         max(criteria.exposure("beam", m.id) for m in pieces),
         criteria["aggregate"], float(criteria["hook"]), how, told_,
         dead=_read(of, dead, cuts)[0, :, VZ], braced=braced, pull=pull,
-        steady=uses_over(s, line), points=_points(of, rows, margin))
+        steady=uses_over(s, line), points=_points(of, rows, margin),
+        calm=a.calm(), fires=_fires(s, criteria, line, pieces))
     if margin > 1 + 1e-9:
         run.notes.append(told(margin))
     if how["short"]:
@@ -488,6 +495,13 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
     _redistribute(run, s)
     _round(run)
     return run
+
+
+def _fires(s, criteria, line, pieces) -> dict:
+    """What each piece of a line has to stand in a fire."""
+    below = calc_fire.under(s, max(s.nodes[n][2] for n in line.nodes))
+    return {m.id: calc_fire.of(criteria, "beam", m.id, below)
+            for m in pieces}
 
 
 def _stubs(spans, x, f, stretches) -> tuple:
@@ -574,7 +588,8 @@ def _on_wall(a, line, of, stretches, cuts, x, f, names, concrete,
         zero, concrete, max(criteria.cover("beam", q.id) for q in pieces),
         max(criteria.exposure("beam", q.id) for q in pieces),
         criteria["aggregate"], float(criteria["hook"]), criteria["design"],
-        dead=0 * x, braced=ones > 0)
+        dead=0 * x, braced=ones > 0, fires=_fires(a.s, criteria, line,
+                                                  pieces))
     run.wall = True
     least, most = a.on_walls().get(line.name, (0.0, 0.0))
     run.notes.append(tr(

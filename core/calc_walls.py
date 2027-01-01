@@ -18,6 +18,7 @@ import shapely
 import shapely.ops
 from shapely.geometry import LineString, Point, Polygon
 
+from core import calc_fire
 from core import concrete_strength as cs
 from core import nbr6118 as code
 from core import slab_strength as slab
@@ -109,6 +110,10 @@ class Wall:
     spans: list = field(default_factory=list)
     piles: tuple = ()
     why: str = ""
+    #: In a fire (:mod:`core.calc_fire`): what it has to stand, and whether
+    #: its left and its right face have no earth nor water against them.
+    fire: object = None
+    heated: tuple = (True, True)
 
     @property
     def free(self) -> bool:
@@ -157,7 +162,11 @@ def walls_of(s, a, criteria) -> list[Wall]:
                             (g.top - g.low for g in ground), default=0.0),
                     any(w.z[1] <= low + .05 and w.z[0] < low - .1
                         for w in beside),
-                    any(w.z[0] >= first.z[1] - .05 for w in beside))
+                    any(w.z[0] >= first.z[1] - .05 for w in beside),
+                    fire=calc_fire.of(criteria, "column", piece,
+                                      calc_fire.under(s, first.z[1])),
+                    heated=tuple(side not in (own.get("earth"), own.get(
+                        "liquid")) for side in ("left", "right")))
         held = [z - low for z in holding(s, first) if z > low + .30]
         if wall.over:
             held.append(first.z[1] - low)

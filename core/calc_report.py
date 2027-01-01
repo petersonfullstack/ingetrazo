@@ -12,9 +12,11 @@ from html import escape
 
 import numpy as np
 
-from core import calc_drawings, calc_memo, calc_sway, combinations
+from core import calc_drawings, calc_fire, calc_memo, calc_sway, combinations
 from core.calc_checks import FAIL, UNVERIFIED, code_of
 from core.calc_criteria import class_name
+from core.cold_formed import Cold
+from core.fire_strength import EDITION
 from core.calc_memo import _p, _table, clause_text, num
 from core.i18n import tr
 
@@ -219,7 +221,14 @@ def _summary(whole, s, _a) -> str:
     out = [_table([
         (f"<b>{tr('Codes')}</b>", "NBR 6118:2023 + Em. 1:2026, NBR 6120:2019, "
          "NBR 6122:2022, NBR 6123:2023, NBR 8681:2003, NBR 7480"
-         + (", NBR 8800:2024" if metal else "")),
+         + (", NBR 8800:2024" if metal else "")
+         + (", NBR 14762:2010" if any(isinstance(p.profile, Cold)
+                                      for m in metal for p in m.parts)
+            else "")
+         + (", NBR 16239:2013" if any(
+             p.profile and "tube" in p.profile.shape for m in metal
+             for p in m.parts) else "")
+         + (f", {EDITION}" if calc_fire.asked(whole.criteria) else "")),
         (f"<b>{tr('Class of consequence')}</b>", f"<b>CC{k}</b>" + (
             f" — {escape(note)}" if note else "")),
         (f"<b>{tr('Assessment of the design')}</b>", assessment(k)),
@@ -248,7 +257,7 @@ def _summary(whole, s, _a) -> str:
              f"; {num(profiles, 0)} kg " + tr("of profiles") + (
                  f", {num(profiles / area, 1)} kg/m²" if area else "")
              if profiles else "")),
-        (f"<b>{tr('Fire')}</b>", tr("not verified")),
+        (f"<b>{tr('Fire')}</b>", escape(calc_fire.words(c))),
     ])]
     out.append(_table([(tr(KINDS[k_]), n, bad or "—", open_ or "—")
                        for k_, (n, bad, open_) in counts.items()], (
@@ -463,8 +472,9 @@ def _open(whole, s, _a) -> str:
     if told:
         out.append("<h4>" + tr("What the model says") + "</h4><ul>" + "".join(
             f"<li>{escape(t)}</li>" for t in told) + "</ul>")
-    out.append(_p(tr("Fire is not verified. An engineer checks this report "
-                     "and signs it.")))
+    out.append(_p(tr("Fire") + ": " + escape(calc_fire.words(
+        whole.criteria)) + ". " + tr("An engineer checks this report and "
+                                     "signs it.")))
     return "".join(out)
 
 
