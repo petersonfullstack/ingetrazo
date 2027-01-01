@@ -159,10 +159,12 @@ def walls_of(s, a, criteria) -> list[Wall]:
             [w.a, w.b]).distance(middle) < .05]
         gamma = code.thin_column(first.thickness) \
             if first.thickness < .19 else 1.0
+        # Against the ground, the harsher of the class of the walls and of the
+        # foundations.
+        harsh = max(criteria.exposure(g, piece) for g in (
+            ("column", "foundation") if "earth" in own else ("column",)))
         wall = Wall(first.name, (piece,), [], first.concrete, covers, TIGHT
-                    if "liquid" in own else cs.WIDEST[criteria.exposure(
-                        "foundation" if "earth" in own else "column",
-                        piece)], criteria.aggregate("column", piece), max(
+                    if "liquid" in own else cs.WIDEST[harsh], criteria.aggregate("column", piece), max(
                             (g.top - g.low for g in ground), default=0.0),
                     any(w.z[1] <= low + .05 and w.z[0] < low - .1
                         for w in beside),

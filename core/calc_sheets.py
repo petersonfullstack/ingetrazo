@@ -469,14 +469,14 @@ def over_the_paper(comps) -> list[str]:
     out = []
     for c in comps:
         w, h = c.page_size_mm()
-        _left, _top, right, bottom = c.sides_mm()
+        left, top, right, bottom = c.sides_mm()
         some = [d for d in c.drawings if not d.hidden]
         for d in some:
             if d.role != "drawing":
                 continue
             if d.x_mm + d.w_mm > w - right + .1 or d.y_mm + d.h_mm > h \
-                    - bottom + .1 or any(_on(d, o) for o in some
-                                         if o is not d):
+                    - bottom + .1 or d.x_mm < left - .1 or d.y_mm \
+                    < top - .1 or any(_on(d, o) for o in some if o is not d):
                 out.append(f"{c.name.partition(' ')[0]}: {d.title}")
     return out
 
@@ -916,7 +916,7 @@ class SheetsCommand(Command):
 
 class DressCommand(Command):
     """The title block, the margins and the engineer said now, on the sheets
-    there are already; their drawings stay where they are."""
+    there are already; their drawings go along with the upper left corner."""
 
     keeps_paint = keeps_groups = True
 
@@ -933,10 +933,16 @@ class DressCommand(Command):
             if c.cajetin is not None:
                 block.campos = [list(row) for row in c.cajetin.campos]
                 for k, key in ((5, "engineer"), (6, "crea")):
-                    if len(block.campos) > k and self.sheet.get(key):
-                        block.campos[k][1] = self.sheet[key]
+                    if len(block.campos) > k:
+                        block.campos[k][1] = self.sheet.get(key) or ""
             self._before.append((c, c.cajetin, c.margin_mm, c.margins_mm,
-                                 own, own and (own.x_mm, own.y_mm, own.h_mm)))
+                                 [(d, d.x_mm, d.y_mm, d.h_mm)
+                                  for d in c.drawings]))
+            was, now = c.sides_mm(), new.sides_mm()
+            for d in c.drawings:
+                if d.role == "drawing":
+                    d.x_mm = round(d.x_mm + now[0] - was[0], 2)
+                    d.y_mm = round(d.y_mm + now[1] - was[1], 2)
             c.cajetin, c.margin_mm = block, new.margin_mm
             c.margins_mm = new.margins_mm
             if own is not None:
@@ -945,10 +951,10 @@ class DressCommand(Command):
         scene.version += 1
 
     def undo(self, scene) -> None:
-        for c, block, margin, sides, own, at in self._before:
+        for c, block, margin, sides, places in self._before:
             c.cajetin, c.margin_mm, c.margins_mm = block, margin, sides
-            if own is not None:
-                own.x_mm, own.y_mm, own.h_mm = at
+            for d, x, y, h in places:
+                d.x_mm, d.y_mm, d.h_mm = x, y, h
         scene.version += 1
 
 

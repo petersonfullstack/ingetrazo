@@ -1356,6 +1356,7 @@ def test_sheets_there_are_take_the_title_block_and_the_margins(house):
         whole, whole.structure, ("beams",), "A1"), "A1", whole)
     c = comps[0]
     number, was = c.cajetin.campos[2][1], c.to_dict()
+    first = c.drawings[0].x_mm
     whole = said_of(house, engineer="Someone", margins=[25, 10, 10, 10],
                     block={"name": "x", "w": 150, "h": 60, "marks": [
                         ["line", [[0, 0], [150, 60]], "#1a1a1a", .2, False,
@@ -1365,6 +1366,13 @@ def test_sheets_there_are_take_the_title_block_and_the_margins(house):
     assert (c.cajetin.w_mm, c.cajetin.campos[5][1]) == (150, "Someone")
     assert c.cajetin.campos[2][1] == number
     assert c.cajetin.x_mm + 150 == pytest.approx(831)
+    assert c.drawings[0].x_mm == first + 20    # past the new margin
+    house.run(calc_sheets.DressCommand(comps, {}))
+    assert not c.cajetin.campos[5][1] and c.drawings[0].x_mm == first
+    c.drawings[0].x_mm = 1.0
+    assert calc_sheets.over_the_paper([c])
+    c.drawings[0].x_mm = first
+    house.history.undo()
     house.history.undo()
     assert c.to_dict() == was
     house.scene.compositions = []

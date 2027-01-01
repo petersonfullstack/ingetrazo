@@ -85,7 +85,7 @@ def _hooks(c) -> Draft:
         tr("Bar"), tr("Pin (cm)"), tr("End at 90° (cm)"), tr(
             "End at 135° (cm)")], [
         [_named(s, v), num(code.stirrup_pin(s, v) * 100), num(
-            code.stirrup_tail(v, 90) * 100), num(code.stirrup_tail(
+            code.stirrup_tail(v, 90) * 100) if s != "CA-25" else "—", num(code.stirrup_tail(
                 v, 135) * 100)] for s, v in hoops], [35, 33, 33, 33])
     _said(d, y + 5, 134, tr("Ends are the straight length after the bend. "
                             "NBR 6118, {clauses}.",

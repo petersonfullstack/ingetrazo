@@ -104,6 +104,104 @@ def test_what_is_said_of_one_foundation_or_of_caps_alone():
     assert calc_criteria.of(h.scene).sorts == {}
 
 
+@solved
+@real
+def test_a_class_of_the_walls_rules_their_cracks_against_earth():
+    h = basement(door=False)
+    told(h, exposures={"wall": 4})
+    _whole, mine, _plan = planned(h, "walls")
+    assert all(g.of.widest == pytest.approx(2e-4) for g in mine)
+
+
+def test_a_cap_whose_stirrups_are_not_enough_says_so():
+    """1 m wide it takes 7.5 cm² a metre in each face: ø 6.3 every 5 cm has
+    6.2, ø 10 every 10 has 7.9."""
+    from shapely.geometry import box
+
+    from tests.test_calc_footings import cap, named
+    b = cap([(-.5, 0), (.5, 0)], 620, (.30, .20), .50, .80)
+    b.plan = box(-.85, -.50, .85, .50)
+    for hoops, result in ((("CA-60", .005), ("CA-50", .0063)), FAIL), ((
+            ("CA-50", .0063), ("CA-50", .010)), PASS):
+        b.hoops = hoops
+        row, = named(calc_footings.design(b, calc_criteria.Criteria()
+                                          ).verdict.rows,
+                     "Stirrups of the cap, in each face")
+        assert row.result == result and row.limit == pytest.approx(7.5e-4)
+
+
+@solved
+@real
+def test_the_tool_for_the_bars_of_walls_takes_theirs():
+    from core import rebar_code
+    from core.bim_bars import bar_sets
+    h = basement(door=False)
+    told(h, bars={"wall_up": [["CA-50", .0125]], "wall_level": [[
+        "CA-50", .010]]})
+    w = h.ids["w0"]
+    h.run(rebar_code.others(h.scene, "wall_rebar_create", [w]))
+    got = {abs(np.ptp(b.points[:, 2])) > 1: s.diameter
+           for s in bar_sets(h.link, [w]) for b in s.bars}
+    assert got == {True: .0125, False: .010}
+
+
+@real
+def test_the_ribs_of_a_deck_are_where_the_model_has_them():
+    """Against what the engine draws, with the beams of the room under it."""
+    from core import bim_members
+    from tests.test_calc_model import ROOM
+
+    def make(link, level):
+        return room(link, level, type=form_code.slab_type(
+            link, "deck", form_code.sizes_of("deck")))
+    h = House(make, (0, 3))
+    m = next(m for m in bim_members.read(h.link).all.values()
+             if m.kind == "slab")
+    assert m.deck["kind"] == "SteelDeck" and len(ROOM) == 4
+    # Along X, 27.4 cm apart, from one side of the room to the other.
+    ys = sorted(r[1] for r in m.ribs)
+    assert all(r[1] == pytest.approx(r[3]) for r in m.ribs)
+    assert np.diff(ys) == pytest.approx(.274, abs=2e-3) and len(ys) >= 20
+    assert all(abs(r[2] - r[0]) > 3.5 for r in m.ribs)
+    c = calc_criteria.of(h.scene)
+    bar = _set("r", {"SlabStraight": {"top": False, "angle_deg": 0}}, [[
+        (m.ribs[3][0], m.ribs[3][1], m.z[0] + .025),
+        (m.ribs[3][2], m.ribs[3][3], m.z[0] + .025)]], .010)
+    assert "Cover beside the sheet" in {
+        r.name for r in rc._in_deck(m, [bar], c)}
+
+
+@solved
+@real
+def test_the_report_says_what_is_of_the_walls_alone():
+    from core import calc_report
+    h = basement(door=False)
+    told(h, grade={"wall": 35}, exposures={"wall": 3})
+    whole, _mine, _plan = planned(h, "walls")
+    words = calc_report._summary(whole, whole.structure, None)
+    assert "concrete walls C35" in words and "concrete walls III" in words
+    assert "concrete walls 4.0 cm" in words
+
+
+def test_the_window_says_why_it_does_not_take_them():
+    from PySide6.QtWidgets import QApplication
+
+    from tests.test_calc_dialogs import _Views
+    from views import calc_dialogs
+    QApplication.instance() or QApplication([])
+    h = House(lambda link, level: room(link, level), (0, 3))
+    n = h.ids["v0"] if "v0" in h.ids else h.ids["c0"]
+    told(h, exposure=1)
+    h.run(calc_criteria.keep(h.scene, calc_criteria.with_piece(
+        calc_criteria.of(h.scene), "beam", n, grade=20)))
+    d = calc_dialogs.CriteriaDialog(_Views(h.scene, h.history))
+    was = calc_criteria.of(h.scene).data
+    d.of_program()                        # back to class II, C20 is too low
+    assert "7.1" in d.wrong.text()
+    assert calc_criteria.of(h.scene).data == was
+    d.close()
+
+
 def test_a_stirrup_of_smooth_steel_is_worth_its_strength():
     worth = calc_footings._hoop_worth
     assert worth("CA-50", .010) == code.area(.010) == worth("CA-60", .010)

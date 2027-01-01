@@ -501,9 +501,10 @@ class SlabsDialog(_Held):
                               "it be changed."))
             return
         s = self._design.sheets[self._chosen]
-        use = "slab_top" if s.face == "high" else "slab_bottom"
-        kinds = sorted({*self.criteria.bars(use), *self.criteria.bars(
-            "beam_main" if s.use == "joist" else use)}, key=lambda b: b[1])
+        use = ("rib_top" if s.face == "high" else "rib_low") \
+            if s.use == "joist" else "slab_top" if s.face == "high" \
+            else "slab_bottom"
+        kinds = self.criteria.bars(use)
         box.addWidget(self.row(
             f"<b>{tr(WORDS.get(s.use, s.use))}</b>", pick_bar(
                 self, kinds, (s.steel, s.d), lambda v: self._change(
@@ -673,6 +674,23 @@ class _Maps:
 
 
 # ---- foundations, walls and stairs -----------------------------------------------------------------
+
+def uses_of(kind: str, use: str) -> tuple:
+    """The uses of the criteria a bar of a piece takes its sizes from."""
+    if kind == "stairs":
+        return ("stair",)
+    if kind == "walls":
+        return ("wall_level",) if use in ("along", "end") else ("wall_up",)
+    if use.endswith("hoop"):
+        return ("foundation_stirrup",)
+    if use in ("ring", "pile_ring"):
+        return "foundation_stirrup", "column_stirrup"
+    if use.startswith("strap"):
+        return ("foundation_beam",)
+    if use in ("starter", "pile"):
+        return "column_main", "foundation_main"
+    return "foundation_main", "slab_bottom"
+
 
 class PiecesDialog(_Held):
     """A foundation, a concrete wall or a stair with its bars."""
@@ -955,10 +973,9 @@ class PiecesDialog(_Held):
                               "lets them be changed."))
             return
         r = rods[self._chosen]
-        kinds = sorted({*self.criteria.bars("foundation_main"),
-                        *self.criteria.bars("slab_bottom"),
-                        *self.criteria.bars("column_main")},
-                       key=lambda b: b[1])
+        kinds = sorted({q for use in uses_of(self._group().kind, r.use)
+                        for q in self.criteria.bars(use)},
+                       key=lambda b: (b[1], b[0]))
         even = len({len(v) for v in r.lines}) == 1 and r.apart and len(
             r.lines) > 1
         box.addWidget(self.row(

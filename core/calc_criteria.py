@@ -61,6 +61,11 @@ USES = {
 STIRRUPS = ("beam_stirrup", "column_stirrup", "foundation_stirrup")
 
 
+#: The uses that follow those of others until they are told.
+FOLLOW = ("slab_shear", "rib_low", "rib_top", "stair", "wall_up",
+          "wall_level")
+
+
 def _as_others(bars: dict) -> dict:
     """The bars of the uses nothing is said of, from those of others."""
     def sizes(*uses, least=0.0, most=1.0) -> list:
@@ -335,14 +340,14 @@ class Criteria:
         (``low``) or beside it (``side``)."""
         return self["cover"].get(f"deck_{where}") or IN_DECK
 
-    def told(self) -> list[tuple[str, str]]:
+    def told(self, every: bool = False) -> list[tuple[str, str]]:
         """The groups, and the sorts that are in the work with a concrete or
-        a cover of their own: ``(key, words)``."""
+        a cover of their own — or ``every`` one —: ``(key, words)``."""
         there = set(self.sorts.values())
         return [*GROUPS.items(), *(
             (k, words) for k, (group, words) in SORTS.items() if k in there
-            and k != "pile" and (self.grade(k), self.cover(k)) != (
-                self.grade(group), self.cover(group)))]
+            and (every or k != "pile" and (self.grade(k), self.cover(k)) != (
+                self.grade(group), self.cover(group))))]
 
     def footing(self, piece) -> dict:
         """How that footing is made: as all of them, or its own."""

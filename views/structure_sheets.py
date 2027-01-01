@@ -341,7 +341,7 @@ class SheetsDialog(WholeDialog):
                 tr("Put them on the {n} sheets there are", n=len(there)),
                 lambda: self._dress(there), tr(
                     "The title block, the margins and the engineer; the "
-                    "drawings stay where they are")), tr(
+                    "drawings go along with the corner of the margin")), tr(
                         "New sheets have them by themselves."), None))
         self.hint(box, tr(
             "Draw the title block alone in the CAD, and write where each "

@@ -792,7 +792,7 @@ def typical_slab(link, m: Slab, criteria: Criteria) -> list[int]:
 #: the use its bars are of.
 OTHERS = {
     "wall_rebar_create": ("walls", lambda m: m.kind == "wall",
-                          "slab_bottom"),
+                          "wall_up"),
     "strip_rebar_create": ("strips", lambda m: m.sort == "Strip",
                            "foundation_main"),
     "pile_cap_rebar_create": ("caps", lambda m: m.sort == "PileCap",
@@ -898,10 +898,18 @@ def others(scene, command: str, ids, level=None) -> BimCommand:
                 "There are no pieces of concrete for these bars on the "
                 "level"))
         made = []
-        steel, d = criteria.bars(use)[-1 if use == "slab_bottom" else 0]
+
+        def size(use):
+            """Of a wall, the thickest: its own, or of the mesh of slabs."""
+            if not use.startswith("wall"):
+                return criteria.bars(use)[0]
+            own = (criteria.data.get("bars") or {}).get(use)
+            return criteria.bars(use if own else "slab_bottom")[-1]
+        steel, d = size(use)
         kind = bar_type(link, steel, d)
-        types = {"wall_rebar_create": {"horizontal": {"type": kind},
-                                       "vertical": {"type": kind}},
+        types = {"wall_rebar_create": {
+            "horizontal": {"type": bar_type(link, *size("wall_level"))},
+            "vertical": {"type": kind}},
                  "strip_rebar_create": {"type": kind,
                                         "longitudinal_type": kind}}.get(
                                             command, {"type": kind})

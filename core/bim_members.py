@@ -304,6 +304,32 @@ def _crossed(outline: np.ndarray, at, along) -> tuple | None:
     return (min(out), max(out)) if len(out) > 1 else None
 
 
+def deck_ribs(shown, turn: float, system: dict) -> tuple:
+    """The axes of the ribs of a steel deck, each ``(x, y, x, y)``, where the
+    engine has them: between the edges of the model under them. None when the
+    ribs are as wide as what is between them, and cannot be told apart."""
+    a = math.radians(turn)
+    u, v = np.array((math.cos(a), math.sin(a))), np.array((-math.sin(a),
+                                                           math.cos(a)))
+    ends = np.array([(e.v0.position.toTuple(), e.v1.position.toTuple())
+                     for e in shown.group.mesh.edges], float)
+    rib, room = system["rib"], system["spacing"] - system["rib"]
+    if not len(ends) or abs(rib - room) < .004:
+        return ()
+    on = np.abs(ends[:, :, 2] - ends[:, :, 2].min()).max(1) < 1e-4
+    across, along = ends[on][:, :, :2] @ v, ends[on][:, :, :2] @ u
+    long = (np.abs(np.ptp(across, 1)) < 1e-3) & (np.ptp(along, 1) > .30)
+    at = np.unique(np.round(across[long][:, 0], 3))
+    out = []
+    for p, q in zip(at, at[1:]):
+        if abs(q - p - rib) < .004:
+            here = along[long][np.abs(across[long][:, 0] - p) < .002]
+            y = (p + q) / 2
+            out.append(tuple(map(float, (*(u * here.min() + v * y),
+                                         *(u * here.max() + v * y)))))
+    return tuple(out)
+
+
 class _Reader:
     def __init__(self, link) -> None:
         self.link = link
@@ -357,9 +383,11 @@ class _Reader:
             system = params.get("system") or {}
             deck = {}
             if system.get("kind") == "SteelDeck":
-                deck = {"deck": system, "ribs": next((
-                    tuple(map(tuple, r["ribs"])) for r in self.link.query(
-                        "slab_list")["slabs"] if r["id"] == n), ())}
+                turn = next((r["span"] for r in self.link.query("slab_list")[
+                    "slabs"] if r["id"] == n), 0.0)
+                shown = self.link.shown.get(self.link.id_of(n))
+                deck = {"deck": system, "ribs": deck_ribs(
+                    shown, turn, system) if shown is not None else ()}
             return Slab(kind="slab", boundary=np.array(known["boundary"]),
                         z=(top - thick, top), covered=structure[0] > 0,
                         holes=tuple(np.array(h) for h in (

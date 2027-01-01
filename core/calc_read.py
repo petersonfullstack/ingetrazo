@@ -248,7 +248,7 @@ def mixed_of(criteria, piece: int, profile):
     from core import calc_criteria
     from core.composite_strength import Mixed
     concrete = code.Concrete(int(said.get("fck", 30)), criteria.gamma(),
-                             criteria["rock"])
+                             criteria.rock("column", piece))
     kind = said["kind"]
     wide, high = said.get("box") or (0.0, 0.0)
     if kind != "cased":

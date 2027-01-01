@@ -159,16 +159,24 @@ class CriteriaDialog(CalcDialog):
         """What the user keeps for other projects, taken here."""
         kept = calc_criteria.own_standard()
         if kept is not None:
-            self._put(calc_criteria.replaced(self.criteria, kept.data))
+            self._replace(kept.data)
 
     def of_program(self) -> None:
         """Those the program proposes, as it was installed."""
-        self._put(calc_criteria.replaced(self.criteria))
-        self._notes = [tr("The criteria are those of the program again")]
+        if self._replace():
+            self._notes = [tr("The criteria are those of the program again")]
 
     def bars_of_program(self) -> None:
-        self._put(calc_criteria.replaced(self.criteria, {
-            **self.criteria.data, "bars": calc_criteria.SUGGESTED["bars"]}))
+        self._replace({**self.criteria.data,
+                       "bars": calc_criteria.SUGGESTED["bars"]})
+
+    def _replace(self, data=None) -> bool:
+        try:
+            self._put(calc_criteria.replaced(self.criteria, data))
+            return True
+        except calc_criteria.Refused as why:
+            self.wrong.setText(str(why))
+            return False
 
     def keep_standard(self) -> None:
         calc_criteria.keep_standard(self.criteria)
@@ -290,7 +298,13 @@ class CriteriaDialog(CalcDialog):
             def tick(on, bar, use=use, there=there) -> None:
                 self.change(bars={use: [list(b) for b in there if b != bar]
                                   + ([list(bar)] if on else [])})
-            self.line(table, tr(name), *(self.check(
+            words = tr(name)
+            if use in calc_criteria.FOLLOW and c.data.get("bars", {}).get(
+                    use) is not None:     # its own: as the others again
+                words = self.row(tr(name), self.small("undo", tr(
+                    "As the others again"), lambda use=use: self.change(
+                        bars={use: None})), None)
+            self.line(table, words, *(self.check(
                 bar in there, lambda on, bar=bar, tick=tick: tick(on, bar),
                 "", f"{tr(name)} · {bar_text(*bar)}") if bar[0] != "CA-25"
                 or use in calc_criteria.STIRRUPS else "" for bar in known))

@@ -322,19 +322,19 @@ def _summary(whole, s, _a) -> str:
             f" — {escape(note)}" if note else "")),
         (f"<b>{tr('Assessment of the design')}</b>", assessment(k)),
         (f"<b>{tr('Aggressiveness')}</b>", tr(
-            "class {k} (NBR 6118, Table 6.1)", k=class_name(c["exposure"]))),
+            "class {k} (NBR 6118, Table 6.1)", k=class_name(c["exposure"]))
+         + "".join(f"; {tr(words).lower()} {class_name(c.exposure(kind))}"
+                   for kind, words in c.told(True)
+                   if c["exposures"].get(kind))),
         (f"<b>{tr('Concrete')}</b>", ", ".join(
-            f"{tr(words)} C{c.concrete(kind).grade}" for kind, words in (
-                ("foundation", "foundations"), ("column", "columns"),
-                ("beam", "beams"), ("slab", "slabs")))),
+            f"{tr(words).lower()} C{c.concrete(kind).grade}"
+            for kind, words in c.told())),
         *([(f"<b>{tr('Steel of the profiles')}</b>", ", ".join(sorted({
             f"fy = {num(m.fy / 1000, 0)} MPa" for m in metal})))]
           if metal else ()),
         (f"<b>{tr('Cover')}</b>", ", ".join(
-            f"{tr(words)} {num(c.cover(kind) * 100, 1)} cm"
-            for kind, words in (("foundation", "foundations"), (
-                "column", "columns"), ("beam", "beams"), (
-                    "slab", "slabs")))),
+            f"{tr(words).lower()} {num(c.cover(kind) * 100, 1)} cm"
+            for kind, words in c.told())),
         (f"<b>{tr('Storeys')}</b>", ", ".join(
             f"{escape(st.name)} ({num(st.z)} m)" for st in s.storeys
             if not st.alone)),

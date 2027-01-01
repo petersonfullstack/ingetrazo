@@ -2159,6 +2159,13 @@ def _cap(b: Base, rods) -> Verdict:
                 "17.2.2", have, need, unit="cm²", slack=1e-6 + .001 * need,
                 used=_used(need, have)))
     _held(b, rows)
+    if len(b.piles) == 2:
+        need = .00075 * _hoop_width(b)
+        have = min((_hoop_worth(r.steel, r.d) / r.apart for r in rods if r.use == "hoop" and r.apart),
+            default=0.0)
+        rows.append(compared(
+            "Stirrups of the cap, in each face", "Bastos, 6.4", have, need,
+            unit="cm²/m", slack=1e-6 + .001 * need, used=_used(need, have)))
     worst_first: dict = {}
 
     def bad(c) -> tuple:
@@ -2329,6 +2336,13 @@ def _belt(b: Base, area: float, there=()) -> Rods:
     lines = [[(x, y, b.z[0] + b.cover + .05 + clear * (k + .5) / n)
               for x, y in ring.coords] for k in range(n)]
     return Rods("side", "CA-50", d, lines, b.pieces[0], round(clear / n, 3))
+
+
+def _hoop_width(b: Base) -> float:
+    """How wide a cap is across the line of its piles."""
+    way = ways_of(b)[0]
+    return float(np.ptp(np.array(b.plan.exterior.coords) @ np.array(
+        (-way[1], way[0]))))
 
 
 def _round(b: Base) -> Rods:
