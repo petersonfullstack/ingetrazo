@@ -6,7 +6,7 @@ is in :mod:`core.calc_model`."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import shapely
@@ -435,6 +435,13 @@ class _Reader:
             return
         path = arc(params["start"], params["end"], params.get("bulge") or 0.0)
         side = {"Left": -1, "Right": 1}.get(params.get("lateral"), 0) * w / 2
+        if concrete and isinstance(kind.get("profile"), str):
+            from core import ledge
+            got = ledge.read(self.link.query("profile_get",
+                                             profile=kind["profile"]))
+            if got is not None:           # its web is the beam
+                section = replace(section, size=(got[0], h))
+                side += got[2]
         if side:
             a, b = (complex(*p) for p in (path[0], path[-1]))
             off = (b - a) / abs(b - a) * 1j * side

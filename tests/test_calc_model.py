@@ -1212,7 +1212,8 @@ def test_the_window_of_loads(window):
     assert d._plan.snapped(at) == (4.0, 0.0)
     _press(d, "Add a case")
     assert calc_loads.by_hand(h.scene)["cases"]
-    sums = d.tabs.widget(6).findChildren(QTableWidget)[0]
+    sums = d.tabs.widget([p[1] for p in d._pages].index("sums")
+                         ).findChildren(QTableWidget)[0]
     assert sums.rowCount() == 2
     d.close()
 

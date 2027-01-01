@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QFileDialog, QLabel, QTabWidget
 
 from core import form_code
 from core.form_code import FOOTINGS, SLABS
+from core.history import CommandRejected
 from core.i18n import tr
 from core.units import localized
 from views.calc_dialogs import COLORS
@@ -304,6 +305,7 @@ class BeamsDialog(EngineDialog):
         self._ends = {"start": 0.0, "end": 0.0, "start_run": 0.0,
                       "end_run": 0.0}
         self._told, self._out, self._side = "", .60, ""
+        self._ledge = {"left": .15, "right": 0.0, "deep": .15}
         super().__init__(window, tr("Beam and Slab"), (640, 460))
 
     def read(self) -> None:
@@ -352,9 +354,23 @@ class BeamsDialog(EngineDialog):
         box.addWidget(self.row(tr("Against the slab"), *(self.button(
             tr(name), lambda k=key: self._fit(k)) for key, name in (
                 ("under", "Under it"), ("inverted", "Inverted"),
-                ("flush", "Flush with it"))), None))
+                ("flush", "Flush with it"), ("ledge", "On the ledge"))),
+                None))
         self.hint(box, tr("Inverted, it rises over the slab; flush, it is as "
                           "deep as the slab."))
+        cells = []
+        for key, name in (("left", "At its left"), ("right", "At its right"),
+                          ("deep", "Depth of the ledge")):
+            cells += [tr(name), self.number(
+                self._ledge[key] * 100, lambda v, key=key: self._ledge.update(
+                    {key: v / 100}), 0.0, 200.0, " cm", 1, tr(name))]
+        box.addWidget(self.row(f"<b>{tr('Ledge at the bottom')}</b>", *cells,
+                               self.button(tr("Give them the ledge"),
+                                           lambda: self._edge(True)),
+                               self.button(tr("Without it"),
+                                           lambda: self._edge(False)), None))
+        self.hint(box, tr("Left and right as the beam was drawn. The slab "
+                          "lies on the ledge: its underside at the top of it."))
         table = self.grid(box, [tr("Depth that changes"), "", "", ""])
         for key, run, name in (("start", "start_run", "At its start"),
                                ("end", "end_run", "At its end")):
@@ -368,7 +384,6 @@ class BeamsDialog(EngineDialog):
             self.button(tr("One depth again"), lambda: self.do(
                 "beam_depths_set", beams=self.beams)), None,
             self.button(tr("Change the depths"), self._deepen)))
-        box.addStretch(1)
 
     def _number(self, key: str, name: str):
         def send(value) -> None:
@@ -383,8 +398,22 @@ class BeamsDialog(EngineDialog):
             return
         self.do("beam_depths_set", beams=self.beams, **given)
 
+    def _edge(self, on: bool) -> None:
+        from core import ledge
+        try:
+            step = ledge.make(self.beams, ledge.Shape(**self._ledge) if on
+                              else None)
+        except CommandRejected as why:
+            self.wrong.setText(str(why))
+            return
+        done = self.do(step)
+        if done is not None:
+            self._told = tr("Changed: {n}", n=len(done["changed"]))
+
     def _fit(self, place: str) -> None:
-        done = self.do("beams_fit_slab", beams=self.beams, place=place)
+        from core import ledge
+        done = self.do(ledge.fit(self.beams)) if place == "ledge" else \
+            self.do("beams_fit_slab", beams=self.beams, place=place)
         if done is not None:
             left = len(done.get("no_slab") or ())
             self._told = tr("Changed: {n}", n=len(done.get("changed") or ()))

@@ -494,7 +494,7 @@ def verify(whole: Whole, g: Group) -> Found:
         if back.lattice:                  # its chords are rods already
             verdict = calc_beam_bars.judge(g.of, back)
         else:
-            verdict = calc_beams.verify(g.of, rods, hoops)
+            verdict = calc_beams.verify(g.of, rods, hoops, back.ledge)
         verdict.rows += calc_fire.beam(g.of, rods)
         have = _across(whole, g)
         if have is not None:
@@ -817,6 +817,11 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
                 kind(s.steel, s.d)
             if d.ties:
                 kind(d.loops[0].steel, d.tie)
+            if d.ledge is not None:
+                kind(d.ledge.steel, d.ledge.d)
+                kind(*d.ledge.corner)
+                if d.ledge.stitch:
+                    kind(d.ledge.steel, d.ledge.stitch)
             for size in d.lattice.sizes[1:] if d.lattice else ():
                 kind("CA-60", size)
             rows += calc_beam_bars.placed(g.of, d, types)

@@ -841,8 +841,9 @@ def typical(scene, ids, kinds, level=None) -> BimCommand:
             if m.kind not in kinds or n in have or (
                     n not in ids if ids else rows[str(n)]["level"] != level):
                 continue
-            if m.why:
-                left.append(f"{m.name}: {m.why}")
+            if m.why or getattr(m, "ledge", None):
+                left.append(f"{m.name}: " + (m.why or tr(
+                    "the bars of a beam with a ledge come with its design")))
                 continue
             try:
                 {"column": column_bars, "beam": beam_bars}.get(

@@ -246,6 +246,8 @@ class Run:
     kept: float = 1.0
     #: Whether a wall holds it all along.
     wall: bool = False
+    #: The ledge at its bottom, with what is on it (:mod:`core.ledge`).
+    ledge: object = None
     #: In a fire (:mod:`core.calc_fire`): what each piece has to stand.
     fires: dict = field(default_factory=dict)
     #: The combinations without wind, which it is taken from.
@@ -464,6 +466,12 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
     braced = above[1] > 0
     if not how["flange"]:
         above, under = ((width, 0 * x),) * 2
+    shapes = [stretches[k].member.ledge for k in where]
+    if any(shapes):                       # the ledge is of the beam itself
+        under = (np.array([max(u, w + g.left + g.right) if g else u
+                           for u, w, g in zip(under[0], width, shapes)]),
+                 np.array([max(t, g.deep) if g and t else g.deep if g else t
+                           for t, g in zip(under[1], shapes)]))
     hung = _hung(s, line, of, names, rows, stretches, margin, members)
     service, pull = {}, {}
     for kind in ("quasi", "frequent", "rare"):
@@ -491,6 +499,20 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
         steady=uses_over(s, line), points=_points(of, rows, margin),
         calm=a.calm(), fires=_fires(s, criteria, line, pieces),
         rules=criteria["beam"])
+    if any(shapes):
+        from core import ledge
+        run.ledge = ledge.held(s, line, run)
+        if run.ledge.hang > 0:
+            run.notes.append(tr(
+                "the load of its ledge, {q} kN/m, is hung up by the stirrups "
+                "of the web, over what the shear asks (NBR 6118, 18.3.6 and "
+                "22.5.1.4.4)", q=localized(f"{run.ledge.hang:.1f}")))
+        if run.ledge.turn > .01:
+            run.t = run.ledge.twisted(run)
+            run.notes.append(tr(
+                "the load of its ledge, out of the middle of the web, turns "
+                "it by {q} kN.m/m: counted in its torsion",
+                q=localized(f"{run.ledge.turn:.1f}")))
     if margin > 1 + 1e-9:
         run.notes.append(told(margin))
     if how["short"]:
@@ -985,6 +1007,8 @@ def asked(run: Run, rods=(), hoop: tuple = ("CA-60", .005),
             whole = v / s.strut + turns / tube.strut
             by_t = tube.leg(turns, held)
             need = s.stirrups(v_hoops, held) + 2 * by_t
+            if run.ledge is not None:
+                need = need + run.ledge.hang / cs.stirrup_stress(held)
             i = need.argmax(0)
             at = np.arange(len(run.x))
             hoops = np.where(mine, need[i, at], hoops)
@@ -1278,8 +1302,9 @@ def at_ends(run: Run) -> np.ndarray:
     return out
 
 
-def verify(run: Run, rods, hoops) -> Verdict:
-    """The bars held against the forces."""
+def verify(run: Run, rods, hoops, ledge_bars=None) -> Verdict:
+    """The bars held against the forces; ``ledge_bars`` are those of its
+    ledge."""
     steel = next((r.steel for r in rods if not r.side), "CA-50")
     held = (hoops[0].steel, hoops[0].d) if hoops else ("CA-60", .005)
     want = asked(run, rods, held, steel)
@@ -1309,6 +1334,9 @@ def verify(run: Run, rods, hoops) -> Verdict:
     _cracks(run, rows, rods)
     _sideways(run, rows, rods, steel)
     _flange(run, rows)
+    if run.ledge is not None:
+        from core import ledge
+        rows += ledge.verify(run.ledge, run, ledge_bars)
     return Verdict(run, rows, want, low, high, have, sags, list(rods),
                    list(hoops))
 
@@ -1890,6 +1918,20 @@ def _flange(run, rows) -> None:
 BESIDE = .016
 
 
+def side_rod(s: Stretch, bars, p) -> Rod:
+    """A bar of a side drawn point by point, ``p`` as the piece has them,
+    with the leg bent across the beam at each end."""
+    x = np.array([s.x(float(u)) for u in p[:, 0]])
+    a, b = float(x.min()), float(x.max())
+    if x[0] > x[-1]:
+        x, p = x[::-1], p[::-1]
+    legs = tuple(round(float(abs(p[i, 1] - p[j, 1])), 3) if abs(
+        x[i] - x[j]) < 1e-3 else 0.0 for i, j in ((0, 1), (-1, -2)))
+    k = int(np.abs(p[:, 1]).argmax())
+    return Rod(float(p[k, 1]) * s.way, float(p[k, 2]), a, b, legs,
+               bars.diameter, bars.grade, True)
+
+
 def bars_in(run: Run, sets: dict) -> tuple:
     """The rods and the stirrups the model has in the pieces of the line:
     ``sets`` are the sets of bars by the number of their piece."""
@@ -1921,6 +1963,13 @@ def bars_in(run: Run, sets: dict) -> tuple:
                 hoops += [Hoop(s.x(u), bars.diameter, bars.grade, n, apart,
                                hook=hook)
                           for u, n in legs.items()]
+            elif what == "Drawn" and bars.set.get("partition") == "hoop":
+                legs, apart = stirrup_legs(s.member, bars)
+                hoops += [Hoop(s.x(u), bars.diameter, bars.grade, n, apart,
+                               hook=135.0) for u, n in legs.items()]
+            elif what == "Drawn" and bars.set.get("partition") == "sides":
+                rods += [side_rod(s, bars, s.member.local(b.points))
+                         for b in bars.bars]
             elif what == "Drawn" and bars.set.get("partition") == "clip":
                 for b in bars.bars:
                     p = s.member.local(b.points)

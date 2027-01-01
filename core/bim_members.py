@@ -158,6 +158,11 @@ class Beam(Member):
     crossed: tuple = ()
     #: How much it climbs on a metre in plan.
     rise: float = 0.0
+    #: The ledge at its bottom (:class:`core.ledge.Shape`): ``width`` is that
+    #: of the web, and ``aside`` how far its middle is to the left of the
+    #: line the whole goes along.
+    ledge: object = None
+    aside: float = 0.0
 
     @property
     def long(self) -> float:
@@ -442,6 +447,16 @@ class _Reader:
         elif known.get("depths"):
             why = tr("a beam that changes of depth")
         side = {"Left": -1, "Right": 1}.get(known.get("lateral"), 0) * w / 2
+        shape, aside = None, 0.0
+        if isinstance(params.get("profile"), str) and not why \
+                and not params.get("profile_mirror") \
+                and not params.get("profile_rotation_deg"):
+            from core import ledge
+            got = ledge.read(self.link.query("profile_get",
+                                             profile=params["profile"]))
+            if got is not None:
+                w, shape, aside = got
+                side += aside
         up = {"Top": -h, "Bottom": 0.0}.get(known.get("vertical"), -h / 2)
         end = known.get("end_offset")
         rise = (end - known["top_offset"]) / (length or 1.0) \
@@ -453,7 +468,7 @@ class _Reader:
         return Beam(kind="beam", at=np.array(
             (*at, z + known["top_offset"] + up)), along=along,
             length=length, width=w, height=h, rise=rise, why=why,
-            **named)
+            ledge=shape, aside=aside, **named)
 
 
 @dataclass(frozen=True)

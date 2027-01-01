@@ -150,10 +150,15 @@ class Design:
     #: of each, and its diameter.
     ties: list = field(default_factory=list)
     tie: float = .005
+    #: Of a beam with a ledge, its bars (:class:`core.ledge.Bars`) and what
+    #: they weigh.
+    ledge: object = None
+    ledge_kg: float = 0.0
 
     @property
     def kg(self) -> float:
-        return sum(b.kg for b in (*self.bars, *self.loops)) + (
+        return self.ledge_kg + sum(b.kg for b in (
+            *self.bars, *self.loops)) + (
             self.lattice.kg if self.lattice else 0.0) + sum(
                 z1 - z0 + 2 * code.stirrup_tail(self.tie, 135)
                 for _x, _v, z0, z1 in self.ties) * code.area(
@@ -370,7 +375,7 @@ def judge(run: Run, d: Design) -> Verdict:
     if d.lattice:
         rods += lattice_rods(run, d.lattice)
         hoops += lattice_hoops(run, d.lattice)
-    got = beams.verify(run, rods, sorted(hoops, key=lambda h: h.x))
+    got = beams.verify(run, rods, sorted(hoops, key=lambda h: h.x), d.ledge)
     if d.lattice and not d.loops:
         x = (d.lattice.a + d.lattice.b) / 2
         h = float(run.height[run.at(x)])
@@ -1451,6 +1456,13 @@ def options(run: Run, criteria) -> list[Design]:
         made += found
         if found and min(k.spacing for k in found[0].loops) >= .10 - 1e-6:
             break                          # thicker ones serve no better
+    if run.ledge is not None:
+        from core import ledge
+        bars = ledge.design(run.ledge, run, criteria)
+        long = sum(k.ends[1] - k.ends[0] for k in run.stretches)
+        for g in made:
+            g.ledge, g.ledge_kg = bars, ledge.kilos(run.ledge, bars,
+                                                    run.cover, long)
     return sorted(made, key=lambda g: g.cost())
 
 
@@ -1510,7 +1522,8 @@ def read_back(run: Run, sets: dict) -> Design:
     from core.rebar_check import _lines, layout_of, stirrup_legs
     bars, loops, ties, tie = [], [], [], .005
     every = [(k, s) for k in run.stretches for s in sets.get(k.member.id, ())]
-    hoops = [s for _k, s in every if layout_of(s) == "Stirrups"]
+    hoops = [s for _k, s in every if layout_of(s) == "Stirrups"
+             or layout_of(s) == "Drawn" and s.set.get("partition") == "hoop"]
     webs = [(k, s) for k, s in every if layout_of(s) == "Girders"]
     lattice = _lattice_of(webs)
     t = hoops[0].diameter if hoops else 0.0 if lattice else .005
@@ -1545,7 +1558,7 @@ def read_back(run: Run, sets: dict) -> Design:
                             2 if what == "Sides" else 1), a, b, tuple(
                                 round(v, 3) for v in legs), layer, across,
                         bool(span) and layer == 0 and len(rows) >= 2))
-            elif what == "Stirrups":
+            elif what == "Stirrups" or s in hoops:
                 legs, _apart = stirrup_legs(m, s)
                 at = sorted(k.x(u) for u in legs)
                 if at:
@@ -1558,7 +1571,12 @@ def read_back(run: Run, sets: dict) -> Design:
             elif what == "Drawn":
                 use = s.set.get("partition")
                 lines = [m.local(b.points) for b in s.bars]
-                if use == "clip":
+                if use == "sides":
+                    r = beams.side_rod(k, s, lines[0])
+                    bars.append(Bars("sides", s.grade, s.diameter,
+                                     len(lines) // 2, round(r.a, 3), round(
+                                         r.b, 3), r.legs, 0, (), False))
+                elif use == "clip":
                     alike = {}
                     for p in lines:
                         a, b = sorted(k.x(float(u)) for u in (
@@ -1576,8 +1594,15 @@ def read_back(run: Run, sets: dict) -> Design:
                         float(p[:, 1].mean()) * k.way, 3), round(float(
                             p[:, 2].min()), 4), round(float(p[:, 2].max()),
                                                       4)) for p in lines]
-    return Design(sorted(bars, key=lambda b: (b.face, b.layer, b.a)),
-                  _grouped(loops), lattice, ties=ties, tie=tie)
+    out = Design(sorted(bars, key=lambda b: (b.face, b.layer, b.a)),
+                 _grouped(loops), lattice, ties=ties, tie=tie)
+    if run.ledge is not None:
+        from core import ledge
+        out.ledge = ledge.read_back([s for _k, s in every])
+        if out.ledge is not None:
+            out.ledge_kg = ledge.kilos(run.ledge, out.ledge, run.cover, sum(
+                k.ends[1] - k.ends[0] for k in run.stretches))
+    return out
 
 
 def _grouped(loops) -> list[Loops]:
@@ -1694,14 +1719,30 @@ def placed(run: Run, d: Design, types: dict, partition: str = "") -> list:
         if s.face == "clip":
             continue
         k = run.stretch((s.a + s.b) / 2)
+        if run.ledge is not None and s.face == "sides":
+            # The engine has them on the faces of the whole, not of the web.
+            v = k.member.width / 2 - run.cover - d.t - s.d / 2
+            low, high = (k.member.ledge.deep if k.member.ledge else 0.0,
+                         k.member.height)
+            a, b = ([(x, v - leg)] if leg else [] for x, leg in zip(
+                (s.a, s.b), s.legs))      # bent across it
+            out.append(drawn(k, s.steel, s.d, "sides", [
+                [(x, side * q, z) for x, q in (*a, (s.a, v), (s.b, v), *b)]
+                for side in (1, -1) for z in np.linspace(
+                    low, high, s.count + 2)[1:-1]]))
+            continue
         z = height_of(run, d.t, s.d, s.layer)
         if s.face != "low":
             z = k.member.height - z
         ends = [k.member.plan_of(k.u(x), z) for x in (s.a, s.b)]
         legs, across = list(s.legs), list(s.across)
+        if run.ledge is not None and not across:
+            across = list(spots(run, k.member.width, d.t, s.d, s.count))
         if k.way < 0:
             ends, legs = ends[::-1], legs[::-1]
             across = [-v for v in across]
+        # From the line the whole goes along.
+        across = [v + k.member.aside for v in across]
         row = {"host": k.member.id, "layout": {
             "low": "bottom", "high": "top", "sides": "sides"}[s.face],
             "type": types[s.steel, s.d], "count": s.count,
@@ -1723,6 +1764,10 @@ def placed(run: Run, d: Design, types: dict, partition: str = "") -> list:
             a, b = max(s.a, k.ends[0] - 1e-6), min(s.b, k.ends[1] + 1e-6)
             if b - a < 1e-3:
                 continue
+            if run.ledge is not None:     # round the web alone
+                out.append(drawn(k, s.steel, s.d, "hoop", _web_rings(
+                    run, k.member, s, a, b)))
+                continue
             ends = sorted(k.member.plan_of(k.u(x), k.member.height / 2)
                           for x in (a, b))
             out.append({
@@ -1732,7 +1777,31 @@ def placed(run: Run, d: Design, types: dict, partition: str = "") -> list:
                 "to": round(ends[1], 4), "stirrup_legs": s.legs,
                 "hook": run.hook, "tail": round(max(code.stirrup_tail(
                     s.d, run.hook) / s.d, 5.0), 3)})
+    if run.ledge is not None and d.ledge is not None:
+        from core import ledge
+        for k in run.stretches:
+            for use, lines in ledge.lines(run.ledge, d.ledge, run.cover,
+                                          *k.ends).items():
+                steel, size = d.ledge.corner if use == "ledge_corner" else (
+                    d.ledge.steel, d.ledge.stitch if use == "ledge_stitch"
+                    else d.ledge.d)
+                out.append(drawn(k, steel, size, use, lines))
     if partition:
         for row in out:
             row["partition"] = partition
     return out
+
+
+def _web_rings(run: Run, m, s: Loops, a: float, b: float) -> list:
+    """The stirrups of a web drawn one by one, with their hooks: side by side
+    when they have more than two legs."""
+    from core.column_ties import Shape
+    off = run.cover + s.d / 2
+    z0, z1 = off, m.height - off
+    many = max(s.legs // 2, 1)
+    sides = np.linspace(-m.width / 2 + off, m.width / 2 - off, 2 * many)
+    rings = [Shape(((q, z1), (p, z1), (p, z0), (q, z0)), True).drawn(s.d)
+             for p, q in zip(sides[::2], sides[1::2])]
+    n = max(int(round((b - a) / s.spacing)), 0)
+    return [[(a + k * s.spacing, v, z) for v, z in ring]
+            for k in range(n + 1) for ring in rings]

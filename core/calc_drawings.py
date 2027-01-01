@@ -17,7 +17,7 @@ import shapely
 from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
 from shapely.ops import polylabel, unary_union
 
-from core import calc_beam_bars, calc_footings
+from core import calc_beam_bars, calc_footings, column_ties
 from core.drafting import (BAR, BEYOND, DIM, EARTH, FACE, HOOP, INK, SOIL,
                            THIN, Draft, num, text_width)
 from core.i18n import tr
@@ -360,7 +360,8 @@ def _tied(s) -> bool:
     kind = layout if isinstance(layout, str) else next(iter(layout or {}), "")
     use = str((s.set or {}).get("partition") or "")
     return s.bars[0].closed or kind in ("Stirrups", "Ties") or use in (
-        "tie", "free", "ring", "hoop", "pile_ring", "strap_hoop", "foot_hoop")
+        "tie", "free", "ring", "hoop", "pile_ring", "strap_hoop", "foot_hoop",
+        "ledge", "ledge_stitch")
 
 
 # ---- a line of beams -----------------------------------------------------------------------------------
@@ -455,6 +456,10 @@ def beam(whole, g, room=(560.0, 380.0), three: bool = True) -> list[Drawing]:
                 for b in bars:
                     at_, z = along(s, b.points), b.points[:, 2]
                     mid = (z.max() + z.min()) / 2
+                    if mid >= z.max():    # it lies across the beam
+                        d.circle(X(float(at_.mean())), Y(mid), .2, HOOP, .1,
+                                 HOOP)
+                        continue
                     d.line(X(float(at_[z > mid].mean())), Y(z.max()), X(float(
                         at_[z <= mid].mean())), Y(z.min()), HOOP, .18)
                 hoops += [(n, some) for some in _zones(xs)]
@@ -813,10 +818,14 @@ def _cuts(run, numbers) -> list[dict]:
                     u, v, w = s.start + s.way * p[:, 0], p[:, 1] * s.way, \
                         p[:, 2]
                     if side == 0:
-                        if own is s and abs(float(u.mean()) - x) < .30 and \
-                                b.closed:
-                            rings.append((abs(float(u.mean()) - x), n,
-                                          np.column_stack([v, w])))
+                        ring = np.column_stack([v, w])
+                        across = "stitch" in str(row.set.get("partition"))
+                        if not b.closed and len(ring) > 5:
+                            ring = np.array(column_ties.read(ring, False
+                                                             ).points)
+                        if own is s and abs(float(u.mean()) - x) < .30 and (
+                                b.closed or len(b.points) > 5 or across):
+                            rings.append((abs(float(u.mean()) - x), n, ring))
                         continue
                     for i in range(len(u) - 1):
                         if min(u[i], u[i + 1]) < x < max(u[i], u[i + 1]):
@@ -825,7 +834,10 @@ def _cuts(run, numbers) -> list[dict]:
                             bars.append((v[i] + t * (v[i + 1] - v[i]), z, n,
                                          row.diameter))
         near = min((r[0] for r in rings), default=None)
-        rings = {n: p for far, n, p in rings if far <= near + .01} \
+        # Those of a ledge stand at other places than those of the web.
+        reach = .15 if m.ledge else .01
+        rings = {n: p for far, n, p in sorted(
+            rings, key=lambda r: -r[0]) if far <= near + reach} \
             if rings else {}
         key = (round(m.width, 3), round(m.height, 3), tuple(sorted(Counter(
             (n, round(z, 2)) for _v, z, n, _d in bars).items())))
@@ -833,7 +845,10 @@ def _cuts(run, numbers) -> list[dict]:
             continue
         seen.add(key)
         out.append({"x": x, "b": m.width, "h": m.height,
-                    "bars": bars, "rings": rings})
+                    "bars": bars, "rings": rings, **({"ledge": (
+                        m.ledge if s.way > 0 else replace(
+                            m.ledge, left=m.ledge.right, right=m.ledge.left)
+                        )} if m.ledge else {})})
         if len(out) == 6:
             break
     return out or [{"x": run.spans[0].middle if run.spans else run.x[0],
@@ -847,6 +862,17 @@ def _section(d: Draft, marks: Marks, x, y, c: dict, k: float) -> tuple:
     if c.get("round"):
         d.cut([(x + w / 2 * (1 + math.cos(a)), y + h / 2 * (1 + math.sin(a)))
                for a in (2 * math.pi * i / 48 for i in range(48))])
+    elif c.get("ledge"):
+        from core import ledge
+        s = c["ledge"]
+        x += s.right * k                  # seen along it, its right is here
+        d.cut([(x + w / 2 + v * k, y + h - z * k) for v, z in ledge.outline(
+            c["b"], c["h"], s)])
+        d.dim((x - s.right * k, y + h + 11), (x + w + s.left * k, y + h + 11),
+              num((c["b"] + s.left + s.right) * 100), y + h + 7)
+        d.dim((x + w + s.left * k + 4, y + h - s.deep * k), (
+            x + w + s.left * k + 4, y + h), num(s.deep * 100),
+            x + w + s.left * k + 1)
     else:
         d.cut([(x, y), (x + w, y), (x + w, y + h), (x, y + h)])
 
@@ -866,18 +892,22 @@ def _section(d: Draft, marks: Marks, x, y, c: dict, k: float) -> tuple:
              for (n, _z), some in groups.items()]
     for n, p in c["rings"].items():
         rx = max(at(v, z)[0] for v, z in p)
-        calls.append(((rx, y + h / 2), marks.words(n), HOOP))
+        low, high = np.ptp(p[:, 1]) < .01, float(p[:, 1].mean())
+        calls.append(((rx, at(0.0, high)[1] if low else y + h / 2),
+                      marks.words(n), HOOP))
     for n, some in c.get("ties", {}).items():
         p = max(some, key=lambda p: p[:, 0].max())
         calls.append((at(*p[int(p[:, 0].argmax())]), marks.words(n), HOOP))
     spots = _spread([p[1] for p, _w, _c in calls], 4.6)
-    tx = x + w + 7
+    tx = x + w + 7 + (c["ledge"].left * k + 6 if c.get("ledge") else 0.0)
     for (p, words, color), ty in zip(calls, spots):
         d.leader(*p, tx, ty, words, color, 1.9)
     d.dim((x, y + h + 6), (x + w, y + h + 6), ("ø" if c.get("round") else "")
           + num(c["b"] * 100), y + h + 1)
     if not c.get("round"):
-        d.dim((x - 5, y), (x - 5, y + h), num(c["h"] * 100), x - 1)
+        past = c["ledge"].right * k if c.get("ledge") else 0.0
+        d.dim((x - past - 5, y), (x - past - 5, y + h), num(c["h"] * 100),
+              x - past - 1)
     if c.get("turn") is not None:         # which way is X of the plan
         a = c["turn"]
         at_ = np.array((x - 4.0 if c.get("round") else x - 10.5, y + h + 5))
@@ -888,7 +918,7 @@ def _section(d: Draft, marks: Marks, x, y, c: dict, k: float) -> tuple:
             d.line(*at_, *(at_ + v * 4), THIN, .2)
             d.text(*(at_ + v * 5.6 + (0, .6)), words, 1.5, THIN, "center")
     wide = max((text_width(w_, 1.9) for _p, w_, _c in calls), default=0.0)
-    return w + 9 + wide, h + 10
+    return tx - x + 2 + wide, h + 10 + 5 * bool(c.get("ledge"))
 
 
 def _joint(whole, run, rows) -> tuple | None:
@@ -2758,8 +2788,13 @@ def bulk(whole, g) -> tuple:
                  and o.storey == g.storey and o.of is not None]
         beside = sum(s.long * f.field(n).h for f in slabs for s in f.sides
                      if s.beam == g.name for n in (s.left, s.right) if n)
-        return run.concrete.grade, wide * high * clear, max(
-            (wide + 2 * high) * clear - beside, 0.0)
+        past, forms = 0.0, 0.0
+        if run.ledge is not None:         # its faces, and the top is open
+            g_ = run.ledge.shape
+            past = (g_.left + g_.right) * g_.deep
+            forms = g_.left + g_.right
+        return run.concrete.grade, (wide * high + past) * clear, max(
+            (wide + 2 * high + forms) * clear - beside, 0.0)
     if g.kind == "columns":
         rows = [lift_bulk(k) for k in g.of]
         return g.of[0].concrete.grade, *(sum(v) for v in zip(*rows))
