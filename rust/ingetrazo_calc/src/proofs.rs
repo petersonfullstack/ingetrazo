@@ -1118,6 +1118,41 @@ fn the_shear_of_a_beam_under_a_slab() {
 }
 
 #[test]
+fn the_shear_of_a_beam_is_how_its_moment_changes() {
+    // A square slab on four beams between posts: the twist of its edge bends
+    // the beams too, and V = dM/dx at any cut of the slab.
+    for mesh in [0.5, 0.25] {
+        let side = |id: &str, i: &str, j: &str| {
+            json!({"id": id, "i": i, "j": j, "e": 24e6, "g": 10e6, "a": 0.12, "ay": 0.1, "az": 0.1,
+                   "iy": 3.6e-3, "iz": 4e-4, "it": 1e-4, "up": [0, 0, 1]})
+        };
+        let post = [true, true, true, false, false, true];
+        let (f, all) = solve(json!({
+            "nodes": [{"id": "1", "at": [0, 0, 3]}, {"id": "2", "at": [6, 0, 3]}, {"id": "3", "at": [6, 6, 3]}, {"id": "4", "at": [0, 6, 3]}],
+            "supports": [{"node": "1", "fix": post}, {"node": "2", "fix": post}, {"node": "3", "fix": post}, {"node": "4", "fix": post}],
+            "members": [side("b", "1", "2"), side("c", "2", "3"), side("d", "3", "4"), side("e", "4", "1")], "mesh": mesh,
+            "slabs": [{"id": "s", "outline": [[0, 0, 3], [6, 0, 3], [6, 6, 3], [0, 6, 3]], "t": 0.18, "e": 24e6, "nu": 0.2}],
+            "cases": [{"id": "q", "loads": [{"type": "area", "slab": "s", "q": [0, 0, -10]}]}],
+            "analyses": one(json!([{"id": "q", "factors": {"q": 1}}])),
+        }))
+        .unwrap();
+        let rows = along(&f, &all[0][0], "b");
+        let at = |x: f64| {
+            rows.iter()
+                .min_by(|a, b| (a.x - x).abs().total_cmp(&(b.x - x).abs()))
+                .unwrap()
+        };
+        let (a, b) = (at(1.0), at(2.0));
+        let sum: f64 = rows
+            .windows(2)
+            .filter(|w| w[0].x >= a.x && w[1].x <= b.x)
+            .map(|w| 0.5 * (w[0].f[2] + w[1].f[2]) * (w[1].x - w[0].x))
+            .sum();
+        near(sum, b.f[4] - a.f[4], 0.01, "V = dM/dx");
+    }
+}
+
+#[test]
 fn a_column_through_a_slab_and_beams_that_cross() {
     // A column of two storeys drawn whole, without a node at the slab it goes
     // through; and one that ends 2 mm short of it, which is told.

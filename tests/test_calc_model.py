@@ -381,6 +381,25 @@ def test_loads_by_hand_find_what_is_under_them():
     assert h.codes() == {"load-off"}
 
 
+@solved
+def test_a_load_along_the_free_edge_of_a_slab_is_on_it():
+    """A parapet on the edge of a balcony, of which the last digit of a number
+    leaves it out."""
+    def make(link, level):
+        out = room(link, level, **solid(link, .10))
+        link.run("floor_create", boundary=((4, .49), (5.46, .49), (
+            5.46, 3.16), (4, 3.16)), level=level[1], structural=True,
+                 **solid(link, .10))
+        return out
+    h = House(make)
+    for k, y in enumerate((.49, 3.16, .485)):
+        h.run(calc_loads.put_item(h.scene, {
+            "kind": "line", "nature": "dead", "name": f"q{k}", "level": "n1",
+            "points": [[4, y], [5.46, y]], "value": 2}))
+    assert "load-off" not in h.codes()
+    assert tried(h.now())["dead"] == pytest.approx(3 * 2 * 1.46, rel=1e-3)
+
+
 def test_much_load_of_use_goes_from_one_panel_to_the_next():
     def make(link, level):
         room(link, level)

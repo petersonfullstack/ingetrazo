@@ -691,7 +691,7 @@ def _ribs(floor, field, mats, f: Fire) -> list[Check]:
             at = a + (b - a) * (j.x / max(j.x[-1], 1e-9))[:, None]
             ask_ = PART * np.maximum(m * form["pitch"] / j.wide * field.more,
                                      0.0)
-            pull, deep = np.zeros(len(at)), .9 * field.h
+            pull, depths = np.zeros(len(at)), []
             for mat in calc_slabs._along(j, mats, top_):
                 if top_:
                     heat = float(fire.at(slab_, 0.0, max(
@@ -700,9 +700,13 @@ def _ribs(floor, field, mats, f: Fire) -> list[Check]:
                 else:
                     heat = float(fire.at(warm, 0.0, mat.z - z[0]
                                          - field.h / 2 + f.plaster / 2)[0])
-                pull += calc_slabs.in_rib(field, j, mat, at, form["pitch"]
-                                          ) * _pull(mat.steel, heat)
-                deep = calc_slabs.depth(mat, z)
+                mine = calc_slabs.in_rib(field, j, mat, at, form["pitch"])
+                pull += mine * _pull(mat.steel, heat)
+                # Of those in it, and not of other panels.
+                depths.append((float(mine.max()), calc_slabs.depth(mat, z)))
+            all_ = sum(u for u, _d in depths)
+            deep = sum(u * d for u, d in depths) / all_ if all_ > 1e-9 \
+                else .9 * field.h
             takes = _rib_takes(field, form, warm, slab_, deep, pull, top_)
             u = np.where(ask_ > .02, ask_ / np.maximum(takes, 1e-9), 0.0)
             k = int(u.argmax())

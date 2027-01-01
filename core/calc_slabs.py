@@ -532,6 +532,10 @@ def _joists(a, p, found, margin, own_only, use_only) -> list[Joist]:
     return out
 
 
+#: Where a strip is looked at across it, as parts of its width.
+STRIP = (-.4, -.2, 0.0, .2, .4)
+
+
 def waffled(f: Field, floor: Floor) -> None:
     """The ribs both ways of a panel worked out as a plate, each a beam with
     what a strip as wide as it is far from the next has (14.7.7); solid round
@@ -555,9 +559,18 @@ def waffled(f: Field, floor: Floor) -> None:
             at = p + np.outer(x / long, q - p)
             c, d = way
 
+            lines = [at + u * pitch * np.array((-d, c)) for u in STRIP]
+            lines = [(p_, ~shapely.contains_xy(held, *p_.T)) for p_ in lines]
+
+            def mean(values):
+                """Over the strip that is of the rib, without what of it is of
+                a beam beside it."""
+                return sum(near(f.at, values, p_) * out_
+                           for p_, out_ in lines) / len(STRIP)
+
             def bent(m):
                 """Along the rib, the twist added both ways."""
-                got = near(f.at, m, at)
+                got = mean(m)
                 along = got[0] * c * c + got[1] * d * d + 2 * got[2] * c * d
                 twist = np.abs((got[1] - got[0]) * c * d + got[2] * (
                     c * c - d * d))
@@ -569,8 +582,9 @@ def waffled(f: Field, floor: Floor) -> None:
             downs["use"] = near(f.at, f.use_down, at)[None], []
             downs["own"] = near(f.at, f.own_down, at)[None], []
             f.joists.append(Joist(
-                tuple(p), tuple(q), 1.0, x, bent(f.m) * free, near(
-                    f.at, f.qs[0] * c + f.qs[1] * d, at) * free, downs, bent(f.service["rare"][1]), rib=rib,
+                tuple(p), tuple(q), 1.0, x, bent(f.m) * free, mean(
+                    f.qs[0] * c + f.qs[1] * d) * free, downs, bent(
+                        f.service["rare"][1]), rib=rib,
                 solid=shapely.contains_xy(full, *at.T)))
 
 
@@ -1207,8 +1221,9 @@ def _both(turn: float) -> tuple:
 # ---- sag, cracks, swing ----------------------------------------------------------------------------
 
 def _softer(f: Field, mats, z, m, at) -> float:
-    """How many times more a plate bends once cracked, where it bends the
-    most: each way by its moment there (17.3.2.1.1, 19.3.1)."""
+    """How many times more a plate bends once cracked: each way by the most
+    that pulls its bottom, or its top when it hangs out (17.3.2.1.1,
+    19.3.1)."""
     if f.stiff:
         return 1 / f.stiff
     gross = f.h ** 3 / 12
@@ -1220,14 +1235,17 @@ def _softer(f: Field, mats, z, m, at) -> float:
     for way in _both(f.turn):
         turn = math.degrees(math.atan2(way[1], way[0]))
         mw = across(m, np.array([turn]))[0]
-        c, j = np.unravel_index(np.abs(mw).argmax(), mw.shape)
+        top = f.hangs
+        c, j = np.unravel_index((-mw if top else mw).argmax(), mw.shape)
         v = float(mw[c, j])
-        top = v < 0
+        if v * (-1 if top else 1) <= 0:
+            continue
         p = at[j][None]
-        area = sum(float(x.over(p, 1e-3)[0]) * x.area * float(
-            x.way @ way) ** 2 for x in mats if x.top == top)
-        d = next((depth(x, z) for x in mats if x.top == top
-                  and abs(float(x.way @ way)) > .7), .85 * f.h)
+        there = [(float(x.over(p, 1e-3)[0]) * x.area * float(
+            x.way @ way) ** 2, depth(x, z)) for x in mats if x.top == top]
+        area = sum(u for u, _d in there)
+        d = sum(u * d for u, d in there) / area if area > 1e-9 \
+            else .85 * f.h
         _x, second = cs.cracked(1.0, d, max(area, 1e-7),
                                 code.E_S / f.concrete.ecs)
         rigid = cs.stiffness(f.concrete, v, cracks, gross, second)
@@ -1528,6 +1546,7 @@ def _joist_rows(floor, f, mats, rows, out) -> None:
     z = floor.z[f.piece]
     worst: dict = {}
     points, used_low, used_high = [], [], []
+    faces = unary_union([h.plan for h in floor.holders])
     for j in f.joists:
         rib = j.rib or rib_of(f)
         solid = np.zeros(len(j.x), bool) if j.solid is None else j.solid
@@ -1538,12 +1557,15 @@ def _joist_rows(floor, f, mats, rows, out) -> None:
         for name, top, m in (("Bottom steel", False, j.m.max(0)),
                              ("Top steel", True, -j.m.min(0))):
             ask = np.maximum(m * part * f.more, 0.0)
-            have, d = np.zeros(len(at)), .9 * f.h
+            have, deep = np.zeros(len(at)), np.zeros(len(at))
             for mat in _along(j, mats, top):
                 # Bars of the joist: so many a joist, not a metre.
-                have += in_rib(f, j, mat, at, rib["pitch"]) * code.YIELD[
+                mine = in_rib(f, j, mat, at, rib["pitch"]) * code.YIELD[
                     mat.steel] / code.YIELD["CA-50"]
-                d = depth(mat, z)
+                have += mine
+                deep += mine * depth(mat, z)
+            # The depth of those that are there, and not of other panels.
+            d = np.where(have > 1e-9, deep / np.maximum(have, 1e-9), .9 * f.h)
             flange = None if top else (rib["pitch"], rib["top"])
             need, pressed, _x = cs.flexure(
                 f.concrete, code.fyd("CA-50"), ask, np.where(
@@ -1557,8 +1579,9 @@ def _joist_rows(floor, f, mats, rows, out) -> None:
             if pressed.max() > 1e-7:
                 worst["deep"] = 9.9, 0.0, float(pressed.max()), at[k], j, d
         v = np.abs(j.v).max(0) * part * f.more
-        far = min(.9 * f.h, .4 * j.x[-1])
-        here = (j.x >= far - 1e-6) & (j.x <= j.x[-1] - far + 1e-6) & ~solid
+        # At d from the faces of what holds it (19.4.1).
+        here = (shapely.distance(shapely.points(at), faces) >= min(
+            .9 * f.h, .4 * j.x[-1]) - 1e-6) & ~solid
         if here.any():
             k = np.flatnonzero(here)[v[here].argmax()]
             if v[k] > worst.get("shear", (0,))[0]:
@@ -1655,17 +1678,18 @@ def _joist_sag(floor, f, mats, z, rows, out) -> None:
         part = rib["pitch"] / j.wide
         down, names = j.downs["quasi"]
         c, k = np.unravel_index(down.argmax(), down.shape)
-        m = j.m_rare * part
-        i = np.unravel_index(np.abs(m).argmax(), m.shape)
+        # The most in the span; of one that hangs out, at its root
+        # (17.3.2.1.1).
+        m, top = j.m_rare * part, j.rooted is not None
+        i = np.unravel_index((-m if top else m).argmax(), m.shape)
         v = float(m[i])
-        top = v < 0
         at = np.array(j.a, float) + (np.array(j.b) - j.a) * (
             j.x[i[1]] / j.x[-1])
         have = [x for x in _along(j, mats, top)
                 if in_rib(f, j, x, at[None], rib["pitch"])[0] > 0]
         area = sum(float(in_rib(f, j, x, at[None], rib["pitch"])[0])
                    for x in have)
-        d = depth(have[0], z) if have else .9 * f.h
+        d = float(np.mean([depth(x, z) for x in have])) if have else .9 * f.h
         flange = None if top else (rib["pitch"], rib["top"])
         _x, second = cs.cracked(web, d, max(area, 1e-8), code.E_S
                                 / f.concrete.ecs, flange=flange)

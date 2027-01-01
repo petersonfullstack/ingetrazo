@@ -10,7 +10,7 @@ from collections import defaultdict
 
 import shapely
 from shapely.geometry import LineString, Point, Polygon
-from shapely.ops import unary_union
+from shapely.ops import nearest_points, unary_union
 
 from core import calc_loads, calc_stairs, calc_wind, combinations, nbr6120
 from core.calc_model import (REACH, TABLE, TELLS, _along, _lines, _off,
@@ -22,6 +22,8 @@ from core.units import localized
 DOWN = (0.0, 0.0, -1.0)
 #: How far beside a beam what misses it all may still be its.
 NEAR = .35
+#: How far out of a slab what runs along its edge is still on it.
+EDGE = .01
 #: Between the points a roof hands its load over at, m.
 STEP = .50
 #: How stiff what bends is once it cracks, for the stability of the whole
@@ -172,6 +174,10 @@ class Carry:
             left = rest
             return out
         way = (complex(*b) - complex(*a)) / length
+
+        def held(p, u):
+            return nearest_points(p.area, Point(self._on(a, way, u)))[
+                0].coords[0]
         if beams:
             for bar in self.beams[st.key]:
                 own = (complex(*bar.b) - complex(*bar.a)) / bar.length
@@ -190,12 +196,22 @@ class Carry:
                         qs.reverse()
                     self.on_bar(case, bar, *ends, *qs)
                     self._turn(case, bar, *ends, couple)
-        for p in self.panels[st.key]:
-            for part in _lines(at.intersection(p.area)):
+        # On a slab, and then along its edge, which the last digit of a number
+        # leaves out of it: what is there goes on the edge itself.
+        for p, edge in [(p, e) for e in (False, True) for p in self.panels[
+                st.key]]:
+            if not left:
+                break
+            for part in _lines(at.intersection(p.area.buffer(
+                    EDGE) if edge else p.area)):
                 us = sorted(_along(a, b, c)[0] for c in (
                     part.coords[0], part.coords[-1]))
+                if edge and math.dist(*(held(p, u) for u in us)) \
+                        < .9 * (us[1] - us[0]):
+                    continue              # it only goes out across the edge
                 for u, v in take(*us):
-                    c, d = self._on(a, way, u), self._on(a, way, v)
+                    c, d = (held(p, u), held(p, v)) if edge else (
+                        self._on(a, way, u), self._on(a, way, v))
                     self.stand(st, "line", case, [c, d], share(u), share(v))
                     if p.angle is None:
                         f = [[0.0, 0.0, -share(x), *couple, 0.0]
@@ -905,9 +921,6 @@ class Carry:
             row = {"id": p.id, "outline": lift(p.area.exterior),
                    "holes": [lift(h) for h in p.area.interiors],
                    **_plate(s)}
-            if s.span:
-                turn = math.radians(s.span)
-                row["axis"] = [math.cos(turn), math.sin(turn), 0.0]
             if (make.held["slabs"].get(str(p.piece)) or {}).get(
                     "edges") == "hinged":
                 row["hinged"] = list(range(len(row["outline"])))

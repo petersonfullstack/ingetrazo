@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -476,6 +477,16 @@ def test_the_waffle_of_the_book():
     assert named(rows, "Bars of the topping, along the joists").limit \
         == pytest.approx(1.5 * CM2)
     assert named(rows, "Bottom steel of a joist").result == PASS
+    # The bars of another panel, which lie higher, are not of these ribs.
+    def asked(more=()):
+        found = []
+        calc_slabs._joist_rows(floor, f, [
+            *calc_slab_bars.mats(floor, d.sheets), *more], found,
+            SimpleNamespace(maps={}, sags={}))
+        return named(found, "Bottom steel of a joist").used
+    assert asked([calc_slabs.Mat(False, .005, "CA-60", .2, np.array(
+        [[(20, 0), (20, 7)], [(20, 0), (26, 0)]][k:k + 1], float), .20)
+        for k in (0, 1)]) == pytest.approx(asked())
     # A bar in each rib serves; the book has two of 8 mm.
     low = [s for s in d.sheets if s.use == "joist" and s.face == "low"]
     assert sum(len(s.lines) for s in low) == 28
@@ -483,8 +494,44 @@ def test_the_waffle_of_the_book():
 
 @solved
 @real
+@pytest.mark.parametrize("long", [(8, 5), (5, 8)])
+def test_the_ribs_of_the_short_way_take_more(long):
+    """Whichever way the engine has the ribs of a floor run, its moments and
+    shears are those along x and y."""
+    from core import calc_design, form_code
+    from tests.test_calc_model import room
+    from tests.test_calc_run import keep
+    a, b = long
+
+    def make(link, level):
+        for t in link.types("beam"):      # which hardly give
+            link.run("type_set", type=t["id"], params={"width": .30,
+                                                       "height": 1.20})
+        return room(link, level, ring=((0, 0), (a, 0), (a, b), (0, b)),
+                    type=form_code.slab_type(
+                        link, "waffle", form_code.sizes_of("waffle")))
+    h = House(make)
+    keep(h)
+    (f,) = [f for g in calc_design.read(h.scene).groups
+            if g.kind == "slabs" for f in g.of.fields]
+    short = int(b < a)
+    mid = np.hypot(*(f.at - (a / 2, b / 2)).T).argmin()
+    assert f.m[short, :, mid].max() > 1.3 * f.m[1 - short, :, mid].max() > 0
+    # What goes down through a line across the ribs of the short way is the
+    # load beyond it: it grows with the distance from the middle.
+    for j in f.joists:
+        way = np.abs(np.subtract(j.b, j.a))
+        k = [np.abs(j.v[:, np.abs(j.x - t * j.x[-1]).argmin()]).max()
+             for t in (.5, .75)]
+        if way.argmax() == short and np.hypot(
+                *(np.add(j.a, j.b) / 2 - (a / 2, b / 2))) < 1:
+            assert k[1] > 3 * k[0]
+
+
+@solved
+@real
 @pytest.mark.parametrize("sort,sizes,column", [
-    ("waffle", {"solid_column": 1.2, "fill": .28}, True),
+    ("waffle", {"solid_column": 1.2, "fill": .32}, True),
     ("clay", {"fill": .16}, False), ("cast", {}, False)])
 def test_floors_with_ribs_get_bars_that_pass(sort, sizes, column):
     from core import calc_design, form_code, rebar_check

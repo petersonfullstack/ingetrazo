@@ -1656,14 +1656,22 @@ impl Frame {
     /// What a slab hands a bar at the points it is cut at, spread along each
     /// of its stretches as a load, kN/m, over local y and z at both ends.
     /// Left at the points, the shear by a support would miss the half of a
-    /// piece that goes straight into it.
-    fn spread(&self, of: &[usize], s: &Solved) -> Vec<[[f64; 2]; 2]> {
+    /// piece that goes straight into it. And the couples about z and y it
+    /// hands over there, kNm/m: the twist of its edge, which bends the bar and
+    /// is shear of it too (V = dM/dx).
+    fn spread(&self, of: &[usize], s: &Solved) -> Vec<[[f64; 4]; 2]> {
         let mut at = vec![None; of.len() + 1];
         for (i, w) in of.windows(2).enumerate() {
             let (a, b) = (&self.stretches[w[0]], &self.stretches[w[1]]);
             if self.handed[b.nodes[0]] {
                 let l = 0.5 * (a.l + b.l);
-                at[i + 1] = Some([0, 1].map(|d| (s.ends[w[1]][1 + d] + s.ends[w[0]][7 + d]) / l));
+                let (p, q) = (&s.ends[w[0]], &s.ends[w[1]]);
+                at[i + 1] = Some([
+                    (q[1] + p[7]) / l,
+                    (q[2] + p[8]) / l,
+                    (-q[5] - p[11]) / l,
+                    (q[4] + p[10]) / l,
+                ]);
             }
         }
         (0..of.len())
@@ -1783,7 +1791,8 @@ impl Frame {
                     // stretch, spread: the moments there stay.
                     let (a, b) = (w[0][d], w[1][d]);
                     let first = -(a / 3.0 + b / 6.0) * e.l;
-                    out[1 + d] += first + a * x + (b - a) * x * x / (2.0 * e.l);
+                    let turned = w[0][2 + d] + (w[1][2 + d] - w[0][2 + d]) * x / e.l;
+                    out[1 + d] += first + a * x + (b - a) * x * x / (2.0 * e.l) + turned;
                     out[moment] += first * x + a * x * x / 2.0 + (b - a) * x.powi(3) / (6.0 * e.l);
                 }
                 for (d, force) in [0, 3, 4, 5].into_iter().enumerate() {
