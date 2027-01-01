@@ -1,0 +1,831 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""A structure made from what others drew: from the lines of a drawing under a
+storey (core/drawing_masks.py) — columns by their outlines, beams by their two
+faces or by their axis, a slab over what the beams close — and from an IFC,
+which the BIM engine reads apart from the project. What is found is shown
+first and goes into the project as one step; what is not understood is told,
+and what the project has already stays as it is."""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+
+import numpy as np
+import shapely
+import shapely.affinity
+from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import polygonize_full, unary_union
+
+from core import levels
+from core.history import (Command, CommandRejected, CompoundCommand,
+                          SetPluginDataCommand)
+from core.i18n import tr
+from core.units import localized
+
+#: The sides of a column, and how far apart the faces of a beam are, m.
+SIDES, FACES = (.08, 5.0), (.08, .80)
+#: Lines nearer than this are one; a beam this near to what holds it is on it.
+SAME, NEAR = 2e-3, .05
+#: The longest part of a beam hidden under a column or by another beam.
+HIDDEN = 1.5
+
+
+@dataclass(frozen=True)
+class Profile:
+    """A section that is no rectangle and no circle: its outline, metres, and
+    where it comes from in the catalogue of the engine."""
+
+    name: str
+    outline: tuple = ()
+    series: str = ""
+    steel: bool = True
+
+
+@dataclass
+class Column:
+    at: tuple
+    #: Degrees.
+    turn: float
+    #: Width and depth, or the diameter alone, or a :class:`Profile`.
+    size: object
+    z: tuple
+
+    def outline(self) -> Polygon:
+        if isinstance(self.size, Profile):
+            w, d = np.ptp(np.array(self.size.outline), axis=0) \
+                if self.size.outline else (.2, .2)
+        elif len(self.size) == 1:
+            return Point(self.at).buffer(self.size[0] / 2)
+        else:
+            w, d = self.size
+        box = shapely.box(-w / 2, -d / 2, w / 2, d / 2)
+        return shapely.affinity.translate(shapely.affinity.rotate(
+            box, self.turn, origin=(0, 0)), *self.at)
+
+
+@dataclass
+class Beam:
+    a: tuple
+    b: tuple
+    #: Width and depth, or a :class:`Profile`.
+    size: object
+    #: Its top at each end.
+    z: tuple
+    bulge: float = 0.0
+
+
+@dataclass
+class Slab:
+    ring: list
+    holes: list
+    top: float
+    thick: float
+
+
+@dataclass
+class Found:
+    columns: list = field(default_factory=list)
+    beams: list = field(default_factory=list)
+    slabs: list = field(default_factory=list)
+    #: ``(name, z)`` of the levels the pieces stand on.
+    levels: list = field(default_factory=list)
+    #: What was not understood, and what was taken for granted, told.
+    left: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+
+
+def _at(x: float, y: float) -> str:
+    return localized(f"({x:.2f}; {y:.2f})")
+
+
+def _spot(c) -> tuple:
+    return round(c.x, 4) + 0.0, round(c.y, 4) + 0.0
+
+
+# ---- the lines of a drawing ------------------------------------------------------------
+
+def columns_of(lines, z: tuple) -> tuple[list, list]:
+    """The columns closed outlines draw, and what is left."""
+    lines = np.round(np.asarray(lines, float).reshape(-1, 2, 2), 4)
+    lines = lines[np.linalg.norm(lines[:, 1] - lines[:, 0], axis=1) > 1e-4]
+    if not len(lines):
+        return [], []
+    faces, cuts, dangles, _bad = polygonize_full(
+        unary_union(shapely.linestrings(lines)))
+
+    small = [f for f in faces.geoms if max(_box_of(f)[2]) <= SIDES[1]]
+    whole = unary_union(small)
+    out, left = [], []
+    for f in shapely.get_parts(whole):
+        f = Polygon(f.exterior)
+        c, turn, (s, t) = _box_of(f)
+        if min(s, t) < SIDES[0]:
+            continue                      # a mark, a letter
+        if f.area >= .985 * s * t:
+            out.append(Column(_spot(c), round(turn, 2) + 0.0,
+                              (round(s, 3), round(t, 3)), z))
+        elif abs(s - t) < .03 * s and abs(
+                f.area / (math.pi * s * t / 4) - 1) < .04:
+            d = 2 * max(math.dist(p, (c.x, c.y)) for p in f.exterior.coords)
+            out.append(Column(_spot(c), 0.0, (
+                round(d, 3),), z))
+        else:
+            left.append(tr("an outline at {at} is neither a rectangle nor a "
+                           "circle", at=_at(c.x, c.y)))
+    loose = len(shapely.get_parts(dangles)) + len(shapely.get_parts(cuts))
+    if loose:
+        left.append(tr("{n} lines in the layer of the columns close no "
+                       "outline", n=loose))
+    out.sort(key=lambda c: (-round(c.at[1], 1), c.at[0]))
+    return out, left
+
+
+@dataclass
+class _Strip:
+    """A stretch of a beam: along ``way``, ``off`` to its left, from ``t0``
+    to ``t1``."""
+
+    way: np.ndarray
+    off: float
+    wide: float
+    t0: float
+    t1: float
+    #: The beam it was, and whether that went the other way.
+    own: object = None
+    turned: bool = False
+
+    def point(self, t: float) -> np.ndarray:
+        return self.way * t + np.array((-self.way[1], self.way[0])) * self.off
+
+    def axis(self) -> LineString:
+        return LineString([self.point(self.t0), self.point(self.t1)])
+
+    def outline(self, more: float = 0.0) -> Polygon:
+        return self.axis().buffer(self.wide / 2 + more, cap_style="flat")
+
+
+def _merged(rows, gap: float = SAME) -> list:
+    out: list = []
+    for a, b in sorted(rows):
+        if out and a <= out[-1][1] + gap:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def _less(rows, a: float, b: float) -> list:
+    """Intervals without ``a`` to ``b``."""
+    out = []
+    for p, q in rows:
+        out += [[u, v] for u, v in ((p, min(q, a)), (max(p, b), q))
+                if v - u > SAME]
+    return out
+
+
+def _directions(lines) -> list:
+    """The lines by the way they go: ``(way, {place across: intervals})``."""
+    d = lines[:, 1] - lines[:, 0]
+    long = np.linalg.norm(d, axis=1)
+    lines, d = lines[long > .02], d[long > .02]
+    turn = np.degrees(np.arctan2(d[:, 1], d[:, 0])) % 180
+    turn[turn > 179.75] -= 180
+    out = []
+    left = np.argsort(turn)
+    while len(left):
+        mine = left[turn[left] - turn[left[0]] < .5]
+        left = left[len(mine):]
+        # That of the longest: a short line is drawn less well.
+        size = np.linalg.norm(d[mine], axis=1)
+        a = math.radians(float(turn[mine[size.argmax()]]))
+        way = np.array((math.cos(a), math.sin(a)))
+        way[np.abs(way) < 1e-9] = 0.0
+        side = np.array((-way[1], way[0]))
+        by: dict = {}
+        for p in lines[mine]:
+            o = float((p @ side).mean())
+            key = next((k for k in by if abs(k - o) < SAME), o)
+            t = p @ way
+            by.setdefault(key, []).append((float(t.min()), float(t.max())))
+        out.append((way, {k: _merged(v) for k, v in by.items()}))
+    return out
+
+
+def _strips(lines, wide: float | None) -> list[_Strip]:
+    """The stretches of beams that pairs of lines draw, or lines alone as
+    their axis, ``wide`` across."""
+    out = []
+    for way, by in _directions(lines):
+        if wide:
+            out += [_Strip(way, o, wide, a, b) for o, rows in by.items()
+                    for a, b in rows]
+            continue
+        places = sorted(by)
+        # What is left of each line for a beam at its left and at its right:
+        # a line is the face of one beam at the most.
+        free = {o: [list(r) for r in rows] for o, rows in by.items()}
+        pairs = [(q - p, p, q) for i, p in enumerate(places)
+                 for q in places[i + 1:] if FACES[0] <= q - p <= FACES[1]]
+        for w, p, q in sorted(pairs):
+            for a, b in list(free[p]):
+                for c, e in list(free[q]):
+                    t0, t1 = max(a, c), min(b, e)
+                    if t1 - t0 < max(.20, w * .5):
+                        continue
+                    out.append(_Strip(way, (p + q) / 2, round(w, 3), t0, t1))
+                    free[p] = _less(free[p], t0, t1)
+                    free[q] = _less(free[q], t0, t1)
+    return out
+
+
+def _joined(strips, solids) -> list[_Strip]:
+    """Stretches in line made one where what hides the beam between them is a
+    column or another beam."""
+    out: list[_Strip] = []
+    for s in sorted(strips, key=lambda s: (round(s.way[0], 3), round(
+            s.way[1], 3), round(s.off, 2), s.t0)):
+        last = next((o for o in reversed(out) if abs(o.way - s.way).max()
+                     < 1e-6 and abs(o.off - s.off) < .01
+                     and abs(o.wide - s.wide) < .011), None)
+        if last is not None and s.t0 - last.t1 < HIDDEN:
+            gap = s.t0 - last.t1
+            if gap <= NEAR:
+                hidden = True
+            else:
+                line = LineString([last.point(last.t1), last.point(s.t0)])
+                over = [c for c in solids if c.intersects(line)] + [
+                    o.outline(NEAR) for o in strips if abs(
+                        o.way @ s.way) < .999 and o.outline(
+                            NEAR).intersects(line)]
+                hidden = line.difference(unary_union(over)).length \
+                    < .1 * gap if over else False
+            if hidden:
+                last.t1 = max(last.t1, s.t1)
+                continue
+        out.append(_Strip(s.way, s.off, s.wide, s.t0, s.t1))
+    return out
+
+
+def beams_of(lines, columns, deep: float, z: float,
+             wide: float | None = None) -> tuple[list, list]:
+    """The beams of a layer: by their two faces, or ``wide`` about their axis;
+    from the middle of a column to that of the next, or to the axis of the
+    beam they end on."""
+    lines = np.round(np.asarray(lines, float).reshape(-1, 2, 2), 4)
+    if not len(lines):
+        return [], []
+    solids = [(c, c.outline().buffer(NEAR)) for c in columns]
+    strips = _joined(_strips(lines, wide), [p for _c, p in solids])
+    ends, free = [], []
+    for s in strips:
+        got = []
+        for t, out in ((s.t0, -1), (s.t1, 1)):
+            p = Point(s.point(t))
+            own = [float(np.array(c.at) @ s.way) for c, shape in solids
+                   if shape.contains(p)]
+            over = []
+            for o in strips:
+                cross = float(s.way[0] * o.way[1] - s.way[1] * o.way[0])
+                if o is s or abs(cross) < .02 or not o.outline(
+                        NEAR).buffer(NEAR).contains(p):
+                    continue
+                # Where the axis of the other is, along this one.
+                side = np.array((-o.way[1], o.way[0]))
+                base = s.point(0.0) @ side
+                over.append((o.off - base) / float(s.way @ side))
+            spots = own or over
+            if spots:
+                got.append(min(spots, key=lambda u: abs(u - t)))
+            else:
+                got.append(t)
+                free.append(s.point(t))
+        ends.append(got)
+    out = []
+    for s, (t0, t1) in zip(strips, ends):
+        if t1 - t0 < .15:
+            continue
+        a, b = s.point(t0), s.point(t1)
+        out.append(Beam(tuple(np.round(a, 4).tolist()), tuple(np.round(
+            b, 4).tolist()), (s.wide, deep), (z, z)))
+    left = [tr("the end of a beam at {at} is held by nothing: a cantilever", at=_at(*p))
+            for p in free]
+    out.sort(key=lambda b: (abs(b.b[0] - b.a[0]) < abs(b.b[1] - b.a[1]),
+                            -b.a[1], b.a[0]))
+    return out, left
+
+
+def slabs_of(beams, top: float, thick: float) -> list[Slab]:
+    """A slab over all that the axes of the beams close."""
+    axes = unary_union([LineString([b.a, b.b]) for b in beams])
+    faces = polygonize_full(shapely.set_precision(axes, 1e-3))[0] \
+        if beams else None
+    if faces is None or faces.is_empty:
+        return []
+    out = []
+    for p in shapely.get_parts(unary_union(faces)):
+        p = p.simplify(1e-3)
+        out.append(Slab([tuple(q) for q in p.exterior.coords[:-1]], [
+            [tuple(q) for q in h.coords[:-1]] for h in p.interiors], top,
+            thick))
+    return out
+
+
+def from_lines(columns, beams, z: tuple, deep: float = .40,
+               thick: float = 0.0, wide: float | None = None) -> Found:
+    """The structure of a storey from the lines of the layer of its columns
+    and of that of its beams; the columns go from ``z[0]`` to ``z[1]``, where
+    the top of the rest is. ``thick`` 0: no slab."""
+    out = Found()
+    out.columns, out.left = columns_of(columns, z)
+    out.beams, left = beams_of(beams, out.columns, deep, z[1], wide)
+    out.left += left
+    if thick:
+        out.slabs = slabs_of(out.beams, z[1], thick)
+        if not out.slabs and out.beams:
+            out.left.append(tr("the beams close no slab"))
+    return out
+
+
+# ---- an IFC --------------------------------------------------------------------------------
+
+def from_ifc(path) -> Found:
+    """The columns, beams and slabs of an IFC (2x3 or 4), read by the engine
+    in a project of its own."""
+    from core.bim_engine import EngineError, EngineRefused
+    from core.bim_link import BimLink
+    from core.scene import Scene
+    apart = Scene()
+    link = BimLink(apart)
+    try:
+        link.ready()
+        told = link.write("ifc_import", path=str(path))
+        link.project = link.ask("project")
+        return _understood(link, told)
+    except (EngineError, EngineRefused) as why:
+        raise CommandRejected(tr("The IFC could not be read: {reason}",
+                                 reason=why)) from why
+    finally:
+        link.close()
+
+
+#: What the name of a material says it is; concrete is looked for first
+#: ("reinforced" has nothing of steel in it).
+MADE_OF = (
+    ("concrete", r"concret|b[eé]ton|hormig|\bfck|\bC ?\d\d\b|\bC\d\d/"),
+    ("steel", r"a[çc]o\b|acero|acier|steel|stahl|\bA ?-?(36|572|588|992)\b"
+              r"|MR ?-?250|\bAR ?-?\d{3}|\bS ?(235|275|355|460)"),
+    ("other", r"madeira|wood|timber|holz|glulam|glt|alvenaria|masonry|brick"
+              r"|tijolo|bloco|block|alum|vidro|glass"))
+
+
+def material_of(name: str) -> str:
+    """``concrete``, ``steel``, ``other``, or "" when its name says none."""
+    return next((what for what, words in MADE_OF
+                 if re.search(words, name or "", re.IGNORECASE)), "")
+
+
+class _Geometry:
+    """The pieces of a project of the engine, each in its place."""
+
+    def __init__(self, link) -> None:
+        self.link = link
+        self.levels = {lv["id"]: float(lv["z"])
+                       for lv in link.project["levels"]}
+        self._types: dict = {}
+        #: How many pieces have no material the file tells, and how many bits
+        #: of beams there are at their joints.
+        self.unsaid = self.bits = 0
+
+    def kind(self, n: int) -> dict:
+        if n not in self._types:
+            self._types[n] = self.link.query("type_get", type=n)["params"]
+        return self._types[n]
+
+    def size(self, row, plain) -> object:
+        """``plain`` of a piece of concrete that is a rectangle or a circle,
+        else its profile; None of one of another material."""
+        kind = self.kind(row["type"])
+        got = self.link.query("profile_get", profile=kind["profile"]) \
+            if kind.get("profile") else {}
+        ring = np.array((got.get("outline") or {}).get("outer") or plain_box(
+            plain), float)
+        holes = (got.get("outline") or {}).get("holes")
+        w, h = np.ptp(ring, axis=0)
+        area = Polygon(ring).area
+        simple = not holes and (abs(area - w * h) < .01 * w * h or len(
+            plain) == 1 and len(ring) > 8)
+        made = material_of(kind.get("material")) or material_of(
+            str(kind.get("profile") or ""))
+        if not made:
+            # A plain section of a file that does not say is taken as of
+            # concrete, and told; a thin one as of steel.
+            self.unsaid += 1
+            made = "concrete" if simple or area > .30 * w * h else "steel"
+        if made == "other":
+            return None
+        if made == "concrete" and simple:
+            return tuple(round(float(v), 4) for v in plain)
+        if holes:
+            return None
+        return Profile(str(got.get("name") or kind.get("profile") or ""),
+                       tuple(map(tuple, ring.tolist())),
+                       (got.get("catalog") or {}).get("series") or "",
+                       made == "steel")
+
+    def column(self, row, params) -> Column | None:
+        (_shape, size), = self.kind(row["type"])["section"].items()
+        size = self.size(row, (size["width"], size["depth"]) if "width"
+                         in size else (size["diameter"],))
+        if size is None:
+            return None
+        base = self.levels[row["level"]] + params["base_offset"]
+        top = params["top"]
+        top = self.levels[top["Level"]["level"]] + top["Level"]["offset"] \
+            if isinstance(top, dict) else base + params["height"]
+        return Column(tuple(params["position"]), params["rotation_deg"],
+                      size, (base, top))
+
+    def beam(self, row, params) -> Beam | None:
+        kind = self.kind(row["type"])
+        w, h = kind["width"], kind["height"]
+        size = self.size(row, (w, h))
+        if size is None or params.get("depths"):
+            return None
+        a, b = (np.array(params[k], float) for k in ("start", "end"))
+        side = {"Left": -1, "Right": 1}.get(params.get("lateral"), 0) * w / 2
+        d = (b - a) / max(np.linalg.norm(b - a), 1e-9)
+        a, b = (p + side * np.array((-d[1], d[0])) for p in (a, b))
+        up = self.levels[row["level"]] + {"Top": 0.0, "Bottom": h}.get(
+            params.get("vertical"), h / 2)
+        last = params.get("end_offset")
+        return Beam(tuple(a.tolist()), tuple(b.tolist()), size, (
+            up + params["top_offset"], up + (params["top_offset"] if last
+                                             is None else last)),
+            float(params.get("bulge") or 0.0))
+
+    def floor(self, row, params) -> Slab | None:
+        """Its concrete: the layers said to be of it, or the thickest of its
+        structure where none says what it is."""
+        layers = self.kind(row["type"])["layers"]
+        made = [material_of(lay["material"]) for lay in layers]
+        core = [k for k, m in enumerate(made) if m == "concrete"]
+        if not core:
+            core = sorted((k for k, m in enumerate(made) if not m and layers[
+                k].get("function", "Structure") == "Structure"),
+                key=lambda k: -layers[k]["thickness"])[:1]
+            self.unsaid += len(core)
+        if not core or max(map(abs, params.get("slope") or (0, 0))) > 1e-4:
+            return None
+        ring = [tuple(p[:2]) for p in params["boundary"]]
+        if len(ring) < 3 or not Polygon(ring).is_valid:
+            return None
+        over = sum(lay["thickness"] for lay in layers[:core[0]])
+        return Slab(ring, [[tuple(p[:2]) for p in h] for h in (
+            *params.get("openings", ()), *params.get("cuts", ()))],
+            self.levels[row["level"]] + params["height_offset"] - over,
+            sum(layers[k]["thickness"] for k in core))
+
+
+    def raised(self, row, params) -> Beam | Column | None:
+        """A beam or a column the engine kept as it was drawn: an outline in
+        plan raised so much, as other programs write them."""
+        made = self.kind(row["type"]).get("def") or {}
+        what = ((made.get("ifc") or {}).get("entity") or "").upper()
+        items = made.get("items") or ()
+        shape = items[0]["shape"].get("Extrusion") if len(items) == 1 \
+            and isinstance(items[0].get("shape"), dict) else None
+        if shape is None or what not in ("IFCBEAM", "IFCCOLUMN"):
+            return None
+        own = material_of(items[0].get("material") or "")
+        try:
+            ring = np.array([[float(v) for v in p] for p in shape["points"]])
+            low, high = float(shape["z"]), float(shape["height"])
+        except (TypeError, ValueError):   # a size that follows a parameter
+            return None
+        if own in ("steel", "other") or not Polygon(ring).is_valid:
+            return None
+        self.unsaid += not own
+        outline = shapely.affinity.translate(shapely.affinity.rotate(Polygon(
+            ring), params.get("rotation_deg") or 0.0, origin=(0, 0)),
+            *params["position"])
+        z = self.levels[row["level"]] + params["base_offset"] + low
+        c, turn, (w, d) = _box_of(outline)
+        if max(w, d) < .30 and what == "IFCBEAM":
+            self.bits += 1                # a wedge at a joint
+            return None
+        if what == "IFCCOLUMN":
+            if outline.area > .97 * w * d:
+                size = (w, d)
+            else:
+                size = Profile(tr("Section {n}", n=row["type"]), tuple(map(
+                    tuple, ring.round(4).tolist())), steel=False)
+                turn = float(params.get("rotation_deg") or 0.0)
+                x0, y0, x1, y1 = Polygon(ring).bounds
+                c = shapely.affinity.translate(shapely.affinity.rotate(Point(
+                    (x0 + x1) / 2, (y0 + y1) / 2), turn, origin=(0, 0)),
+                    *params["position"])
+            return Column(_spot(c), turn, size, (z, z + high))
+        if outline.area < .70 * w * d:
+            return None
+        if d > w:                         # it goes along its longest side
+            turn, w, d = turn + 90, d, w
+        a = math.radians(turn)
+        half = np.array((math.cos(a), math.sin(a))) * w / 2
+        at = np.array((c.x, c.y))
+        return Beam(tuple((at - half).tolist()), tuple((at + half).tolist()),
+                    (round(d, 3), round(high, 3)), (z + high, z + high))
+
+
+def _box_of(f) -> tuple:
+    """The least box around an outline: its middle, its turn — the side
+    nearest to X of the plan, degrees — and its sides, that one first."""
+    box = f.minimum_rotated_rectangle
+    ring = np.array(box.exterior.coords)
+    s, t = (float(v) for v in np.linalg.norm(ring[1:3] - ring[:2], axis=1))
+    way = math.degrees(math.atan2(*(ring[1] - ring[0])[::-1]))
+    turn = (way + 45) % 90 - 45
+    if round((way - turn) / 90) % 2:
+        s, t = t, s
+    return box.centroid, round(turn, 3) + 0.0, (round(s, 4), round(t, 4))
+
+
+def _mended(beams, columns) -> list[Beam]:
+    """Beams written from face to face, each stretch alone, taken to the
+    middle of the columns and to the axis of the beams they end on. What ends
+    well inside another piece stays as it is."""
+    out = [b for b in beams if not _straight(b)]
+    strips: list = []
+    plans = [c.outline() for c in columns]
+    tree = shapely.STRtree(plans)
+
+    def holds(c, b) -> bool:
+        """Whether a column is where the beam is, in height."""
+        return c.z[0] < b.z[0] - .05 and c.z[1] > b.z[0] - b.size[1]
+    for b in beams:
+        if not _straight(b):
+            continue
+        a, c = np.array(b.a), np.array(b.b)
+        way = (c - a) / np.linalg.norm(c - a)
+        turned = way[0] < -1e-9 or abs(way[0]) <= 1e-9 and way[1] < 0
+        if turned:
+            way, a, c = -way, c, a
+        side = np.array((-way[1], way[0]))
+        s = _Strip(way, float(a @ side), float(b.size[0]), float(a @ way),
+                   float(c @ way))
+        s.own, s.turned = b, turned
+        here = s.outline()
+        if any(holds(columns[k], b) and plans[k].intersection(here).area
+               > .6 * here.area for k in tree.query(here)):
+            continue                      # the part of it inside a column
+        strips.append(s)
+
+    def near(s, o) -> bool:
+        return abs(s.own.z[0] - o.own.z[0]) < .60
+    # A stub between two crossings is a part of the stretch beside it.
+    for s in sorted(strips, key=lambda s: s.t1 - s.t0):
+        if s.t1 - s.t0 > max(.60, 2 * s.wide):
+            break
+        o = next((o for o in strips if o is not s and abs(o.way - s.way)
+                  .max() < 1e-3 and abs(o.off - s.off) < .02 and o.own.size
+                  == s.own.size and o.own.z == s.own.z and min(abs(
+                      o.t1 - s.t0), abs(s.t1 - o.t0)) < NEAR), None)
+        if o is not None:
+            o.t0, o.t1 = min(o.t0, s.t0), max(o.t1, s.t1)
+            strips = [q for q in strips if q is not s]
+    faces = [s.outline() for s in strips]
+    among = shapely.STRtree(faces)
+    for s in strips:
+        ends = []
+        for t in (s.t0, s.t1):
+            p = Point(s.point(t))
+            round_ = p.buffer(NEAR)
+            on = [(plans[k], float(np.array(columns[k].at) @ s.way))
+                  for k in tree.query(round_) if holds(columns[k], s.own)]
+            for k in among.query(round_):
+                o = strips[k]
+                cross = float(s.way[0] * o.way[1] - s.way[1] * o.way[0])
+                if o is s or abs(cross) < .02 or not near(s, o):
+                    continue
+                side = np.array((-o.way[1], o.way[0]))
+                on.append((faces[k], (o.off - float(
+                    s.point(0.0) @ side)) / float(s.way @ side)))
+            if any(shape.buffer(-.02).contains(p) for shape, _u in on):
+                ends.append(t)
+                continue
+            there = [u for shape, u in on if shape.buffer(NEAR).contains(p)]
+            ends.append(min(there, key=lambda u: abs(u - t))
+                        if there else t)
+        if ends[1] - ends[0] < .15:
+            continue
+        a, c = (tuple((np.round(s.point(t), 4) + 0.0).tolist())
+                for t in ends)
+        b = s.own
+        out.append(Beam(*((c, a) if s.turned else (a, c)), b.size, b.z))
+    return out
+
+
+def _straight(b) -> bool:
+    return not isinstance(b.size, Profile) and not b.bulge and abs(
+        b.z[0] - b.z[1]) < 1e-3 and math.dist(b.a, b.b) > 1e-3
+
+
+def plain_box(size) -> list:
+    w, h = (size * 2)[:2] if len(size) == 1 else size
+    return [(0, 0), (w, 0), (w, h), (0, h)]
+
+
+def _understood(link, told: dict) -> Found:
+    out, read = Found(), _Geometry(link)
+    names = {lv["id"]: (lv["name"], float(lv["z"]))
+             for lv in link.project["levels"]}
+    others: dict = {}
+    raised: dict = {}
+    on = set()
+    into = {"column": out.columns, "beam": out.beams, "floor": out.slabs}
+    for key, row in link.project["elements"].items():
+        what = row["category"]
+        params = link.query("element_get", id=int(key))["params"] \
+            if what in into or what == "component" else {}
+        made = getattr(read, what)(row, params) if what in into else \
+            read.raised(row, params) if params else None
+        if made is not None:
+            if what == "component":       # no more told as left out
+                one = type(made).__name__
+                what = one.lower()
+                raised[f"Ifc{one}"] = raised.get(f"Ifc{one}", 0) + 1
+            into[what].append(made)
+            on.add(row["level"])
+        elif what != "component":         # told by what they are in the IFC
+            others[what] = others.get(what, 0) + 1
+    out.levels = sorted((names[n] for n in on), key=lambda r: r[1])
+    if read.unsaid:
+        out.notes.append(tr("{n} pieces have no material the IFC tells: taken "
+                            "as of concrete, or of steel where the section is "
+                            "thin", n=read.unsaid))
+    for what, n in sorted(others.items()):
+        out.left.append(f"{n} × " + tr(KINDS.get(what, what)))
+    if read.bits:
+        raised["IfcBeam"] = raised.get("IfcBeam", 0) + read.bits
+        out.notes.append(tr("{n} bits of beams under 30 cm, at their joints, "
+                            "are left out", n=read.bits))
+    for what, n in sorted({**(told.get("generic") or {}), **(
+            told.get("skipped") or {})}.items()):
+        if n := n - raised.get(what, 0):
+            out.left.append(f"{n} × {what}")
+    out.beams = _mended(out.beams, out.columns)
+    return out
+
+
+#: What an IFC has that is not made here, in words.
+KINDS = {"wall": "walls", "door": "doors", "window": "windows",
+         "roof": "roofs", "stair": "stairs", "foundation": "foundations",
+         "pile": "piles", "room": "rooms", "ceiling": "ceilings",
+         "column": "columns of other materials or hollow",
+         "beam": "beams of other materials, hollow or of changing depth",
+         "floor": "floors that slope or have no concrete",
+         "railing": "railings", "grid": "grid lines"}
+
+
+# ---- into the project --------------------------------------------------------------------
+
+def _new_levels(scene, found: Found) -> Command | None:
+    """The levels of ``found`` the document has not."""
+    from core.group import new_uid
+    there = levels.items_of(scene)
+    link = getattr(scene, "bim", None)
+    if link is not None and (scene.plugin_data or {}).get(
+            levels.KEY) is link.lent_levels and not link.project["elements"]:
+        there = []                        # those a new project came with
+    more = [{"id": new_uid(), "name": name, "z": round(z, 4), "plan": True}
+            for name, z in found.levels if not any(
+                abs(lv["z"] - z) < .05 for lv in there)]
+    if not more:
+        return None
+    return SetPluginDataCommand(levels.KEY, levels.payload(
+        [*there, *more], levels.shown_in(scene)))
+
+
+def _type(link, category: str, size, made: dict) -> int:
+    """The type of the engine of a size, made once."""
+    from core import presize
+    key = (category, size)
+    if key not in made:
+        kinds = link.types(category)
+        like = next((t for t in kinds if t["sort"] == "Concrete"), kinds[0])
+        if not isinstance(size, Profile):
+            made[key] = presize._sized(link, category, like["id"], tuple(
+                round(float(v), 4) for v in size))
+        else:
+            made[key] = _of_profile(link, category, size, kinds, like)
+    return made[key]
+
+
+def _of_profile(link, category: str, size: Profile, kinds, like) -> int:
+    name = size.name
+    known = {p["name"] for p in link.write("profiles_list")}
+    if name not in known:
+        if size.series:
+            link.run("profile_import", series=size.series,
+                     designations=[name])
+        else:
+            pts = [tuple(map(float, p)) for p in size.outline]
+            link.run("profile_create", name=name, material="steel"
+                     if size.steel else "concrete", curves=[
+                         {"kind": "line", "start": a, "end": b}
+                         for a, b in zip(pts, [*pts[1:], pts[0]])])
+    of = next((t for t in kinds if t["sort"] == (
+        "Steel" if size.steel else "Concrete")), like)
+    found = next((t["id"] for t in kinds if t["name"] == name), None)
+    return found or link.run(
+        "profile_type_create", profile=name, category=category, name=name,
+        material=link.query("type_get", type=of["id"])["params"].get(
+            "material"))["id"]
+
+
+def put(scene, found: Found, columns: bool = True, beams: bool = True,
+        slabs: bool = True) -> Command:
+    """The step that makes what was found. Its result: how many were made of
+    each, and how many were there already."""
+    from core import calc_loads, calc_read, form_code
+    from core.bim_link import BimCommand
+    from core.calc_criteria import Criteria
+    want = (found.columns if columns else [], found.beams if beams else [],
+            found.slabs if slabs else [])
+    if not any(want):
+        raise CommandRejected(tr("There is nothing to create"))
+
+    def work(link, _scene):
+        there = calc_read.read(link, Criteria(), calc_loads.WALLS)
+        rows = [(link.level_ids[lv["id"]], float(lv["z"]))
+                for lv in levels.levels_of(scene)
+                if lv["id"] in link.level_ids]
+        if not rows:
+            raise CommandRejected(tr("Create the levels first."))
+
+        def level(z):
+            return min(rows, key=lambda r: abs(r[1] - z))
+        kinds: dict = {}
+        done = {"columns": 0, "beams": 0, "slabs": 0, "there": 0}
+        for c in want[0]:
+            if any(math.dist(m.at, c.at) < .05 and min(m.z[1], c.z[1]) - max(
+                    m.z[0], c.z[0]) > .30 for m in there.columns):
+                done["there"] += 1
+                continue
+            at, z = level(c.z[0])
+            n = link.run("column_create", position=c.at, level=at,
+                         rotation=c.turn, height=c.z[1] - c.z[0],
+                         type=_type(link, "column", c.size, kinds))["id"]
+            top = level(c.z[1])
+            params = {"base_offset": round(c.z[0] - z, 4)}
+            # Its top is with the level it goes up to.
+            if top[0] != at and abs(top[1] - c.z[1]) < .60:
+                params["top"] = {"Level": {"level": top[0], "offset": round(
+                    c.z[1] - top[1], 4)}}
+            else:
+                params["top"] = "Unconnected"
+            link.run("element_set", id=n, params=params)
+            done["columns"] += 1
+        for b in want[1]:
+            if any(abs(max(m.z) - max(b.z)) < .05 and min(
+                    math.dist(m.path[0], p) + math.dist(m.path[-1], q)
+                    for p, q in ((b.a, b.b), (b.b, b.a))) < .10
+                    for m in there.beams):
+                done["there"] += 1
+                continue
+            at, z = level(b.z[0])
+            link.run("beam_create", start=b.a, end=b.b, level=at,
+                     top_offset=round(b.z[0] - z, 4), end_offset=round(
+                         b.z[1] - z, 4) if abs(b.z[1] - b.z[0]) > 1e-3
+                     else None, bulge=b.bulge or None,
+                     type=_type(link, "beam", b.size, kinds))
+            done["beams"] += 1
+        for p in want[2]:
+            shape = Polygon(p.ring)
+            if any(abs(m.top - p.top) < .05 and Polygon(
+                    m.outline.exterior).intersection(shape).area > .95
+                    * shape.area for m in there.slabs):
+                done["there"] += 1
+                continue
+            at, z = level(p.top)
+            kind = kinds.setdefault(("floor", p.thick), None) or \
+                form_code.slab_type(link, "solid", {"thickness": round(
+                    p.thick, 4)})
+            kinds["floor", p.thick] = kind
+            link.run("floor_create", boundary=p.ring, openings=p.holes,
+                     level=at, offset=round(p.top - z, 4), structural=True,
+                     type=kind)
+            done["slabs"] += 1
+        return done
+    step = BimCommand(work)
+    first = _new_levels(scene, found)
+    if first is None:
+        return step
+    both = CompoundCommand([first, step])
+    both.told = step
+    return both
+
+
+def told(command) -> dict:
+    """What a step of :func:`put` made."""
+    return getattr(command, "told", command).result or {}

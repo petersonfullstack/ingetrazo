@@ -298,7 +298,9 @@ TABS = (
     ("structure", "Structure", (
         ("Drawings", (
             ("do:masks", "cad-import",
-             "Drawings under the Storeys", BIG),)),
+             "Drawings under the Storeys", BIG),
+            ("do:structure_in", "grid-frame",
+             "Structure from a Drawing or an IFC", BIG))),
         ("Structure", (
             ("tool:bim_column", "column",
              "Column", BIG),

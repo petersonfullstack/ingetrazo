@@ -146,7 +146,10 @@ CALC = {
                      "to others, or typical storeys that change together."),
     "masks": ("cad-import", "Drawings under the Storeys", "A DXF or DWG "
               "under each storey to draw the structure over it: its layers, "
-              "its scale, and reading the file again.")}
+              "its scale, and reading the file again."),
+    "structure_in": ("grid-frame", "Structure from a Drawing or an IFC",
+                     "Columns, beams and slabs created from the layers of a "
+                     "drawing under a storey or from an IFC.")}
 
 
 #: What is made and shown of the steel structure.
@@ -306,7 +309,8 @@ class BimActions:
             from views import (adjust_dialog, calc_dialogs, design_dialogs,
                                load_dialogs, mask_dialog, result_dialogs,
                                slab_dialogs,
-                               steel_bar_dialogs, structure_sheets,
+                               steel_bar_dialogs, structure_in_dialog,
+                               structure_sheets,
                                wind_dialog)
             calc_dialogs.opened(self._window, {
                 "criteria": calc_dialogs.CriteriaDialog,
@@ -329,7 +333,8 @@ class BimActions:
                 "first_sizes": load_dialogs.PresizeDialog,
                 "adjust": adjust_dialog.AdjustDialog,
                 "copy_storeys": load_dialogs.StoreysDialog,
-                "masks": mask_dialog.MasksDialog}[key])
+                "masks": mask_dialog.MasksDialog,
+                "structure_in": structure_in_dialog.StructureInDialog}[key])
 
     def steel(self, key: str) -> None:
         if self._link() is not None:

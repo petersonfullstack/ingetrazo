@@ -14,7 +14,7 @@ from PySide6.QtGui import QMatrix4x4, QVector3D
 
 from core import levels
 from core.dynamic.document import SwapGroupCommand
-from core.group import Group, copy_group, visible_placements
+from core.group import Group, copy_group, iter_placements, visible_placements
 from core.history import (Command, CommandRejected, CompoundCommand,
                           DeleteGroupCommand)
 from core.i18n import tr
@@ -189,11 +189,21 @@ def scale_of(group) -> float:
     return math.hypot(x.x(), x.y(), x.z())
 
 
+def by_layer(g) -> dict:
+    """The lines of each layer of a mask, those put away too."""
+    return {c.name: np.concatenate(got) for c in g.children if (
+        got := _lines(iter_placements(c, g.xform)))}
+
+
 def lines_of(scene, g) -> list[np.ndarray]:
     """The lines of a mask in the layers that show, in the plan: ``(n, 2,
     2)`` of each object in it."""
+    return _lines(visible_placements(scene, g))
+
+
+def _lines(placed) -> list[np.ndarray]:
     out = []
-    for part, m in visible_placements(scene, g):
+    for part, m in placed:
         edges = part.mesh.edges
         if not edges:
             continue
