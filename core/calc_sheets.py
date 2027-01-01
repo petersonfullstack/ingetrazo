@@ -891,5 +891,9 @@ def notes_of(criteria) -> list[str]:
                     "slab", "beam", "column", "foundation")}))
             + ". " + tr("Steel") + " CA-50, CA-60.",
             tr("Cover") + ": " + ", ".join(covers) + ".",
-            tr("Bars, lengths and amounts read from the model.")]
+            tr("Bars, lengths and amounts read from the model; buy the steel "
+               "with {p} % more, lost in cutting.", p=num(
+                   criteria["waste"] * 100)),
+            tr("Lean concrete of {t} cm under the foundations.", t=num(
+                criteria["blinding"] * 100))]
 

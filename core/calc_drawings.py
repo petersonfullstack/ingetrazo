@@ -2673,6 +2673,17 @@ def bulk(whole, g) -> tuple:
     return g.of.concrete.grade, *_bulk(whole, g)
 
 
+def lean(whole) -> float:
+    """m³ of the lean concrete under pads, strips, caps and rafts."""
+    out = 0.0
+    for g in whole.groups:
+        b = g.of
+        if g.kind != "footings" or b is None or b.kind == "caisson":
+            continue
+        out += b.long * b.width if b.kind == "strip" else b.plan.area
+    return out * whole.criteria["blinding"]
+
+
 def _bulk(whole, g) -> tuple:
     """m³ of concrete and m² of formwork of a foundation or a stair."""
     b, known = g.of, whole.volumes

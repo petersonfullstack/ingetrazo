@@ -218,7 +218,8 @@ def cap(piles, n, side, h, spacing, size=.30, m=(0, 0), grade=25, embed=.05,
             at) > 2 else box(at[:, 0].min() - .35, -.25, at[:, 0].max()
                              + .35, .25)
     b = base([post(n, side, m=m)], plan, h, grade=grade, cover=.03,
-             kind="cap", soil={"pile": 400}, **more)
+             kind="cap", soil={"piles": {f"{kind} {size * 1000:.0f}": {
+                 "pile": 400}}}, **more)
     b.piles = [Pile(20 + k, tuple(p), size, True, 10.0, kind, 0.0, (
         -h - 10 + embed, -h + embed)) for k, p in enumerate(at)]
     b.embedment = embed

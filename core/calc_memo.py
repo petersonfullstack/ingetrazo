@@ -8,7 +8,7 @@ from html import escape
 
 import numpy as np
 
-from core import calc_fire, calc_lifts, calc_steel
+from core import calc_criteria, calc_fire, calc_lifts, calc_steel
 from core import concrete_strength as cs
 from core import nbr6118 as code
 from core.calc_checks import (FAIL, FORCE, PASS, RESULTS, UNVERIFIED, code_of)
@@ -434,8 +434,15 @@ def piece(name: str, of, verdict) -> str:
                          f"{num(of.piles[0].size * 100, 0)} cm, "
                          f"{num(of.piles[0].long, 1)} m"))
     soil = getattr(of, "soil", None) or {}
-    words = {"pressure": (tr("Admissible pressure"), "kN/m²"), "pile": (
-        tr("Load of a pile"), "kN"), "friction": (tr(
+    for p in {calc_criteria.pile_key(p): p for p in getattr(
+            of, "piles", None) or ()}.values():
+        own = calc_criteria.of_pile(soil, p)
+        rows += [(f"{tr(t)} (ø {num(p.size * 100, 0)} cm)",
+                  f"{num(own[k], 0)} kN") for k, t in (
+                      ("pile", "Load of a pile"),
+                      ("wind", "Load of a pile with the wind"),
+                      ("pull", "Pull on a pile")) if own.get(k)]
+    words = {"pressure": (tr("Admissible pressure"), "kN/m²"), "friction": (tr(
             "Friction under the footings"), ""), "spring": (tr(
                 "Coefficient of the ground"), "kN/m³")}
     rows += [(t, f"{num(soil[k], 2 if k == 'friction' else 0)} {u}")

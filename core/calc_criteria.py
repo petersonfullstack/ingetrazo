@@ -126,7 +126,7 @@ SUGGESTED = {
     "design": {"model": 1, "angle": 45.0, "near": True, "flange": True,
                "redistribute": 1.0, "no_torsion": 0.0, "loaded": 1.0,
                "walls": True, "second": "curvature", "short": 0.0}}
-SOIL = ("pressure", "depth", "spring", "pile", "pull", "friction", "weight",
+SOIL = ("pressure", "depth", "spring", "piles", "friction", "weight",
         "angle", "water", "sound")
 PRICES = ("steel", "concrete", "formwork", "labour", "profile")
 
@@ -331,7 +331,7 @@ def pruned(criteria: Criteria, there) -> Criteria:
 
 def with_piece(criteria: Criteria, group: str, piece, **own) -> Criteria:
     """``criteria`` with something of the piece's own: ``grade``,
-    ``exposure`` or ``cover`` (None: as its group)."""
+    ``exposure``, ``cover`` or ``pressure`` (None: as its group)."""
     pieces = copy.deepcopy(criteria["pieces"])
     kept = {**pieces.pop(str(piece), {}), **own}
     kept = {k: v for k, v in kept.items() if v is not None and k != "group"}
@@ -372,14 +372,45 @@ def keep_standard(criteria: Criteria) -> None:
 
 def soil(scene) -> dict:
     """What the report of the soundings gives: ``pressure`` (admissible,
-    kN/m²), ``depth`` of the bearing level (m), ``spring`` (kN/m³), ``pile``
-    and ``pull`` (what a pile takes pressed and pulled, kN), ``friction`` of
+    kN/m²), ``depth`` of the bearing level (m), ``spring`` (kN/m³), ``piles``
+    (what each kind takes, see :func:`of_pile`), ``friction`` of
     the concrete on the ground (a ratio), and of the earth against a wall its
     ``weight`` (kN/m³), the ``angle`` of its own friction (degrees) and how
     deep the ``water`` is (m); and whether it is ``sound`` round the piles:
     it neither settles beside them nor leaves them free. What is not there was not given, and nothing
     stands for it."""
     return dict(calc_store.section(scene, "soil") or {})
+
+
+def pile_key(pile) -> str:
+    """What the piles of a kind and of a size are kept by."""
+    return f"{pile.kind} {round(pile.size * 1000)}"
+
+
+def of_pile(known: dict, pile) -> dict:
+    """What the ground takes from a pile of that kind and size, kN: ``pile``
+    pressed, ``wind`` the same with the wind as the main action, and ``pull``
+    pulled. What is not there was not given."""
+    return (known.get("piles") or {}).get(pile_key(pile)) or {}
+
+
+def keep_pile(scene, of, **values):
+    """The step that keeps what the ground takes from the piles like that
+    one."""
+    piles = dict(soil(scene).get("piles") or {})
+    own = {k: v for k, v in {**of_pile({"piles": piles}, of), **values
+                             }.items() if v}
+    piles.pop(pile_key(of), None)
+    if own:
+        piles[pile_key(of)] = own
+    return keep_values(scene, "soil", piles=piles)
+
+
+def under(criteria: Criteria, known: dict, piece) -> dict:
+    """What is known of the ground under a foundation: the pressure may be its
+    own."""
+    own = criteria.own(piece).get("pressure")
+    return {**known, "pressure": own} if own else dict(known)
 
 
 def prices(scene) -> dict:

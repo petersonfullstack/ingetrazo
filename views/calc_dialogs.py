@@ -11,8 +11,8 @@ from PySide6.QtWidgets import (QHBoxLayout, QHeaderView, QLabel, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
-from core import (calc_criteria, calc_design, calc_memo, calc_store,
-                  rebar_check, rebar_code)
+from core import (calc_criteria, calc_design, calc_footings, calc_memo,
+                  calc_store, rebar_check, rebar_code)
 from core import nbr6118 as code
 from core.bim_bars import bar_sets
 from core.bim_members import GROUP
@@ -527,10 +527,6 @@ class CriteriaDialog(CalcDialog):
                 ("friction", tr("Friction under the footings"), "", 2, 1.0,
                  tr("tangent of the angle between the concrete and the "
                     "ground, against sliding")),
-                ("pile", tr("Load of a pile"), " kN", 0, 1e5,
-                 tr("what the ground takes from each pile, pressed")),
-                ("pull", tr("Pull on a pile"), " kN", 0, 1e5,
-                 tr("what the ground holds of each pile, pulled up")),
                 ("weight", tr("Weight of the earth"), " kN/m³", 1, 30.0,
                  tr("of what is against the retaining walls")),
                 ("angle", tr("Friction of the earth"), "°", 1, 50.0,
@@ -560,7 +556,39 @@ class CriteriaDialog(CalcDialog):
                 "sound"), text), tr(
                     "it neither settles beside them, which would pull them "
                     "down, nor is so soft that it leaves them free"))
+        self._piles(box, known)
         box.addStretch(1)
+
+    def _piles(self, box, known: dict) -> None:
+        """What the ground takes from each kind of pile of the document."""
+        kinds = calc_footings.piles_in(self.link)
+        if not kinds:
+            self.hint(box, tr("The load each kind of pile takes is asked here "
+                              "once there are piles in the model."))
+            return
+        table = self.grid(box, [tr("Piles of the model"), tr("How many"), tr(
+            "Load of a pile"), tr("Load of a pile with the wind"), tr(
+                "Pull on a pile")], (0,))
+        for pile, many in kinds:
+            name = f"{tr(calc_footings.PILES.get(pile.kind, pile.kind))} " \
+                f"ø {localized(f'{pile.size * 100:g}')} cm"
+            own = calc_criteria.of_pile(known, pile)
+            most = own.get("pile", 0.0) * calc_footings.WIND
+
+            def field(key, top, nothing, pile=pile, own=own, name=name):
+                text = tr({"pile": "Load of a pile", "pull": "Pull on a pile",
+                           "wind": "Load of a pile with the wind"}[key])
+                return self.number(
+                    min(own.get(key, 0.0), top), lambda v: self.apply(
+                        calc_criteria.keep_pile(self._scene, pile,
+                                                **{key: v})),
+                    0.0, top, " kN", 0, f"{name} · {text}", nothing)
+            self.line(table, name, str(many), field("pile", 1e5, tr(
+                "not given")), field("wind", most, tr("{p} % more", p=15))
+                if most else "—", field("pull", 1e5, tr("not given")))
+        self.hint(box, tr("With the wind as the main action the ground may "
+                          "take up to 15 % more (NBR 6122, 6.3.2); the report "
+                          "of the soundings may say less."))
 
     def prices(self, box) -> None:
         known = calc_criteria.prices(self._scene)
@@ -826,6 +854,8 @@ class BarsDialog(CalcDialog):
         group = GROUP.get(row["category"])
         if group in calc_criteria.GROUPS:
             box.addWidget(self._own(group))
+        if self._on_ground(row):
+            box.addWidget(self._ground())
         sets = bar_sets(self.link, [self._piece])
         if not sets:
             self.hint(box, tr("It has no bars yet: Structure › "
@@ -840,6 +870,27 @@ class BarsDialog(CalcDialog):
         total = sum(s.weight for s in sets)
         self.hint(box, tr("{weight} kg of steel in the piece",
                           weight=number_text(total, 1)))
+
+    def _on_ground(self, row) -> bool:
+        """Whether the piece stands on the ground itself: not on piles."""
+        if row["category"] not in ("foundation", "pile"):
+            return False
+        kind = self.link.query("type_get", type=row["type"])["params"]["kind"]
+        return kind == "Caisson" if row["category"] == "pile" \
+            else kind != "PileCap"
+
+    def _ground(self) -> QWidget:
+        """What the ground takes under this foundation alone."""
+        c, piece = self.criteria, self._piece
+        whole = calc_criteria.soil(self._scene).get("pressure")
+        text = tr("Admissible pressure under it")
+        return self.row(text, self.number(
+            c.own(piece).get("pressure") or 0.0, lambda v: self.apply(
+                calc_criteria.keep(self._scene, calc_criteria.with_piece(
+                    c, "foundation", piece, pressure=v or None))), 0.0,
+            5000.0, " kN/m²", 0, text, tr("of the project ({q} kN/m²)",
+                                          q=number_text(whole, 0))
+            if whole else tr("not given")), None)
 
     def _own(self, group: str) -> QWidget:
         """The concrete, the exposure and the cover of this piece alone."""

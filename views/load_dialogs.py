@@ -1241,7 +1241,9 @@ class StructureDialog(ModelDialog):
                 size = [f"{number_text(v * 100, 0)} cm" for v in
                         b.section.size]
                 self.line(table, *cells, *size, f"{turns[b.piece]:g}°", "—",
-                          "—", "—", "—", self._slender(lengths[b.id]))
+                          "—", *(self._beta(own, pieces, table)
+                                 if b.section.steel else ("—", "—")),
+                          self._slender(lengths[b.id]))
                 continue
             cells += self._sides(b, pieces)
             cells.append(self.number(
@@ -1260,18 +1262,7 @@ class StructureDialog(ModelDialog):
                             end: None if v >= 1 else v})), 0.0, 1.0, "", 2,
                     tr("Held at the top") if end == "top"
                     else tr("Held at the foot")))
-            for way in (0, 1):
-                beta = own.get("length") or [None, None]
-
-                def say(v, way=way, beta=beta, pieces=pieces) -> None:
-                    new = list(beta)
-                    new[way] = v or None
-                    self.apply(calc_columns.hold(
-                        self._scene, pieces, length=new if any(new)
-                        else None))
-                cells.append(self.number(
-                    beta[way] or 0.0, say, 0.0, 5.0, "", 2, table
-                    .horizontalHeaderItem(6 + way).text(), tr("code")))
+            cells += self._beta(own, pieces, table)
             for cell in cells:
                 if isinstance(cell, QLineEdit):
                     cell.setFixedWidth(62)
@@ -1286,6 +1277,20 @@ class StructureDialog(ModelDialog):
             "clear height plus the side and of the height between axes; twice "
             "the height with a free top. The slenderness designed here goes up "
             "to 90; over 200 the code allows none (15.8.1)."))
+
+    def _beta(self, own: dict, pieces, table) -> list:
+        """The fields of its buckling length over its height, each way."""
+        beta = own.get("length") or [None, None]
+
+        def say(v, way) -> None:
+            new = list(beta)
+            new[way] = v or None
+            self.apply(calc_columns.hold(self._scene, pieces, length=new
+                                         if any(new) else None))
+        return [self.number(
+            beta[way] or 0.0, lambda v, way=way: say(v, way), 0.0, 5.0, "", 2,
+            table.horizontalHeaderItem(6 + way).text(), tr("code"))
+            for way in (0, 1)]
 
     def _lower(self, feet, z: float) -> None:
         command = calc_columns.lowered(self.structure, feet, z)

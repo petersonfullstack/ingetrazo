@@ -16,6 +16,7 @@ import numpy as np
 import shapely
 from shapely.geometry import LineString, MultiPoint, Point, Polygon
 
+from core import calc_criteria
 from core import concrete_strength as cs
 from core import footing_strength as foot
 from core import nbr6118 as code
@@ -28,7 +29,8 @@ from core.units import localized
 
 #: The least part of the permanent load the footing itself weighs (5.6).
 OWN = .05
-#: What the ground takes more of with the wind as the main action (6.3.2).
+#: What the ground takes more of with the wind as the main action, at the most
+#: (6.3.2).
 WIND = 1.15
 #: The least part of the base that presses (7.6.2), characteristic.
 PRESSED = 2 / 3
@@ -121,8 +123,8 @@ class Base:
     windy: np.ndarray
     concrete: object
     cover: float
-    #: What the user says of the ground: ``pressure``, ``pile``, ``pull``,
-    #: ``friction``…
+    #: What the user says of the ground: ``pressure``, its own where it has
+    #: one, ``piles``, ``friction``…
     soil: dict
     #: How deep its top is under the ground.
     buried: float
@@ -183,6 +185,34 @@ def _hull(shown, low: bool = True) -> Polygon:
     z = p[:, 2].min() if low else p[:, 2].max()
     at = p[np.abs(p[:, 2] - z) < 2e-3][:, :2]
     return Polygon(MultiPoint(np.round(at, 4)).convex_hull)
+
+
+#: What the engine calls the kinds of pile, in words.
+PILES = {"Bored": "Bored", "ContinuousFlightAuger": "Continuous flight auger",
+         "PrecastDriven": "Precast, driven", "Steel": "Steel, driven",
+         "Micro": "Micropile", "Caisson": "Caisson"}
+
+
+def piles_in(link) -> list[tuple]:
+    """The kinds of pile of the document, one :class:`Pile` of each kind and
+    size with how many there are of it; caissons, which stand on their base,
+    are not among them."""
+    out: dict = {}
+    types = {}
+    for n, row in link.project["elements"].items():
+        if row["category"] != "pile":
+            continue
+        if row["type"] not in types:
+            types[row["type"]] = link.query("type_get", type=row["type"])[
+                "params"]
+        kind = types[row["type"]]
+        shape, size = next(iter(kind["section"].items()))
+        pile = Pile(int(n), (0, 0), size.get("diameter") or size.get("width"),
+                    shape == "Round", 0.0, kind["kind"])
+        if pile.kind != "Caisson":
+            first, many = out.get(calc_criteria.pile_key(pile), (pile, 0))
+            out[calc_criteria.pile_key(pile)] = first, many + 1
+    return sorted(out.values(), key=lambda r: (r[0].kind, r[0].size))
 
 
 def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
@@ -303,6 +333,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
                     .02).contains(Point(r[:2])) and abs(r[2] - z[1]) < .60)
                 for f in on:
                     left.pop(f["piece"])
+                more["soil"] = calc_criteria.under(criteria, soil, n)
                 out.append(calc_raft.raft_of(
                     int(n), plan, z, [post(f) for f in on], on, walls, a,
                     criteria, {**more, "buried": max(ground - z[1], 0.0)},
@@ -313,6 +344,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
         for f in on:
             left.pop(f["piece"])
         posts += standing(plan, z)
+        more["soil"] = calc_criteria.under(criteria, soil, n)
         base = Base("cap" if kind["kind"] == "PileCap" else "footing", tr(
             "Footing") + " " + " ".join(p.name for p in posts), (int(n),),
             plan, z, taper["edge"] if taper else haunch["edge_thickness"]
@@ -338,6 +370,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
             s, f["piece"])))) for f in left.values()
             if plan.buffer(.02).contains(Point(f["at"][:2]))
             and abs(f["at"][2] - z[1]) < .60]
+        more["soil"] = calc_criteria.under(criteria, soil, n)
         strip = calc_strips.strip_of(
             n, link.query("element_get", id=n)["params"], kind, plan, z, [
                 r for k, r in enumerate(points) if k not in gone] + columns,
@@ -355,6 +388,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
         on = [f for f in left.values() if plan.buffer(.25).contains(
             Point(f["at"][:2])) and abs(f["at"][2] - pile.z[1]) < 1.0]
         posts = [post(f) for f in on]
+        more["soil"] = calc_criteria.under(criteria, soil, pile.piece)
         out.append(Base(
             "caisson", tr("Caisson") + " " + " ".join(
                 p.name for p in posts) if posts else tr("Pile")
@@ -1579,24 +1613,28 @@ def _carries(b: Base, piles, rows, rods) -> None:
     itself (NBR 6122, 8.6.3, Table 4)."""
     rare = _reactions(b, "rare")
     ult = _reactions(b, "ultimate")
-    takes = b.soil.get("pile")
+    said = [calc_criteria.of_pile(b.soil, p) for p in piles]
     k, j = np.unravel_index(rare.argmax(), rare.shape)
-    if not takes:
+    if not all(r.get("pile") for r in said):
         rows.append(Check(
             "Load of a pile", "NBR 6122, 6.2.1.2", UNVERIFIED, float(
                 rare[k, j]), unit="kN", note=tr(
-                    "say what a pile takes: Calculation › Project Criteria › "
-                    "Foundation soil")))
+                    "say what the piles of {d} cm take: Calculation › "
+                    "Project Criteria › Foundation soil", d=localized(
+                        f"{piles[j].size * 100:g}"))))
     else:
-        limit = np.where(b.windy, WIND, 1.0)[:, None] * takes
+        limit = np.where(b.windy[:, None], [min(r.get("wind") or math.inf,
+                                                WIND * r["pile"])
+                                            for r in said], [
+                                                r["pile"] for r in said])
         k, j = np.unravel_index((rare / limit).argmax(), rare.shape)
         rows.append(compared(
             "Load of a pile", "NBR 6122, 6.2.1.2", float(rare[k, j]), float(
-                limit[k, 0]), False, "kN", slack=.01, used=float(
-                    rare[k, j] / limit[k, 0])))
+                limit[k, j]), False, "kN", slack=.01, used=float(
+                    rare[k, j] / limit[k, j])))
     low = float(rare.min())
     if low < 0:
-        pull = b.soil.get("pull")
+        pull = said[int(rare.min(0).argmin())].get("pull")
         rows.append(compared(
             "Pull on a pile", "NBR 6122, 6.2.1.2", -low, pull, False, "kN",
             slack=.01, used=-low / pull) if pull else Check(

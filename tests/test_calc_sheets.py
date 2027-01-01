@@ -6,6 +6,7 @@ the lists follow them, and all of it is made again when the model changes."""
 from __future__ import annotations
 
 import itertools
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -666,7 +667,59 @@ def test_what_is_on_no_sheet_is_said(sheets):
     assert g.name in calc_report._left_out(whole)
 
 
-# ---- the report ----# ---- the report ----------------------------------------------------------------------------------
+def test_what_the_ground_takes_is_of_each_kind_and_of_each_foundation(
+        founded):
+    """A pile of 30 cm has its own load, a pad its own pressure; the lean
+    concrete and the steel lost in cutting are in the report."""
+    from PySide6.QtWidgets import QLineEdit
+
+    from core import calc_design, calc_footings
+    from tests.test_calc_dialogs import _named, _Views
+    from views import calc_dialogs
+    h, whole, s, a = founded
+
+    def rows(words, name):
+        whole = calc_design.read(h.scene)
+        g = _group(whole, words)
+        return g, next(c for c in calc_footings.verify(g.of, []).rows
+                       if c.name == name)
+    ((pile, many),) = calc_footings.piles_in(h.link)
+    assert (pile.kind, round(pile.size, 2), many) == ("Bored", .30, 3)
+    g, row = rows("Pile cap", "Load of a pile")
+    assert row.result == "unverified" and "30 cm" in row.note
+    for text, value in (("Load of a pile", "400"),
+                        ("Load of a pile with the wind", "430")):
+        window = calc_dialogs.CriteriaDialog(_Views(h.scene, h.history))
+        field, = _named(window, QLineEdit, f"Bored ø 30 cm · {text}")
+        field.setText(value)
+        field.editingFinished.emit()
+    own = calc_criteria.of_pile(calc_criteria.soil(h.scene), pile)
+    assert own == {"pile": 400, "wind": 430}
+    _g, row = rows("Pile cap", "Load of a pile")
+    assert row.limit == 400
+    windy = replace(g.of, soil=calc_criteria.soil(h.scene), windy=np.ones(
+        len(g.of.windy), bool))
+    assert next(c for c in calc_footings.verify(windy, []).rows if c.name
+                == "Load of a pile").limit == 430
+    # The pressure of one alone.
+    pad, row = rows("P5", "Pressure on the ground")
+    assert row.limit == 300
+    h.run(calc_criteria.keep(h.scene, calc_criteria.with_piece(
+        calc_criteria.of(h.scene), "foundation", pad.pieces[0],
+        pressure=180)))
+    assert rows("P5", "Pressure on the ground")[1].limit == 180
+    assert rows("boundary", "Pressure on the ground")[1].limit == 300
+    whole = calc_design.read(h.scene)
+    lean = .05 * sum(g.of.plan.area for g in whole.groups
+                     if g.kind == "footings" and g.of is not None
+                     and g.of.kind != "caisson")
+    assert calc_drawings.lean(whole) == pytest.approx(lean) and lean > .3
+    html = calc_report.report(whole, s, a, ("summary",))
+    kg = sum(r["kg"] for r in calc_report.amounts(whole))
+    assert f"{kg * 1.1:.0f} kg" in html.replace(",", "").replace(" ", " ")
+
+
+# ---- the report ----------------------------------------------------------------------------------
 
 def test_the_report_of_the_whole(small):
     h, whole, s, a = small

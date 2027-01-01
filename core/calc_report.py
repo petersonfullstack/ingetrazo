@@ -172,6 +172,11 @@ def _amounts(whole) -> str:
                                        if beside else ())))
         last = name
         whole_ += (r["volume"], r["forms"], r["kg"])
+    magro = calc_drawings.lean(whole)
+    if magro:
+        body.append((f"<b>{tr('Foundation')}</b>", tr(
+            "Lean concrete, {t} cm", t=num(whole.criteria["blinding"] * 100, 0)
+            ), num(magro), *["—"] * (4 if beside else 3)))
     body.append((f"<b>{tr('The whole')}</b>", "", *(
         f"<b>{num(v, k)}</b>" for v, k in zip(whole_, (2, 1, 0))), "<b>" + (
             num(whole_[2] / whole_[0], 0) if whole_[0] else "—") + "</b>",
@@ -180,8 +185,17 @@ def _amounts(whole) -> str:
         "Formwork (m²)"), tr("Steel (kg)"), "kg/m³", *((tr(
             "Profiles (kg)"),) if beside else ()))) + _p(tr(
             "Beams and columns by their own height, slabs between them; steel "
-            "without what is lost in cutting. Formwork: only what touches no "
-            "other concrete of beams and slabs.")) + _left_out(whole)
+            "without what is lost in cutting, and the whole without the lean "
+            "concrete. Formwork: only what touches no other concrete of beams "
+            "and slabs.")) + _p(_bought(whole, whole_[2])) + _left_out(whole)
+
+
+def _bought(whole, kg: float) -> str:
+    """The steel of the bars with what is lost in cutting."""
+    waste = whole.criteria["waste"]
+    return tr("Steel to buy, with {p} % lost in cutting: {kg} kg", p=num(
+        waste * 100, 1 if waste * 1000 % 10 else 0), kg=num(kg * (
+            1 + waste), 0))
 
 
 def _left_out(whole) -> str:
@@ -256,7 +270,8 @@ def _summary(whole, s, _a) -> str:
                                if volume and area else "") + (
              f"; {num(profiles, 0)} kg " + tr("of profiles") + (
                  f", {num(profiles / area, 1)} kg/m²" if area else "")
-             if profiles else "")),
+             if profiles else "") + (f"<br>{_bought(whole, kg)}" if kg
+                                     else "")),
         (f"<b>{tr('Fire')}</b>", escape(calc_fire.words(c))),
     ])]
     out.append(_table([(tr(KINDS[k_]), n, bad or "—", open_ or "—")
