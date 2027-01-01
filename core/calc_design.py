@@ -267,8 +267,8 @@ def forces(g: Group) -> str:
             "columns": lambda some: [v for k in some for v in (
                 k.n, k.ends.ravel(), k.size)],
             "slabs": lambda f: [v for p in f.fields for v in _of_panel(p)],
-            "footings": lambda b: [v for p in (b.posts or [b]) for v in (
-                p.ultimate, p.rare)] + [b.z],
+            "footings": lambda b: [v for p in (b.posts or [b]) if hasattr(
+                p, "ultimate") for v in (p.ultimate, p.rare)] + [b.z],
             "walls": lambda w: [v for p in w.parts for v in (
                 p.f.max(0), p.f.min(0))] + [[w.t]],
             "stairs": lambda s: [list(s.m.values()), [s.shear, s.h]],
@@ -527,7 +527,8 @@ def verify(whole: Whole, g: Group) -> Found:
         else:
             verdict = calc_footings.verify(base, calc_footings.read_back(
                 base, known))
-        if not any(known.values()) and not base.why:
+        if not any(known.values()) and not base.why and not getattr(
+                base, "plain", False):
             return Found(g, {n: [_none(tr("no bars yet"))] for n
                              in g.pieces})
         # What is of its bars is told of the piece they are in.

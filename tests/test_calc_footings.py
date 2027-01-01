@@ -9,6 +9,7 @@ import math
 
 import numpy as np
 import pytest
+import shapely
 from shapely.geometry import Point, Polygon, box
 
 from core import (bim_link, calc_criteria, calc_design, calc_footings,
@@ -614,3 +615,172 @@ def test_what_no_foundation_takes_is_told():
     (lost,) = [g for g in groups if g.of is None]
     assert names[h.ids["c2"]] in lost.name and lost.why
     assert lost.pieces == (h.ids["c2"],)
+
+
+def _ruled(b, **rules):
+    b.rules = {**b.rules, **rules}
+    return b
+
+
+def test_a_footing_of_plain_concrete():
+    """300 kN on 120 by 120, by hand: 291.7 kN/m2 bend the 45 cm past the
+    column with 35.4 kNm and cut them with 157.5 kN."""
+    def made(h, **more):
+        return calc_footings.design(_ruled(base([post(300, (.30, .30))], (
+            1.2, 1.2), h, **more), plain=True), calc_criteria.Criteria())
+    d = made(.80)
+    assert not d.verdict.fails
+    assert {r.use for r in d.rods} <= {"starter", "ring"}
+    pull = named(d.verdict.rows, "Pull in the concrete of the footing")[0]
+    assert pull.limit == pytest.approx(35.44 / (1.2 * .80 ** 2 / 6), rel=.01)
+    assert pull.value == pytest.approx(.85 * .7 * .3 * 25 ** (2 / 3) * 1000
+                                       / 1.68, rel=1e-3)
+    cut = named(d.verdict.rows, "Shear in the concrete of the footing")[0]
+    takes = .30 * .7 * .3 * 25 ** (2 / 3) * 1000 / 1.68 * 1.2 * .80
+    assert (cut.limit, cut.value) == pytest.approx((157.5, takes), rel=.01)
+    # Under 60 degrees from the column to the edge it is no such block.
+    low = made(.60)
+    assert [c.name for c in low.verdict.fails] == [
+        "Slope from the column to the edge, degrees"]
+    # Cast against the ground its lowest 5 cm do not count.
+    bare = _ruled(base([post(300, (.30, .30))], (1.2, 1.2), .80), plain=True,
+                  laid=False)
+    worse = named(calc_footings.verify(bare, []).rows,
+                  "Pull in the concrete of the footing")[0]
+    assert worse.used / pull.used == pytest.approx((.80 / .75) ** 2, rel=.01)
+
+
+def test_the_section_of_a_plain_footing_that_slopes():
+    """Of a trapezoid on a rectangle, by its own middle."""
+    b = _ruled(base([post(300, (.30, .30))], (1.2, 1.2), .80, edge=.40,
+                    flat=box(-.2, -.2, .2, .2)), plain=True)
+    area, low, high = calc_footings._cut_through(b, np.array((1.0, 0.0)))
+    a, c = 1.2 * .4, (1.2 + .4) / 2 * .4
+    up = .4 + .4 / 3 * (1.2 + .8) / 1.6
+    y = (a * .2 + c * up) / (a + c)
+    inner = .4 ** 3 * (1.2 ** 2 + 4 * 1.2 * .4 + .4 ** 2) / (36 * 1.6)
+    i = 1.2 * .4 ** 3 / 12 + a * (y - .2) ** 2 + inner + c * (up - y) ** 2
+    assert area == pytest.approx(a + c)
+    assert (low, high) == pytest.approx((i / y, i / (.8 - y)))
+
+
+def test_a_mesh_on_top_bars_round_and_straight_ends():
+    c = calc_criteria.Criteria()
+    size = [post(1250, (.80, .20))], (2.65, 2.05), .70
+    usual = calc_footings.design(base(*size), c)
+    d = calc_footings.design(_ruled(base(*size), top=True, belt=True), c)
+    uses = {r.use for r in d.rods} - {r.use for r in usual.rods}
+    assert uses == {"top", "side"} and not d.verdict.fails
+    tops = [r for r in d.rods if r.use == "top"]
+    assert len(tops) == 2 and all(r.apart <= .20 + 1e-6 for r in tops)
+    room = box(-1.325, -1.025, 1.325, 1.025).buffer(-.039)
+    for r in d.rods:
+        if r.use in ("top", "side"):
+            for v in r.lines:
+                p = np.array(v)
+                assert room.contains(shapely.LineString(p[:, :2]))
+                assert -.70 + .039 < p[:, 2].min() and p[:, 2].max() < -.039
+
+    def legs(d):
+        return {round(float(np.ptp(np.array(v)[:, 2])), 3) for r in d.rods
+                if r.use == "mesh" for v in r.lines}
+    assert min(legs(usual)) > .5
+    assert legs(calc_footings.design(_ruled(base(*size), bend=.15), c)) \
+        == {.15}
+    straight = calc_footings.design(_ruled(base(*size), bend=0.0), c)
+    assert legs(straight) == {0.0}
+    assert "Bars held at the edge of the footing" in [
+        c.name for c in straight.verdict.fails]
+
+
+def test_the_limits_of_a_free_outline():
+    plan = Polygon([(-1.2, -1), (1.2, -1), (1.0, 1), (-1.2, 1)])
+    b = base([post(400, (.30, .30))], plan, .50)
+    b.angle = calc_footings._sharpest(plan)
+    rows = calc_footings.verify(b, []).rows
+    assert named(rows, "Sharpest corner of the footing, degrees")[
+        0].result == PASS
+    rows = calc_footings.verify(_ruled(b, corner=88.0, side=2.1), []).rows
+    assert named(rows, "Sharpest corner of the footing, degrees")[
+        0].result == FAIL
+    assert named(rows, "Least side of a footing")[0].result == FAIL
+    with pytest.raises(calc_criteria.Refused):
+        calc_criteria.changed(calc_criteria.Criteria(), footing={"side": .5})
+
+
+def test_a_strap_beam_that_is_a_tie_past_its_half():
+    """Fewer bars on top where the moment has fallen, and still enough there;
+    what is left has to do by itself."""
+    first = post(550, (.30, .20), at=(.175, 0))
+    inner = post(850, (.30, .30), at=(5.175, 0), name="P2", piece=2)
+    b = base([first], box(0, -1.30, 1.35, 1.30), .75, grade=20, soil={
+        "pressure": 200}, kind="strap")
+    b.straps = [(7, (.1, 0), (5.175, 0), .35, .75, inner, None)]
+    c = calc_criteria.Criteria()
+    whole = calc_footings.design(b, c)
+    d = calc_footings.design(_ruled(b, halves=True), c)
+    assert not d.verdict.fails
+    tops, = [r for r in d.rods if r.use == "strap_top"]
+    ends = [max(p[0] for p in v) for v in tops.lines]
+    short = [u for u in ends if u < max(ends) - .30]
+    assert 0 < len(short) <= len(ends) - 2
+    assert min(short) > (.175 + 5.175) / 2
+    assert d.kg < whole.kg
+    half, = named(d.verdict.rows, "Top steel of the half that only ties")
+    assert half.result == PASS
+    # With one alone that goes on, it is told.
+    keep_ = [v for v, u in zip(tops.lines, ends) if u in short]
+    tops.lines = keep_ + [v for v in tops.lines if v not in keep_][:1]
+    rows = calc_footings.verify(b, d.rods).rows
+    assert named(rows, "Top steel of the half that only ties")[
+        0].result == FAIL
+
+
+@real
+@solved
+def test_a_footing_of_the_building_is_made_plain():
+    """Said of one alone: it loses its mesh, is verified as plain concrete,
+    and the others keep theirs."""
+    from PySide6.QtWidgets import QApplication
+
+    from tests.test_calc_dialogs import _Views
+    from views import slab_dialogs
+
+    def make(link, level):
+        for t in link.types("column"):
+            link.run("type_set", type=t["id"], params={"section": {
+                "Rectangular": {"width": .40, "depth": .40}}})
+        feet = [link.run("column_create", position=p, level=level[0],
+                         height=3)["id"] for p in ((0, 0), (4, 0))]
+        link.run("beam_create", start=(0, 0), end=(4, 0), level=level[1],
+                 top_offset=0)
+        kind = link.run("footing_type_create", width=1.0, length=1.0,
+                        thickness=.70)["type"]
+        return {"f": link.run("footings_under_columns", columns=feet,
+                              type=kind)}
+    h = House(make)
+    h.run(calc_criteria.keep_values(h.scene, "soil", pressure=200))
+    keep(h)
+    w = calc_design.read(h.scene)
+    h.run(calc_design.put(h.scene, w, calc_design.Arming(w, w.groups).work()))
+    QApplication.instance() or QApplication([])
+    h.window = _Views(h.scene, h.history)
+    d = slab_dialogs.PiecesDialog(h.window)
+    g = d._group()
+    assert g.of.kind == "footing" and not g.of.plain
+    h.run(calc_criteria.keep(h.scene, calc_criteria.with_piece(
+        d.criteria, "foundation", g.pieces[0], footing={"plain": True})))
+    d.refresh()
+    d._again()
+    assert d._group().of.plain
+    assert {r.use for r in d._design.rods} == {"starter", "ring"}
+    d._put("footings")
+    d._changed = False
+    d.close()
+    w = calc_design.read(h.scene)
+    plain, other = sorted((g for g in w.groups if g.kind == "footings"),
+                          key=lambda g: not g.of.plain)
+    assert plain.of.plain and not other.of.plain
+    found = w.look(plain)
+    assert {(x.name, x.note) for x in found.all if x.result != PASS} == set()
+    assert any(x.name == "Pull in the concrete of the footing" for x in found.all)

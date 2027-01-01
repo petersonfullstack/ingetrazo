@@ -36,6 +36,7 @@ USES = {
     "slab_bottom": ("slab", "Slabs: bottom mesh"),
     "slab_top": ("slab", "Slabs: top bars"),
     "foundation_main": ("foundation", "Foundations: main bars"),
+    "foundation_beam": ("foundation", "Foundations: strap beams"),
     "foundation_stirrup": ("foundation", "Foundations: stirrups")}
 STIRRUPS = ("beam_stirrup", "column_stirrup", "foundation_stirrup")
 #: Structural steels (NBR 8800:2024, Annex A), by name: fy and fu, MPa.
@@ -94,6 +95,8 @@ SUGGESTED = {
         "slab_top": [["CA-50", .0063], ["CA-50", .008], ["CA-50", .010]],
         "foundation_main": [["CA-50", .010], ["CA-50", .0125],
                             ["CA-50", .016]],
+        "foundation_beam": [["CA-50", .010], ["CA-50", .0125],
+                            ["CA-50", .016], ["CA-50", .020]],
         "foundation_stirrup": [["CA-60", .005], ["CA-50", .0063]]},
     "hook": 135, "stock": 12.0, "waste": .10, "blinding": .05,
     "target": 1.0, "consequence": 0, "torsion": .15, "built": "floors", "steel": "MR250", "pieces": {},
@@ -166,6 +169,15 @@ SUGGESTED = {
              "even": False, "tied": False, "sizes": False, "part_top": 0.0,
              "part_low": 0.0, "gap": 0.0, "with_top": {}, "with_low": {},
              "more_top": 1.0, "more_low": 1.0, "peaks": False},
+    # Of the footings, over what the code asks: a mesh on ``top`` and bars
+    # round their sides (``belt``) in all of them, how the bars of the bottom
+    # are ``bend``ed at their ends (-1: up the whole side; 0: not; m), the
+    # least ``side`` and the sharpest ``corner``, degrees, of one of a free
+    # outline; whether they are ``plain``, of concrete with no bars (NBR 6118,
+    # 24); and whether a strap beam has its bars cut where its moment has
+    # fallen, a tie from there on (``halves``).
+    "footing": {"top": False, "belt": False, "bend": -1.0, "side": .60,
+                "corner": 45.0, "plain": False, "halves": False},
     # In a fire (NBR 15200): the time the structure is asked to stand, minutes
     # (None: not said; 0: exempt), of the storeys under the ground when it is
     # another; whether the floors keep the fire in one storey; the plaster
@@ -205,7 +217,8 @@ class Criteria:
         kept = self.data.get(key, SUGGESTED[key])
         # What came later than a document has its usual value there.
         return {**SUGGESTED[key], **kept} if key in (
-            "margin", "design", "metal", "fire", "column", "beam") else kept
+            "margin", "design", "metal", "fire", "column", "beam",
+            "footing") else kept
 
     def own(self, piece) -> dict:
         """What the piece (the engine's number) has of its own."""
@@ -243,10 +256,16 @@ class Criteria:
                    self["cover"].get(group) or 0.0,
                    self.own(piece).get("cover") or 0.0)
 
+    def footing(self, piece) -> dict:
+        """How that footing is made: as all of them, or its own."""
+        return {**self["footing"], **self.own(piece).get("footing", {})}
+
     def bars(self, use: str) -> list[tuple[str, float]]:
         """The bars the work uses for ``use``: steel and diameter, the
         thinnest first."""
-        return sorted(((s, d) for s, d in self["bars"][use]),
+        rows = self["bars"]
+        # Strap beams had the bars of the beams before they had their own.
+        return sorted(((s, d) for s, d in rows.get(use) or rows["beam_main"]),
                       key=lambda bar: (bar[1], bar[0]))
 
 
@@ -322,6 +341,10 @@ def refusal(criteria: Criteria) -> str | None:
                 "pieces"].values()))):
         return tr("The time a structure stands in a fire is of 30, 60, 90, "
                   "120 or 180 minutes (NBR 15200)")
+    f = criteria["footing"]
+    if f["side"] < .60 - 1e-9 or not 30 <= f["corner"] <= 90:
+        return tr("The least side of a footing is of 60 cm (NBR 6122, 7.7.1) "
+                  "and its sharpest corner goes from 30° to 90°")
     k = criteria["column"]
     if k["apart"] > .40 + 1e-9:
         return tr("The bars of a column stand 40 cm apart at the most "
@@ -362,7 +385,8 @@ def _merged(kept: dict, change: dict) -> dict:
     out = copy.deepcopy(kept)
     for key, value in change.items():
         if key in ("grade", "cover", "bars", "margin", "design",
-                   "standard", "metal", "fire", "column", "beam"):
+                   "standard", "metal", "fire", "column", "beam",
+                   "footing"):
             out[key] = {**out.get(key, {}), **value}
         else:
             out[key] = copy.deepcopy(value)
@@ -402,7 +426,8 @@ def pruned(criteria: Criteria, there) -> Criteria:
 
 def with_piece(criteria: Criteria, group: str, piece, **own) -> Criteria:
     """``criteria`` with something of the piece's own: ``grade``,
-    ``exposure``, ``cover`` or ``pressure`` (None: as its group)."""
+    ``exposure``, ``cover``, ``pressure`` or how its ``footing`` is made
+    (None: as its group)."""
     pieces = copy.deepcopy(criteria["pieces"])
     kept = {**pieces.pop(str(piece), {}), **own}
     kept = {k: v for k, v in kept.items() if v is not None and k != "group"}

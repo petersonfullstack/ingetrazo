@@ -91,15 +91,19 @@ def column_area(force: float, grade: int, side: float, inner: bool) -> float:
                .036)
 
 
-def footing(force: float, pressure: float, column: tuple) -> tuple:
+def footing(force: float, pressure: float, column: tuple, rules: dict
+            | None = None) -> tuple:
     """Width, length and height of a stiff pad under a column of those sides,
-    its overhangs alike."""
+    its overhangs alike; of plain concrete, as steep as it has to be."""
+    rules = rules or calc_criteria.SUGGESTED["footing"]
     area = 1.05 * force / pressure
     b, a = min(column), max(column)
     width = (b - a) / 2 + math.sqrt((b - a) ** 2 / 4 + area)
-    width = max(up(width), .60)
-    length = max(up(width - b + a), .60)
-    high = up(max((length - a) / 3, (width - b) / 3, .25))   # 22.6.1
+    width = max(up(width), rules["side"])
+    length = max(up(width - b + a), rules["side"])
+    # 22.6.1, or NBR 6122, 7.8.2
+    part = math.sqrt(3) / 2 if rules["plain"] else 1 / 3
+    high = up(max((length - a) * part, (width - b) * part, .25))
     return (width, length, high) if column[0] <= column[1] else (
         length, width, high)
 
@@ -383,7 +387,8 @@ def footings(s: Structure, scene, weights=None) -> list[Size]:
         if not pressure:
             continue
         size, now = foot.section.size, ()
-        then = footing(forces[first][0], pressure, size)
+        then = footing(forces[first][0], pressure, size, criteria.footing(
+            under[0].id if under else None))
         if under:
             ring = under[0].outline.minimum_rotated_rectangle.exterior.coords
             a, b = math.dist(ring[0], ring[1]), math.dist(ring[1], ring[2])

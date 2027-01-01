@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QHeaderView, QLabel, QMessageBox, QSplitter,
 
 from shapely.geometry import Polygon
 
-from core import (calc_design, calc_drawings, calc_footings, calc_raft,
+from core import (calc_criteria, calc_design, calc_drawings, calc_footings, calc_raft,
                   calc_slab_bars, calc_slabs, calc_stairs)
 from core.calc_checks import FAIL, PASS
 from core.calc_design import Plan
@@ -599,8 +599,9 @@ class SlabsDialog(_Held):
         between them when they had one."""
         two = calc_slab_bars.mixed(sheets[k], pair) if pair else None
         if pair and two is None:
-            self.wrong.setText(tr("They are too few to take another size "
-                                  "between them."))
+            self.wrong.setText(tr("Another size does not go between them: "
+                                  "they are too few, or their outline is cut "
+                                  "in pieces."))
         if two:
             sheets[k:k + 1] = two
         self._chosen = k
@@ -727,6 +728,8 @@ class PiecesDialog(_Held):
                 "The bars the calculation gives it"), not g.why), None))
         if g.why:
             self.hint(box, g.why)
+        elif getattr(g.of, "kind", "") in ("footing", "strap"):
+            self._made(box, g.of)
         self._stands(box, self._design.verdict)
         left, right = QWidget(), QWidget()
         side = QVBoxLayout(left)
@@ -740,6 +743,37 @@ class PiecesDialog(_Held):
         side.addWidget(self._keeping("others" if g.kind in calc_design.ALONE
                                      else "footings"))
         self.halves(box, left, right, (640, 740))
+
+    def _made(self, box, b) -> None:
+        """How this footing is made, as all of them or its own."""
+        k = b.rules
+
+        def put(**change) -> None:
+            own = {**self.criteria.own(b.pieces[0]).get("footing", {}),
+                   **change}
+            own = {n: v for n, v in own.items()
+                   if v != self.criteria["footing"][n]}
+            if self.apply(calc_criteria.keep(self._scene, calc_criteria
+                                             .with_piece(
+                    self.criteria, "foundation", b.pieces[0],
+                    footing=own or None))):
+                self.read()
+                self._again()
+        ticks = [self.check(k[key], lambda on, key=key: put(**{key: on}), text)
+                 for key, text in (("top", tr("Mesh on top")), (
+                     "belt", tr("Bars round its sides")))]
+        plain = self.check(k["plain"], lambda on: put(plain=on), tr(
+            "Plain concrete")) if b.kind == "footing" else self.check(
+                k["halves"], lambda on: put(halves=on), tr(
+                    "Strap beam a tie past its half"))
+        bend = (tr("Bottom bars bent"), self.number(
+            min(k["bend"], b.h) * 100 if k["bend"] >= 0 else 0.0,
+            lambda v: put(bend=v / 100 if v else -1.0), 0, 200, " cm", 0,
+            tr("Bottom bars bent"), none=tr("the whole side")), self.check(
+                k["bend"] == 0, lambda on: put(bend=0.0 if on else -1.0), tr(
+                    "straight")))
+        box.addWidget(self.row(plain, *(() if b.plain else (*ticks, *bend)),
+                               None))
 
     def _again(self) -> None:
         g = self._group()
@@ -817,7 +851,7 @@ class PiecesDialog(_Held):
             on = np.isin(f["plate"], lot)
             if on.any():
                 parts.append((str(n + 1), shapely.union_all([
-                    Polygon(g.piece.plates[k].ring[:, :2]).buffer(1e-4)
+                    Polygon(g.piece.plates[k].analysed[:, :2]).buffer(1e-4)
                     for k in lot]), f["at"][on], f[self._field][on]))
         view.show_map(parts, unit, self._field in ("along", "across", "sag"))
         told = QLabel(tr("Move the mouse over it to read it."))

@@ -436,9 +436,9 @@ FOOTINGS = {
     "cap": FootSort(
         "Pile Cap", "A cap over piles, by how many they are.",
         {"diameter": .30, "spacing": .90, "edge_distance": .45,
-         "thickness": .80, "pile_length": 12.0},
+         "thickness": .80, "pile_length": 12.0, "embedment": .10},
         ("diameter", "spacing", "edge_distance", "thickness",
-         "pile_length"))}
+         "pile_length", "embedment"))}
 
 #: The layouts of the piles of a cap.
 LAYOUTS = (("single", "1 pile"), ("pair", "2 piles"),
@@ -468,7 +468,8 @@ FOOT_WORDS = {
     "end", "gap": "Boundary to the column", "diameter": "Diameter",
     "bell": "Diameter of the base", "bell_foot": "Straight foot of the base",
     "bell_height": "Height of the base", "spacing": "Pile to pile",
-    "edge_distance": "Pile to the edge", "pile_length": "Length of the piles"}
+    "edge_distance": "Pile to the edge", "pile_length": "Length of the piles",
+    "embedment": "Piles into the cap"}
 #: The side across it.
 _OTHER = {"left": "down", "right": "up", "down": "left", "up": "right"}
 #: Of the boundary footing the pad's sides are along and across the beam.
@@ -710,7 +711,7 @@ def make_footing(sort: str, s: dict, columns=(), *, layout: str = "pair",
                     "count": count[0], "rows": count[1]
                 } if layout == "grid" else {}),
                 **{k: s[k] for k in ("spacing", "edge_distance", "thickness",
-                                     "pile_length")})
+                                     "pile_length", "embedment")})
             key = "foundation:PileCap"
         elif sort in DRAWN:
             kind = _drawn_type(link, sort, s)
@@ -758,4 +759,7 @@ def foot_name(sort: str, s: dict, layout: str = "", count=(3, 2),
     }.get(layout, "")
     return f"{tr('Pile Cap')} {words}, {tr(dict(PILES)[pile])} " \
         f"Ø{cm(s['diameter'])} x {cm(s['pile_length'])}, " \
-        f"{cm(s['spacing'])}/{cm(s['edge_distance'])}, h {cm(s['thickness'])}"
+        f"{cm(s['spacing'])}/{cm(s['edge_distance'])}, h " \
+        f"{cm(s['thickness'])}" + ("" if abs(s["embedment"] - .10) < 1e-6
+                                   else f", {tr('piles {cm} in', cm=cm(
+                                       s['embedment']))}")

@@ -39,9 +39,10 @@ PRESSED = 2 / 3
 RELIEF = .5
 #: Bars of a footing: how far apart, m, and the thinnest (Bastos, 1.6.5.1).
 NEAR, FAR, THIN = .10, .20, .010
-#: The sharpest corner of a footing of a free outline, degrees: a rule of the
-#: program, as the bars of the mesh leave more than that bare.
-SHARP = 45.0
+#: Plain concrete (NBR 6118, 24.5.2.1): its strengths are so much less; how
+#: steep a block of it is at the least, degrees (NBR 6122, 7.8.2), its most
+#: and its least concrete (24.3) and how high it is in the mean (24.6.2).
+PLAIN, BLOCK, PLAIN_GRADES, THICK = 1.2, 60.0, (15, 40), .20
 #: The most of a pile or of a shaft in bars (17.3.5.3.2).
 MOST = .08
 #: The base of a caisson (NBR 6122, 8.2.3.6.1): how it leans, degrees, and how
@@ -148,6 +149,15 @@ class Base:
     angle: float = 90.0
     #: The flat of its top, when it slopes.
     flat: Polygon | None = None
+    #: How it is made (:data:`core.calc_criteria.SUGGESTED`, ``footing``), and
+    #: whether it is ``laid`` on lean concrete.
+    rules: dict = field(default_factory=lambda: {
+        **calc_criteria.SUGGESTED["footing"], "laid": True})
+
+    @property
+    def plain(self) -> bool:
+        """Whether it is of concrete with no bars: none that a beam holds."""
+        return self.rules["plain"] and self.kind == "footing"
 
     @property
     def h(self) -> float:
@@ -353,6 +363,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
                 for f in on:
                     left.pop(f["piece"])
                 more["soil"] = calc_criteria.under(criteria, soil, n)
+                more.pop("rules", None)
                 out.append(calc_raft.raft_of(
                     int(n), plan, z, [post(f) for f in on], on, walls, a,
                     criteria, {**more, "buried": max(ground - z[1], 0.0)},
@@ -364,6 +375,8 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
             left.pop(f["piece"])
         posts += standing(plan, z)
         more["soil"] = calc_criteria.under(criteria, soil, n)
+        more["rules"] = {**criteria.footing(n), "laid": criteria["blinding"]
+                         > 0}
         base = Base("cap" if kind["kind"] == "PileCap" else "footing", tr(
             "Footing") + " " + " ".join(p.name for p in posts), (int(n),),
             plan, z, taper["edge"] if taper else haunch["edge_thickness"]
@@ -382,6 +395,7 @@ def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
             base.why = tr("no column stands on it")
             base.name = tr("Footing") + f" [{n}]"
         out.append(base)
+    more.pop("rules", None)
     _strapped(out, beams, link)
     for n, kind, plan, z in strips:
         # The columns that no pad has stand on the strip as the walls do.
@@ -702,9 +716,10 @@ def _pressed(b: Base) -> list:
     return out
 
 
-def bent(b: Base, way, planes) -> tuple:
+def bent(b: Base, way, planes, face: float = .35) -> tuple:
     """The moments across ``way``: ``(at, the most, the least)`` at places
-    along it, of all the combinations, each from what is beyond."""
+    along it, of all the combinations, each from what is beyond; at a column,
+    from that part of it from its middle."""
     c = np.array(b.plan.centroid.coords[0])
     at = np.array(b.plan.exterior.coords) @ way
     spots = set(np.arange(at.min() + .05, at.max(), .10))
@@ -712,8 +727,8 @@ def bent(b: Base, way, planes) -> tuple:
     for p in b.posts:
         side = p.sides(way)[0]
         mid = float(p.at @ way)
-        inside.append((mid - .35 * side, mid + .35 * side))
-        spots |= {mid - .35 * side, mid + .35 * side}
+        inside.append((mid - face * side, mid + face * side))
+        spots |= {mid - face * side, mid + face * side}
     spots = sorted(x for x in spots if not any(
         lo + 1e-6 < x < hi - 1e-6 for lo, hi in inside))
     low, high = np.zeros(len(spots)), np.zeros(len(spots))
@@ -890,7 +905,10 @@ def _mesh(b: Base, ask: Asked, area: float, bars, z: float, top: bool,
         if top:
             up, rest = -min(max(hold * .7, 10 * d), b.h - 2 * b.cover), 0.0
         lean = _lean(b)
-        bend = [(0.0, up)]
+        said = b.rules["bend"]
+        if not top and said >= 0:         # as the user has it
+            up, rest = min(up, said), 0.0
+        bend = [(0.0, up)] if abs(up) > 1e-6 else []
         if rest > .02 and not top:
             rest = min(rest, _aba(b, ask.way) * .8)
             bend.append((rest * math.cos(lean), up + rest * math.sin(lean)))
@@ -1057,17 +1075,11 @@ def verify(b: Base, rods) -> Verdict:
         return _cap(b, rods)
     if b.kind == "caisson":
         return _caisson(b, rods)
+    if b.plain:
+        return _bare(b)
     rows: list = []
     most = _on_ground(b, rows)
-    box = np.array(b.plan.minimum_rotated_rectangle.exterior.coords)
-    side = min(np.hypot(*np.diff(box, axis=0)[:2].T))
-    rows.append(compared("Least side of a footing", "NBR 6122, 7.7.1",
-                         float(side), .60))
-    if b.angle < 89.0:
-        rows.append(compared(
-            "Sharpest corner of the footing, degrees", "", b.angle, SHARP,
-            unit="", slack=.1, note=tr(
-                "sharper than that the bars do not reach it")))
+    _sized(b, rows)
     want = asked(b)
     told = {}
     stiff = _stiff(b)
@@ -1119,6 +1131,93 @@ def verify(b: Base, rods) -> Verdict:
     _held(b, rows)
     for strap in b.straps:
         _strap(b, strap, rods, rows, told)
+    return Verdict(b, rows, most, told)
+
+
+def _sized(b: Base, rows) -> None:
+    """Its sides and its corners."""
+    box = np.array(b.plan.minimum_rotated_rectangle.exterior.coords)
+    side = min(np.hypot(*np.diff(box, axis=0)[:2].T))
+    rows.append(compared("Least side of a footing", "NBR 6122, 7.7.1",
+                         float(side), b.rules["side"]))
+    if b.angle < 89.0:
+        # A rule of the program: the bars of the mesh leave more than that
+        # bare.
+        rows.append(compared(
+            "Sharpest corner of the footing, degrees", "", b.angle, b.rules[
+                "corner"], unit="", slack=.1, note=tr(
+                "sharper than that the bars do not reach it")))
+
+
+# ---- footings of plain concrete ------------------------------------------------------------------------
+
+def _cut_through(b: Base, way) -> tuple:
+    """The section of a footing across ``way`` at its column: its area and
+    its moduli, of the bottom and of the top. Cast against the ground, with
+    no lean concrete, its lowest 5 cm do not count (24.5.3)."""
+    side = np.array((-way[1], way[0]))
+    wide = float(np.ptp(np.array(b.plan.exterior.coords) @ side))
+    top = float(np.ptp(np.array(b.flat.exterior.coords) @ side)) \
+        if b.flat is not None else wide
+    low = 0.0 if b.rules.get("laid") else .05
+    ring = Polygon([(-wide / 2, low), (wide / 2, low), (wide / 2, b.edge), (
+        top / 2, b.h), (-top / 2, b.h), (-wide / 2, b.edge)])
+    parts = foot.spread(shapely.transform(ring, lambda p: p - (
+        0.0, ring.centroid.y)))
+    y = ring.centroid.y
+    return ring.area, parts[2, 2] / (y - low), parts[2, 2] / (b.h - y)
+
+
+def _bare(b: Base) -> Verdict:
+    """A footing of plain concrete: steep enough for the column to spread in
+    it, and its concrete alone against what bends and cuts it (NBR 6118, 24;
+    NBR 6122, 7.8.2)."""
+    rows: list = []
+    most = _on_ground(b, rows)
+    _sized(b, rows)
+    rows.append(Check("Concrete of a footing with no bars", "24.3", PASS if
+                      b.concrete.grade <= PLAIN_GRADES[1] else FAIL,
+                      b.concrete.grade, PLAIN_GRADES[1], False, ""))
+    past = 0.0
+    for way in ways_of(b):
+        at = np.array(b.plan.exterior.coords) @ way
+        for p in b.posts:
+            mid, half = float(p.at @ way), p.sides(way)[0] / 2
+            for end, sign in ((at.min(), -1), (at.max(), 1)):
+                if len(b.posts) == 1 or all(
+                        (float(q.at @ way) - mid) * sign < 1e-6
+                        for q in b.posts):
+                    past = max(past, (end - mid) * sign - half)
+    lean = math.degrees(math.atan2(b.h, max(past, 1e-6)))
+    rows.append(compared(
+        "Slope from the column to the edge, degrees", "NBR 6122, 7.8.2", lean,
+        BLOCK, unit="", slack=.05, used=math.tan(math.radians(BLOCK))
+        / math.tan(math.radians(min(lean, 89.9)))))
+    rows.append(compared("Mean height of a footing with no bars", "24.6.2",
+                         (b.h + b.edge) / 2, THICK))
+    pull = .85 * b.concrete.fctd / PLAIN
+    cut = .30 * b.concrete.fctd / PLAIN
+    planes = _pressed(b)
+    told = {}
+    for name, way in zip(("along", "across"), ways_of(b)):
+        # At the face of the column, where it is asked for: not inside it.
+        _x, low, high = bent(b, way, planes, 0.5)
+        area, under, over = _cut_through(b, way)
+        stress = max(float(low.max()) / under, float(high.max()) / over)
+        rows.append(compared(
+            "Pull in the concrete of the footing", "24.5.2.2", pull, stress,
+            unit="MPa", slack=1e-3, used=stress / pull, note=tr(
+                "{m} kNm at the face of the column", m=_n(max(float(
+                    low.max()), float(high.max())))), how=(
+                f"σ = M/W = {_n(stress / 1000, 2)} MPa ≤ 0,85·fctd = "
+                f"{_n(pull / 1000, 2)} MPa")))
+        v = _most_shear(b, way, 0.0)
+        rows.append(compared(
+            "Shear in the concrete of the footing", "24.6.2", area * cut, v,
+            unit="kN", slack=.01, used=v / (area * cut)))
+        told[name] = Asked(way, 0.0, 0.0, float(low.max()), float(
+            high.max()), b.h, (0.0, 0.0))
+    _held(b, rows)
     return Verdict(b, rows, most, told)
 
 
@@ -1318,6 +1417,7 @@ def _strap(b: Base, strap, rods, rows, told) -> None:
     rows.append(compared(
         "Top steel of the strap beam", "17.2.2", have, need, unit="cm²",
         slack=1e-6 + .001 * need, used=_used(need, have), note=note))
+    _half_way(b, strap, mine, x, m, d, least, rows)
     rows.append(compared("Neutral axis of the strap beam", "14.6.4.3",
                          float(deep), cs.DEEPEST, False, ""))
     s = cs.Shear(b.concrete, wide, d)
@@ -1349,6 +1449,32 @@ def _strap(b: Base, strap, rods, rows, told) -> None:
             relief[k]), unit="kN", note=tr(
                 "half of it, at the most, is taken off what goes to the "
                 "footing of {name}; here nothing is", name=inner.name)))
+
+
+def _half_way(b: Base, strap, mine, x, m, d: float, least: float, rows
+              ) -> None:
+    """The bars on top of a strap beam past where some of them stop, as a
+    tie."""
+    wide, inner = strap[3], strap[5]
+    way = (inner.at - b.posts[0].at) / math.dist(inner.at, b.posts[0].at)
+    start = float((np.array(b.plan.exterior.coords) @ way).min())
+    tops = [(float(np.max(np.asarray(v)[:, :2] @ way)), r)
+            for r in mine if r.use == "strap_top" for v in r.lines]
+    far = max((u for u, _r in tops), default=0.0)
+    short = [(u, r) for u, r in tops if u < far - .30]
+    if not short:
+        return
+    end, r = min(short, key=lambda s: s[0])
+    hold = code.basic_anchorage(b.concrete, r.steel, r.d, strap[4] <= .60)
+    rest = x + start >= end - hold - d
+    need, _p, _x = cs.flexure(b.concrete, code.fyd("CA-50"), max(float(
+        -m[:, rest].min()), 0), wide, d)
+    need = max(float(need), least)
+    have = sum(code.area(q.d) * code.YIELD[q.steel] / code.YIELD["CA-50"]
+               for u, q in tops if u >= far - .30)
+    rows.append(compared(
+        "Top steel of the half that only ties", "17.2.2, 18.3.2.3.1", have,
+        need, unit="cm²", slack=1e-6 + .001 * need, used=_used(need, have)))
 
 
 def _legs(r: Rods) -> int:
@@ -1390,6 +1516,9 @@ def design(b: Base, criteria) -> Design:
         return _cap_bars(b, criteria)
     if b.kind == "caisson":
         return _caisson_bars(b)
+    if b.plain:
+        rods = _starters(b)
+        return Design(rods, _bare(b))
     bars = criteria.bars("foundation_main")
     want = asked(b)
     rods, left = [], []
@@ -1410,11 +1539,40 @@ def design(b: Base, criteria) -> Design:
         beam = _as_beam(b, ask)
         if beam is not None:
             rods.append(_foot_hoops(b, ask, beam))
+    if b.rules["top"]:
+        rods += top_mesh(b, want, bars[0], FAR, [r for r in rods if r.use in (
+            "top", "spread")])
+    if b.rules["belt"]:
+        rods.append(_belt(b, 0.0))
     for strap in b.straps:
         rods += _strap_bars(b, strap, criteria)
     rods += _starters(b)
     out = Design(rods, None, left)
     out.verdict = verify(b, rods)
+    return out
+
+
+def top_mesh(b: Base, want, bar: tuple, apart: float, there=()) -> list[Rods]:
+    """A mesh on top, asked for by the user and not by a moment, in the ways
+    that have none ``there``; bent down at its ends."""
+    steel, d = bar
+    flat = b if b.flat is None else Base(**{
+        **vars(b), "plan": b.flat.buffer(.02, join_style="mitre")})
+    out = []
+    for k, ask in enumerate(want):
+        if any(abs(float(_flat(r.lines[0])[2] @ ask.way)) > .95
+               for r in there if r.lines):
+            continue
+        side = np.array(flat.plan.exterior.coords) @ np.array(
+            (-ask.way[1], ask.way[0]))
+        wide = float(side.min()), float(side.max())
+        size = wide[1] - wide[0] - 2 * b.cover
+        n = max(math.ceil(size / apart - 1e-6), 2)
+        lines = _across(flat, ask.way, wide, n, b.z[1] - b.cover - d / 2
+                        - k * d, [(0.0, -min(.15, b.h - 2 * b.cover))])
+        if lines:
+            out.append(Rods("top", steel, d, lines, b.pieces[0], round(
+                size / n, 4)))
     return out
 
 
@@ -1517,21 +1675,36 @@ def _strap_bars(b: Base, strap, criteria) -> list[Rods]:
 
     def at(u, w, z):
         return (*(way * u + side * (middle + w)), z)
-    for steel, s in criteria.bars("beam_main"):
+    for steel, s in criteria.bars("foundation_beam"):
         n = max(math.ceil(need / code.area(s) - 1e-3), 2)
         gap = code.clear_between(s, b.aggregate)
         row = int((room + gap) / (s + gap))
         if row >= 2 and n <= 2 * row:
             break
+    # Those a tie needs go on to the inner column; the others stop where the
+    # moment has fallen, a depth and their anchorage past it (18.3.2.3.1).
+    whole, stop = n, e
+    if b.rules["halves"]:
+        half = (float(b.posts[0].at @ way) + float(inner.at @ way)) / 2
+        rest = x + start >= half - d
+        less, _p, _x = cs.flexure(b.concrete, code.fyd("CA-50"), max(
+            float(-m[:, rest].min()), 0), wide, d)
+        whole = min(max(math.ceil(max(float(less), least) * 1.001
+                                  / code.area(s) - 1e-3), 2), n)
+        stop = half + code.basic_anchorage(b.concrete, steel, s, high <= .60)
     lines = []
     for k in range(n):
         layer, i = divmod(k, row)
         many = min(n - layer * row, row)
         w = 0.0 if many == 1 else -room / 2 + room * i / (many - 1)
         z = top - s / 2 - layer * (s + .02)
+        # The ones that go on are at the corners first.
+        rank = min(i, many - 1 - i) * 2 + (i > many - 1 - i) + layer * row
+        on = rank < whole or stop > e - .30
         lines.append([at(a, w, max(z - min(high - 2 * b.cover, 35 * s),
-                                   low)), at(a, w, z), at(e, w, z),
-                      at(e, w, z - max(.15, 10 * s))])
+                                   low)), at(a, w, z), *([at(e, w, z), at(
+                                       e, w, z - max(.15, 10 * s))] if on
+                                       else [at(stop, w, z)])])
     out.append(Rods("strap_top", steel, s, lines, piece))
     n = max(math.ceil(least / code.area(.0125) - 1e-3), 2)
     out.append(Rods("strap_low", "CA-50", .0125, [[at(a, w, low + .15), at(
@@ -2024,9 +2197,11 @@ def _laid(b: Base, way, area: float, z: float, bend: float, use: str
 
 def _belt(b: Base, area: float) -> Rods:
     """The lying bars round the sides, a face's worth of ``area``."""
-    clear = b.h - 2 * b.cover - .10
+    clear = max(b.edge - 2 * b.cover - .10, .05)
     for d in (.0063, .008, .010, .0125):
         n = max(math.ceil(area / code.area(d)), math.ceil(clear / .20), 2)
+        if clear < .08:
+            n = 1
         if clear / n >= .08:
             break
     ring = b.plan.buffer(-b.cover - d / 2, join_style="mitre").exterior

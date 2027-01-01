@@ -99,6 +99,7 @@ class CriteriaDialog(CalcDialog):
             (tr("Beams and columns"), "design"), (tr("Bars of the beams"),
                                                   "beams"),
             (tr("Bars of the columns"), "columns"),
+            (tr("Footings"), "footings"),
             (tr("Steel structure"), "metal"),
             (tr("Fire"), "fire"),
             (tr("Foundation soil"), "soil"),
@@ -619,6 +620,52 @@ class CriteriaDialog(CalcDialog):
         self.hint(box, tr("With thinner bars ticked between the corners the "
                           "program tries them too and takes what costs "
                           "less."))
+
+    def footings(self, box) -> None:
+        """How the footings are made, over what the code asks."""
+        k = self.criteria["footing"]
+        self.head(box)
+        table = self.grid(box, [tr("Footings"), tr("Value"), tr("Whose")],
+                          (0, 2))
+
+        def put(key, unit=1.0):
+            return lambda v: self.change(footing={key: v / unit if unit
+                                                  != 1.0 else v})
+
+        def tick(text, key, clause) -> None:
+            self.line(table, text, self.check(k[key], put(key), "", text),
+                      clause)
+        tick(tr("Of plain concrete, with no bars"), "plain",
+             "NBR 6118, 24 · NBR 6122, 7.8.2")
+        name = tr("Ends of the bottom bars")
+        kind = "whole" if k["bend"] < 0 else "none" if k["bend"] == 0 \
+            else "own"
+        self.line(table, name, self.choice(kind, [
+            ("whole", tr("bent up the whole side")), ("none", tr(
+                "straight")), ("own", tr("bent by so much"))],
+            lambda v: self.change(footing={"bend": {
+                "whole": -1.0, "none": 0.0, "own": .15}[v]}), name),
+            "22.6.4.1.1")
+        if kind == "own":
+            name = tr("Their bend")
+            self.line(table, name, self.number(
+                k["bend"] * 100, put("bend", 100.0), 1, 200, " cm", 0, name),
+                "")
+        tick(tr("A mesh on top in all of them"), "top", "")
+        tick(tr("Bars round their sides in all of them"), "belt", "")
+        tick(tr("Strap beams with their bars cut where the moment has fallen, "
+                "a tie from there on"), "halves", "18.3.2.3.1")
+        for text, key, low, high, unit, suffix, where in (
+                (tr("Least side of a footing"), "side", 60, 500, 100.0,
+                 " cm", "NBR 6122, 7.7.1"), (
+                     tr("Sharpest corner of one of a free outline"), "corner",
+                     30, 90, 1.0, "°", "")):
+            self.line(table, text, self.number(
+                k[key] * unit, put(key, unit), low, high, suffix, 0, text),
+                where)
+        self.hint(box, tr("What one footing has of its own is said in "
+                          "Foundations, Walls and Stairs."))
+        box.addStretch(1)
 
     def metal(self, box) -> None:
         c, m = self.criteria, self.criteria["metal"]
