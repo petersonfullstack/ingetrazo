@@ -272,9 +272,9 @@ class EngineDialog(QDialog):
             for c in range(table.columnCount()):
                 if head.sectionResizeMode(c) != QHeaderView.Stretch:
                     head.resizeSection(c, max(head.sectionSizeHint(c), *(
-                        table.cellWidget(r, c).sizeHint().width() + 14
+                        min(w.sizeHint().width(), w.maximumWidth()) + 14
                         for r in range(table.rowCount())
-                        if table.cellWidget(r, c) is not None), 24))
+                        if (w := table.cellWidget(r, c)) is not None), 24))
 
     def fill(self, box) -> None:
         """The window without tabs."""

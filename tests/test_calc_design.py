@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication, QComboBox, QTableWidget
 
-from core import (bim_link, calc_beam_bars, calc_criteria, calc_design,
+from core import (bim_link, calc_beam_bars, calc_beams, calc_criteria, calc_design,
                   calc_lifts, calc_memo, calc_model, calc_store, rebar_check,
                   rebar_code)
 from core import nbr6118 as code
@@ -755,3 +755,104 @@ def test_starter_bars_with_no_foundation_and_those_that_are_the_column(tall):
     assert lent not in w.lent
     top = _sets(w, foot.pieces[0])["starter", None][0].bars[0].points[:, 2]
     assert top.max() < 1.5
+
+
+# ---- the bars of a beam by hand -----------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def rooms():
+    """The two rooms, whose beams go over two spans, with a window."""
+    h = House(two_rooms)
+    keep(h)
+    h.window = _Views(h.scene, h.history)
+    return h
+
+
+def _beam_window(h):
+    """The window of a beam of two spans, with its bars."""
+    w = calc_design.read(h.scene)
+    g = next(g for g in w.groups if g.kind == "beams" and g.of is not None
+             and len(g.of.spans) == 2)
+    d = design_dialogs.BeamDialog(h.window)
+    d.go(g.key)
+    return d, g
+
+
+def test_what_is_put_in_a_beam_comes_back(rooms):
+    """A clip at the end support, two stirrups side by side and ties: in the
+    model and read again as they were."""
+    arm(rooms)
+    d, g = _beam_window(rooms)
+    d._add("clip")
+    clip = d._design.bars[-1]
+    d._set(len(d._design.bars) - 1, count=2)
+    d._loop(0, group=2)
+    low = next(i for i, b in enumerate(d._design.bars) if b.face == "low")
+    d._set(low, count=3)
+    d._tie_all(True)
+    want = d._design
+    kg, ties = want.kg, len(want.ties)
+    assert ties and d._put()
+    w = calc_design.read(rooms.scene)
+    back = calc_beam_bars.read_back(w.of_piece(g.pieces[0]).of, w.sets)
+    got = next(b for b in back.bars if b.face == "clip")
+    assert (got.count, got.d) == (2, clip.d) and got.a == pytest.approx(
+        clip.a, abs=.002) and got.b == pytest.approx(clip.b, abs=.002)
+    assert sorted(q.group for q in back.loops)[-1] == 2
+    assert len(back.loops) == len(want.loops)
+    assert len(back.ties) == ties and back.kg == pytest.approx(kg, rel=.02)
+    # What is verified of the model is what was verified in the window.
+    there = calc_beams.bars_in(w.of_piece(g.pieces[0]).of, w.sets)
+    mine = calc_beam_bars.rods_of(g.of, want.bars, want.t)
+    assert len(there[0]) == len(mine)
+    assert len(there[1]) == len(calc_beam_bars.hoops_of(
+        g.of, want.loops))
+
+
+def test_bars_are_cut_joined_and_taken_to_the_other_spans(rooms):
+    arm(rooms)
+    d, g = _beam_window(rooms)
+    run = g.of
+    d._design.bars = [b for b in d._design.bars if b.face != "low"] + [
+        calc_beam_bars.Bars("low", "CA-50", .010, 3, 0.0, 6.0)]
+    i = len(d._design.bars) - 1
+    d._cut_at = ((i, 0.0, 6.0), 2.0, .60, "before")
+    d._split(i)
+    a, b = d._design.bars[i:i + 2]
+    assert (a.b, b.a) == (2.0, 1.4)
+    d._cut_at = (None, 0, 0, "middle")
+    d._join(i, i + 1, 2)
+    three = sorted((b.count, round(b.b - b.a, 2)) for b in d._design.bars
+                   if b.face == "low")
+    assert three == [(1, 2.0), (1, 4.6), (2, 6.0)]
+    # Skin bars, and the stirrups of the first span in the second.
+    d._add("sides")
+    assert d._design.bars[-1].face == "sides"
+    first, second = run.spans
+    d._design.loops = [calc_beam_bars.Loops(
+        "CA-60", .005, 2, .10, first.low + .05, first.high - .05, 1.2)]
+    d._design.bars.append(calc_beam_bars.Bars(
+        "low", "CA-50", .010, 1, first.low + .5, first.high - .5, base=False))
+    d._as_this(len(d._design.bars) - 1, "loops")
+    assert len(d._design.loops) == 2
+    d._as_this(len(d._design.bars) - 1, "low")
+    more = [b for b in d._design.bars if b.face == "low" and not b.base
+            and b.a > second.low]
+    assert more and more[-1].a == pytest.approx(second.low + .5 * (
+        second.high - second.low) / (first.high - first.low), abs=.01)
+
+
+def test_what_moved_is_designed_again_by_itself(house):
+    arm(house)
+    w = calc_design.read(house.scene)
+    beams = [g for g in w.groups if g.kind == "beams"]
+    assert not any(w.moved(g) for g in beams)
+    was = beams[0].of.m
+    beams[0].of.m = was * 1.2
+    try:
+        assert [g for g in beams if w.moved(g)] == [beams[0]]
+        d = design_dialogs.DesignDialog(house.window)
+        d._kinds, d._rows = "moved", [(g, None) for g in beams]
+        assert [g for g, _f in d._shown()] == [beams[0]]
+    finally:
+        beams[0].of.m = was

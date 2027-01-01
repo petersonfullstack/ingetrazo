@@ -96,8 +96,9 @@ class CriteriaDialog(CalcDialog):
         super().__init__(window, tr("Project Criteria"), (1060, 780), [
             (tr("Concrete"), "concrete"), (tr("Steel and bars"), "bars"),
             (tr("Cover"), "cover"), (tr("Coefficients"), "coefficients"),
-            (tr("Beams and columns"), "design"), (tr("Bars of the columns"),
-                                                  "columns"),
+            (tr("Beams and columns"), "design"), (tr("Bars of the beams"),
+                                                  "beams"),
+            (tr("Bars of the columns"), "columns"),
             (tr("Steel structure"), "metal"),
             (tr("Fire"), "fire"),
             (tr("Foundation soil"), "soil"),
@@ -397,6 +398,94 @@ class CriteriaDialog(CalcDialog):
                 c["margin"][kind], lambda v, k=kind: self.change(
                     margin={k: v}), 1, 2, "", 2, name), tr(
                         "Margin of the engineer; 1 is the code"))
+
+    def beams(self, box) -> None:
+        """What the bars of the beams keep to over the code."""
+        c, k = self.criteria, self.criteria["beam"]
+        self.head(box)
+        table = self.grid(box, [tr("Bars of the beams"), tr("Value"), tr(
+            "Whose")], (0, 2))
+        yours, given = tr("Your choice"), "NBR 6118, "
+
+        def whose(clause) -> str:
+            return yours + (f" · {given}{clause}" if clause else "")
+
+        def size(text, key, low, most, clause="", unit=100.0, suffix=" cm",
+                 places=0, none=tr("of the code")) -> None:
+            self.line(table, text, self.number(
+                k[key] * unit, lambda v: self.change(beam={key: v / unit}),
+                low, most, suffix, places, text, none), whose(clause))
+
+        def pick(text, key, kinds, clause="") -> None:
+            self.line(table, text, self.choice(k[key], [
+                (v, tr(words)) for v, words in kinds.items()],
+                lambda v: self.change(beam={key: v}), text), whose(clause))
+
+        def tick(text, key, clause="") -> None:
+            self.line(table, text, self.check(
+                k[key], lambda on: self.change(beam={key: on}), "", text),
+                whose(clause))
+        pick(tr("Bars along the top"), "hangers", {
+            "whole": "From end to end", "lapped": "Between those over the "
+            "supports, only to hold the stirrups"})
+        if k["hangers"] == "lapped":
+            size(tr("Beside those over the supports"), "overlap", 5, 200)
+            size(tr("No shorter than"), "shortest", 50, 1200)
+        size(tr("Part of the top steel in the bars from end to end"),
+             "part_top", 0, 100, suffix=" %", none=tr("two bars"))
+        size(tr("Part of the bottom steel in the bars from end to end"),
+             "part_low", 0, 100, suffix=" %", none=tr("two bars"))
+        size(tr("Top bars alike at both ends of a single span, when they "
+                "differ by no more than"), "alike", 0, 100, suffix=" %",
+             none=tr("no"))
+        size(tr("Hooks of the top bars, at the least"), "top", 0, 150,
+             "9.4.2.3")
+        size(tr("Hooks of the bottom bars, at the least"), "low", 0, 150,
+             "9.4.2.3")
+        tick(tr("Bottom bars bent at the last supports also where they are "
+                "held straight"), "bend", "18.3.2.4.1")
+        tick(tr("What reinforces the bottom centred in the span"), "centred")
+        size(tr("Clear between the bars, at the least"), "gap", 0, 15,
+             "18.3.2.2", places=1)
+        into = calc_criteria.INTO
+        pick(tr("Stirrups into the columns"), "column", into)
+        pick(tr("Stirrups into the beams that hold it"), "beam", into)
+        size(tr("Shortest stretch of stirrups at one distance"), "run", 10,
+             300, none="")
+        tick(tr("Stirrups the same from both ends of a span"), "even")
+        tick(tr("Ties that hold every bar of the bottom"), "tied")
+        tick(tr("Thicker stirrups where thin ones stand too near"), "sizes")
+        size(tr("Moments that pull the bottom, multiplied by"), "more_low", 1,
+             2, unit=1.0, suffix="", places=2, none="")
+        size(tr("Moments that pull the top, multiplied by"), "more_top", 1, 2,
+             unit=1.0, suffix="", places=2, none="")
+        tick(tr("Their peaks alone, and not all along"), "peaks")
+        mains = [d for _s, d in c.bars("beam_main")]
+        for key, head, use in (
+                ("with_low", tr("Bottom bar from end to end"), "beam_main"),
+                ("with_top", tr("Top bar from end to end"), "beam_hanger")):
+            own = k[key]
+            bases = sorted({*mains, *(d for _s, d in c.bars(use))})
+            grid = self.grid(box, [head, *(tr("{d} reinforces it", d="ø "
+                                              + localized(f"{d * 1000:g}"))
+                                           for d in mains)], (0,))
+            for d in bases:
+                name = f"{d * 1000:g}"
+                on = own.get(name) or mains
+
+                def put(other, yes, name=name, on=on, key=key, own=own):
+                    new = sorted({v for v in on if v != other} | (
+                        {other} if yes else set()))
+                    self.change(beam={key: {
+                        **{a: b for a, b in own.items() if a != name},
+                        **({name: new} if new and new != mains else {})}})
+                self.line(grid, bar_text("", d), *(self.check(
+                    other in on, lambda yes, other=other, put=put: put(
+                        other, yes), "", f"{head} {name} · {other * 1000:g}")
+                    for other in mains))
+            grid.setFixedHeight(44 + 38 * grid.rowCount())
+        table.setMinimumHeight(360)
+        box.addStretch(1)
 
     def columns(self, box) -> None:
         """What the bars of the columns keep to over the code."""

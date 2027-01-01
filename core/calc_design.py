@@ -90,6 +90,8 @@ class Whole:
     #: of the columns that are to have the same bars.
     looked: frozenset = frozenset()
     alike: list = field(default_factory=list)
+    #: The forces each group was last designed for (:func:`forces`).
+    designed: dict = field(default_factory=dict)
     _looking: object = field(default=None, repr=False)
 
     @cached_property
@@ -168,6 +170,12 @@ class Whole:
                         if set(o.pieces) & set(some)]
         return [g]
 
+    def moved(self, g: Group) -> bool:
+        """Whether the forces or the section of a group are not those it was
+        designed for."""
+        was = self.designed.get(str(g.pieces[0])) if g.pieces else None
+        return was is not None and g.of is not None and was != forces(g)
+
     def held(self, g: Group) -> bool:
         """Whether its bars stay as they are."""
         return any(n in self.locked or self.made.get(n) == BY_HAND
@@ -242,6 +250,22 @@ def sign(sets) -> str:
         round(s.diameter, 5), s.grade, len(s.bars), s.set], sort_keys=True)
         for s in sets)
     return hashlib.sha1("".join(rows).encode()).hexdigest()[:12]
+
+
+def forces(g: Group) -> str:
+    """What the forces and the sizes of a group are called by, to the tenth of
+    a kN: another name asks for another design."""
+    rows = {"beams": lambda r: (r.m.max(0), r.m.min(0), np.abs(r.v).max(0),
+                                np.abs(r.t).max(0), r.width, r.height),
+            "columns": lambda some: [v for k in some for v in (
+                k.n, k.ends.ravel(), k.size)],
+            "slabs": lambda f: [v for p in f.fields for v in (
+                np.ravel(p.shifted[False][0]), np.ravel(p.shifted[True][0]),
+                [p.h])]}.get(g.kind)
+    if rows is None or g.of is None:
+        return ""
+    return hashlib.sha1(b"".join((np.round(np.asarray(v, float), 1)
+                                  + 0.0).tobytes() for v in rows(g.of))).hexdigest()[:12]
 
 
 def signs(link, hosts) -> dict:
@@ -336,7 +360,7 @@ def read(scene) -> Whole | None:
          else 0], sort_keys=True))
     now = (link.project["revision"], link.phase, of, json.dumps(
         [data.get(k) for k in ("armed", "locks", "prices", "reviewed",
-                               "together")],
+                               "together", "designed")],
         sort_keys=True))
     kept = getattr(link, "design", None)
     if kept is not None and kept.now == now:
@@ -364,7 +388,8 @@ def read(scene) -> Whole | None:
         volumes=_volumes(link), structure=s, looked=frozenset(
             int(n) for n, was in (calc_store.section(
                 scene, "reviewed") or {}).items() if marks.get(int(n)) == was),
-        alike=calc_store.section(scene, "together") or [])
+        alike=calc_store.section(scene, "together") or [],
+        designed=calc_store.section(scene, "designed") or {})
     return link.design
 
 
@@ -845,7 +870,10 @@ def put(scene, whole: Whole, plan: Plan, by_hand: bool = False):
                 kept.pop(str(n), None)
         else:
             kept.update(signs(scene.bim, hosts))
-        return calc_store.set_sections(scene, armed=kept or None)
+        now = {str(g.pieces[0]): forces(g) for g, _d in (
+            *plan.beams, *plan.columns, *plan.slabs)}
+        return calc_store.set_sections(scene, armed=kept or None, designed={
+            **(calc_store.section(scene, "designed") or {}), **now} or None)
     return _Step(BimCommand(work), after)
 
 

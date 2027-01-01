@@ -239,6 +239,12 @@ class DesignDialog(WholeDialog):
                 [one]), tr("Also when its bars were made by hand"),
                 one is not None and one.of is not None and one.kind
                 != "steel" and not going),
+            self.button(tr("Design those shown"), lambda: self.begin([
+                g for g, _f in self._shown() if g.kind != "steel"
+                and g.of is not None], False), tr(
+                    "Those of the list at the right; those made by hand "
+                    "stay"), self._kinds not in ("all", "steel")
+                and not going),
             self.button(tr("Its bars…"), lambda: self._open(one), tr(
                 "The window of that kind of piece, with its bars"),
                 one is not None and not going),
@@ -252,7 +258,8 @@ class DesignDialog(WholeDialog):
                 ("slabs", tr("Slabs")), ("footings", tr("Foundations")), (
                     "walls", tr("Concrete walls")), ("stairs", tr("Stairs")),
                 ("steel", tr("Steel structure")),
-                (FAIL, tr("Those that do not pass"))], self._filter,
+                (FAIL, tr("Those that do not pass")), ("moved", tr(
+                    "Those whose forces changed"))], self._filter,
                 tr("Show"))))
         self._head = QLabel()
         self._head.setWordWrap(True)
@@ -295,7 +302,8 @@ class DesignDialog(WholeDialog):
 
     def _shown(self) -> list:
         return [(g, f) for g, f in self._rows if self._kinds in ("all", g.kind)
-                or self._kinds == FAIL and f.result == FAIL]
+                or self._kinds == FAIL and f.result == FAIL
+                or self._kinds == "moved" and self.whole.moved(g)]
 
     def _list(self, box) -> None:
         rows = self._shown()
@@ -424,7 +432,7 @@ class DesignDialog(WholeDialog):
         self._head.setText(f"<b>{text}</b>")
         self._head.setStyleSheet(f"color: {ink}" if ink else "")
 
-    def begin(self, groups) -> None:
+    def begin(self, groups, again: bool = True) -> None:
         if self._work is not None:
             return
         self.read()
@@ -434,7 +442,7 @@ class DesignDialog(WholeDialog):
         self._said = ("", "")
         self._work = calc_design.Arming(
             self.whole, self.whole.groups if groups is None else groups,
-            groups is not None)
+            groups is not None and again)
         self._done, self._of = 0, len(self._work.groups)
         self._work.start()
         self._poll.start()
@@ -772,18 +780,25 @@ class BeamDialog(WholeDialog):
             box.addWidget(self.row(f"<b>{tr('Bars')}</b>", None, self.button(
                 tr("Add at the top"), lambda: self._add("high")), self.button(
                     tr("Add at the bottom"), lambda: self._add("low"))))
+            box.addWidget(self.row(None, self.button(
+                tr("Add skin bars"), lambda: self._add("sides")), self.button(
+                    tr("Add at an end support"), lambda: self._add("clip"),
+                    tr("Bars bent like a U, lying over the bottom ones, that "
+                       "hold what is pulled into the support (NBR 6118, "
+                       "18.3.2.4)"))))
             self.hint(box, tr("Click a bar to change it; drag its ends to "
                               "make it longer or shorter."))
             return
         i, b = self._chosen, d.bars[self._chosen]
         words = {"low": tr("Bottom bars"), "high": tr("Top bars"),
-                 "sides": tr("Skin bars")}[b.face]
+                 "sides": tr("Skin bars"), "clip": tr(
+                     "Bars of an end support")}[b.face]
         box.addWidget(self.row(f"<b>{words}</b>", None, self.small(
             "copy", tr("Another one like it"), lambda: self._add(
                 b.face, b)), self.small("delete", tr("Take it away"),
                                         self._remove)))
         use = {"low": "beam_main", "high": "beam_main",
-               "sides": "beam_skin"}[b.face]
+               "sides": "beam_skin", "clip": "beam_main"}[b.face]
         sizes = sorted({*c.bars(use), *(c.bars("beam_hanger") if b.face
                                         == "high" else ())},
                        key=lambda s: s[1])
@@ -795,12 +810,14 @@ class BeamDialog(WholeDialog):
             self.choice(b.layer, [(n, tr("layer {n}", n=n + 1))
                                   for n in range(5)], lambda n: self._set(
                                       i, layer=n), tr("Layer"))
-            if b.face != "sides" else "", None))
+            if b.face in ("low", "high") else "", None))
         box.addWidget(self.row(
             tr("From"), self.number(b.a * 100, lambda v: self._ends(
                 i, v / 100, b.b), -500, 9999, " cm", 0, tr("From")),
             tr("to"), self.number(b.b * 100, lambda v: self._ends(
                 i, b.a, v / 100), -500, 9999, " cm", 0, tr("to")), None))
+        if b.face == "clip":
+            return
         box.addWidget(self.row(
             tr("Hooks"), self.number(b.legs[0] * 100, lambda v: self._set(
                 i, legs=(v / 100, b.legs[1])), 0, 150, " cm", 0, tr(
@@ -809,15 +826,44 @@ class BeamDialog(WholeDialog):
                 b.legs[0], v / 100)), 0, 150, " cm", 0, tr(
                     "Hook at the end"), tr("none")), None))
         near = self._next_to(i)
+        # Where it is cut, and how the two stand there.
+        if self._cut_at[0] != (i, b.a, b.b):
+            self._cut_at = ((i, b.a, b.b), (b.a + b.b) / 2, self._lap(b),
+                            "middle")
+        _of, at, lap, how = self._cut_at
+
+        def cut(**change) -> None:
+            now = {"at": at, "lap": lap, "how": how, **change}
+            self._cut_at = (self._cut_at[0], now["at"], now["lap"],
+                            now["how"])
         box.addWidget(self.row(
+            tr("Lap"), self.number(lap * 100, lambda v: cut(lap=v / 100), 10,
+                                   500, " cm", 0, tr("Lap")), tr("at"),
+            self.number((at - b.a) * 100, lambda v: cut(at=b.a + v / 100), 20,
+                        3000, " cm", 0, tr("From its start")),
+            self.choice(how, [("middle", tr("in its middle")), (
+                "before", tr("before it")), ("after", tr("after it"))],
+                lambda v: cut(how=v), tr("How the two stand")),
             self.button(tr("Split"), lambda: self._split(i), tr(
-                "In two, lapped in the middle by the length of the code")),
-            self.button(tr("Join"), lambda: self._join(i, near), tr(
-                "With the next one of the same size, in one bar"),
-                near is not None),
+                "In two that lap there; the length is the one of the code "
+                "till it is changed")), None))
+        many = min(b.count, self._design.bars[near].count) if near \
+            is not None else 0
+        box.addWidget(self.row(
+            self.button(tr("Join"), lambda: self._join(i, near, self._many),
+                        tr("With the next one of the same size, in one bar"),
+                        near is not None), *(() if many < 2 else (
+                self.number(min(self._many or many, many), self._join_so_many,
+                            1, many, "", 0, tr("How many")),)),
             self.button(tr("Same length"), lambda: self._level(i), tr(
                 "Those of its face and size nearly as long, as long as it")),
             None))
+        spans = self._group().of.spans
+        if len(spans) > 1:
+            box.addWidget(self.row(tr("The other spans as this one"), *(
+                self.button(words, lambda what=what: self._as_this(i, what))
+                for what, words in (("low", tr("bottom")), ("high", tr("top")),
+                                    ("loops", tr("stirrups")))), None))
 
     def _loop_form(self, box, d) -> None:
         box.addWidget(self.row(
@@ -837,19 +883,21 @@ class BeamDialog(WholeDialog):
                 "work with the bars. Torsion asks for closed stirrups."))
             return
         table = self.grid(box, [tr("From"), tr("to"), tr("Size"), tr(
-            "Every"), tr("Legs"), ""], (2,))
+            "Every"), tr("Legs"), tr("Beside"), ""], ())
         table.setRowCount(len(d.loops))
         for k, q in enumerate(d.loops):
             table.setCellWidget(k, 0, narrow(self.number(
                 q.a * 100, lambda v, k=k: self._loop(k, a=v / 100), -100, 9999,
-                "", 0, tr("From"))))
+                "", 0, tr("From")), 50))
             table.setCellWidget(k, 1, narrow(self.number(
                 q.b * 100, lambda v, k=k: self._loop(k, b=v / 100), -100, 9999,
-                "", 0, tr("to"))))
-            table.setCellWidget(k, 2, pick_bar(
-                self, self.criteria.bars("beam_stirrup"), (q.steel, q.d),
-                lambda s, k=k: self._loop(k, steel=s[0], d=s[1]),
-                tr("Size")))
+                "", 0, tr("to")), 50))
+            sizes = dict.fromkeys([(q.steel, q.d), *self.criteria.bars(
+                "beam_stirrup")])
+            table.setCellWidget(k, 2, self.choice((q.steel, q.d), [
+                (b, f"ø {localized(f'{b[1] * 1000:g}')}") for b in sorted(
+                    sizes, key=lambda b: b[1])], lambda s, k=k: self._loop(
+                        k, steel=s[0], d=s[1]), tr("Size")))
             table.setCellWidget(k, 3, narrow(self.number(
                 q.spacing * 100, lambda v, k=k: self._loop(
                     k, spacing=max(v / 100, .03)), 3, 60, "", 1,
@@ -857,9 +905,15 @@ class BeamDialog(WholeDialog):
             table.setCellWidget(k, 4, self.choice(q.legs, [
                 (n, str(n)) for n in (2, 4, 6, 8)], lambda n, k=k: self._loop(
                     k, legs=n), tr("Legs")))
-            table.setCellWidget(k, 5, self.small("delete", tr(
+            table.setCellWidget(k, 5, self.choice(q.group, [
+                (n, str(n)) for n in (1, 2, 3)], lambda n, k=k: self._loop(
+                    k, group=n), tr("Side by side")))
+            table.setCellWidget(k, 6, self.small("delete", tr(
                 "Take it away"), lambda k=k: self._drop_loop(k)))
         table.setMinimumHeight(34 + 38 * min(len(d.loops), 4))
+        name = tr("Ties that hold every bar of the bottom")
+        box.addWidget(self.row(self.check(bool(d.ties), self._tie_all, name),
+                               None))
 
     # ---- changes ------------------------------------------------------------------------------------
     def _keep(self) -> None:
@@ -895,14 +949,14 @@ class BeamDialog(WholeDialog):
     def _spread(self, b) -> tuple:
         """Where its bars stand across: between those at the corners when
         there are some already."""
-        if b.face == "sides":
+        if b.face in ("sides", "clip"):
             return ()
         run, d = self._group().of, self._design
         k = run.at((b.a + b.b) / 2)
-        inner = b.layer == 0 and any(
-            o is not b and o.face == b.face and not o.layer and o.count >= 2
-            and o.base and o.a < b.b and o.b > b.a for o in d.bars) \
-            and not b.base
+        inner = 0 if b.layer or b.base else max((
+            o.count for o in d.bars if o is not b and o.face == b.face
+            and not o.layer and o.count >= 2 and o.base and o.a < b.b
+            and o.b > b.a), default=0)
         return calc_beam_bars.spots(run, float(run.width[k]), d.t, b.d,
                                     b.count, inner)
 
@@ -936,6 +990,16 @@ class BeamDialog(WholeDialog):
         steel, d = self.criteria.bars("beam_main")[0]
         s = run.spans[0]
         quarter = (s.high - s.low) / 4
+        if not like and face == "sides":
+            steel, d = self.criteria.bars("beam_skin")[0]
+            like = Bars("sides", steel, d, 1, round(s.low - .05, 3), round(
+                s.high + .05, 3))
+        elif not like and face == "clip":
+            lb = code.basic_anchorage(run.concrete, steel, d, True)
+            edge = (s.left.low if s.left else s.low) + run.cover + d / 2
+            like = Bars("clip", steel, d, 1, round(edge, 3), round(
+                s.low + rebar_code.up(lb, .05), 3), (round(float(
+                    run.width[0]) - 2 * run.cover, 3), 0.0))
         b = replace(like, base=False) if like else Bars(
             face, steel, d, 2, round(s.low + quarter, 2) if face == "low"
             else round(s.high - quarter, 2), round(s.high - quarter, 2)
@@ -962,28 +1026,78 @@ class BeamDialog(WholeDialog):
     def _split(self, i: int) -> None:
         self._keep()
         b = self._design.bars[i]
-        lap, middle = self._lap(b), (b.a + b.b) / 2
+        _of, at, lap, how = self._cut_at if self._cut_at[0] == (
+            i, b.a, b.b) else (None, (b.a + b.b) / 2, self._lap(b), "middle")
+        before = {"middle": lap / 2, "before": lap, "after": 0.0}[how]
+        low = min(max(at - before, b.a + .20), b.b - .20)
+        high = min(max(low + lap, b.a + .20), b.b - .02)
         self._design.bars[i:i + 1] = [
-            replace(b, b=round(middle + lap / 2, 3), legs=(b.legs[0], 0.0)),
-            replace(b, a=round(middle - lap / 2, 3), legs=(0.0, b.legs[1]))]
+            replace(b, b=round(high, 3), legs=(b.legs[0], 0.0)),
+            replace(b, a=round(low, 3), legs=(0.0, b.legs[1]))]
         self._changed()
 
+    #: Where a bar is going to be cut: of which, where, the lap and how; and
+    #: how many of a set are to be joined, 0 for all.
+    _cut_at: tuple = (None, 0.0, 0.0, "middle")
+    _many = 0
+
     def _next_to(self, i: int) -> int | None:
-        """The bar that goes on from this one: of its face, size, layer and
-        number, that begins before this ends."""
+        """The bar that goes on from this one: of its face, size and layer,
+        that begins before this ends."""
         b = self._design.bars[i]
         found = [k for k, o in enumerate(self._design.bars) if k != i and (
-            o.face, o.d, o.steel, o.layer, o.count) == (
-                b.face, b.d, b.steel, b.layer, b.count) and o.a > b.a
+            o.face, o.d, o.steel, o.layer) == (
+                b.face, b.d, b.steel, b.layer) and o.a > b.a
             and o.b > b.b and o.b - b.a <= self.criteria["stock"]]
         return min(found, key=lambda k: self._design.bars[k].a, default=None)
 
-    def _join(self, i: int, k: int) -> None:
+    def _join_so_many(self, n: float) -> None:
+        self._many = int(n)
+
+    def _join(self, i: int, k: int, many: int = 0) -> None:
+        """Two sets that go on from one another as one bar each: all of them,
+        or so many, the others as they were."""
         self._keep()
-        a, b = self._design.bars[i], self._design.bars[k]
-        self._design.bars[i] = replace(a, b=b.b, legs=(a.legs[0], b.legs[1]))
-        del self._design.bars[k]
-        self._chosen = i - (k < i)
+        bars = self._design.bars
+        a, b = bars[i], bars[k]
+        many = min(many or a.count, a.count, b.count)
+        whole = replace(a, b=b.b, legs=(a.legs[0], b.legs[1]), count=many)
+        left = [replace(o, count=o.count - many, base=False)
+                for o in (a, b) if o.count > many]
+        self._design.bars = [o for n, o in enumerate(bars) if n not in (
+            i, k)]
+        self._design.bars.insert(min(i, len(self._design.bars)), whole)
+        self._chosen = self._design.bars.index(whole)
+        self._design.bars += left
+        for o in (whole, *left):
+            o.across = self._spread(o)
+        self._many = 0
+        self._changed()
+
+    def _as_this(self, i: int, what: str) -> None:
+        """The other spans with the bars of a face, or the stirrups, of the
+        one this bar is in, each moved to where it is."""
+        run, d = self._group().of, self._design
+        b = d.bars[i]
+        middle = (b.a + b.b) / 2
+        span = min(run.spans, key=lambda s: abs(s.middle - middle))
+        self._keep()
+        rows = d.loops if what == "loops" else [
+            o for o in d.bars if o.face == what and not o.base]
+        mine = [o for o in rows if span.a <= (o.a + o.b) / 2 <= span.b]
+        out = [o for o in rows if o in mine]
+        for s in run.spans:
+            if s is span:
+                continue
+            k = (s.high - s.low) / (span.high - span.low)
+            out += [replace(o, a=round(s.low + (o.a - span.low) * k, 3),
+                            b=round(s.low + (o.b - span.low) * k, 3))
+                    for o in mine]
+        if what == "loops":
+            d.loops = sorted(out, key=lambda q: q.a)
+        else:
+            d.bars = [o for o in d.bars if o not in rows] + out
+            self._chosen = -1
         self._changed()
 
     def _level(self, i: int) -> None:
@@ -1005,9 +1119,16 @@ class BeamDialog(WholeDialog):
         q = replace(self._design.loops[k], **change)
         if q.b - q.a > .02:
             self._design.loops[k] = q
-        if "d" in change:                 # one size all over the line
+        if "d" in change and not self.criteria["beam"]["sizes"]:
             for n, o in enumerate(self._design.loops):
                 self._design.loops[n] = replace(o, d=q.d, steel=q.steel)
+        self._changed()
+
+    def _tie_all(self, on: bool) -> None:
+        self._keep()
+        d = self._design
+        d.tie = min((q.d for q in d.loops), default=.005)
+        d.ties = calc_beam_bars.tied(self._group().of, d, d.tie) if on else []
         self._changed()
 
     def _girders(self, name, count: int = 1) -> None:
