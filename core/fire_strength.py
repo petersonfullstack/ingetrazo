@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Concrete in a fire (NBR 15200): the least sizes and distances from the
-axis of the bars to the heated face of beams, slabs, columns and walls
-(tabular method, 8.2), the time a column stands (analytic method, 8.3; general
-tables, Annex E), and how hot a section gets and what it still takes
-(simplified method, 8.4, with Annexes C and F). kN, m, minutes, °C.
+"""Concrete in a fire (NBR 15200:2024, with its erratum of October): the least
+sizes and distances from the axis of the bars to the heated face of beams,
+slabs, columns and walls (tabular method, 8.2), the time a column stands
+(8.3.2; general tables, Annex E), and how hot a section gets and what it still
+takes (general analytic method, 8.3.1, with Annexes C and F), which is not of
+columns. kN, m, minutes, °C.
 
-The text read is that of the edition of 2012. Of the one of 2024, which keeps
-its methods and its values, are the three rules that ask for more: the steel
-there is to spare relieves only slabs that span one way, the long top bars of
-90 minutes and over are also of slabs, and Table E.1 at 120 minutes."""
+Three cells of Annex E are misprinted in it and are here as in the edition of
+2012, which it keeps: Table E.1 at 90 minutes, λ 60 ("55/25" for 550/25), E.5
+at 120, λ 50 ("550/45" for 600/45) and E.6 at 180, λ 50 ("500:60")."""
 from __future__ import annotations
 
 import math
@@ -25,7 +25,7 @@ TIMES = (30, 60, 90, 120, 180)
 #: The forces in a fire, as a part of those of the design without wind (8.1).
 PART = .70
 #: The edition what is asked here is of, as the report names it.
-EDITION = "NBR 15200:2012 (+ 2024)"
+EDITION = "NBR 15200:2024"
 
 # Least width and distance of the axis of the bars, mm, by time.
 _SIMPLE = {30: "80/25 120/20 160/15 190/15", 60: "120/40 160/35 190/30 300/25",
@@ -56,9 +56,13 @@ _RIBS = {
                    180: "310/60 600/50"},
     "one": {30: "80/25 100/20", 60: "100/45 120/40", 90: "130/60 150/50",
             120: "160/65 220/50", 180: "220/80"}}
-#: Column walls heated on both faces, by μfi (0.35 and 0.70).
-_WALLS = {30: "120/10 120/10", 60: "120/10 140/10", 90: "140/10 170/25",
-          120: "160/25 220/35", 180: "200/45 270/55"}
+#: Column walls heated on one face and on both, by μfi (0.35 and 0.70).
+_WALLS = {1: {30: "100/10 120/10", 60: "110/10 130/10", 90: "120/20 140/25",
+              120: "150/25 160/35", 180: "180/40 210/50"},
+          2: {30: "120/10 120/10", 60: "120/10 140/10", 90: "140/10 170/25",
+              120: "160/25 220/35", 180: "200/45 270/55"}}
+#: How many times its thickness one may be high.
+HIGHEST = 40
 #: Columns heated on more than one face (Annex E), by the mechanical ratio of
 #: their steel and the eccentricity: 0, up to 10 mm (a fortieth of a side over
 #: 40 cm); 1, a quarter of it (10 cm); 2, half of it (20 cm). By line: the
@@ -394,7 +398,7 @@ class Asked:
 
 
 def beam(minutes: int, b: float, continuous: bool, layers: int = 1) -> Asked:
-    """A beam heated below and on its sides (8.2.1)."""
+    """A beam heated below and on its sides (8.2.2)."""
     pairs = _pairs((_CONTINUOUS if continuous else _SIMPLE)[minutes])
     c1 = _between(pairs, b)
     # One layer in a narrow beam: its corners are the hottest.
@@ -405,16 +409,21 @@ def beam(minutes: int, b: float, continuous: bool, layers: int = 1) -> Asked:
                  and b <= narrow + 1e-6 else c1)
 
 
+def web(minutes: int) -> float:
+    """The least web of a beam that keeps the fire on one side (8.2.2)."""
+    return _WEB[minutes] / 1000
+
+
 def spare(asked: float, there: float) -> float:
     """What the bars of a slab that spans one way may come nearer to the fire
-    for the steel there is to spare (8.2)."""
+    for the steel there is to spare (8.2.1)."""
     return (24.5 - 35 * PART * min(max(asked / max(there, 1e-12), .7),
                                    1.0)) / 1000
 
 
 def slab(minutes: int, kind: str, ratio: float = 1.0) -> Asked:
     """A solid slab: ``simple`` (``ratio`` is ly/lx), ``one`` way,
-    ``continuous`` or ``flat`` (8.2.2)."""
+    ``continuous`` or ``flat`` (8.2.3)."""
     if kind == "flat":
         h, c1 = _FLAT[minutes]
         return Asked(h / 1000, c1 / 1000, "Table 8")
@@ -440,12 +449,12 @@ def topping(minutes: int, one: bool) -> Asked:
                  "Table 6" if one else "Table 9")
 
 
-def wall(minutes: int, mu: float) -> Asked | None:
-    """A column that is a wall, heated on both faces (Table 13); None when it
-    is pressed more than the table goes to."""
+def wall(minutes: int, mu: float, faces: int = 2) -> Asked | None:
+    """A column that is a wall, heated on so many faces (Table 13); None when
+    it is pressed more than the table goes to."""
     if mu > .70 + 1e-9:
         return None
-    low, high = _pairs(_WALLS[minutes])
+    low, high = _pairs(_WALLS[faces][minutes])
     t = min(max((mu - .35) / .35, 0.0), 1.0)
     return Asked(*(p + (q - p) * t for p, q in zip(low, high)), "Table 13")
 
@@ -454,7 +463,7 @@ def wall(minutes: int, mu: float) -> Asked | None:
 
 @dataclass(frozen=True)
 class Stands:
-    """How long a column stands (8.3), with the parts it is made of."""
+    """How long a column stands (8.3.2), with the parts it is made of."""
 
     load: float
     axis: float
@@ -670,7 +679,7 @@ def at(field: tuple, x, y) -> np.ndarray:
 @dataclass(frozen=True)
 class Hot(cs.Cut):
     """A section after the fire went on for a time, with what is left of its
-    concrete and of its bars, γc and γs of 1.0 and no 0.85 (6.2.3, 8.4): the
+    concrete and of its bars, γc and γs of 1.0 and no 0.85 (6.2.3, 8.3.1): the
     strains are those of NBR 6118."""
 
     #: By fibre what is left of the concrete; by bar, of the steel pulled and

@@ -707,13 +707,18 @@ def stacked(rows: list, criteria, prices: dict | None = None) -> list:
             a.d >= above[1].d - 1e-6 and a.steel == above[1].steel and (
                 lift.size != above[0].size or all(
                     p >= q for p, q in zip(a.count, above[1].count))))]
-        # Of the cheapest, the first that also stands in a fire.
-        some = fits or found or [None]
-        out[k] = next((a for a in some[:BURNS] if a is not None
-                       and lift.fire and not any(
-                           c.result == FAIL for c in calc_fire.column(
-                               lift, stands(lift, a), a.steel, lift.fire))),
-                      some[0])
+        # Of the cheapest, the first that also stands in a fire, before the
+        # first that is not known not to.
+        some, unsure = fits or found or [None], None
+        out[k] = some[0]
+        for a in some[:BURNS] if lift.fire and some[0] else ():
+            burnt = {c.result for c in calc_fire.column(lift, stands(
+                lift, a), a.steel, lift.fire)}
+            if burnt == {PASS}:
+                out[k] = a
+                break
+            if unsure is None and FAIL not in burnt:
+                unsure = out[k] = a
         above = (lift, out[k] or (above[1] if above else None))
     return out
 

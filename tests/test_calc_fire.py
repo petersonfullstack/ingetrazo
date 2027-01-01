@@ -58,6 +58,8 @@ def test_slabs_ribs_and_walls():
     half = fire_strength.wall(120, .525)
     assert (half.size, half.c1) == (mm(190), mm(30))
     assert fire_strength.wall(120, .75) is None
+    one = fire_strength.wall(180, .35, 1)
+    assert (one.size, one.c1) == (mm(180), mm(40))
 
 
 @pytest.mark.parametrize("minutes,ratio,load,slender,off,b,c1,side", [
@@ -182,14 +184,50 @@ def test_a_column_by_each_method():
     (row,) = burnt((.30, .30), 900, (0, 0), 2.8)
     assert row.name == calc_fire.STANDS and row.result == PASS
     assert row.value > 60
-    # Bent more than the formula reaches: by what is left of it.
+    # Bent more than the formula reaches: Annex E, which asks for 22 cm.
     (row,) = burnt((.19, .40), 500, (20, 0), 2.8, (2, 3))
-    assert row.name == calc_fire.HOT and row.result == PASS
+    assert row.name == calc_fire.SIDE and row.result == FAIL
+    assert row.limit == pytest.approx(.2206, abs=1e-3)
+    assert "0.15 of the side" in row.note
     (row,) = burnt((.19, .40), 1000, (20, 0), 2.8, (2, 3), minutes=120)
-    assert row.name == calc_fire.HOT and row.result == FAIL
+    assert row.name == calc_fire.STANDS and row.result == FAIL
+    assert "more than 600 mm" in row.note
     # A wall: Table 13.
     (row,) = burnt((.20, 1.20), 900, (0, 0), 2.8, (2, 8), .0125)
     assert "Table 13" in row.clause and row.result == PASS
+
+
+def test_the_hot_section_is_not_of_columns():
+    """8.3.1 as of 2024: what 8.3.2 and Annex E do not reach is not verified;
+    one that is pulled is a tie."""
+    for row, why in ((burnt((.30, .30), 60, (25, 0), 2.8), "half of the"),
+                     (burnt((.30, .30), 900, (0, 0), 2.8, sways=1.4), "γz")):
+        assert [c.result for c in row] == [UNVERIFIED]
+        assert why in row[0].note and "8.4" in row[0].note
+    (row,) = burnt((.30, .30), -100, (0, 0), 2.8)
+    assert row.name == calc_fire.HOT and row.result == PASS
+    assert "8.3.1" in row.clause
+
+
+def test_the_web_of_a_beam_by_the_hot_section():
+    """8.2.2: 14 cm at 180 minutes where the floors keep the fire in."""
+    from types import SimpleNamespace
+
+    from core.calc_beams import Rod
+    x = np.linspace(0, 6, 61)
+    span = SimpleNamespace(a=0, b=6, middle=3, left=None, right=None,
+                           held=True)
+    run = SimpleNamespace(
+        width=np.full(61, .12), height=np.full(61, .50), x=x, spans=[span],
+        above=(np.full(61, .12), np.full(61, .10)), at=lambda v: 30,
+        concrete=code.Concrete(25), calm=np.array([True]),
+        m=np.sin(x / 6 * math.pi)[None] * .5, n=np.zeros((1, 61)))
+    rods = [Rod(v, .055, 0, 6, (0, 0), .016, "CA-50") for v in (-.02, .02)]
+    works = np.full(61, 2 * code.area(.016))
+    rows = [calc_fire._span(run, rods, span, 30, calc_fire.Fire(
+        180, parts), works, works) for parts in (True, False)]
+    assert rows[0].name == calc_fire.THICK and rows[0].result == FAIL
+    assert rows[0].limit == mm(140) and rows[1].name == calc_fire.HOT
 
 
 def test_a_lift_between_two_storeys_is_half_as_long():
@@ -263,9 +301,14 @@ def test_nothing_is_said_until_the_time_is_given(built):
 @solved
 def test_a_building_in_a_fire(built):
     whole = asked(built, time=60)
-    for kind in ("beams", "columns", "slabs"):
+    for kind in ("beams", "slabs"):
         rows = hot(whole, kind)
         assert rows and all(c.result == PASS for _n, c in rows), rows
+    # Light and bent, its columns are off by more than 8.3.2 takes: those
+    # below need more than 19 cm, those above are out of Annex E too.
+    rows = [c for _n, c in hot(whole, "columns")]
+    assert {(c.name, c.result) for c in rows} == {
+        (calc_fire.SIDE, FAIL), (calc_fire.HOT, UNVERIFIED)}
     assert "Fire is not verified." not in calc_memo.of(whole, whole.groups[0])
     whole = asked(built, time=120)
     assert any(c.result == FAIL for _n, c in hot(whole, "beams"))
@@ -369,6 +412,8 @@ def test_exempt_is_not_verified():
     lime = calc_criteria.changed(c, fire={"mortar": "lime", "plaster": {
         "beam": .015, "column": 0, "slab": 0}})[0]
     assert calc_fire.of(lime, "beam", 1).plaster == pytest.approx(.01005)
+    gypsum = calc_criteria.changed(lime, fire={"mortar": "gypsum"})[0]
+    assert calc_fire.of(gypsum, "beam", 1).plaster == pytest.approx(.0375)
 
 
 @real
@@ -395,7 +440,7 @@ def test_a_column_bent_both_ways_goes_by_both():
     from core.calc_lifts import Arm, stands
     rows = calc_fire.column(one, stands(one, Arm("CA-50", .020, (3, 3))),
                             "CA-50", calc_fire.Fire(120))
-    assert all(c.name != calc_fire.SIDE for c in rows)
+    assert rows[0].limit > .39 and rows[0].result == FAIL
     # 4.4 cm each way is 6.2 cm, over 0.15 of 30 cm.
     rows = burnt((.30, .30), 900, (40, 40), 2.8)
     assert all(c.name != calc_fire.STANDS for c in rows)
@@ -447,7 +492,7 @@ def test_what_the_report_says_of_the_fire():
 
 
 def test_the_edition_is_told():
-    assert "2012" in fire_strength.EDITION
+    assert "2024" in fire_strength.EDITION
 
 
 def test_half_and_a_quarter_are_as_the_whole():
@@ -495,7 +540,7 @@ def test_the_mesh_of_a_topping():
 @real
 @solved
 def test_long_bars_on_top_for_a_long_fire(built):
-    """Figure 8: as far as 0.3 of the span, a quarter of them still there."""
+    """Figure 9: as far as 0.3 of the span, a quarter of them still there."""
     from core import calc_beams
     whole = calc_design.read(built.scene)
     g = next(q for q in whole.groups if q.kind == "beams"
@@ -508,3 +553,38 @@ def test_long_bars_on_top_for_a_long_fire(built):
                      0.0)
     assert not calc_fire._support_steel(run, [], span, j, 1, short)
     assert calc_beams.worth(run, [], False).max() == 0
+
+
+def test_a_wall_that_is_mostly_pressed_goes_by_table_13():
+    """20 cm, 3 m high, 800 kN on a metre, 10 mm at 15 cm on both faces;
+    bent instead, it goes by its hot section."""
+    from core import calc_walls
+    from tests.test_calc_walls import bare
+
+    def row(minutes, heated=(True, True), **forces):
+        w = bare(**forces)
+        w.heated, w.calm = heated, np.array([True])
+        rods = [r for off in (.06, -.06) for r in calc_walls._run(
+            w, w.parts[0], "up", off, "CA-50", .010, .15, .45, "up", None)]
+        (got,) = calc_fire.wall(w, rods, calc_fire.Fire(minutes))
+        return w, got
+    w, got = row(120, n=800)
+    assert "Table 13" in got.clause and got.result == PASS
+    mu = float(got.note.split("μfi = ")[1].replace(",", "."))
+    # NRd of the strip with what it leans: by hand, N and M to its contour.
+    _s, more, least = calc_walls.leans(w, w.parts[0])
+    steel = code.area(.010) / .15 / 4
+    cut = calc_fire.cs.Cut.rectangle(w.concrete, code.fyd("CA-50"), 1.0, .20, [
+        (x, y, steel) for x in (-.375, -.125, .125, .375)
+        for y in (-.058, .058)])
+    top = 800 / calc_fire._times(cut, np.array([800.0]), np.zeros(1),
+                                 np.array([float((least + more).max())]))
+    assert mu == pytest.approx(.7 * top / 800, rel=.05)
+    # One face heated asks for less.
+    _w, one = row(120, (True, False), n=800)
+    assert one.limit < got.limit or one.used < got.used
+    assert row(180, n=800)[1].result == FAIL
+    _w, bent = row(60, (False, True), moment=20, n=50)
+    assert bent.name == calc_fire.HOT and "8.3.1" in bent.clause
+    w.calm = np.array([False])
+    assert calc_fire.wall(w, [], calc_fire.Fire(60))[0].result == UNVERIFIED

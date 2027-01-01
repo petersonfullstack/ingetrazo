@@ -58,7 +58,8 @@ CLASSES = {1: "CC1: a house of up to two storeys, a farm building",
 #: What is under the floors and on beams and columns, of its worth in a fire
 #: as concrete (NBR 15200, 8.2).
 MORTARS = {"cement": "Cement and sand, all of it",
-           "lime": "Lime and sand, 67 % of it"}
+           "lime": "Lime and sand, 67 % of it",
+           "gypsum": "Gypsum that holds on by itself, 2.5 times it"}
 #: How the work goes up, for what weighs all along (NBR 6118, 11.4.1.4): each
 #: floor laid level on columns that have shortened already, with all that is
 #: permanent or with its own weight alone; or the whole at once.

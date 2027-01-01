@@ -491,18 +491,18 @@ class CriteriaDialog(CalcDialog):
             name), f"{yours} · NBR 14432")
         name = tr("The floors keep the fire in one storey")
         self.line(table, name, self.check(f["parts"], put("parts"), "", name),
-                  f"{yours} · {given}8.2, 8.3")
+                  f"{yours} · {given}8.2.3, 8.3.2")
         for kind, name in (("beam", tr("Plaster on the beams")),
                            ("column", tr("Plaster on the columns")),
                            ("slab", tr("Plaster under the slabs"))):
             self.line(table, name, self.number(
                 f["plaster"][kind] * 1000, lambda v, k=kind: self.change(
                     fire={"plaster": {**f["plaster"], k: v / 1000}}), 0, 50,
-                " mm", 0, name, tr("none")), f"{yours} · {given}8.2")
+                " mm", 0, name, tr("none")), f"{yours} · {given}8.2.1")
         name = tr("What the plaster is of")
         self.line(table, name, self.choice(f["mortar"], [
             (k, tr(words)) for k, words in calc_criteria.MORTARS.items()],
-            put("mortar"), name), f"{yours} · {given}8.2")
+            put("mortar"), name), f"{yours} · {given}8.2.1")
         name = tr("Laid on the slabs, of cement")
         self.line(table, name, self.number(
             f["floor"] * 1000, lambda v: self.change(fire={

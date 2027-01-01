@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The pieces of concrete held against the fire (NBR 15200): each by the
 tables, a column also by how long it stands, and what they do not reach or
-refuse by what is left of the section once it is hot. A piece passes by any
-one of the methods the code takes; the one it passed by is told.
+refuse, but of a column, by what is left of the section once it is hot. A
+piece passes by any one of the methods the code takes; the one it passed by is
+told.
 
 The time each has to stand is the user's (:data:`core.calc_criteria`, ``fire``):
 it comes from the fire brigade of the state or from NBR 14432. Without it
@@ -32,12 +33,25 @@ SIDE = "Fire: least side of the column"
 HOT = "Fire: strength of the hot section"
 MESH = "Fire: from the bars of the topping to its underside"
 NAMES = (AXIS, THICK, STANDS, SIDE, HOT, MESH)
+#: The widest column of the tables of Annex E.
+WIDEST = .60
+ADVANCED = "only the advanced method is left (8.4), and it is not done here"
+#: Why a column is out of the reach of 8.3.2 and of Annex E.
+TIMELESS = {"size": "b' under 190 mm", "steel": "steel over 4 %",
+            "eccentricity": "the force is off by more than 0.15 of the side",
+            "length": "ℓef,fi over 6 m",
+            "axis": "axis of the bars under 25 mm"}
+SIDELESS = {"steel": "ω is not between 0.1 and 1.0",
+            "load": "νfi over 0.7", "length": "λfi over 80",
+            "eccentricity": "the force is off by more than half of the side",
+            "bars": "its bars are on two sides alone",
+            "side": "it asks for over 60 cm of side"}
 #: A beam pulled over this part of what its bars take is not one of the
-#: tables of beams, which are of bending alone (8.2.4).
+#: tables of beams, which are of bending alone (8.2.5).
 PULLED = .05
 #: How far from what holds it the edge of a slab may be and still be held.
 HELD = .10
-#: From this time on the bars on top have to go far into the span (8.2).
+#: From this time on the bars on top have to go far into the span (8.2.2).
 LONG = 90
 
 
@@ -63,7 +77,7 @@ def of(criteria, group: str, piece=None, below: bool = False) -> Fire | None:
         f["below"] if below and f["below"] is not None else f["time"])
     if not time:
         return None
-    worth = {"cement": 1.0, "lime": .67}[f["mortar"]]
+    worth = {"cement": 1.0, "lime": .67, "gypsum": 2.5}[f["mortar"]]
     return Fire(int(time), bool(f["parts"]), worth * f["plaster"].get(
         group, 0.0), f["floor"])
 
@@ -91,12 +105,12 @@ def _axis(f: Fire, have: float, want: float, table: str, *more: str
 
 def _hot(f: Fire, used: float, *more: str) -> Check:
     used = min(used, 10.0)
-    return compared(HOT, f"{CODE}, {tr('simplified method')}", used, 1.0,
+    return compared(HOT, f"{CODE}, 8.3.1", used, 1.0,
                     False, "", slack=2e-3, used=used, note=_said(f, *more))
 
 
-def _not(f: Fire, why: str) -> Check:
-    return Check(HOT, CODE, UNVERIFIED, unit="", note=_said(f, why))
+def _not(f: Fire, *why: str) -> Check:
+    return Check(HOT, CODE, UNVERIFIED, unit="", note=_said(f, *why))
 
 
 def _tabled(c1: float | None, size: float) -> str:
@@ -134,9 +148,8 @@ def words(criteria) -> str:
         rows.append(tr("the floors taken as keeping the fire in one storey")
                     if f["parts"] else tr(
                         "the floors not taken as keeping the fire in"))
-        rows.append(tr("the concrete by NBR 15200:2012, with the rules of 2024 "
-                       "that ask for more; steel, slabs on a steel deck and "
-                       "foundations are not verified"))
+        rows.append(tr("the concrete by NBR 15200:2024; steel, slabs on a "
+                       "steel deck and foundations are not verified"))
     return "; ".join(rows)
 
 
@@ -144,7 +157,7 @@ def words(criteria) -> str:
 
 def _support_steel(run, rods, span, j: int, end: int, top) -> bool:
     """Whether the top bars of a support go on into the span as far as a long
-    fire asks (Figure 8)."""
+    fire asks (Figure 9)."""
     x0, long = (span.a, span.b)[end], span.b - span.a
     need = float(cs.flexure(run.concrete, code.fyd("CA-50"), float(
         -run.m[run.calm][:, j].min()), float(run.width[j]), .9 * float(
@@ -225,6 +238,10 @@ def _span(run, rods, span, k: int, f: Fire, low, high) -> Check:
         why = tr("alone in the fire, it is too small for the tables") \
             if small else _tabled(ask.c1 and max(
                 ask.c1, ask.corner or 0), ask.size)
+    if f.parts and b < fire.web(f.minutes) - 1e-6:
+        least = fire.web(f.minutes)
+        return compared(THICK, f"{CODE}, 8.2.2", b, least, used=least / b,
+                        note=_said(f, tr("of the web of the beam")))
     used, place = 0.0, ""
     faces = "lrb" if flange > 0 else "lrbt"
     for lower, m, steel in ((True, sag, low), (False, hog, high)):
@@ -281,7 +298,7 @@ def _beam_used(run, rods, j: int, f: Fire, lower: bool, faces: str,
 
 def _length(lift, f: Fire, way: int) -> float:
     """ℓef,fi: half of it between two storeys the fire is kept out of, seven
-    tenths in the last one (8.3); all of it in a frame that sways."""
+    tenths in the last one (8.3.2); all of it in a frame that sways."""
     long = lift.buckling[way].length
     if not f.parts or lift.sways > 1.1 or lift.buckling[way].why != "code":
         return long
@@ -289,106 +306,125 @@ def _length(lift, f: Fire, way: int) -> float:
 
 
 def column(lift, bars, steel: str, f: Fire) -> list[Check]:
-    """A lift with its bars."""
-    from core import calc_lifts
+    """A lift with its bars: pressed, by the methods that are of columns; where
+    it is pulled it is a tie, held by what is left of its section."""
     calm = lift.calm
     if lift.slender > 90 + 1e-6 or not calm.any():
         return [_not(f, tr("too slender to be calculated"))]
-    n = lift.n[calm]
-    ends = lift.ends[calm]
-    area, least_side = lift.area, min(lift.size)
-    c1 = lift.axis(bars) + f.plaster
-    pressed = np.maximum(n, 0.0)
-    # Bent both ways it is off by both.
-    off = np.hypot(*(np.abs(ends).max(1) / np.maximum(
-        pressed, 1e-6)[:, None]).T)
-    # Of the tables, no less than the least moment of NBR 6118 gives.
-    shifted = np.maximum(off, .015 + .03 * least_side)
+    out = []
+    if (pulled := calm & (lift.n < 0)).any():
+        out.append(_tie(lift, bars, steel, f, pulled))
+    if (pressed := calm & (lift.n >= 0)).any():
+        out.append(_pressed(lift, bars, steel, f, pressed))
+    return out
+
+
+def _pressed(lift, bars, steel: str, f: Fire, calm) -> Check:
+    """How long it stands (8.3.2), Annex E or, of a wall, Table 13. The hot
+    section is not of columns (8.3.1): what none of them reaches asks for the
+    advanced method (8.4), and is not verified."""
+    if lift.sways > 1.3 + 1e-9:
+        return _not(f, tr("γz over 1.30, out of the reach of the methods for "
+                          "columns"), tr(ADVANCED))
+    # Bent both ways it is off by both, and no less than the least moment of
+    # NBR 6118 gives.
+    off = np.hypot(*(np.abs(lift.ends[calm]).max(1) / np.maximum(
+        lift.n[calm], 1e-6)[:, None]).T)
+    off = np.maximum(off, .015 + .03 * min(lift.size))
     lengths = [_length(lift, f, w) for w in (0, 1)]
-    slender = [b.slender * long / max(b.length, 1e-9)
-               for b, long in zip(lift.buckling, lengths)]
-    held = lift.sways <= 1.3 + 1e-9
-    pulled = bool((n < 0).any())
-    many, whole = len(bars), float(bars[:, 2].sum())
-    why: list = []
-    if held and not pulled:
+    c1 = lift.axis(bars) + f.plaster
+    if lift.wall:
         mu = PART / _spare(lift, bars, steel, calm)
-        got = fire.stands(mu, c1, max(lengths), *lift.size, area, many,
-                          whole, float(off.max()))
-        if not isinstance(got, str) and not lift.wall:
-            row = compared(
-                STANDS, f"{CODE}, {tr('analytic method')}", got.minutes,
-                f.minutes, unit="min", slack=.5, used=f.minutes / max(
-                    got.minutes, 1e-6), note=_said(f, tr(
-                        "axis of the bars at {c}", c=_mm(c1))),
-                how=localized(
-                    f"Rμ {got.load:.1f} + Ra {got.axis:.1f} + Rℓ "
-                    f"{got.length:.1f} + Rb {got.size:.1f} + Rn "
-                    f"{got.bars:.0f}; μfi = {mu:.2f}; ℓef,fi = "
-                    f"{max(lengths):.2f} m"))
-            if row.result == PASS:
-                return [row]
-            why.append(tr("by the analytic method it stands {t} min",
-                          t=f"{got.minutes:.0f}"))
-        if lift.wall:
-            ask = fire.wall(f.minutes, mu)
-            if ask is not None:
-                side, axis = least_side / ask.size, c1 / ask.c1
-                if min(side, axis) >= 1 - 1e-3:
-                    return [_wall(f, ask, least_side, c1, mu)]
-                why.append(tr("Table 13 asks for {b} of side and {c} to the "
-                              "axis of the bars", b=_mm(ask.size),
-                              c=_mm(ask.c1)))
-        else:
-            fyd = code.fyd(steel)
-            fcd = lift.concrete.fcd
-            load = PART * pressed / (.7 * (area * fcd + whole * fyd))
-            most, told = 0.0, None
-            uneven = whole >= .02 * area and f.minutes >= LONG \
-                and not lift.member.round and not even(bars)
-            for v, e in sorted(zip(load, shifted), reverse=True):
-                ask = "bars" if uneven else fire.column(
-                    f.minutes, whole * fyd / (area * fcd), float(v), max(
-                        slender), float(e), least_side, c1)
-                if isinstance(ask, str):
-                    told = ask
-                    break
-                if ask.size / least_side > most:
-                    most, told = ask.size / least_side, ask
-            if not isinstance(told, str) and told is not None:
-                if most <= 1 + 1e-3 and c1 >= told.c1 - 5e-4:
-                    return [compared(
-                        SIDE, f"{CODE}, Annex E", least_side,
-                        told.size, used=most, note=_said(f, tr(
-                            "axis of the bars at {c}", c=_mm(c1))))]
-                why.append(tr("Annex E asks for {b} of side and {c} to the "
-                              "axis of the bars", b=_mm(told.size),
-                              c=_mm(told.c1)))
+        found = [_wall(f, min(lift.size), lift.member.height, c1, mu, 2)]
+    else:
+        found = [_tables(lift, bars, steel, f, calm, off, lengths, c1)]
+        if not lift.member.round:
+            found.insert(0, _stands(lift, bars, steel, f, calm, off, lengths,
+                                    c1))
+    for row, _why in found:
+        if row is not None and row.result == PASS:
+            return row
+    rows = [(row, why) for row, why in found if row is not None]
+    if not rows:
+        return _not(f, *(why for _row, why in found), tr(ADVANCED))
+    # What is nearest to do, with what the other says.
+    row, why = min(rows, key=lambda r: r[0].used)
+    return replace(row, note=" · ".join((row.note, *(
+        w for r, w in found if r is not row))))
+
+
+def _stands(lift, bars, steel: str, f: Fire, calm, off, lengths, c1) -> tuple:
+    """How long it stands, and what is said of it beside another."""
+    mu = PART / _spare(lift, bars, steel, calm)
+    got = fire.stands(mu, c1, max(lengths), *lift.size, lift.area, len(bars),
+                      float(bars[:, 2].sum()), float(off.max()))
+    if isinstance(got, str):
+        return None, tr("out of the reach of 8.3.2: {why}", why=tr(
+            TIMELESS[got]))
+    return compared(
+        STANDS, f"{CODE}, 8.3.2", got.minutes, f.minutes, unit="min",
+        slack=.5, used=f.minutes / max(got.minutes, 1e-6), note=_said(f, tr(
+            "axis of the bars at {c}", c=_mm(c1))), how=localized(
+                f"Rμ {got.load:.1f} + Ra {got.axis:.1f} + Rℓ "
+                f"{got.length:.1f} + Rb {got.size:.1f} + Rn {got.bars:.0f}; "
+                f"μfi = {mu:.2f}; ℓef,fi = {max(lengths):.2f} m")), tr(
+                    "by 8.3.2 it stands {t} min", t=f"{got.minutes:.0f}")
+
+
+def _tables(lift, bars, steel: str, f: Fire, calm, off, lengths, c1) -> tuple:
+    """What the general tables ask for (Annex E), and what is said of it
+    beside another."""
+    side, whole = min(lift.size), float(bars[:, 2].sum())
+    fyd, fcd = code.fyd(steel), lift.concrete.fcd
+    slender = max(b.slender * long / max(b.length, 1e-9)
+                  for b, long in zip(lift.buckling, lengths))
+    load = PART * lift.n[calm] / (.7 * (lift.area * fcd + whole * fyd))
+    size = axis = 0.0
+    why = "bars" if whole >= .02 * lift.area and f.minutes >= LONG \
+        and not lift.member.round and not even(bars) else ""
+    for v, e in zip(load, off):
+        ask = why or fire.column(f.minutes, whole * fyd / (lift.area * fcd),
+                                 float(v), slender, float(e), side, c1)
+        if isinstance(ask, str):
+            why = ask
+            break
+        size, axis = max(size, ask.size), max(axis, ask.c1)
+    if why == "side" and side < WIDEST + 1e-6:
+        return Check(SIDE, f"{CODE}, Annex E", FAIL, side, WIDEST,
+                     used=max(WIDEST / side, 1.01), note=_said(f, tr(
+                         SIDELESS[why]))), tr(
+                             "Annex E asks for more than {b} of side",
+                             b=_mm(WIDEST))
+    if why:
+        return None, tr("out of the reach of Annex E: {why}", why=tr(
+            SIDELESS[why]))
+    told = tr("Annex E asks for {b} of side and {c} to the axis of the bars",
+              b=_mm(size), c=_mm(axis))
+    if c1 < axis - 5e-4:
+        return _axis(f, c1, axis, "Annex E"), told
+    return compared(SIDE, f"{CODE}, Annex E", side, size, slack=1e-3
+                    * side, used=size / side, note=_said(f, tr(
+                        "axis of the bars at {c}", c=_mm(c1)))), told
+
+
+def _tie(lift, bars, steel: str, f: Fire, calm) -> Check:
+    """Where nothing but its bars holds what hangs from it (8.3.1)."""
+    from core import calc_lifts
     if lift.member.round:
-        return [Check(HOT, CODE, UNVERIFIED if not why else FAIL, unit="",
-                      used=None if not why else 1.01, note=_said(f, *(
-                          why or [tr("out of the reach of the methods for a "
-                                     "round column")])))]
-    # What is left of it, with the second order of the hot column.
-    cold = code.Concrete(lift.concrete.grade, 1.0, lift.concrete.rock)
+        return _not(f, tr("a round column that is pulled"))
     burnt = replace(
-        lift, n=PART * n, ends=PART * ends, shear=lift.shear[calm],
-        twist=lift.twist[calm], names=[q for q, c in zip(lift.names, calm)
-                                       if c],
-        concrete=cold, by="curvature", told=None, buckling=tuple(
-            replace(b, length=long, slender=s) for b, long, s in zip(
-                lift.buckling, lengths, slender)))
+        lift, n=PART * lift.n[calm], ends=PART * lift.ends[calm],
+        shear=lift.shear[calm], twist=lift.twist[calm], names=[
+            q for q, c in zip(lift.names, calm) if c], by="curvature",
+        told=None, concrete=code.Concrete(lift.concrete.grade, 1.0,
+                                          lift.concrete.rock))
     hot = fire.Hot.of(lift.concrete, steel, code.YIELD[steel], *lift.size,
                       bars, "lrbt", f.minutes, f.plaster)
     used, p, k = calc_lifts._worst(hot, calc_lifts.points(burnt)[0])
-    row = _hot(f, used, tr(
+    return _hot(f, used, tr(
         "N {n} kN, Mx {x} kNm, My {y} kNm, {combination}", n=_n(float(p.n[k])),
         x=_n(abs(float(p.mx[k]))), y=_n(abs(float(p.my[k]))),
-        combination=p.names[k]), *why)
-    # By the rules of every day, as 8.4 c lets it.
-    return [replace(row, how=localized(
-        f"e2 = (ℓef,fi)²/10·0,005/[h·(ν + 0,5)]; ℓef,fi = {max(lengths):.2f} "
-        "m; NBR 6118, 15.8.3.3.2"))]
+        combination=p.names[k]))
 
 
 def even(bars) -> bool:
@@ -399,22 +435,36 @@ def even(bars) -> bool:
                                             bars[:, k].max()))
 
 
-def _wall(f: Fire, ask, side: float, c1: float, mu: float) -> Check:
-    return compared(
-        AXIS, f"{CODE}, Table 13", c1, ask.c1, unit="mm",
-        used=max(ask.size / side, ask.c1 / c1), note=_said(f, tr(
-            "side {b}, the least is {least}; μfi = {mu}", b=_mm(side),
-            least=_mm(ask.size), mu=_n(mu, 2))))
+def _wall(f: Fire, t: float, high: float, c1: float, mu: float, faces: int
+          ) -> tuple:
+    """A wall mostly pressed, by Table 13, and what is said of it."""
+    if high > fire.HIGHEST * t + 1e-6:
+        return None, tr("higher than 40 times its thickness, out of the reach "
+                        "of Table 13")
+    ask = fire.wall(f.minutes, mu, faces)
+    if ask is None:
+        return None, tr("pressed over what Table 13 goes to")
+    note = _said(f, tr("side {b}, the least is {least}; μfi = {mu}", b=_mm(t),
+                       least=_mm(ask.size), mu=_n(mu, 2)))
+    if t < ask.size - 1e-3 * ask.size:
+        return compared(SIDE, f"{CODE}, Table 13", t, ask.size,
+                        used=ask.size / t, note=note), ""
+    return compared(AXIS, f"{CODE}, Table 13", c1, ask.c1, unit="mm",
+                    slack=1e-3 * ask.c1, used=max(ask.size / t, ask.c1 / max(
+                        c1, 1e-6)), note=note), ""
 
 
 def _spare(lift, bars, steel: str, calm) -> float:
     """How many times its forces without wind a column takes: NRd/NSd, with
     its second order."""
     from core import calc_lifts
-    cut = calc_lifts.cut_of(lift, bars, steel)
     all_ = calc_lifts.points(lift)[0]
-    n, mx, my = (np.concatenate([getattr(p, w)[calm] for p in all_])
-                 for w in ("n", "mx", "my"))
+    return _times(calc_lifts.cut_of(lift, bars, steel), *(np.concatenate([
+        getattr(p, w)[calm] for p in all_]) for w in ("n", "mx", "my")))
+
+
+def _times(cut, n, mx, my) -> float:
+    """How many times those forces a section takes."""
     low, high = 0.0, 1.0
     while high < 64 and float(cut.used_all(high * n, high * mx, high * my
                                            ).max()) <= 1:
@@ -637,7 +687,7 @@ def _mesh(field, mats, z, rib: dict, ask, f: Fire) -> list[Check]:
     used = max(PART * field.load * clear ** 2 / k / max(strip(
         field.concrete, h, d, pull, warm, top), 1e-9) for k, d, top in (
             (12, low.z - under, True), (24, z[1] - low.z, False)))
-    return [compared(MESH, f"{CODE}, {tr('simplified method')}", min(
+    return [compared(MESH, f"{CODE}, 8.3.1", min(
         used, 10.0), 1.0, False, "", slack=2e-3, used=min(used, 10.0),
         note=_said(f, _tabled(ask.c1, 0)))]
 
@@ -698,18 +748,23 @@ def stair(g, rods, f: Fire) -> list[Check]:
 # ---- walls -----------------------------------------------------------------------------------
 
 def wall(w, rods, f: Fire) -> list[Check]:
-    """A wall of a basement or of the building: a metre of it, pressed and
-    bent, with the faces that have no earth heated."""
+    """A wall of a basement or of the building, with the faces that have no
+    earth heated: where it is mostly pressed it is a column, of Table 13;
+    where it is bent, a metre of it, hot."""
     from core import calc_walls
     if w.why or not w.parts:
         return []
     faces = "".join(k for k, hot in zip("tb", w.heated) if hot)
     if not faces:
         return []
-    used, place = 0.0, ""
+    used, place, bent, out = 0.0, "", False, []
     zero = ("CA-50", code.YIELD["CA-50"])
     for p in w.parts:
         have = calc_walls.mats(w, rods, p)
+        if calc_walls.pressed(w, p):
+            out.append(_part(w, p, have, f, faces))
+            continue
+        bent = True
         _s, more, least = calc_walls.leans(w, p)
         for way, mk, nk, deep in (("up", 1, 6, .008), ("along", 0, 5, .020)):
             got = [calc_walls._have(w, have.get((face, way), ()), p.spot)
@@ -721,6 +776,7 @@ def wall(w, rods, f: Fire) -> list[Check]:
                 m = np.where(np.abs(m) < least, np.where(
                     m >= 0, 1, -1) * least, m)
             m = np.where(p.inner, calc_walls._shared(p, m, way), 0.0)
+            m, n = (v * w.calm[:, None] for v in (m, n))
             spots = {tuple(int(v) for v in np.unravel_index(q, m.shape))
                      for q in (m.argmax(), m.argmin(), (np.maximum(n, 0)
                                                         * p.inner).argmax())}
@@ -740,7 +796,41 @@ def wall(w, rods, f: Fire) -> list[Check]:
                     place = tr("{n} kN and {m} kNm at {place}", n=_n(
                         PART * float(n[c, j]), 0), m=_n(abs(PART * float(
                             m[c, j]))), place=calc_walls._place(p.at[j]))
-    return [_hot(f, used, place)]
+    return [*out, _hot(f, used, place)] if bent else out
+
+
+def _part(w, p, have: dict, f: Fire, faces: str) -> Check:
+    """A part of a wall that is mostly pressed: how much of it the force
+    without wind takes, with what it leans, and Table 13."""
+    from core import calc_walls
+    if w.free:
+        return _not(f, tr("no slab holds its top, and Table 13 asks for it"),
+                    tr(ADVANCED))
+    _s, more, least = calc_walls.leans(w, p)
+    n = calc_walls._shared(p, -p.f[:, :, 6], "up")
+    m = calc_walls._shared(p, np.maximum(np.abs(p.f[:, :, 1]) + more, least
+                                         + more), "up")
+    here = (n > 0) & p.inner & w.calm[:, None]
+    hot = [v for face, k in (("left", "t"), ("right", "b")) if k in faces
+           for v in have.get((face, "up"), ())]
+    if not here.any():
+        return _not(f, tr("nothing presses it without the wind"))
+    if not hot:
+        return _not(f, tr("no upright bars on the face that is heated"))
+    times = math.inf
+    for q in (np.where(here, n, -1), np.where(here, m, -1)):
+        c, j = np.unravel_index(q.argmax(), q.shape)
+        bars = [(x, y * (w.t / 2 - cover - .012), float(calc_walls._have(
+            w, have.get((face, "up"), ()), p.spot[[j]])[0]) / 4)
+                for face, y, cover in (("left", 1, w.covers[0]), (
+                    "right", -1, w.covers[1])) for x in (
+                        -.375, -.125, .125, .375)]
+        cut = cs.Cut.rectangle(w.concrete, code.fyd("CA-50"), 1.0, w.t, bars)
+        times = min(times, _times(cut, n[[c], [j]], np.zeros(1), m[[c], [j]]))
+    row, why = _wall(f, w.t, max(b - a for a, b, _free in w.spans), w.t / 2
+                     - max(v.z for v in hot) + f.plaster, PART / times,
+                     len(faces))
+    return row if row is not None else _not(f, why, tr(ADVANCED))
 
 
 # ---- of a group ---------------------------------------------------------------------------------

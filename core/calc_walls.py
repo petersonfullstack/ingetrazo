@@ -114,6 +114,8 @@ class Wall:
     #: its left and its right face have no earth nor water against them.
     fire: object = None
     heated: tuple = (True, True)
+    #: The combinations without wind, which a fire is taken from.
+    calm: np.ndarray | None = None
 
     @property
     def free(self) -> bool:
@@ -166,7 +168,8 @@ def walls_of(s, a, criteria) -> list[Wall]:
                     fire=calc_fire.of(criteria, "column", piece,
                                       calc_fire.under(s, first.z[1])),
                     heated=tuple(side not in (own.get("earth"), own.get(
-                        "liquid")) for side in ("left", "right")))
+                        "liquid")) for side in ("left", "right")),
+                    calm=a.calm())
         held = [z - low for z in holding(s, first) if z > low + .30]
         if wall.over:
             held.append(first.z[1] - low)
@@ -283,18 +286,22 @@ def _shared(p: Part, need: np.ndarray, way: str) -> np.ndarray:
     return np.where(many > 0, need @ near.T / np.maximum(many, 1), need)
 
 
+def pressed(w: Wall, p: Part) -> bool:
+    """Whether a part is mostly pressed: the force stays in the middle
+    third."""
+    n, m = -p.f[:, :, 6], np.abs(p.f[:, :, 1])
+    return bool(np.mean(m.max(0) <= np.maximum(n.max(0), 0) * w.t / 6)
+                >= .5) and n.max() > .05 * w.t * w.concrete.fcd
+
+
 def least_of(w: Wall, p: Part) -> dict:
     """The least steel of each face, m² a metre, and the thinnest bar
     upright."""
     ratio = code.least_ratio(w.concrete) * w.t
-    n, m = -p.f[:, :, 6], np.abs(p.f[:, :, 1])
-    # Mostly pressed: the force stays in the middle third.
-    pressed = bool(np.mean(m.max(0) <= np.maximum(n.max(0), 0) * w.t / 6)
-                   >= .5) and n.max() > .05 * w.t * w.concrete.fcd
-    up = max(ratio, PRESSED * w.t / 2, .15 * float(n.max()) / code.fyd(
-        "CA-50") / 2) if pressed else ratio
-    return {"up": up, "along": ratio,
-            "thin": PRESSED_BAR if pressed else THIN}
+    mostly = pressed(w, p)
+    up = max(ratio, PRESSED * w.t / 2, .15 * float(-p.f[:, :, 6].min())
+             / code.fyd("CA-50") / 2) if mostly else ratio
+    return {"up": up, "along": ratio, "thin": PRESSED_BAR if mostly else THIN}
 
 
 # ---- the bars as they stand in it --------------------------------------------------------------
