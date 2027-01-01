@@ -327,6 +327,13 @@ class Deck:
         got = .25 * fctd * 1.2 * av / self.pitch
         return min(got, .285 * math.sqrt(fck) * MPA * av / self.pitch)
 
+    def hogs(self, ec: float, area: float, up: float) -> float:
+        """Cracked, its ribs pressed and ``area`` of bars on top, ``up`` from
+        its bottom: in concrete, of a metre."""
+        b, n = self.low / self.pitch, 210e6 / ec * area
+        x = (math.sqrt(n * n + 2 * b * n * up) - n) / b
+        return b * x ** 3 / 3 + n * (up - x) ** 2
+
     def inertia(self, ec: float) -> float:
         """Half way between whole and cracked, in concrete, of a metre."""
         n = E / ec

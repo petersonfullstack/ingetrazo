@@ -108,6 +108,10 @@ class Member:
     #: The bars by piece, for the joints between them, and what was found of
     #: this one.
     others: dict = field(default_factory=dict, repr=False)
+    #: What its torsion does to it (:func:`twist_at`), and where it is under a
+    #: slab on a steel deck.
+    turned: dict = field(default_factory=dict, repr=False)
+    decked: list = field(default_factory=list)
     burnt: dict | None = field(default=None, repr=False)
     answer: object = field(default=None, repr=False)
 
@@ -346,6 +350,7 @@ def members_of(s: Structure, answer, link, criteria, scene) -> list[Member]:
             last_ = max(rows, key=lambda r: r[0].span[1])[0].j
             m.ends[piece] = place[first_], place[last_], first_, last_
         m.slab = _under_slabs(s, line)
+        m.decked = _under_slabs(s, line, True)
         m.loads = on_top.get(line.name, [])
         most = .015 if criteria["design"]["walls"] and line.storey \
             not in roofs and line.storey != "bars" else None
@@ -609,10 +614,12 @@ def _parts(rows, profiles) -> list[Part]:
     return out
 
 
-def _under_slabs(s: Structure, line) -> list:
-    """Where a slab lies on a line of beams, all along."""
+def _under_slabs(s: Structure, line, decks: bool = False) -> list:
+    """Where a slab lies on a line of beams, all along; ``decks``: one on a
+    steel deck."""
     out, x = [], 0.0
-    panels = [p for p in s.panels if p.storey == line.storey]
+    panels = [p for p in s.panels if p.storey == line.storey and (
+        not decks or (p.slab.system or {}).get("kind") == "SteelDeck")]
     for i, j in zip(line.nodes, line.nodes[1:]):
         a, b = s.nodes[i][:2], s.nodes[j][:2]
         long = math.dist(s.nodes[i], s.nodes[j])
@@ -973,8 +980,10 @@ def _stretch(m, part, a, b, x, here, all_, odd, found, first, last,
             n=localized(f"{axial[k]:.3f}"),
             x=localized(f"{mx[k] / takes_x[k]:.3f}"),
             y=localized(f"{my[k] / takes_y[k]:.3f}"))))
-    return max(top, _sheared(p, fy, ga, vz, vy, f, axial + bends, long, at,
-                             tell))
+    plain = np.maximum(pull, press) / p.a + mx / p.wx + my / p.wy
+    return max(top, _sheared(p, fy, ga, vz, vy, f, (axial + bends, plain),
+                             long, at, tell, lambda: twist_at(
+                                 m, x, all_, a, b)))
 
 
 def _composite(m, part, a, b, x, here, all_, odd, found, first, last,
@@ -1036,8 +1045,8 @@ def _composite(m, part, a, b, x, here, all_, odd, found, first, last,
             f"{axial[k]:.3f}"), m=localized(f"{bends[k]:.3f}"))))
     ga = np.where(odd, steel.GA1[1], steel.GA1[0])
     top = _sheared(c.p, c.fy, ga, np.abs(f[:, :, VZ]).max(1), np.abs(
-        f[:, :, VY]).max(1), f, axial + bends, b - a, lambda k: found[k].id,
-        tell)
+        f[:, :, VY]).max(1), f, (axial + bends, 0.0), b - a, lambda k: found[
+            k].id, tell, lambda: twist_at(m, x, all_, a, b))
     _held_together(m, part, all_, x, b, found, tell)
     return float(max(used[k], top))
 
@@ -1157,10 +1166,30 @@ def _bending(m, p, fy, a, b, both, all_, strong=steel.strong) -> tuple:
     return takes, cb, way
 
 
-def _sheared(p, fy, ga, vz, vy, f, others, long, at, tell) -> float:
+def twist_at(m, x, all_, a: float, b: float) -> tuple:
+    """The normal stress and the shear the torsion makes in a bar between two
+    places, by combination (5.5.2.3). The bar is looked at whole: what holds
+    it sideways between its ends is not taken as keeping it from turning."""
+    t = all_[:, :, T]
+    parts = tuple((p.a, p.b, p.profile) for p in m.parts if p.profile)
+    key = parts, t.tobytes()
+    if key not in m.turned:
+        # An end that takes a moment keeps the flanges from bending there.
+        most = .05 * np.maximum(np.abs(all_[:, :, MY:MZ + 1]).max((0, 1)),
+                                1.0)
+        fixed = tuple(end for end, k in ((0, 0), (1, -1)) if (np.abs(
+            all_[:, k, MY:MZ + 1]).max(0) > most).any())
+        m.turned = {**m.turned, key: steel.turning(parts, x, t, fixed)}
+    at, normal, along = m.turned[key]
+    here = (at >= a - .06) & (at <= b + .06)
+    return normal[:, here].max(1), along[:, here].max(1)
+
+
+def _sheared(p, fy, ga, vz, vy, f, others, long, at, tell, twist) -> float:
     """The shear down its web and along its flanges, and the torsion (5.4.3,
     5.5.2) with the ``others``: the axial force and the moments, as parts of
-    what it takes."""
+    what it takes and as the stress they make; ``twist`` works out those of
+    the torsion."""
     down = steel.shear(p, fy, long=long / 2, ga1=1.0) / ga
     side = steel.shear(p, fy, True, long=long / 2, ga1=1.0) / ga
     k = int((vz / down).argmax())
@@ -1178,18 +1207,35 @@ def _sheared(p, fy, ga, vz, vy, f, others, long, at, tell) -> float:
         takes = steel.torsion(p, fy, long, 1.0) / ga
         k = int((t / takes).argmax())
         if t[k] / takes[k] > .20:
-            whole = steel.twisted(others, vz / down + vy / side, t / takes)
+            whole = steel.twisted(others[0], vz / down + vy / side, t / takes)
             k = int(whole.argmax())
             tell(_share("Torsion with the rest", "5.5.2.2", float(whole[k]),
                         tr("{c}: TSd = {t}; TRd = {r}", c=at(k),
                            t=_knm(t[k]), r=_knm(takes[k]))))
             top = max(top, float(whole[k]))
     elif t.max() * max(p.tf, p.tw) / p.j > NO_TWIST * .60 * fy / steel.GA1[0]:
-        k = int(t.argmax())
-        tell(Check("Torsion", CODE + "5.5.2.3", UNVERIFIED, unit="", note=tr(
-            "{t} twist an open section: take what comes to it to its middle, "
-            "or give it a tube", t=_knm(t[k]))))
+        used, how = turned(p, fy / ga, others, np.maximum(
+            vz / down, vy / side), twist(), t, at)
+        tell(_share("Torsion", "5.5.2.3", used, how, "" if used <= 1 else tr(
+            "take what comes to it to its middle, or give it a tube")))
+        top = max(top, used)
     return top
+
+
+def turned(p, yields, others, shear, twist, t, at) -> tuple[float, str]:
+    """How much of an open section is used with what twists it (5.5.2.3):
+    its stresses at the worst place of each added up, against the yield, and
+    against its buckling as parts of what it takes."""
+    parts, plain = others
+    normal, along = twist
+    whole = np.maximum.reduce([
+        (plain + normal) / yields, parts + normal / yields,
+        shear + along / (.60 * yields)])
+    k = int(whole.argmax())
+    return float(whole[k]), tr(
+        "{c}: TSd = {t}; its flanges bent, {s} MPa; its shear, {v} MPa",
+        c=at(k), t=_knm(t[k]), s=localized(f"{normal[k] / MPA:.0f}"),
+        v=localized(f"{along[k] / MPA:.0f}"))
 
 
 def _sag(m: Member, answer, tell) -> None:

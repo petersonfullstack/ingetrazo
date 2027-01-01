@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import shapely
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
 
 from core import concrete_strength as cs
 from core import nbr6118 as code
@@ -194,6 +194,11 @@ def _type(link, like: int, web: float, height: float, s: Shape,
 
 # ---- what comes down on it --------------------------------------------------------------------------------
 
+#: What pulls the top of a ledge asks for a fifth more of its bars, which are
+#: under it.
+PULLED = 1.20
+
+
 @dataclass
 class Held:
     """A ledge along a line of beams, and what is on it, of the ultimate
@@ -208,6 +213,10 @@ class Held:
     even: tuple = ()
     least: tuple = ()
     on: tuple = ((), ())
+    #: The part of its load it is pulled by, and how far over the middle of
+    #: the web, m.
+    pull: float = 0.0
+    off: float = 0.0
 
     @property
     def hang(self) -> float:
@@ -219,8 +228,10 @@ class Held:
     def _turns(self, x) -> list:
         """What turns the web along ``x``, kN.m/m: both sides loaded, and
         each of them with what is there for good alone at the other."""
-        arms = [self.web / 2 + REACH * far for far in (
-            self.shape.left, self.shape.right)]
+        # Pulled out over the middle of the web it turns it more; under it,
+        # less, which is not counted.
+        arms = [self.web / 2 + REACH * far + self.pull * max(self.off, 0.0)
+                for far in (self.shape.left, self.shape.right)]
         even = self.even or self.load
         least = self.least or even
         there = [np.zeros(len(x)) for _k in range(2)]
@@ -333,7 +344,9 @@ def held(s, line, run) -> Held | None:
     whole = sum(rooms)
     share = [r / whole if whole > 0 else 0.0 for r in rooms]
     return Held(shape, rows[0][1].width, *(tuple(
-        q * r for r in share) for q in (most, even, least)), tuple(on))
+        q * r for r in share) for q in (most, even, least)), tuple(on),
+        run.rules.get("pull", 0.0), shape.deep - min(
+            m.height for _k, m in rows) / 2)
 
 
 def _one(rows) -> list:
@@ -347,23 +360,76 @@ def _one(rows) -> list:
     return out
 
 
-def into_columns(s, runs, lifts) -> None:
-    """What the ledges turn their beams by goes into the columns that hold
-    them, added to the worst of their moments: the analysis has the load in
-    the middle of the web."""
+def _into_beam(run, runs, h, at, side, total: float) -> bool:
+    """What turns the end of a beam goes into the one it rests on, at ``at``:
+    it bends it there, or twists it where they are in line. Whether that one
+    was found."""
+    there = next((r for r in runs if r is not None and r.name == h.name
+                  and r.storey == run.storey), None)
+    if there is None:
+        return False
+    k = min(there.stretches, key=lambda k: LineString([
+        k.member.at[:2], k.member.at[:2] + k.member.along * k.member.length
+        ]).distance(Point(at)))
+    x = k.x(float((at - k.member.at[:2]) @ k.member.along))
+    span = next((q for q in there.spans if q.a - 1e-6 <= x <= q.b + 1e-6),
+                None)
+    if span is None:
+        return False
+    along = abs(float(side @ k.member.along))
+    bends, turns = total * along, total * math.sqrt(max(1 - along ** 2, 0.0))
+    long = max(span.b - span.a, .10)
+    here = (there.x >= span.a - 1e-9) & (there.x <= span.b + 1e-9)
+    if span.held:
+        m = np.where(there.x <= x, there.x - span.a, span.b - there.x) \
+            / long * bends
+        v = bends / long
+    else:                                 # out to where it is held
+        root = span.a if span.left is not None else span.b
+        m = np.where(np.abs(there.x - root) <= abs(x - root), bends, 0.0)
+        v = 0.0
+        # And back over the span it hangs from, to its other end.
+        back = next((q for q in there.spans if q.held and root in (
+            q.a, q.b)), None)
+        if back is not None:
+            far = back.a if root == back.b else back.b
+            on = (there.x >= back.a - 1e-9) & (there.x <= back.b + 1e-9)
+            long = max(abs(root - far), .10)
+            # At the support itself it is one moment, not two.
+            m = np.where(on, np.maximum(np.where(here, m, 0.0), np.abs(
+                there.x - far) / long * bends), m)
+            v = np.where(on, bends / long, 0.0)
+            here = here | on
+    for row, more in ((there.m, m), (there.v, v), (there.t, turns)):
+        row += np.where(row < 0, -1.0, 1.0) * np.where(here, more, 0.0)
+    there.notes.append(tr(
+        "the ledge of {beam}, which rests on it, turns it by {q} kN.m: "
+        "counted", beam=run.name, q=localized(f"{total:.1f}")))
+    return True
+
+
+def into_columns(s, runs, lifts) -> dict:
+    """What the ledges turn their beams by goes into the columns and the
+    beams that hold them, added to the worst of their moments: the analysis
+    has the load in the middle of the web. And what of it goes down to each
+    foundation, by its column: pushes along x and y and moments, as
+    :func:`core.calc_footings.bases_of` takes them."""
+    down: dict = {}
+    lowest: dict = {}
+    for c in lifts:
+        if c.name not in lowest or c.z[0] < lowest[c.name].z[0]:
+            lowest[c.name] = c
     for run in runs:
         if run is None or run.ledge is None or run.ledge.turn <= .01:
             continue
         twist = run.ledge.twists(run)
         for h in run.holds:
-            if h.kind == "beam" and any(
-                    held_by is not None and abs(held_by.x - h.x) < 1e-6
-                    for span in run.spans for held_by in (
-                        span.left, span.right)):
+            if h.kind == "other":
                 run.notes.append(tr(
-                    "its end turns {name}, on which it rests: that is not "
-                    "counted there, add it by hand", name=h.name))
-            if h.kind != "column":
+                    "its ledge turns {name}, a column that is not of "
+                    "concrete: give the beam another support there, or the "
+                    "slab both sides of it", name=h.name))
+            if h.kind not in ("column", "beam"):
                 continue
             # At a support in the middle the turns of its two spans add up.
             total = sum(float(twist[run.at(x)]) for span in run.spans
@@ -377,10 +443,16 @@ def into_columns(s, runs, lifts) -> None:
             m = k.member
             at = m.at[:2] + m.along * k.u(h.x)
             top = m.at[2] + m.height
+            side = np.array((-m.along[1], m.along[0]))
+            if h.kind == "beam":
+                if not _into_beam(run, runs, h, at, side, total):
+                    run.notes.append(tr(
+                        "its end turns {name}, on which it rests, by {q} "
+                        "kN.m", name=h.name, q=localized(f"{total:.1f}")))
+                continue
             some = [(c, end) for c in lifts for end in (0, 1)
                     if abs(c.z[end] - top) < .60 and math.dist(
                         c.member.at, at) < max(c.size) / 2 + .30]
-            side = np.array((-m.along[1], m.along[0]))
             for c, end in some:
                 part = total / len(some) * c.thin
                 a = c.member.turn
@@ -390,15 +462,25 @@ def into_columns(s, runs, lifts) -> None:
                 for way, share in enumerate(ways):
                     if share < .05:
                         continue
-                    e = c.ends[:, end, way]
-                    c.ends[:, end, way] = e + np.where(
-                        e < 0, -1.0, 1.0) * part * share
+                    # Half of it goes over to the other end.
+                    for n, much in ((end, 1.0), (1 - end, .5)):
+                        e = c.ends[:, n, way]
+                        c.ends[:, n, way] = e + np.where(
+                            e < 0, -1.0, 1.0) * part * share * much
                     c.shear[:, way] += 1.5 * part * share / tall
                 c.told = None
                 c.notes.append(tr(
                     "the ledge of {beam} turns it by {q} kN.m more: added to "
-                    "its moments, and not to what its foundation takes",
-                    beam=run.name, q=localized(f"{part:.1f}")))
+                    "its moments", beam=run.name, q=localized(f"{part:.1f}")))
+                if lowest[c.name] is not c:
+                    continue
+                foot = part * (1.0 if end == 0 else .5) / c.thin
+                push = 1.5 * part / c.thin / tall
+                took = down.setdefault(c.piece, np.zeros(4))
+                took += np.array((push * abs(side[0]), push * abs(side[1]),
+                                  foot * abs(side[0]), foot * abs(side[1]))
+                                 ) / 1.4
+    return down
 
 
 # ---- its bars -----------------------------------------------------------------------------------------------
@@ -435,7 +517,8 @@ def asked(h: Held, concrete, cover: float, d: float) -> dict:
         # if it were half as long as it is deep.
         arm = max(a, .5 * deep) + cover + d / 2
         need = float(cs.flexure(concrete, code.fyd("CA-50"), load * arm, 1.0,
-                                deep)[0])
+                                deep)[0]) + PULLED * h.pull * load \
+            / code.fyd("CA-50")
         out["need"], out["least"] = max((out["need"], out["least"]), (
             need, False))
         out["load"] = max(out["load"], load)
@@ -485,9 +568,11 @@ def verify(h: Held, run, bars: Bars | None) -> list:
         else "22.5.1", have, want["need"], unit="cm²/m", slack=1e-6 + .001
         * want["need"], used=min(want["need"] / max(have, 1e-12), 10.0),
         note=what + "; " + (tr(
-            "a corbel, with no level force on it (22.5.1.2 d): one that the "
-            "slab pulls it by is to be added by hand") if want["corbel"]
-            else tr("a cantilever")))]
+            "a corbel") if want["corbel"] else tr("a cantilever")) + "; " + (
+                tr("pulled by {p} % of it (22.5.1.2 d)", p=round(
+                    100 * h.pull)) if h.pull else tr(
+                        "nothing pulls it, as Criteria › Bars of the beams "
+                        "say (22.5.1.2 d)")))]
     if want["corbel"]:
         strut = cs.Shear(run.concrete, 1.0, deep).strut
         rows.append(compared(

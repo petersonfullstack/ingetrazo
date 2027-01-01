@@ -957,7 +957,8 @@ def verify(floor: Floor, mats, rings: dict | None = None) -> Verdict:
     for f in floor.fields:
         rows = out.rows[f.name]
         if f.why:
-            rows += decked(f) if f.deck is not None else [Check(
+            rows += decked(f, mats, floor.z[f.piece][0]) if f.deck \
+                is not None else [Check(
                 "Strength of the piece", "", UNVERIFIED, unit="",
                 note=f.why)]
             continue
@@ -1702,7 +1703,23 @@ def between_ends(j: Joist, m: np.ndarray) -> np.ndarray:
     return m - m[:, :1] * (1 - t) - m[:, -1:] * t
 
 
-def decked(f: Field) -> list[Check]:
+def on_top(f: Field, mats, j: Joist, k: int, low: float) -> tuple:
+    """The bars on top of a slab on a deck along a strip, at its place ``k``:
+    m² a metre, their steel and how high they are over its bottom."""
+    a, b = np.array(j.a, float), np.array(j.b, float)
+    way = (b - a) / max(np.linalg.norm(b - a), 1e-9)
+    at = (a + way * float(j.x[k]))[None]
+    rows = [(m.area * float(m.over(at, hold_of(f, m))[0]), m.steel, m.z - low)
+            for m in mats if m.top and m.host in (0, f.piece)
+            and abs(float(m.way @ way)) > .99]
+    area = sum(r[0] for r in rows)
+    if area <= 0:
+        return 0.0, "CA-50", f.deck.deep
+    return round(area, 8), min(r[1] for r in rows), round(sum(
+        r[0] * r[2] for r in rows) / area, 4)
+
+
+def decked(f: Field, mats=(), low: float = 0.0) -> list[Check]:
     """A slab on a steel deck (NBR 8800:2024, Annex N), each span by itself:
     what it takes bent, the slide of the sheet, its shear, and how far it goes
     down by the use."""
@@ -1720,6 +1737,9 @@ def decked(f: Field) -> list[Check]:
     for j in f.joists:
         long = float(j.x[-1] - j.x[0])
         if long < .30:
+            continue
+        if f.hangs:
+            _deck_out(f, mats, j, long, low, lively, tell, best)
             continue
         # Each span on its two ends alone, and what each of them holds.
         m = np.abs(between_ends(j, j.m)).max(1)
@@ -1750,7 +1770,7 @@ def decked(f: Field) -> list[Check]:
                 <= limit * 1.0005 else FAIL, sag, limit, False, "mm",
                 used=sag / limit)
     out = list(best.values())
-    if d.m <= 0:
+    if d.m <= 0 and not f.hangs:
         out.append(Check(
             "Sheet that slides under the concrete", code_ + "N.3.1.2",
             UNVERIFIED, unit="", note=tr(
@@ -1768,6 +1788,38 @@ def decked(f: Field) -> list[Check]:
                          "of NBR 14762: by the table of its maker, for the "
                          "spans without props")))
     return out
+
+
+def _deck_out(f, mats, j, long, low, lively, tell, best) -> None:
+    """A strip past its last beam: of concrete, by the bars on top of it, its
+    sheet pressed and not counted."""
+    from core import steel_fire
+    d = f.deck
+    m = np.maximum(-j.m, 0.0).max(0) * f.more / j.wide
+    root = on_top(f, mats, j, int(m.argmax()), low)
+    for k in np.flatnonzero(m >= .05 * max(float(m.max()), 1e-9)):
+        area, steel, up = on_top(f, mats, j, k, low)
+        why = tr("put bars on top, over the beam it hangs from")
+        try:
+            takes = steel_fire.deck_hogging(d, 0, area * d.pitch, steel, up)
+        except ValueError as no:          # more bars than it can press
+            takes, why = 0.0, str(no)
+        tell("Bent, over its support", "N.3.1.1", float(m[k]), takes, "kNm",
+             tr("by the {a} cm² of bars on top of it, on a metre", a=localized(
+                 f"{1e4 * area:.2f}")), "" if takes >= m[k] else why)
+    v = float(np.abs(j.v).max()) * f.more / j.wide
+    tell("Shear of the slab", "N.3.1.3", v, d.shear(), "kN", tr(
+        "{l} m out", l=localized(f"{long:.2f}")))
+    sag = lively * long ** 4 / (8 * f.concrete.ecs * d.hogs(
+        f.concrete.ecs, root[0], root[2])) if root[0] else math.inf
+    had = best.get("Goes down by the use")
+    if had is None or sag / (2 * long / 350) > had.used:
+        best["Goes down by the use"] = Check(
+            "Goes down by the use", "NBR 8800, N.3.2.2", PASS if sag
+            <= 2 * long / 350 * 1.0005 else FAIL, min(sag, 9.99), 2 * long
+            / 350, False, "mm", tr("cracked, and without what the beam it "
+                                   "hangs from turns"), used=min(sag / (
+                                       2 * long / 350), 99.0))
 
 
 def refuse(floor: Floor, criteria=None) -> None:

@@ -136,7 +136,11 @@ def stretch(m, part, a, b, x, here, all_, found, first, last, tell) -> float:
             "{c}: N/NRd = {n}; Mx/MRd = {x}; My/MRd = {y}", c=at(k),
             n=localized(f"{axial[k]:.3f}"), x=localized(f"{used_x[k]:.3f}"),
             y=localized(f"{used_y[k]:.3f}")))
-    return max(float(whole[k]), _sheared(p, fy, f, at, ratio, share, tell))
+    plain = np.maximum(pull, press) / p.a + np.abs(f[:, :, MY]).max(
+        1) / p.wx + my / p.wy
+    return max(float(whole[k]), _sheared(
+        p, fy, f, at, ratio, share, tell, (whole, plain),
+        lambda: of.twist_at(m, x, all_, a, b)))
 
 
 def spans_of(m) -> list:
@@ -243,8 +247,10 @@ def _strong(m, p, fy, free, lz, all_, up, down, rule=cold.moment) -> tuple:
     return mx, used, said
 
 
-def _sheared(p, fy, f, at, ratio, share, tell) -> float:
-    """The shear, alone and with the moment beside it (9.8.3, 9.8.4)."""
+def _sheared(p, fy, f, at, ratio, share, tell, others, twist) -> float:
+    """The shear, alone and with the moment beside it (9.8.3, 9.8.4), and the
+    torsion with the ``others``, which the code of these profiles leaves to
+    the theory of elasticity, as that of the rest has it."""
     from core import calc_steel as of
     top = 0.0
     vz, vy = np.abs(f[:, :, VZ]), np.abs(f[:, :, VY])
@@ -270,10 +276,13 @@ def _sheared(p, fy, f, at, ratio, share, tell) -> float:
     top = max(top, float(both.max()))
     t = np.abs(f[:, :, T]).max(1)
     if t.max() * p.tw / p.j > of.NO_TWIST * .60 * fy / cold.BENT:
-        k = int(t.argmax())
-        tell(Check("Torsion", CODE + "8.1", UNVERIFIED, unit="", note=tr(
-            "{t} twist an open section: take what comes to it to its middle, "
-            "or give it a tube", t=of._knm(t[k]))))
+        used, how = of.turned(p, fy / cold.BENT, others, vz.max(1)
+                              / cold.shear(p, fy), twist(), t, at)
+        tell(Check("Torsion", "NBR 8800, 5.5.2.3", PASS if used <= 1.0005
+                   else FAIL, used, 1.0, False, "", "" if used <= 1 else tr(
+                       "take what comes to it to its middle, or give it a "
+                       "tube"), used=min(used, 99.0), how=how))
+        top = max(top, used)
     return top
 
 

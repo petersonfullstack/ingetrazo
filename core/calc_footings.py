@@ -259,11 +259,22 @@ def piles_in(link) -> list[tuple]:
                                                r[0].long))
 
 
-def bases_of(s, a, link, members, criteria, soil) -> list[Base]:
-    """The foundations of the document with what comes down on them."""
+def bases_of(s, a, link, members, criteria, soil, turned=None) -> list[Base]:
+    """The foundations of the document with what comes down on them.
+    ``turned``: by the number of a column, pushes along x and y and moments
+    for good at its foot that the analysis has not: each way the worse."""
     from core import calc_raft, calc_strips
     rows = link.project["elements"]
     feet = [f for f in a.feet() if f["piece"]]
+    for f in feet:
+        if turned and f["piece"] in turned and "own" in a.order:
+            f["f"] = f["f"].copy()
+            k = a.order.index("own")
+            hx, hy, mx, my = turned[f["piece"]]
+            # Its rows: pushes, weight, and turns about x and about y.
+            for col, more in ((0, hx), (1, hy), (4, mx), (3, my)):
+                one = f["f"][k, col]
+                f["f"][k, col] += math.copysign(more, one or 1.0)
     names, ult = a.combos("ultimate", False, True)
     wind, rare = a.combos("rare", False, True)
     margin = float(criteria["margin"]["foundation"]) / criteria["target"]

@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 
+import numpy as np
 from shapely import affinity
 from shapely.geometry import Point, Polygon, box
 from shapely.ops import unary_union
@@ -221,6 +222,30 @@ class Profile:
             w, h = b - tw / 2, d - tf
             return tf * w ** 3 * h ** 2 / 12 * (
                 3 * w * tf + 2 * h * tw) / (6 * w * tf + h * tw)
+        return 0.0
+
+    @cached_property
+    def sector(self) -> float:
+        """The greatest of its sectorial areas: E times it and how fast the
+        twist changes is the stress of its warping."""
+        if self.shape == "i":
+            return (self.d - self.tf) * self.b / 4
+        if self.shape == "channel":
+            w, h = self.b - self.tw / 2, self.d - self.tf
+            e = 3 * w * w * self.tf / (6 * w * self.tf + h * self.tw)
+            return max(e, w - e) * h / 2
+        return 0.0
+
+    @cached_property
+    def slides(self) -> float:
+        """What the shear of its warping goes by (:func:`sectorial`)."""
+        h = self.d - self.tf
+        if self.shape == "i":
+            return h * self.b ** 2 / 16
+        if self.shape == "channel":
+            w = self.b - self.tw / 2
+            return sectorial([(w, h), (0, h), (0, 0), (w, 0)], (
+                self.tf, self.tw, self.tf))
         return 0.0
 
     @cached_property
@@ -710,6 +735,92 @@ def torsion(p: Profile, fy: float, long: float, ga1: float = GA1[0]) -> float:
     if s <= 3.07 * k:
         return .60 * w * fy * 2.45 * k / s / ga1
     return .46 * math.pi ** 2 * w * E / s ** 2 / ga1
+
+
+def sectorial(line, thick) -> float:
+    """The greatest first moment of the sectorial area of a sheet, over its
+    thickness: what the shear of its warping goes by. ``line``: its middle,
+    rows of ``x, y``; ``thick``: of each of its stretches."""
+    at, thick = np.asarray(line, float), np.asarray(thick, float)
+    x, y = at[:, 0], at[:, 1]
+    ds = np.hypot(np.diff(x), np.diff(y)) * thick
+
+    def over(p, q) -> float:
+        return float((ds * (2 * p[:-1] * q[:-1] + 2 * p[1:] * q[1:] + p[:-1]
+                            * q[1:] + p[1:] * q[:-1])).sum() / 6)
+    one = np.ones(len(x))
+    x, y = (v - over(v, one) / ds.sum() for v in (x, y))
+    w = np.concatenate([[0], np.cumsum(x[:-1] * y[1:] - x[1:] * y[:-1])])
+    ix, iy, ixy = over(y, y), over(x, x), over(x, y)
+    left = ix * iy - ixy ** 2
+    wx, wy = over(w, x), over(w, y)
+    w = w - (wy * iy - wx * ixy) / left * y + (wy * ixy - wx * ix) / left * x
+    w = w - over(w, one) / ds.sum()
+    most, whole = 0.0, 0.0
+    for a, b, d, t in zip(w, w[1:], ds, thick):
+        k = np.linspace(0, 1, 21)
+        part = whole + d * (a * k + (b - a) * k * k / 2)
+        most, whole = max(most, float(np.abs(part).max()) / t), float(part[
+            -1])
+    return most
+
+
+def turning(parts, x, t, fixed=()) -> tuple:
+    """How a line of bars of open section turns under the torsion ``t``, rows
+    of it at the places ``x``, by the theory of elasticity (5.5.2.3):
+    ``(places, normal stress, shear)``, a row each. ``parts``: ``(from, to,
+    profile)``; its flanges are free to bend at the two ends, and where one is
+    ``fixed`` (``0``, ``1``) the worse of that and of held."""
+    low, high = float(x[0]), float(x[-1])
+    many = int(min(max((high - low) / .05, 60), 400))
+    at = np.linspace(low, high, many + 1)
+    step = at[1] - at[0]
+    mid = (at[1:] + at[:-1]) / 2
+
+    def of(places, what) -> np.ndarray:
+        return np.array([what(next((p for a, b, p in parts if a - 1e-6 <= v
+                                    <= b + 1e-6), parts[-1][2]))
+                         for v in places])
+    warps = of(mid, lambda p: E * p.cw) / step
+    stiff = of(at, lambda p: G * p.j)
+    rows = np.array([np.interp(at, x, row) for row in np.atleast_2d(t)])
+    share = np.full(many + 1, step)
+    share[[0, -1]] /= 2
+    normal = along = 0.0
+    for held in {(), tuple(fixed)}:
+        # -(E·Cw·φ')' + G·J·φ = T, φ being how fast it turns.
+        main = stiff * share
+        main[:-1] += warps
+        main[1:] += warps
+        side, b = -warps, rows * share
+        low_, up = side.copy(), side.copy()
+        for end in held:
+            k = -end
+            main[k] = 1.0
+            b[:, k] = 0.0
+            (up if end == 0 else low_)[k] = 0.0
+        rate, c = b.T.copy(), np.zeros(many)
+        for i in range(many + 1):         # three diagonals
+            less = low_[i - 1] if i else 0.0
+            one = main[i] - less * (c[i - 1] if i else 0.0)
+            if i < many:
+                c[i] = up[i] / one
+            rate[i] = (rate[i] - less * (rate[i - 1] if i else 0.0)) / one
+        for i in range(many - 1, -1, -1):
+            rate[i] -= c[i] * rate[i + 1]
+        bends = np.abs(np.diff(rate, axis=0) / step)
+        most = np.zeros_like(rate)        # the greater of its two sides
+        most[:-1] = bends
+        most[1:] = np.maximum(most[1:], bends)
+        pushes = np.abs(stiff[:, None] * rate - rows.T)
+        normal = np.maximum(normal, E * of(at, lambda p: p.sector)[:, None]
+                            * most)
+        along = np.maximum(along, G * of(at, lambda p: max(p.tf, p.tw))[
+            :, None] * np.abs(rate) + np.divide(
+                pushes * of(at, lambda p: p.slides)[:, None], of(
+                    at, lambda p: p.cw)[:, None], out=np.zeros_like(pushes),
+                where=of(at, lambda p: p.cw)[:, None] > 0))
+    return at, normal.T, along.T
 
 
 def twisted(others, v, t):

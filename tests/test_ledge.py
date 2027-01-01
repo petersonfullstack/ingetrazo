@@ -325,3 +325,81 @@ def test_slabs_of_other_kinds_lie_on_the_ledge_too(sort):
     for n in two:
         assert members[n].at[2] + .18 == pytest.approx(
             members[h.ids["s"]].z[0])
+
+
+def test_a_slab_that_pulls_its_ledge():
+    """22.5.1.2 d: a half of 300 kN/m pulls 1,2 · 150 / fyd more of its bars,
+    and turns the web by it."""
+    concrete = Concrete(30)
+    still = ledge.Held(Shape(.15, 0.0, .25), .20, (300.0, 0.0), off=.05)
+    pulled = ledge.Held(Shape(.15, 0.0, .25), .20, (300.0, 0.0), pull=.5,
+                        off=.05)
+    a, b = (ledge.asked(h, concrete, .03, .01)["need"]
+            for h in (still, pulled))
+    assert b - a == pytest.approx(1.2 * 150 / (500e3 / 1.15), rel=1e-6)
+    assert pulled.turn - still.turn == pytest.approx(300 * .5 * .05)
+
+
+@real
+@solved
+def test_the_turn_goes_into_the_beam_and_the_foundation_under_it():
+    """Two beams with a ledge, one on columns with footings and one between
+    two other beams."""
+    def make(link, level):
+        out = {}
+        for k, p in enumerate(((0, 0), (6, 0), (6, 5), (0, 5))):
+            out[f"c{k}"] = link.run("column_create", position=p, level=level[
+                0], height=3)["id"]
+        for n, p, q in (("a", (0, 0), (6, 0)), ("b", (6, 0), (6, 5)), (
+                "c", (6, 5), (0, 5)), ("d", (0, 5), (0, 0)), (
+                    "m", (0, 2.5), (6, 2.5))):
+            out[n] = link.run("beam_create", start=p, end=q, level=level[1],
+                              top_offset=0)["id"]
+        link.run("floor_create", boundary=((0, 0), (6, 0), (6, 2.5), (
+            0, 2.5)), level=level[1], structural=True)
+        link.run("footings_under_columns", columns=[
+            out[f"c{k}"] for k in range(4)], type=min(
+                t["id"] for t in link.types("foundation")
+                if t["sort"] == "Pad"))
+        return out
+
+    def forces(step):
+        h = House(make, (0, 3))
+        if step:
+            ids = [h.ids["a"], h.ids["m"]]
+            h.run(ledge.make(ids, Shape(.15, .15, .18)))
+            h.run(ledge.fit(ids))
+        w = designed(h)
+        held = w.of_piece(h.ids["d"]).of
+        foot = [b.of for b in w.groups if b.kind == "footings" and b.of]
+        return w, h, held, foot
+    _w, _h, held, foot = forces(True)
+    _w, _h, plain, bare = forces(False)
+    assert any("rests on it" in n for n in held.notes)
+    assert np.abs(held.m).max() > np.abs(plain.m).max()
+    most = [max(np.abs(b.posts[0].ultimate[:, 3:]).max() for b in some)
+            for some in (foot, bare)]
+    assert len(foot) == 4 and most[0] > most[1]
+
+
+def test_a_turn_at_the_tip_of_an_overhang_counts_once_at_its_root():
+    """20 kN.m at the tip of 2 m, 6 m behind it: 20 at the support and down
+    to nothing at the other one, with 20/6 kN of shear."""
+    x = np.array([0, 2, 4, 6, 7, 8.0])
+    way = np.array((1.0, 0.0))
+    side = SimpleNamespace(x=0.0)
+    beam = SimpleNamespace(
+        name="V2", storey="n1", x=x, notes=[], m=-np.ones((1, 6)), v=np.ones(
+            (1, 6)), t=np.zeros((1, 6)), stretches=[SimpleNamespace(
+                member=SimpleNamespace(at=np.zeros(3), along=way, length=8.0),
+                x=lambda u: u)],
+        spans=[SimpleNamespace(a=0.0, b=6.0, left=side, right=side,
+                               held=True),
+               SimpleNamespace(a=6.0, b=8.0, left=side, right=None,
+                               held=False)])
+    run = SimpleNamespace(name="V1", storey="n1")
+    assert ledge._into_beam(run, [beam], SimpleNamespace(name="V2"), np.array(
+        (8.0, 0.0)), way, 20.0)
+    assert beam.m[0] == pytest.approx(-1 - np.array(
+        [0, 20 / 3, 40 / 3, 20, 20, 20]))
+    assert beam.v[0, 1] == pytest.approx(1 + 20 / 6)

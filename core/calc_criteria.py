@@ -111,6 +111,12 @@ MORTARS = {"cement": "Cement and sand, all of it",
 SHIELDS = {"": "Nothing", "spray": "Sprayed, along its outline",
            "board": "Boards, in a box about it",
            "paint": "Paint that swells in the heat"}
+#: The level force on a corbel as a part of the one down on it (NBR 6118,
+#: 22.5.1.2 d; NBR 9062:2017, its level actions), by what is between the two.
+PULLS = ((.50, "Set on mortar"), (.80, "Dry"), (.16, "On elastomer"),
+         (.08, "On PTFE"), (.25, "Steel plates on one another"),
+         (.40, "Concrete on a steel plate"),
+         (0.0, "None, by a study of its own"))
 #: The stirrups that keep the starter bars in place in a foundation.
 HOOPS = {"usual": "ø 5 every 20 cm", "code": "As those of the column",
          "three": "Three of ø 5", "own": "As it is said here",
@@ -222,6 +228,9 @@ SUGGESTED = {
              "centred": False, "column": "face", "beam": "face", "run": .50,
              "even": False, "tied": False, "sizes": False, "part_top": 0.0,
              "part_low": 0.0, "gap": 0.0, "with_top": {}, "with_low": {},
+             # What the slab pulls a ledge by, as a part of what it puts on
+             # it, by what it lies on (:data:`PULLS`).
+             "pull": .50,
              "more_top": 1.0, "more_low": 1.0, "peaks": False},
     # Of the footings, over what the code asks: a mesh on ``top`` and bars
     # round their sides (``belt``) in all of them, how the bars of the bottom
@@ -492,7 +501,8 @@ def refusal(criteria: Criteria) -> str | None:
     b = criteria["beam"]
     if b["more_top"] < 1 or b["more_low"] < 1:
         return tr("The margin of the engineer is never under 1")
-    if not 0 <= b["alike"] <= 1 or max(b["part_top"], b["part_low"]) > 1:
+    if not 0 <= b["alike"] <= 1 or max(b["part_top"], b["part_low"], b[
+            "pull"]) > 1 or b["pull"] < 0:
         return tr("A part goes from 0 to 100 %")
     if not .9 - 1e-9 <= k["walls"] <= 1 + 1e-9:
         return tr("At least 90 % of the points of a wall have to do")

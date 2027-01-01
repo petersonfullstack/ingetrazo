@@ -11,7 +11,7 @@ nothing is said here, and the report tells that fire is not verified."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import shapely
@@ -60,6 +60,35 @@ LONG = 90
 
 
 @dataclass(frozen=True)
+class Shield:
+    """What protects the steel, as the criteria say, and how thick the user
+    has it on some pieces, m."""
+
+    kind: str = ""
+    name: str = ""
+    k: float = 0.0
+    c: float = 0.0
+    rho: float = 0.0
+    least: float = 0.0
+    own: dict = field(default_factory=dict)
+
+    @property
+    def known(self) -> bool:
+        return min(self.k, self.c, self.rho) > 0
+
+    @property
+    def of(self) -> tuple:
+        return self.k, self.c, self.rho
+
+
+def shield_of(criteria) -> Shield:
+    said = criteria["fire"]["steel"]
+    return Shield(said["kind"], said["name"], said["k"], said["c"], said[
+        "rho"], said["least"], {int(n): v["shield"] for n, v in criteria[
+            "pieces"].items() if v.get("shield")})
+
+
+@dataclass(frozen=True)
 class Fire:
     """What the criteria say of the fire for a piece."""
 
@@ -70,6 +99,8 @@ class Fire:
     #: on the slab, m.
     plaster: float = 0.0
     floor: float = 0.0
+    #: What protects what is of steel.
+    shield: Shield = field(default_factory=Shield, compare=False)
 
 
 def of(criteria, group: str, piece=None, below: bool = False) -> Fire | None:
@@ -83,7 +114,7 @@ def of(criteria, group: str, piece=None, below: bool = False) -> Fire | None:
         return None
     worth = {"cement": 1.0, "lime": .67, "gypsum": 2.5}[f["mortar"]]
     return Fire(int(time), bool(f["parts"]), worth * f["plaster"].get(
-        group, 0.0), f["floor"])
+        group, 0.0), f["floor"], shield_of(criteria))
 
 
 def _mm(value: float) -> str:
@@ -154,7 +185,7 @@ def words(criteria) -> str:
                     if f["parts"] else tr(
                         "the floors not taken as keeping the fire in"))
         rows.append(tr("the concrete by NBR 15200:2024, the steel by NBR "
-                       "14323:2013; the foundations are not verified"))
+                       "14323:2013; the foundations, in the ground, out of the fire"))
         steel = f["steel"]
         if steel["kind"]:
             rows.append(tr("the steel protected: {w}", w=steel["name"] or tr(

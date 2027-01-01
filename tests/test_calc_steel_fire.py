@@ -15,12 +15,12 @@ import pytest
 from PySide6.QtWidgets import QLineEdit
 
 from core import (calc_criteria, calc_fire, calc_lightest, calc_memo,
-                  calc_read, calc_report, calc_run, calc_slabs,
+                  calc_read, calc_report, calc_run, calc_slabs, calc_steel,
                   calc_steel_fire, cold_formed, combinations, form_code,
                   nbr6118)
 from core import steel_fire as hot
 from core import steel_strength as steel
-from core.calc_answer import MY, MZ, N
+from core.calc_answer import MY, MZ, N, T
 from core.calc_checks import FAIL, PASS, UNVERIFIED
 from core.composite_strength import Deck, Mixed
 from core.i18n import tr
@@ -224,6 +224,21 @@ def test_what_a_slab_on_a_deck_is_told():
     assert rows(120, floor=.02)[calc_fire.THICK].result == PASS
     assert rows(120)[calc_fire.HOT].result == UNVERIFIED, "too thin"
     assert rows(180)[calc_fire.HOT].result == UNVERIFIED
+    # Where the tables end, its sheet under 350 °C (C.2.2.3).
+    shield = calc_fire.Shield("spray", "Mortar", *SPRAY)
+    got = rows(180, floor=.06, shield=shield)
+    assert got[calc_fire.HOT].result == PASS
+    assert got[calc_fire.HOT].value <= 350
+    sizes = hot.deck_sizes(DECK)
+    thick = got[calc_fire.SHIELD].value
+    assert thick < .06 and hot.sheet_heat(
+        thick - .001, SPRAY[0], sizes, 180) > 350
+    # The corner of the rib, the hottest, by a sum apart of the flow of heat
+    # both ways: 536, 565 and 583 °C.
+    for t, m, heat in ((.009, 60, 536), (.015, 120, 565), (.020, 180, 583)):
+        assert hot.sheet_heat(t, SPRAY[0], sizes, m) == pytest.approx(
+            heat, abs=15)
+    got = rows(60)
     # A bar that is not all along: where it ends the sheet is by itself.
     one.concrete = nbr6118.Concrete(25)
     one.h = .14
@@ -305,7 +320,7 @@ def test_the_moment_of_a_beam_in_a_fire(frame):
     it that uses after half an hour, by hand, κ 1,40 and held sideways at its
     ends alone."""
     h = frame
-    whole, by = _burn(h, {"kind": ""}, time=30)
+    whole, by = _burn(h, {"kind": ""}, time=60)
     m = by[h.ids["v10"]].of
     row = _rows(whole, by, h.ids["v10"])[calc_fire.HEATED]
     _found, rows = m.answer.combos("fire", True)
@@ -512,30 +527,62 @@ def test_the_wind_is_only_of_what_nothing_else_pushes():
     assert not bar((60, 0), (20, 0), (31.4, 0), "bar", brace), "of a truss"
 
 
+def test_what_keeps_a_beam_from_bowing_with_the_heat():
+    """8.2.2 by hand: two equal spans take 3/2 of E·I·φ over the middle; a
+    fixed one the whole of it; and its heat by the flanges."""
+    assert hot.held_bow([6, 6], False, False) == pytest.approx([0, 1.5, 0])
+    assert hot.held_bow([6], True, True) == pytest.approx([1, 1])
+    assert hot.held_bow([6], False, False) == [0, 0]
+    low, top = hot.flanges(W360)
+    assert low == pytest.approx(2 * (.171 + .0116) / (.171 * .0116))
+    assert top == pytest.approx((.171 + 2 * .0116) / (.171 * .0116))
+    more = 1.2e-5 * 200 + .4e-8 * (400 ** 2 - 200 ** 2)
+    assert hot.bows(W360, 400, 200) == pytest.approx(
+        .8 * 200e6 * W360.ix * more / (.355 - .0116), rel=1e-3)
+
+
 @real
 def test_up_to_half_an_hour_the_uneven_heat_counts(frame):
-    """8.2.2: of a beam fixed at its ends, or that goes on, it is not worked
-    out, and is told so."""
     h = frame
+    beam = h.ids["h101"]
     _whole, by = _burn(h, SPRAYED, time=30)
-    m = by[h.ids["h101"]].of
-    row = calc_steel_fire.kept(m)[h.ids["h101"]].rows[0]
-    assert row.result == UNVERIFIED and "8.2.2" in row.note
-    found = calc_steel_fire.kept(m)[h.ids["h101"]]
-    assert {c.result for c in found.rows} == {UNVERIFIED}
-    assert not found.stands and found.thick > 0
-    # An overhang bends its support, and keeps nothing from bending.
+    m = by[beam].of
+    found = calc_steel_fire.kept(m)[beam]
+    assert {c.result for c in found.rows} == {PASS} and found.stands
+    # Thicker than its loads alone would ask for, and no more than an hour
+    # asks for, when that does not count.
+    def thick(minutes, **more):
+        _whole, by = _burn(h, {**SPRAYED, **more}, time=minutes)
+        k = calc_steel_fire.kept(by[beam].of)[beam]
+        return k.thick, k.rows[0].note
+    (half, note), (hour, no) = thick(30), thick(60)
+    assert half <= hour and "8.2.2" not in no
+    found, rows, all_ = calc_steel_fire._forces(m)
+    x = m.of.x.astype(float)
+    parts = [calc_steel_fire._stretch(
+        m, next(p for p in m.parts if p.a <= (a + b) / 2 <= p.b), a, b, x,
+        rows, all_, found, calc_fire.Fire(30)) for a, b in ((0, 6), (6, 12))]
+    assert all(s.bow for s in parts)
+    need = max(hot.thick_for(s.critical(True), s.within, *SPRAY, 30)
+               for s in parts)
+    got = calc_steel_fire._thicker(parts, m.shield, need)
+    assert need <= got <= hour
+    assert calc_steel_fire._bowed(parts, m.shield, got)[0] <= 1
+    _t, note = thick(30, kind="board")
+    assert "8.2.2" not in note, "in a box it is as hot all over"
+    m.decked = [(0.0, 12.0)]
+    assert not calc_steel_fire._stretch(
+        m, m.parts[0], 0, 6, x, rows, all_, found, calc_fire.Fire(30)).bow
+    # An overhang bends its support, and keeps nothing from bowing.
     x = np.linspace(0, 8, 9)
     over = np.zeros((1, 9, 6))
     over[0, :, MY] = (0, 5, 8, 5, 0, -5, -9, -4, 0)
     one = SimpleNamespace(of=SimpleNamespace(spans=[
         (0.0, 6.0, True), (6.0, 8.0, False)]))
-    assert not calc_steel_fire._kept_from_bending(one, x, over)
+    assert not calc_steel_fire._held_from_bowing(one, x, over).any()
     over[0, 0, MY] = -4
-    assert calc_steel_fire._kept_from_bending(one, x, over)
-    _whole, by = _burn(h, SPRAYED, time=60)
-    row = calc_steel_fire.kept(by[h.ids["h101"]].of)[h.ids["h101"]].rows[0]
-    assert row.result == PASS
+    assert calc_steel_fire._held_from_bowing(one, x, over)[0] == \
+        pytest.approx(1.5)
 
 
 @real
@@ -567,7 +614,7 @@ def test_a_filled_tube_and_a_purlin_bent_from_a_sheet():
     whole, by = _burn(h, SPRAYED, time=30)
     got = _rows(whole, by, h.ids["v0"])
     p = by[h.ids["v0"]].of.parts[0].profile
-    assert got[calc_fire.SHIELD].result == UNVERIFIED, "its ends are held"
+    assert got[calc_fire.SHIELD].result in (PASS, FAIL)
     assert got[calc_fire.HEATED].value == pytest.approx(hot.within(
         got[calc_fire.SHIELD].value, hot.around(p, True, False) / p.a,
         *SPRAY, 30), abs=2)
@@ -587,13 +634,13 @@ def test_a_filled_tube_and_a_purlin_bent_from_a_sheet():
     tube = Profile("RHS", "rect_tube", .30, .30, .0095, .0095, .019, False)
     full = Mixed(tube, "filled", 30e3, 27e6, 250e3)
     part = SimpleNamespace(profile=tube, piece=1, mixed=full)
-    m = SimpleNamespace(shield=calc_steel_fire.Shield(
+    m = SimpleNamespace(shield=calc_fire.Shield(
         "board", "Board", .2, 1000.0, 800.0))
     got = calc_steel_fire._cooled(m, part, calc_fire.Fire(90), "")
     assert got.stands and got.rows[0].value <= 350
     assert got.thick == hot.thick_for(350, round(1.2 / tube.a, 1), .2,
                                       1000.0, 800.0, 90)
-    for shield in (calc_steel_fire.Shield("paint"), calc_steel_fire.Shield(
+    for shield in (calc_fire.Shield("paint"), calc_fire.Shield(
             "spray")):
         m.shield = shield
         got = calc_steel_fire._cooled(m, part, calc_fire.Fire(90), "")
@@ -656,3 +703,118 @@ def test_the_windows_ask_for_the_protection_and_tell_it(frame):
     assert tr("Its protection") in fields
     bars._put(bars.whole.of_piece(beam), shield=.025)
     assert calc_criteria.of(h.scene).own(beam)["shield"] == .025
+
+
+def test_a_deck_past_its_last_beam_goes_by_the_bars_on_top():
+    """C.2.1.3.3: the bars cold, on the concrete the fire leaves; cold, by
+    its plastic moment."""
+    bars = math.pi * .01 ** 2 / 4 / .15 * .274
+    pull = bars / .274 * 500e3
+    cold_ = hot.deck_hogging(DECK, 0, bars, "CA-50", .115)
+    x = pull / 1.15 / (.85 * 25e3 / 1.4 * .119 / .274)
+    assert cold_ == pytest.approx(pull / 1.15 * (.115 - x / 2), rel=.03)
+    takes = [hot.deck_hogging(DECK, t, bars, "CA-50", .115)
+             for t in (60, 90, 120)]
+    assert pull * .115 > takes[0] > takes[1] > takes[2] > .5 * pull * .115
+    j = SimpleNamespace(a=(0, 0), b=(1.5, 0), x=np.linspace(0, 1.5, 7),
+                        wide=1.0)
+    j.m_fire = -(6.0 * (1.5 - j.x) ** 2 / 2)[None]
+    j.m, j.v = 1.5 * j.m_fire, -(9.0 * (1.5 - j.x))[None]
+    one = SimpleNamespace(
+        deck=DECK, piece=1, joists=[j], hangs=True, ribs=None, more=1.0,
+        uses=("home.living",), h=.14, concrete=nbr6118.Concrete(25))
+    floor = SimpleNamespace(z={1: (2.86, 3.0)})
+    top = calc_slabs.Mat(True, .010, "CA-50", .15, np.array(
+        [[(-1.5, .15 * k), (1.5, .15 * k)] for k in range(-3, 4)]), 2.975)
+    for mats, good in (([], FAIL), ([top], PASS)):
+        row = calc_steel_fire.deck(floor, one, mats, calc_fire.Fire(60))[-1]
+        assert row.name == calc_fire.HOT and row.result == good
+        assert row.limit == pytest.approx(6 * 1.5 ** 2 / 2)
+        got = {c.name: c for c in calc_slabs.decked(one, mats, 2.86)}
+        assert got["Bent, over its support"].result == good
+    crowded = calc_slabs.Mat(True, .010, "CA-50", .07, top.lines, 2.975)
+    got = {c.name: c for c in calc_slabs.decked(one, [crowded], 2.86)}
+    assert "0.45" in got["Bent, over its support"].note
+
+
+def test_what_twists_an_open_section():
+    """A torque in the middle of 6 m: the stress of its warping by case 3 of
+    the Design Guide 9 of the AISC; one all along, by Saint-Venant; and the
+    root of a cantilever whose flanges are kept from bending, E·Cw·φ' = T·a·
+    tanh(L/a)."""
+    parts = ((0, 6, W360),)
+    x = np.linspace(0, 6, 61)
+    a = math.sqrt(steel.E * W360.cw / (steel.G * W360.j))
+    _at, normal, _v = steel.turning(parts, x, np.where(x < 3, .5, -.5))
+    want = steel.E * W360.sector / (2 * steel.G * W360.j * a) * math.tanh(
+        3 / a)
+    assert normal.max() == pytest.approx(want, rel=.03)
+    _at, normal, along = steel.turning(parts, x, np.ones(61))
+    assert normal.max() == pytest.approx(0, abs=1)
+    assert along.max() == pytest.approx(W360.tf / W360.j, rel=1e-3)
+    x = np.linspace(0, 2, 41)
+    _at, normal, _v = steel.turning(((0, 2, W360),), x, np.full(41, 2.0), (
+        0,))
+    assert normal.max() == pytest.approx(steel.E * W360.sector * 2 / (
+        steel.G * W360.j * a) * math.tanh(2 / a), rel=.03)
+    # An I by its plates is what its formula says.
+    h, b = W360.d - W360.tf, W360.b
+    assert W360.slides == pytest.approx(h * b * b / 16)
+    u = Profile("U", "channel", .254, .066, .0061, .0111, .0, False)
+    w = u.b - u.tw / 2
+    e = 3 * w * w * u.tf / (6 * w * u.tf + (u.d - u.tf) * u.tw)
+    assert u.slides >= (w - e) ** 2 * (u.d - u.tf) / 4 * .99
+
+
+@real
+def test_a_bar_that_is_twisted_is_told_so(frame):
+    """A steady torsion does not vanish between the points that hold the bar
+    sideways; cold, and with what the heat leaves, of an I, of a tube and of
+    a profile bent from a sheet."""
+    h = frame
+    _whole, by = _burn(h, {"kind": ""}, time=60)
+    m = copy.copy(by[h.ids["v10"]].of)
+    m.of, m.turned, m.joints = copy.copy(m.of), {}, []
+    m.of.v = m.of.v.copy()
+    own = m.answer.order.index("own")
+    m.of.v[own, :, T] += 1.0
+    p, x = m.parts[0].profile, m.of.x.astype(float)
+    found, rows = m.answer.combos("ultimate", True)
+    all_ = np.tensordot(rows, m.of.v[:, :, :6], 1)
+    _n, along = calc_steel.twist_at(m, x, all_, 0.0, 6.0)
+    assert along.max() >= .95 * 1.35 * max(p.tf, p.tw) / p.j
+    got = {c.name: c for _n, c in calc_steel.verify(m).rows}
+    assert got["Torsion"].used > .1 and "TSd" in got["Torsion"].how
+    _f, rows, all_ = calc_steel_fire._forces(m)
+
+    def much(profile, twist):
+        one = copy.copy(m)
+        one.parts = [calc_steel.Part(0.0, 6.0, 1, profile)]
+        one.turned, one.of = {}, copy.copy(m.of)
+        one.of.v = m.of.v.copy()
+        one.of.v[own, :, T] = twist
+        found, rows, all_ = calc_steel_fire._forces(one)
+        return calc_steel_fire._stretch(
+            one, one.parts[0], 0.0, 6.0, x, rows, all_, found, calc_fire.Fire(
+                60)).uses(hot.left(500))[0]
+    tube = Profile("RHS", "rect_tube", .20, .15, .008, .008, .012, False)
+    sheet = cold_formed._cold("Ue", "cold_u", .30, .085, .003, .003, .025,
+                              90.0)
+    for profile, t in ((p, 1.0), (tube, 30.0), (sheet, .05)):
+        assert much(profile, t) > much(profile, 0.0), profile.name
+
+
+def test_a_purlin_the_wind_lifts_as_hot_as_that():
+    """R of Annex F on what its plates leave; by ky while they do not buckle
+    (8.4.3.3.4)."""
+    thin, thick = (cold_formed._cold("Ue", "cold_u", .20, .075, t, t, .025,
+                                     90.0) for t in (.0020, .00475))
+    for p in (thin, thick):
+        row = hot.bent_sheet(p, 300e3, "x-", 0.0, 0.0, 1.0, .60)
+        local, _d = cold_formed.buckles(p, "x-")
+        q = math.sqrt(p.wx * 300e3 / local)
+        part = 1.0 if q <= .673 else (1 - .22 / q) / q
+        k = hot.left(600)
+        want = .60 * part * p.wx * 300e3 * (k[2] if q > .85 * .673 else k[0])
+        assert hot.sheet_at(row, k) == pytest.approx(want, rel=1e-3)
+    assert not hot.bent_sheet(thick, 300e3, "x-", 0.0, 0.0, 1.0, .6)[4]

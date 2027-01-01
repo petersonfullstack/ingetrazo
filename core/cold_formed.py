@@ -17,7 +17,7 @@ from shapely import affinity
 from shapely.geometry import LineString, Polygon
 
 from core.i18n import tr
-from core.steel_strength import E, G, MPA, Profile, Unfit, _sums
+from core.steel_strength import E, G, MPA, Profile, Unfit, _sums, sectorial
 
 CODE = "NBR 14762, "
 #: Of what yields or bends, of what is pressed, and of a web crushed.
@@ -124,11 +124,19 @@ class Cold(Profile):
         y0 = (wy * ixy - wx * ix) / left
         w = w - x0 * y + y0 * x
         w = w - over(w) / ds.sum()
-        return x0, y0, over(w, w)
+        return x0, y0, over(w, w), float(np.abs(w).max())
 
     @property
     def cw(self) -> float:
         return self._warps[2]
+
+    @property
+    def sector(self) -> float:
+        return self._warps[3]
+
+    @cached_property
+    def slides(self) -> float:
+        return sectorial(self.line, np.full(len(self.line) - 1, self.tw))
 
     @property
     def off(self) -> float:
@@ -374,7 +382,7 @@ def compression(p: Cold, fy: float, lx: float, ly: float, lz: float
         ne = min(x, y, z)
     else:
         # It bends across its axis of symmetry, or along it as it twists.
-        x0, y0, _cw = p._warps
+        x0, y0 = p._warps[:2]
         alone, other, off = (x, y, y0) if abs(y0) > abs(x0) else (y, x, x0)
         k = 1 - (off / p.r0) ** 2
         both = (other + z) / (2 * k) * (1 - math.sqrt(max(

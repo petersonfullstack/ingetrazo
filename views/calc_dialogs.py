@@ -547,6 +547,11 @@ class CriteriaDialog(CalcDialog):
         size(tr("Moments that pull the top, multiplied by"), "more_top", 1, 2,
              unit=1.0, suffix="", places=2, none="")
         tick(tr("Their peaks alone, and not all along"), "peaks")
+        name = tr("Level force of a slab on a ledge")
+        self.line(table, name, self.choice(k["pull"], [
+            (v, f"{v * 100:.0f} % · {tr(words)}")
+            for v, words in calc_criteria.PULLS], lambda v: self.change(
+                beam={"pull": v}), name), "NBR 9062 · NBR 6118, 22.5.1.2")
         mains = [d for _s, d in c.bars("beam_main")]
         for key, head, use in (
                 ("with_low", tr("Bottom bar from end to end"), "beam_main"),

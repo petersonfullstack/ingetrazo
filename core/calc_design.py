@@ -321,7 +321,10 @@ def _groups(s, answer, members, criteria, scene, link) -> list[Group]:
     calc_steel.joints_of(s, answer, link, steel, criteria, bases)
     iron = {n for m in steel for n in m.pieces}
     lifts, left = calc_lifts.lifts(s, answer, members, criteria, scene)
-    ledge.into_columns(s, [g.of for g in groups], lifts)
+    turned = ledge.into_columns(s, [g.of for g in groups], lifts)
+    if turned:
+        bases = calc_footings.bases_of(s, answer, link, members, criteria,
+                                       calc_criteria.soil(scene), turned)
     by: dict = {}
     for k in lifts:
         by.setdefault(k.name, []).append(k)

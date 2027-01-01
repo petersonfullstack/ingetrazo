@@ -10,7 +10,7 @@ A bar is never made heavier for the fire: what protects it is made thicker."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -21,7 +21,8 @@ from core import steel_fire as hot
 from core import steel_strength as steel
 from core.calc_answer import MY, MZ, N, T, VY, VZ
 from core.calc_checks import FAIL, PASS, UNVERIFIED, Check, compared
-from core.calc_fire import COLUMN, HEATED, HOT, JOINED, SHIELD, THICK
+from core.calc_fire import (COLUMN, HEATED, HOT, JOINED, SHIELD, THICK,
+                            Shield)
 from core.cold_formed import Cold
 from core.i18n import tr
 from core.steel_strength import MPA, Unfit
@@ -34,36 +35,10 @@ CODE = "NBR 14323:2013, "
 NOTHING = {"beam": .10, "column": .10, "bar": 1.0}
 
 
-@dataclass(frozen=True)
-class Shield:
-    """What protects the steel, as the criteria say, and how thick the user
-    has it on some pieces, m."""
-
-    kind: str = ""
-    name: str = ""
-    k: float = 0.0
-    c: float = 0.0
-    rho: float = 0.0
-    least: float = 0.0
-    own: dict = field(default_factory=dict)
-
-    @property
-    def known(self) -> bool:
-        return min(self.k, self.c, self.rho) > 0
-
-    @property
-    def of(self) -> tuple:
-        return self.k, self.c, self.rho
-
-
 def asked(s, members, criteria) -> None:
     """Tells each bar what it has to stand, and with what."""
-    said = criteria["fire"]["steel"]
     others = {n: m for m in members for n in m.pieces}
-    own = {int(n): v["shield"] for n, v in criteria["pieces"].items()
-           if v.get("shield")}
-    shield = Shield(said["kind"], said["name"], said["k"], said["c"],
-                    said["rho"], said["least"], own)
+    shield = calc_fire.shield_of(criteria)
     for m in members:
         m.shield, m.others = shield, others
         for n in m.pieces:
@@ -92,8 +67,11 @@ class _Stretch:
     within: float
     #: κ of it bare, and protected.
     even: tuple = (1.0, 1.0)
-    #: What is not worked out of it, that leaves it not verified.
-    note: str = ""
+    #: Of a beam its supports keep from bowing with the heat, up to half an
+    #: hour (8.2.2): its profile, the moment that does it along the bar, as
+    #: a part of :func:`core.steel_fire.bows`, and the same stretch with such
+    #: a moment more.
+    bow: tuple | None = None
 
     def much(self, q: float, covered: bool) -> float:
         return self.uses(hot.left(q), self.even[covered])[0]
@@ -209,7 +187,8 @@ def _pushed(m, part, a, b, rows, all_) -> list:
     return out
 
 
-def _stretch(m, part, a, b, x, rows, all_, found, f) -> _Stretch:
+def _stretch(m, part, a, b, x, rows, all_, found, f, bowed=False
+             ) -> _Stretch:
     """What a stretch is asked for in a fire, and what it takes by how hot it
     is."""
     from core import calc_cold
@@ -232,12 +211,13 @@ def _stretch(m, part, a, b, x, rows, all_, found, f) -> _Stretch:
     nc = hot.pressed(p, fy, kx * lx, ky_ * ly, ky_ * lz, angle) \
         if press.max() > .05 else None
     t = np.abs(v[:, :, T]).max(1)
-    if p.shape in ("rect_tube", "round_tube"):
-        twist = float(t.max()) / steel.torsion(p, fy, long, 1.0) > .20
+    tube = p.shape in ("rect_tube", "round_tube")
+    if tube:
+        twist = t / hot.torsion(p, fy, long)
+        twisted = None
     else:
-        twist = t.max() * max(p.tf, p.tw) / p.j > of.NO_TWIST * .60 * fy
-    if twist:
-        raise Unfit(tr("what twists it has no rule in a fire"))
+        twisted = of.twist_at(m, x, all_, a, b) if t.max() * max(
+            p.tf, p.tw) / p.j > of.NO_TWIST * .60 * fy else None
     more = [of.second(m, x, all_, press, *w) for w in (
         (MY, VZ, ax, bx, lx, steel.E * p.ix), (MZ, VY, ay, by, ly, steel.E
                                                * p.iy))]
@@ -256,11 +236,8 @@ def _stretch(m, part, a, b, x, rows, all_, found, f) -> _Stretch:
             return none, none
         if sheet:
             def rule(p, fy, what, ly, lz, cb, roof):
-                if roof is not None:
-                    raise Unfit(tr("a purlin the wind lifts, held by its "
-                                   "roof, has no rule in a fire"))
                 return SimpleNamespace(rd=max(hot.sheet_at(hot.bent_sheet(
-                    p, fy, what, ly, lz, cb), k), 1e-9), way="")
+                    p, fy, what, ly, lz, cb, roof), k), 1e-9), way="")
             _m, x_, _said = calc_cold._strong(m, p, fy, free, lz, all_, up,
                                               down, rule)
             side = min(hot.sheet_at(hot.bent_sheet(p, fy, w, ly, lz), k)
@@ -287,6 +264,18 @@ def _stretch(m, part, a, b, x, rows, all_, found, f) -> _Stretch:
         both = axial + x_ + y_ if sheet else np.where(
             axial >= .2, axial + 8 / 9 * (x_ + y_), axial / 2 + x_ + y_)
         whole = np.maximum.reduce([both, axial, shear])
+        # What twists it (5.5.2 of NBR 8800), with what the heat leaves.
+        if tube:
+            turns = twist / min(k[0], k[2] if hot.thin_tube(p, fy) else 1.0)
+            whole = np.where(turns > .20, np.maximum(
+                whole, axial + x_ + y_ + (shear + turns) ** 2), whole)
+        elif twisted is not None:
+            normal, along = twisted
+            f_ = k[2 if nc is not None and nc.local else 0] * fy
+            plain = np.maximum(pull, press) / p.a + mx / p.wx + my / p.wy
+            whole = np.maximum.reduce([
+                whole, axial + x_ + y_ + normal / f_, (plain + normal) / f_,
+                shear + along / (.60 * f_)])
         if sheet:                         # 9.8.4, where each of them is
             at = np.zeros(v.shape[:2])
             for what, moment in (("x+", v[:, :, MY]), ("x-", -v[:, :, MY])):
@@ -308,33 +297,89 @@ def _stretch(m, part, a, b, x, rows, all_, found, f) -> _Stretch:
                 web[i], 3)) if web[i] > .005 else "")
     three = m.kind != "column" and any(
         q - 1e-6 <= a + .05 and r >= b - .05 for q, r in m.slab)
-    note = ""
-    if three and f.minutes <= 30 and _kept_from_bending(m, x, all_):
-        note = tr("where its ends are held, or it goes on, the heat bends it, "
-                  "more below than above, and up to 30 min that counts "
-                  "(8.2.2): it is not worked out")
+    bow = None
+    # Any other, and one under a slab on a steel deck, is as hot all over
+    # (A.2.1.1.1, A.2.1.1.3).
+    if three and f.minutes <= 30 and not bowed and p.shape == "i" and not any(
+            q <= a + .05 and r >= b - .05 for q, r in m.decked):
+        shape = _held_from_bowing(m, x, all_)
+        if shape.any():
+            bow = p, (shape, x), lambda more: _stretch(
+                m, part, a, b, x, rows, all_ + more, found, f, True)
     return _Stretch(
         part.piece, f.minutes, uses, hot.around(p, three, False) / p.a,
         hot.shaded(p, three), hot.around(p, three, m.shield.kind == "board")
-        / p.a, (1.40, 1.15) if three and not sheet else (1.0, 1.0), note)
+        / p.a, (1.40, 1.15) if three and not sheet else (1.0, 1.0), bow)
 
 
-def _kept_from_bending(m, x, all_) -> bool:
-    """Whether its supports keep a beam from bending freely with the heat:
-    it goes on over them, or an end is fixed. What an overhang puts on a
-    support does not."""
+def _held_from_bowing(m, x, all_) -> np.ndarray:
+    """What its supports bend a beam by, all along, when they keep it from
+    bowing: over those it goes on, and at the ends that are fixed. An overhang
+    bows freely."""
     spans = [(a, b) for a, b, both in m.of.spans if both]
+    out = np.zeros(len(x))
+    if not spans:
+        return out
     most = .05 * max(float(np.abs(all_[:, :, MY]).max()), 1e-6)
 
-    def bends(at) -> bool:
+    def fixed(at, end) -> bool:
         from core import calc_steel as of
-        return float(np.abs(of._sampled(x, all_[:, :, MY], [at])).max()) \
-            > most
-    if len(spans) > 1:
-        return any(bends(b) for _a, b in spans[:-1]) or bends(
-            spans[0][0]) or bends(spans[-1][1])
-    return any(bends(v) for s in spans for v, end in zip(s, (x[0], x[-1]))
-               if abs(v - end) < .20)
+        return abs(at - end) < .20 and float(np.abs(of._sampled(
+            x, all_[:, :, MY], [at])).max()) > most
+    over = hot.held_bow([b - a for a, b in spans], fixed(spans[0][0], x[0]),
+                        fixed(spans[-1][1], x[-1]))
+    at = [spans[0][0], *(b for _a, b in spans)]
+    here = (x >= at[0] - 1e-6) & (x <= at[-1] + 1e-6)
+    out[here] = np.interp(x[here], at, over)
+    return out
+
+
+def _bowed(rows: list, shield: Shield, thick: float) -> tuple:
+    """``(how much is used, minutes, the moment, words)`` of the worst moment
+    of the fire for the beams that are kept from bowing (8.2.2), within that
+    thickness. In a box it is as hot all over (A.2.1.1.2); and one that
+    stands an hour, when it does not count, stands half of it."""
+    worst = 0.0, 0, 0.0, ""
+    for r in rows:
+        if r.bow is None or thick and shield.kind == "board":
+            continue
+
+        def heat(mass, t, r=r) -> float:
+            return hot.within(thick, round(mass, 1), *shield.of, t) if thick \
+                else hot.bare(round(mass, 1), round(r.shade, 3), t)
+        covered = thick > 0
+        mass = r.within if covered else r.bare
+        if r.much(heat(mass, 60), covered) <= 1:
+            continue
+        p, shape, again = r.bow
+        go = np.diff(shape[1])            # twice at each support
+        step = float(np.abs(np.diff(shape[0])[go > 1e-3] / go[
+            go > 1e-3]).max(initial=0.0))
+        for t in {max(r.minutes // 3, 5), max(2 * r.minutes // 3, 5),
+                  r.minutes}:
+            low, top = (heat(v, t) for v in hot.flanges(p))
+            moment = hot.bows(p, low, top)
+            more = np.zeros((1, len(shape[0]), 6))
+            more[0, :, MY] = -moment * shape[0]
+            more[0, :, VZ] = moment * step
+            used, how = again(more).uses(hot.left(heat(mass, t)), r.even[
+                covered])
+            if used > worst[0]:
+                worst = used, t, moment * float(shape[0].max()), how
+    return worst
+
+
+def _thicker(rows, shield: Shield, need: float) -> float:
+    """The least thickness from ``need`` up with which they also take what
+    keeps them from bowing: no more than an hour asks for without it."""
+    hour = [hot.thick_for(r.critical(True), round(r.within, 1), *shield.of,
+                          60) for r in rows if r.bow]
+    most = float(hot.THICK[-1]) if None in hour else max(hour, default=need)
+    for part in (0.0, .25, .5, .75):
+        thick = math.ceil(1000 * (need + part * (most - need)) - 1e-6) / 1000
+        if _bowed(rows, shield, thick)[0] <= 1:
+            return thick
+    return max(need, most)
 
 
 # ---- a piece -------------------------------------------------------------------------------------
@@ -361,6 +406,13 @@ def _told(row: _Stretch, covered: bool, q: float) -> str:
         t=row.minutes)
 
 
+def _by(bow: tuple) -> list:
+    """What is said of what keeps a beam from bowing."""
+    return [tr("counting {m} kNm its supports bend it by, at {t} min, as the "
+               "heat is more below than above (8.2.2)", m=_n(bow[2], 1),
+               t=bow[1])] if bow[2] > .05 else []
+
+
 def _untested() -> str:
     return tr("say in Criteria › Fire what the tests of the protection give: "
               "how it conducts, its specific heat and its weight")
@@ -368,17 +420,17 @@ def _untested() -> str:
 
 def _piece(rows: list, shield: Shield) -> Kept:
     """The worst of the stretches of a piece, bare when it can be."""
-    note = next((r.note for r in rows if r.note), "")
     heats = [hot.bare(round(r.bare, 1), round(r.shade, 3), r.minutes)
              for r in rows]
     used = [r.much(q, False) for r, q in zip(rows, heats)]
     k = int(np.argmax(used))
     worst, limit = rows[k], rows[k].critical(False)
-    good = UNVERIFIED if note else PASS
-    if used[k] <= 1:
-        return Kept([_heated(good, heats[k], limit, used[k], _told(
-            worst, False, heats[k]), "; ".join(filter(None, (tr(
-                "with nothing on it"), note))))], 0.0, not note)
+    how, bow = _told(worst, False, heats[k]), _bowed(rows, shield, 0.0)
+    if used[k] <= 1 and bow[0] <= 1:
+        return Kept([_heated(
+            PASS, heats[k], limit, max(used[k], bow[0]), bow[3] if bow[0]
+            > used[k] else how, "; ".join((tr("with nothing on it"), *_by(
+                bow))))], 0.0, True)
     limits = [r.critical(True) for r in rows]
     if None in limits:
         r = rows[limits.index(None)]
@@ -388,7 +440,7 @@ def _piece(rows: list, shield: Shield) -> Kept:
     asks = tr("u/A = {m} 1/m along its outline, up to {q} °C, {t} min",
               m=_n(max(r.bare for r in rows)), q=_n(min(limits)),
               t=worst.minutes)
-    bad = heats[k], limit, used[k], _told(worst, False, heats[k])
+    bad = heats[k], limit, max(used[k], bow[0]), how
     own = shield.own.get(worst.piece)
     if not shield.kind:
         return Kept([_heated(FAIL, *bad, tr(
@@ -410,22 +462,29 @@ def _piece(rows: list, shield: Shield) -> Kept:
         k = int(np.argmax(needs))
         need = needs[k]
         thick = own or max(need, shield.least)
+    if need is not None and any(r.bow for r in rows):
+        need = _thicker(rows, shield, need)
+        thick = own or max(need, shield.least)
+        bow = _bowed(rows, shield, thick)
+    else:
+        bow = 0.0, 0, 0.0, ""
     worst = rows[k]
     q = hot.within(thick, round(worst.within, 1), *shield.of, worst.minutes)
     much = worst.much(q, True)
-    right = need is not None and thick >= need - 1e-6
+    right = need is not None and thick >= need - 1e-6 and bow[0] <= 1
     what = shield.name or tr("the protection")
     # A protection made as thick as it needs is always used nearly whole:
     # that says nothing of the bar.
     return Kept([
-        _heated(good if right else FAIL, q, limits[k], None if right
-                else max(much, 1.001), _told(
-            worst, True, q), "; ".join(filter(None, (tr(
-                "within {t} mm of {w}", t=_n(1000 * thick), w=what), note)))),
-        Check(SHIELD, CODE + "8.5.1.2", good if right else FAIL, thick,
+        _heated(PASS if right else FAIL, q, limits[k], None if right
+                else max(much, bow[0], 1.001), _told(
+            worst, True, q), "; ".join((tr(
+                "within {t} mm of {w}", t=_n(1000 * thick), w=what), *_by(
+                    bow)))),
+        Check(SHIELD, CODE + "8.5.1.2", PASS if right else FAIL, thick,
               need, True, "mm", what if need else tr(
                   "no thickness up to {t} mm is enough", t=_n(
-                      1000 * hot.THICK[-1])))], thick, right and not note)
+                      1000 * hot.THICK[-1])))], thick, right)
 
 
 def _open(name: str, why: str, clause: str = "8") -> Check:
@@ -678,6 +737,19 @@ def _cased(m, part, a, b, x, f, held, row) -> Kept:
                                  "turning"),)))))
 
 
+def _wrapped(shield, need, own, name: str, clause: str, heat, words) -> Kept:
+    """What is to stay under 350 °C within its protection: ``need`` is the
+    least of it, ``heat`` how hot it gets within one."""
+    thick = own or max(need or float(hot.THICK[-1]), shield.least)
+    right = need is not None and thick >= need - 1e-6
+    what = shield.name or tr("the protection")
+    return Kept([
+        Check(name, CODE + clause, PASS if right else FAIL, heat(thick),
+              hot.COOL, False, "°C", words(_n(1000 * thick), what)),
+        Check(SHIELD, CODE + "8.5.1.2", PASS if right else FAIL, thick,
+              need, True, "mm", what)], thick, right)
+
+
 def _cooled(m, part, f, said: str) -> Kept:
     """A filled tube that what protects it keeps under 350 °C (B.3.3)."""
     p, shield = part.profile, m.shield
@@ -695,18 +767,11 @@ def _cooled(m, part, f, said: str) -> Kept:
     if not shield.known:
         return Kept([_open(COLUMN, _untested(), "B.3.3")])
     mass = round(hot.around(p, False, shield.kind == "board") / p.a, 1)
-    need = hot.thick_for(hot.COOL, mass, *shield.of, f.minutes)
-    own = shield.own.get(part.piece)
-    thick = own or max(need or float(hot.THICK[-1]), shield.least)
-    right = need is not None and thick >= need - 1e-6
-    q = hot.within(thick, mass, *shield.of, f.minutes)
-    what = shield.name or tr("the protection")
-    return Kept([
-        Check(COLUMN, CODE + "B.3.3", PASS if right else FAIL, q, hot.COOL,
-              False, "°C", tr("within {t} mm of {w}", t=_n(1000 * thick),
-                              w=what)),
-        Check(SHIELD, CODE + "8.5.1.2", PASS if right else FAIL, thick,
-              need, True, "mm", what)], thick, right)
+    return _wrapped(
+        shield, hot.thick_for(hot.COOL, mass, *shield.of, f.minutes),
+        shield.own.get(part.piece), COLUMN, "B.3.3", lambda t: hot.within(
+            t, mass, *shield.of, f.minutes), lambda t, w: tr(
+                "within {t} mm of {w}", t=t, w=w))
 
 
 # ---- a slab on a steel deck (Annex C) --------------------------------------------------------------
@@ -742,6 +807,34 @@ def _bars_at(field_, mats, j, k: int, low: float) -> tuple:
     return tuple(out)
 
 
+def _hangs(field_, mats, f, low: float, cool) -> list[Check]:
+    """A panel past its last beam, by the bars on top of it (C.2.1.3.3)."""
+    from core import calc_slabs
+    d, worst = field_.deck, None
+    for j in field_.joists:
+        m = np.maximum(-j.m_fire, 0.0).max(0) * field_.more / j.wide
+        for k in np.flatnonzero(m >= .05 * max(m.max(), 1e-9)):
+            area, steel_, up = calc_slabs.on_top(field_, mats, j, k, low)
+            try:
+                takes = hot.deck_hogging(d, f.minutes, area * d.pitch, steel_,
+                                         up)
+            except Unfit as why:
+                return cool(str(why))
+            used = float(m[k]) / max(takes, 1e-9)
+            if worst is None or used > worst[0]:
+                worst = used, float(m[k]), takes, area
+    if worst is None:
+        return []
+    used, asks, takes, area = worst
+    if used > 1.0005 and f.shield.kind in ("spray", "board") \
+            and f.shield.known:
+        return cool("")
+    return [Check(HOT, CODE + "C.2.1.3.3", PASS if used <= 1.0005 else FAIL,
+                  takes, asks, True, "kNm", tr(
+                      "on a metre, by the {a} cm² of bars on top", a=_n(
+                          1e4 * area, 2)), used=min(used, 99.0))]
+
+
 def deck(floor, field_, mats, f) -> list[Check]:
     """A panel on a steel deck: the height that keeps the fire below, and what
     its sheet and the bars in its ribs take."""
@@ -752,6 +845,22 @@ def deck(floor, field_, mats, f) -> list[Check]:
     except Unfit as why:
         return [_open(THICK, str(why), "C.2.1.2")]
     want = hot.KEEPS[f.minutes]
+    shield = f.shield
+
+    def cool(why: str) -> list:
+        """What keeps its sheet under 350 °C, where nothing else serves
+        (C.2.2.3)."""
+        if shield.kind not in ("spray", "board") or not shield.known:
+            return [_open(HOT, why, "Annex C") if not shield.kind else _open(
+                HOT, why + "; " + (_untested() if shield.kind != "paint"
+                                   else tr("a paint is of its maker")),
+                "C.2.2.3")]
+        sizes = hot.deck_sizes(d)
+        return _wrapped(
+            shield, hot.sheet_thick(hot.COOL, shield.k, sizes, f.minutes),
+            shield.own.get(field_.piece), HOT, "C.2.2.3, 10.2",
+            lambda t: hot.sheet_heat(t, shield.k, sizes, f.minutes),
+            lambda t, w: tr("its sheet within {t} mm of {w}", t=t, w=w)).rows
     thick = compared(THICK, CODE + "Table C.1", have, want, used=want / have,
                      note=tr("{t} min", t=f.minutes))
     out = [thick] if f.parts or f.minutes == 30 else []
@@ -767,8 +876,7 @@ def deck(floor, field_, mats, f) -> list[Check]:
         return [*out, _open(HOT, tr("its ribs were not worked out"),
                             "Annex C")]
     if field_.hangs:
-        return [*out, _open(HOT, tr("a slab on a deck past its last beam has "
-                                    "no rule in a fire"), "Annex C")]
+        return [*out, *_hangs(field_, mats, f, low, cool)]
     worst = None
     for j in field_.joists:
         if float(j.x[-1] - j.x[0]) < .30:
@@ -780,12 +888,15 @@ def deck(floor, field_, mats, f) -> list[Check]:
             try:
                 takes = hot.deck_moment(d, f.minutes, bars)
             except Unfit as why:
-                return [*out, _open(HOT, str(why), "Annex C")]
+                return [*out, *cool(str(why))]
             used = float(m[k]) / max(takes, 1e-9)
             if worst is None or used > worst[0]:
                 worst = used, float(m[k]), takes, sum(b[0] for b in bars)
     if worst is not None:
         used, asks, takes, steel_ = worst
+        if used > 1.0005 and shield.kind in ("spray", "board") \
+                and shield.known:
+            return [*out, *cool("")]
         out.append(Check(
             HOT, CODE + "C.2.1.3", PASS if used <= 1.0005 else FAIL, takes,
             asks, True, "kNm", tr(
