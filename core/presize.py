@@ -232,10 +232,13 @@ def held_at(s: Structure, line, known=None) -> list[float]:
                 others[node].append((ranks.get(k, 99), s.bars[
                     o.bars[0]].section.size[1]))
     out, at = [], 0.0
+    long = sum(math.dist(s.nodes[p], s.nodes[q])
+               for p, q in zip(line.nodes, line.nodes[1:]))
     for k, node in enumerate(line.nodes):
         if k:
             at += math.dist(s.nodes[line.nodes[k - 1]], s.nodes[node])
-        end = k in (0, len(line.nodes) - 1)
+        # An end is there too where what it comes to goes on a little aside.
+        end = min(at, long - at) <= .05 + 1e-6
         if (node in columns or any(
                 rank <= ranks.get(own, 99) if end else deep > high + 1e-6
                 for rank, deep in others[node])) and (

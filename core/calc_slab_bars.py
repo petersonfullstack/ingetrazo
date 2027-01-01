@@ -623,15 +623,36 @@ def _mended(floor: Floor, d: Design, bars) -> None:
             return
 
 
+def _as_high(floor: Floor, f: Field) -> Polygon:
+    """Where the bars on top of a panel may go on: over what holds it and
+    into the panels beside it that are as high."""
+    top = floor.z[f.piece][1]
+    flat = [o.area for o in floor.fields
+            if abs(floor.z[o.piece][1] - top) < .01]
+    held = [h.plan for h in floor.holders if any(
+        h.plan.intersects(a) for a in flat)]
+    got = unary_union([*(a.buffer(1e-3) for a in flat), *held]).buffer(
+        -max(f.cover), join_style="mitre")
+    return next((g for g in shapely.get_parts(got)
+                 if g.intersects(f.area)), f.area)
+
+
 def _patches(floor, f, at, bad, top: bool, bars) -> list[Sheet]:
     out = []
     step = _step(f)
-    region = _reach(floor, f, slabs.PAST)
+    region = _as_high(floor, f) if top else _reach(floor, f, slabs.PAST)
     for group in _clusters(at[bad], step):
         here = bad[group]
         for k, turn in enumerate((f.turn, f.turn + 90)):
             deep = f.cover[1 if top else 0] + .006 + .012 * k
-            need = float(_need(f, turn, top, f.h - deep)[here].max())
+            # By the moments they are held against, gone along (18.3.2.3.1),
+            # of the directions nearer to these bars than to the others.
+            most = f.shifted[top][0]
+            mine = np.abs((slabs.WAYS - turn + 90) % 180 - 90) <= 45
+            gone, _p, _x = slabs.steel_for(f, np.maximum(
+                most[mine][:, here].max(0), 0.0), f.h - deep)
+            need = max(float(_need(f, turn, top, f.h - deep)[here].max()),
+                       float(np.max(gone)))
             got = pick(bars, max(need, .3e-4), f.h)
             if not got:
                 continue
@@ -1041,17 +1062,56 @@ def _rib_tops(floor: Floor, f: Field, sheets, criteria) -> list:
             if got is None:
                 continue
             steel, b, n = got
-            more = code.basic_anchorage(f.concrete, steel, b, True) + f.h
-            low, high = (max(j.x[run[0]] - more, f.cover[1]), min(
-                j.x[run[-1]] + more, j.x[-1] - f.cover[1]))
+            lb = code.basic_anchorage(f.concrete, steel, b,
+                                      slabs.top_bond(f.h))
+            more, legs = lb + f.h, [0.0, 0.0]
+            ends = [j.x[run[0]] - more, j.x[run[-1]] + more]
+            for end, (stop, way) in enumerate((
+                    (f.cover[1], -1), (j.x[-1] - f.cover[1], 1))):
+                past = (ends[end] - stop) * way
+                if past <= 0:
+                    continue
+                # On into the floor beside it, or down into what holds it.
+                room = _past(floor, f, j, end)
+                ends[end] = stop + way * min(past, room)
+                if room < past:
+                    legs[end] = _down(floor, f, j, end, lb)
             groups.setdefault((steel, b, round(rib["pitch"] / n, 4),
-                               _turn_of(j)), []).extend(_beside(
-                                   j, n, rib["pitch"] / n, low, high))
-    for (steel, b, apart, turn), lines in groups.items():
+                               _turn_of(j), *legs), []).extend(_beside(
+                                   j, n, rib["pitch"] / n, *ends))
+    for (steel, b, apart, turn, leg, far), lines in groups.items():
         out.append(Sheet(
             "high", steel, b, apart, turn, f.area, f.cover[1] + .012 + b / 2,
-            f.piece, "joist", 0.0, f.name, np.array(lines)))
+            f.piece, "joist", leg, f.name, np.array(lines), leg_far=far))
     return out
+
+
+def _past(floor: Floor, f: Field, j, end: int) -> float:
+    """How far a bar on top of a rib goes on over the floor beside its panel,
+    past its cover: none where there is no floor as high."""
+    a, b = np.array(j.a, float), np.array(j.b, float)
+    way = (b - a) / math.dist(a, b) * (1 if end else -1)
+    tip = b if end else a
+    top = floor.z[f.piece][1]
+    line = LineString([tip, tip + way * 5])
+    for o in floor.fields:
+        if o is not f and abs(floor.z[o.piece][1] - top) < .01 \
+                and o.area.buffer(.01).contains(Point(tip + way * .30)):
+            on = [g for g in shapely.get_parts(line.intersection(
+                o.area.buffer(.01))) if g.distance(Point(tip)) < .05]
+            if on:
+                return max(float(on[0].length) - .01, 0.0)
+    return 0.0
+
+
+def _down(floor: Floor, f: Field, j, end: int, lb: float) -> float:
+    """The leg of a bar on top of a rib in the beam at its end: what holds it
+    whole, as far as the beam is deep."""
+    tip = Point(j.b if end else j.a)
+    deep = max((h.height for h in floor.holders if h.kind == "beam"
+                and h.plan.buffer(.02).contains(tip)), default=0.0)
+    return round(max(min(math.ceil(.7 * lb * 100) / 100, deep - 2 * max(
+        f.cover) - .01), 0.0), 2)
 
 
 def within(f: Field, axes: np.ndarray) -> np.ndarray:

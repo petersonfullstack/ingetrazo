@@ -249,8 +249,10 @@ class Answer:
             if k:
                 u += math.dist(s.nodes[line.nodes[k - 1]], s.nodes[node])
             if abs(u - at) < .06:
-                return next((n for n in self._names[node]
+                name = next((n for n in self._names[node]
                              if n != line.name), "")
+                if name:
+                    return name
         return ""
 
     def spans(self, of: Along, kind: str = "ultimate") -> list[dict]:

@@ -501,7 +501,7 @@ def test_without_its_flange_a_slab_still_holds_a_beam():
     k = run((8,), 20, (0, 0), b=.12)
     rows: list = []
     calc_beams._slender(k, rows)
-    assert rows and rows[0][1].result == FAIL
+    assert rows and rows[0][1].result == UNVERIFIED
     k.braced = np.ones(len(k.x), bool)
     rows = []
     calc_beams._slender(k, rows)
@@ -895,3 +895,55 @@ def test_ties_hold_the_bars_of_the_top_too():
     ties = calc_beam_bars.tied(r, d, .0063)
     assert {v for _x, v, *_z in ties} == {-.05, .05}
     assert min(x for x, *_r in ties) >= 4.5
+
+
+def test_the_stirrups_go_up_to_every_support():
+    """5 cm from the face, or less, however the stretches of a span fall; and
+    no gap between them wider than they are apart."""
+    for long in np.arange(3.6, 5.4, .15):
+        r = run((float(long), 3.9), 28.0, (-20.0, -52.0, -25.0), b=.20, h=.60,
+                grade=25, cover=.03, faces=.25, twist=1.5)
+        d = calc_beam_bars.design(r, Criteria())
+        at = np.array([h.x for h in calc_beam_bars.hoops_of(r, d.loops)])
+        for span in r.spans:
+            here = at[(at > span.low) & (at < span.high)]
+            assert here[0] - span.low < .055 and span.high - here[-1] < .055
+            assert np.diff(here).max() < .205, long
+        assert not [c.name for c in d.verdict.fails if "Stirrups" in c.name]
+
+
+def test_a_hook_in_a_thin_beam_that_goes_on():
+    """12 cm that hold a beam: 10 cm are not there for the least of 9.4.2.5,
+    but with concrete all about the hook and loads of homes the hook alone
+    does (18.3.2.4.1)."""
+    r = run((2.0,), 12.0, (0.0, 0.0), b=.12, h=.40, grade=25, cover=.03,
+            faces=.06)
+    rods = calc_beam_bars.rods_of(r, [Bars("low", "CA-50", .010, 2, -.025,
+                                           2.025, (.15, .15))], .005)
+    name = "Bars that go in the last support"
+
+    def found():
+        rows: list = []
+        calc_beams._ends(r, rows, calc_beams.asked(r), rods, r.spans[0],
+                         "CA-50")
+        return {c.name: c.result for _x, c in rows}
+    import core.calc_beams as beams
+    kept, beams.concrete_beside = beams.concrete_beside, lambda *_a: .5
+    try:
+        assert found()[name] == FAIL
+        r.homes = True
+        got = found()
+    finally:
+        beams.concrete_beside = kept
+    assert name not in got
+    assert got["Bottom steel held at the last support"] == PASS
+
+
+def test_a_narrow_beam_that_nothing_braces_is_told():
+    """15.10 is a way to be sure, and not the limit."""
+    r = run((2.5,), 10.0, (0.0, 0.0), b=.12, h=.40, grade=25, cover=.03)
+    r.braced = r.x < 0
+    rows: list = []
+    calc_beams._slender(r, rows)
+    assert rows[0][1].result == UNVERIFIED and rows[0][1].limit \
+        == pytest.approx(.16)

@@ -843,14 +843,18 @@ def _held_down(run: Run, want, bars, t) -> list:
         j = int(np.flatnonzero((run.x >= span.low - 1e-9) & (
             run.x <= span.high + 1e-9))[-1 if end else 0])
         edge = float(run.x[-1 if end else 0])
+
+        def held(j=j) -> bool:
+            rods = rods_of(run, bars, t)
+            return bool(beams.worth(run, rods, False)[j] >= beams.needed(
+                run, want, rods, False)[j] * .999)
         ours = sorted((b for b in bars if b.face == "high" and not b.base
                        and b.legs[end] and abs((b.b if end else b.a) - edge)
                        < .5), key=lambda b: b.layer)
         if not ours:
             base = next((b for b in bars if b.face == "high" and b.base
                          and b.legs[end]), None)
-            if base is None or beams.worth(run, rods_of(run, bars, t), False)[
-                    j] >= want.high_far[j] * .999:
+            if base is None or held():
                 continue
             # One beside those that are there, as far as it is needed.
             far = max(.25 * (span.high - span.low), .60)
@@ -864,8 +868,7 @@ def _held_down(run: Run, want, bars, t) -> list:
         width = float(run.width[j])
         thick = max(b.d for b in bars if b.face == "high" and b.layer == 0)
         for _k in range(12):
-            if beams.worth(run, rods_of(run, bars, t), False)[
-                    j] >= want.high_far[j] * .999:
+            if held():
                 break
             for b in ours:
                 room = per_layer(run, width, t, thick, True) - along(
@@ -925,12 +928,17 @@ def _anchored(run: Run, want, bars, steel, d, t) -> list:
         hold = span.right if end else span.left
         if hold is None or hold.kind == "other" or not span.held or run.wall:
             continue
-        for _k in range(8):
+        # The first place out of the support, where a moment may pull them.
+        j = int(np.flatnonzero((run.x >= span.low - 1e-9) & (
+            run.x <= span.high + 1e-9))[-1 if end else 0])
+        for _k in range(12):
             rows: list = []
-            beams._ends(run, rows, want, rods_of(run, bars, t), span, steel)
+            rods = rods_of(run, bars, t)
+            beams._ends(run, rows, want, rods, span, steel)
             bad = [c for x, c in rows if c.result == beams.FAIL and abs(
                 x - hold.x) < hold.high - hold.low + .01]
-            if not bad:
+            if not bad and beams.worth(run, rods, True)[j] >= beams.needed(
+                    run, want, rods, True)[j] * .999:
                 break
             x, leg = _tip(run, end, d, False, steel)
             short = [b for b in bars if b.face == "low" and not b.base
@@ -949,23 +957,31 @@ def _anchored(run: Run, want, bars, steel, d, t) -> list:
             low = [b for b in bars if b.face == "low" and not b.base
                    and b.a < span.high and b.b > span.low]
             if low:
-                b = low[0]
                 there = along(bars, "low", span.middle)
-                room = per - there if b.layer == 0 else per
-                if b.count < room:
+                b = next((b for b in low if b.count < (
+                    per if b.layer else per - there)), None)
+                if b is not None:
                     b.count += 1
                     b.across = spots(run, width, t, b.d, b.count, 0
                                      if b.layer else there)
                     continue
-            elif per > along(bars, "low", span.middle):
+                last = max(low, key=lambda b: b.layer)
+                if last.layer < 2 and per >= 2:    # over them
+                    bars.append(replace(last, layer=last.layer + 1, count=2,
+                                        across=spots(run, width, t, last.d,
+                                                     2)))
+                    continue
+            elif per >= 2 or per > along(bars, "low", span.middle):
+                # Beside the corner ones, or over them.
+                over = per <= along(bars, "low", span.middle)
                 a, la = _tip(run, 0, d, False, steel) if not span.goes[0] \
                     else (span.left.x - .05, 0.0)
                 b, lb = _tip(run, 1, d, False, steel) if not span.goes[1] \
                     else (span.right.x + .05, 0.0)
-                bars.append(Bars("low", steel, d, 1, round(a, 3), round(
-                    b, 3), (la, lb), 0, spots(run, width, t, d, 1, along(
-                        bars, "low", span.middle)),
-                    False))
+                bars.append(Bars("low", steel, d, 1 + over, round(
+                    a, 3), round(b, 3), (la, lb), int(over), spots(
+                        run, width, t, d, 1 + over, 0 if over else along(
+                            bars, "low", span.middle)), False))
                 continue
             break
     return bars
@@ -1116,8 +1132,22 @@ def stirrups(run: Run, want, steel: str, t: float, thicker=()
         if run.rules["even"] and len(zones) > 1:
             out += _mirrored(span, zones, a, legs, round_ + hooks)
             continue
+        first = len(out)
         for j, (p, q, s, (steel_, t_)) in enumerate(zones):
             stop = end if j == len(zones) - 1 else q
+            if stop - a < 0 and j == len(zones) - 1 and out \
+                    and first < len(out):
+                # What is left by the support is less than a distance: the
+                # stretch before gives one of its own for it.
+                last = out.pop()
+                back = last.b - last.spacing if last.b > last.a + 1e-6 \
+                    else last.a
+                if s >= .75 * last.spacing or back <= last.a + 1e-6:
+                    a = last.a
+                    s = min(s, last.spacing)
+                else:
+                    out.append(replace(last, b=round(back, 4)))
+                    a = back + min(s, last.spacing)
             if stop - a < 0:
                 continue
             many = max(math.ceil((stop - a) / s - 1e-6), 0)
@@ -1363,8 +1393,11 @@ def _compose(run: Run, criteria, hoop, low, high, hanger) -> Design | None:
         want = beams.asked(run, rods, hoop, steel)
 
         def pushed(hold) -> bool:
-            return bool(run.m[:, run.at(hold.x)].max() > 1e-3 * run.concrete
-                        .fctm * run.width[0] * run.height[0] ** 2)
+            # From face to face, where the bars of both spans end.
+            on = (run.x >= hold.low - .05) & (run.x <= hold.high + .05)
+            on[run.at(hold.x)] = True
+            return bool(run.m[:, on].max() > 1e-3 * run.concrete.fctm
+                        * run.width[0] * run.height[0] ** 2)
         rules = run.rules
         apart = rules["hangers"] == "lapped" and not _stepped(run) \
             and not run.wall

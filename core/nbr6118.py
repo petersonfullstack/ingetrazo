@@ -180,8 +180,13 @@ def anchorage(lb: float, diameter: float, *, hook: bool = False,
 def least_on_support(lb: float, diameter: float, steel: str) -> float:
     """The least a hooked bar goes past the face of an end support, whatever
     the force in it (18.3.2.4.1, Amendment 1)."""
-    return max(0.3 * lb, 10 * diameter, 0.10, 0.06,
-               pin(steel, diameter) / 2 + 5.5 * diameter)
+    return max(0.3 * lb, 10 * diameter, 0.10,
+               hook_on_support(diameter, steel))
+
+
+def hook_on_support(diameter: float, steel: str) -> float:
+    """What of it is of the hook itself (18.3.2.4.1)."""
+    return max(0.06, pin(steel, diameter) / 2 + 5.5 * diameter)
 
 
 def pin(steel: str, diameter: float) -> float:

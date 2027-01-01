@@ -337,7 +337,10 @@ def floor_of(s, a, st, members, criteria) -> Floor | None:
     whole = unary_union([p.area.buffer(1e-6) for p in panels])
     holders = _holders(s, st, whole.buffer(.05))
     beams = [h for h in holders if h.kind == "beam"]
-    grip = unary_union([h.plan for h in holders]) if holders else Polygon()
+    # With no slit where a beam goes on a little off its axis.
+    grip = unary_union([h.plan for h in holders]).buffer(
+        .02, join_style="mitre").buffer(-.02, join_style="mitre") \
+        if holders else Polygon()
     found = {kind: a.combos(kind) for kind in (
         "ultimate", "rare", "frequent", "quasi", "fire")}
     margin = float(criteria["margin"]["slab"]) / criteria["target"]
@@ -1123,15 +1126,19 @@ def _least_top(floor, f, mats, rows) -> None:
     def keep(c: Check) -> None:
         if c.name not in worst or c.used > worst[c.name].used:
             worst[c.name] = c
-    high = [m for m in mats if m.top]
+    # The bars of the ribs of a floor beside it that come in are of the ribs.
+    ribs = {o.piece for o in floor.fields if o.joists and o is not f}
+    high = [m for m in mats if m.top and m.host not in ribs]
 
-    def there(at, way) -> tuple:
+    def there(at, way, all_: bool = False) -> tuple:
         """The steel along ``way`` and how far apart its bars are, where
-        there is the least of it."""
+        there is the least of it; ``all_``: of every bar that goes by it, no
+        less for one that is the last."""
         area, many = np.zeros(len(at)), np.zeros(len(at))
         for m in high:
             if abs(float(m.way @ way)) > .9:
                 on = m.over(at, 1e-3)
+                on = (on > 0).astype(float) if all_ else on
                 area += on * m.area * code.YIELD[m.steel] / code.YIELD[
                     "CA-50"]
                 many += on / m.apart
@@ -1176,7 +1183,8 @@ def _least_top(floor, f, mats, rows) -> None:
         elif not goes and not hangs:
             tip = at + out_ * (EDGE_REACH * f.spans[0] - .03)
             tip = tip[shapely.contains_xy(f.area, *tip.T)]
-            if len(tip) and there(tip, out_)[0] < .99 * have:
+            # It is the least of an edge that has to go that far.
+            if len(tip) and there(tip, out_, all_=True)[0] < .99 * want:
                 keep(Check("How far the bars of an edge go", "19.3.3.2",
                            FAIL, None, EDGE_REACH * f.spans[0], used=10.0,
                            note=note))

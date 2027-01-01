@@ -252,6 +252,10 @@ class Run:
     #: What its bars keep to over the code (:data:`core.calc_criteria`).
     #: Its ends that are corbels, ``(where, words)``.
     corbels: list = field(default_factory=list)
+    #: Whether all of the use on it is that of homes (Table 11.2).
+    homes: bool = False
+    #: Where a column stands on it or holds it.
+    posts: tuple = ()
     rules: dict = field(default_factory=lambda: dict(
         calc_criteria.SUGGESTED["beam"]))
 
@@ -499,6 +503,13 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
         calm=a.calm(), fires=_fires(s, criteria, line, pieces),
         rules=criteria["beam"])
     run.corbels = corbels
+    stands = {n for b in s.bars.values() if b.kind == "column"
+              for n in (b.i, b.j)}
+    run.posts = tuple(u for u, n, _w in spots if n in stands)
+    at_ = {c: k for k, c in enumerate(a.order)}
+    run.homes = all(c.sort == "home" for c in s.cases if c.nature == "use"
+                    and c.id in at_ and np.abs(
+                        of.v[at_[c.id]][:, VZ]).max() > 1e-3)
     if any(shapes):
         from core import ledge
         run.ledge = ledge.held(s, line, run)
@@ -873,6 +884,9 @@ class Asked:
     #: Where it is the least of the code that rules, and not the moment.
     ruled_low: np.ndarray
     ruled_high: np.ndarray
+    #: ``low_far`` and ``high_far`` by the forces alone, without the least.
+    pulled_low: np.ndarray = None
+    pulled_high: np.ndarray = None
 
 
 def _least(run: Run, steel: str, low: bool, d) -> np.ndarray:
@@ -1045,7 +1059,8 @@ def asked(run: Run, rods=(), hoop: tuple = ("CA-60", .005),
         of_struts.astype(int), ratio, np.maximum(
             np.where(pos, x1, 0).max(0), np.where(pos, 0, x2).max(0)),
         shift, lever, d_low, d_high, more_low > 1 + 1e-6,
-        more_high > 1 + 1e-6)
+        more_high > 1 + 1e-6, _along(run, low / more_low, shift),
+        _along(run, high / more_high, shift))
 
 
 def zones(run: Run) -> list[tuple]:
@@ -1106,12 +1121,15 @@ def _near_supports(run: Run, d) -> np.ndarray:
 
 
 def tip_load(run: Run, span) -> np.ndarray | None:
-    """What comes down near the tip of a cantilever, by combination."""
+    """What comes down at one place near the tip of a cantilever, by
+    combination: not what a slab hands over all along."""
     tip = span.high if span.right is None else span.low
     h = float(run.height[run.at(span.middle)])
     some = [p for q, p in run.points if abs(q - tip) < h]
     v = np.abs(run.v[:, run.at(tip)])
-    if v.max() > .5:
+    if v.max() > .5 and (not run.braced[run.at(tip)] or any(
+            abs(q - tip) < h for q in (*run.posts, *(
+                g.x for g in run.hung)))):
         some.append(v)
     return sum(np.abs(p) for p in some) if some else None
 
@@ -1154,6 +1172,12 @@ def _hooked(run: Run, r: Rod, end: int) -> bool:
         return False
     if r.side:                            # bent flat, with the beam around it
         return True
+    return concrete_beside(run, r, end) >= 3 * r.d - 5e-4
+
+
+def concrete_beside(run: Run, r: Rod, end: int) -> float:
+    """How much concrete there is beside the bend at an end of a bar, square
+    to it: that of the beam, or of what holds it."""
     j = run.at(r.b if end else r.a)
     beside = run.width[j] / 2 - abs(r.v) - r.d / 2
     x = r.b if end else r.a
@@ -1166,7 +1190,7 @@ def _hooked(run: Run, r: Rod, end: int) -> bool:
                     beside = q.beside(u - math.copysign(.01, u - q.near)
                                       if abs(u - q.far) < .05 else u,
                                       r.v * s.way) - r.d / 2
-    return beside >= 3 * r.d - 5e-4
+    return beside
 
 
 def holding_of(run: Run, r: Rod, end: int) -> float:
@@ -1233,6 +1257,21 @@ def worth(run: Run, rods, low: bool, side: bool = False) -> np.ndarray:
             grow = grow * part
         out += r.area * grow
     return out
+
+
+def needed(run: Run, want, rods, low: bool) -> np.ndarray:
+    """What a face asks for where it is held against what its bars are worth:
+    what the forces ask for, and the least of the code, which is of the bars
+    that are there, held for all they take or not (17.3.5.1)."""
+    pulled, whole = (want.pulled_low, want.low_far) if low else (
+        want.pulled_high, want.high_far)
+    there = np.zeros(len(run.x))
+    for r in rods:
+        if not r.side and (r.z < run.height[run.at(
+                (r.a + r.b) / 2)] / 2) == low:
+            there += r.area * ((run.x >= r.a) & (run.x <= r.b))
+    return np.maximum(pulled, np.minimum(whole, whole * worth(
+        run, rods, low) / np.maximum(there, 1e-12)))
 
 
 def stirrups_at(run: Run, hoops) -> tuple:
@@ -1336,10 +1375,10 @@ def verify(run: Run, rods, hoops, ledge_bars=None) -> Verdict:
         inside = (run.x >= span.low - 1e-9) & (run.x <= span.high + 1e-9)
         over = (run.x >= span.a - 1e-9) & (run.x <= span.b + 1e-9)
         ends = at_ends(run)
-        _most(run, rows, "Bottom steel", "17.2.2", want.low_far, low,
-              over & ~ends, want.of_low, "cm²")
-        _most(run, rows, "Top steel", "17.2.2", want.high_far, high,
-              over & ~ends, want.of_high, "cm²")
+        _most(run, rows, "Bottom steel", "17.2.2", needed(
+            run, want, rods, True), low, over & ~ends, want.of_low, "cm²")
+        _most(run, rows, "Top steel", "17.2.2", needed(
+            run, want, rods, False), high, over & ~ends, want.of_high, "cm²")
         _shear(run, rows, want, have, leg, inside, span, hoops)
         if not run.wall:
             _ends(run, rows, want, rods, span, steel)
@@ -1472,8 +1511,17 @@ def _ends(run, rows, want, rods, span, steel) -> None:
                 continue                  # it stops at the face
             lb = code.basic_anchorage(run.concrete, r.steel, r.d, True)
             hook = r.legs[end] >= code.hook_leg(r.steel, r.d) - 2e-3
-            least = max(.3 * lb, 10 * r.d, .10, *(
-                [code.least_on_support(lb, r.d, r.steel)] if hook else []))
+            # With 7 cm of concrete beside the hook, and loads that are seldom
+            # all there, as those of homes, its length does not count
+            # (18.3.2.4.1).
+            sure = hook and run.homes and concrete_beside(
+                run, r, end) >= .07 - 5e-4
+            least = code.hook_on_support(r.d, r.steel) if sure else max(
+                .3 * lb, 10 * r.d, .10, *([code.least_on_support(
+                    lb, r.d, r.steel)] if hook else []))
+            if sure and into >= least - 5e-3:
+                got += r.area
+                continue
             if into < least - 5e-3:
                 short = max(short, least)
                 continue
@@ -1598,9 +1646,16 @@ def _slender(run, rows) -> None:
         free = span.high - span.low
         b, h = float(run.width[k]), float(run.height[k])
         want = max(free / 50, .4 * h)
-        rows.append((span.middle, compared(
-            "Width of a beam that nothing holds sideways", "15.10", b, want,
-            used=want / b)))
+        name = "Width of a beam that nothing holds sideways"
+        if b >= want - 1e-4:
+            rows.append((span.middle, compared(name, "15.10", b, want,
+                                               used=want / b)))
+        else:
+            # The code has it as a way to be sure, and not as the limit.
+            rows.append((span.middle, Check(
+                name, "15.10", UNVERIFIED, b, want, note=tr(
+                    "under that width the code asks for a study of its "
+                    "own"))))
 
 
 def _curves(run: Run, rods, m, n, gross) -> np.ndarray:
@@ -1673,7 +1728,8 @@ def _bend(run: Run, m, rigid) -> np.ndarray:
     """How far each place goes down, m, off the line through the supports of
     its span: the curvature added up twice."""
     out = np.zeros(len(run.x))
-    k = m / rigid
+    # Out of the spans there is no stiffness, nor what goes down.
+    k = np.divide(m, rigid, out=np.zeros_like(out), where=rigid > 0)
     slopes: dict = {}
     order = sorted(range(len(run.spans)),
                    key=lambda i: not run.spans[i].held)
