@@ -79,7 +79,7 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         self._notes: list = []
         #: The steps done here, for Cancel.
         self._steps: list = []
-        super().__init__(window, tr("Project Criteria"), (1190, 760), [
+        super().__init__(window, tr("Project Criteria"), (1240, 780), [
             (tr("Codes"), "codes"),
             (tr("Combinations for concrete"), "sum_concrete"),
             (tr("Combinations for steel"), "sum_steel"),
@@ -256,7 +256,7 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
 
         def keep(new) -> None:
             self.apply(calc_store.set_sections(self._scene, notes=new or None))
-        table = self.grid(box, [tr("Comment"), tr("Date"), ""])
+        table = self.grid(box, [tr("Comment"), tr("Day"), ""])
         for k, (day, text) in enumerate(rows):
             self.line(table, self.edit(text, lambda v, k=k, day=day: keep([
                 *rows[:k], [day, v], *rows[k + 1:]]), tr("Comment")),
@@ -1297,7 +1297,7 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         """What the lengths of the columns that have none of their own are
         multiplied by."""
         b, table = self.criteria["beta"], self.grid(box, [
-            tr("Columns"), "βx", "βy"])
+            tr("Structural columns"), "βx", "βy"])
         for kind, name in (("concrete", tr("Of concrete, and composite")),
                            ("steel", tr("Of steel"))):
             self.line(table, name, *(self.number(

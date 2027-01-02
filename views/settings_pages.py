@@ -366,6 +366,7 @@ class Settings:
         table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         table.setFocusPolicy(Qt.NoFocus)
         table.setSelectionMode(QTableWidget.NoSelection)
+        table.setFixedHeight(40)          # its heads, until it has lines
         return table
 
     def line(self, table, *cells) -> int:
