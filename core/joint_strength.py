@@ -6,6 +6,7 @@ arrays; each function names its clause."""
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
 
@@ -15,8 +16,11 @@ A1, A2 = GA1[0], GA2[0]
 #: fy and fu of plates, by what is written on them (Annex A); of bolts and
 #: threaded bars fu, and of electrodes fw.
 PLATES = {"A36": (250, 400), "MR 250": (250, 400), "MR250": (250, 400),
-          "A572": (345, 450), "AR 350": (350, 450), "AR350": (350, 450),
-          "A588": (345, 485), "CG-26": (255, 410), "CF-26": (260, 400)}
+          "AR 350": (350, 450), "AR350": (350, 450),
+          "A588": (345, 480), "CG-26": (255, 410), "CF-26": (260, 400)}
+#: Those of A572 by its grade (Table A.2).
+A572 = {"42": (290, 415), "50": (345, 450), "55": (380, 485),
+        "60": (415, 520), "65": (450, 550)}
 BOLTS = {"A325": 830, "F1852": 830, "A490": 1040, "F2280": 1040, "A307": 415,
          "10.9": 1000, "8.8": 800, "4.6": 400, "A36": 400}
 ELECTRODES = {"60": 415, "70": 485, "80": 550}
@@ -32,7 +36,9 @@ def _of(table: dict, words: str):
 
 
 def plate_steel(words: str) -> tuple | None:
-    got = _of(PLATES, words)
+    grade = re.search(r"A572\D*(42|50|55|60|65)?", str(words or "").upper())
+    # With no grade said, the least of them.
+    got = A572[grade[1] or "42"] if grade else _of(PLATES, words)
     return got and (got[0] * MPA, got[1] * MPA)
 
 

@@ -923,3 +923,13 @@ def test_each_lift_has_its_own_length_for_buckling():
                         betas={8: (2.0, None)})
     assert calc_steel.Member.beta(m, 1.5) == (None, None)
     assert calc_steel.Member.beta(m, 4.5) == (2.0, None)
+
+
+@pytest.mark.parametrize("words, fy, fu", [
+    ("ASTM A572 Gr 42", 290, 415), ("ASTM A572 Gr.50", 345, 450), (
+        "A572 Grau 55", 380, 485), ("ASTM A572", 290, 415), (
+            "ASTM A588", 345, 480), ("ASTM A36", 250, 400)])
+def test_a_plate_is_of_the_steel_written_on_it(words, fy, fu):
+    """NBR 8800:2024, Table A.2; with no grade said, the least of A572."""
+    from core import joint_strength
+    assert joint_strength.plate_steel(words) == (fy * 1000, fu * 1000)
