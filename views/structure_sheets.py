@@ -19,6 +19,7 @@ from views import draft_paint
 from views.calc_dialogs import number_text
 from views.design_dialogs import WholeDialog, Working
 from views.load_dialogs import AMBER, GREEN, RED
+from views.sheet_standard import SheetStandard
 
 KEY = "calc/sheets/"
 
@@ -48,14 +49,14 @@ class _Shown(QWidget):
         draft_paint.paint(painter, self._marks)
 
 
-class SheetsDialog(WholeDialog):
+class SheetsDialog(SheetStandard, WholeDialog):
     def __init__(self, window) -> None:
         kept = QSettings()
-        self._paper = str(kept.value(KEY + "paper", "A1"))
+        self._paper = str(kept.value(KEY + "paper", "A0"))
         try:
             calc_sheets.size_of(self._paper)
         except ValueError:
-            self._paper = "A1"
+            self._paper = "A0"
         self._prefix = str(kept.value(KEY + "prefix", "EST"))
         self._three = str(kept.value(KEY + "three", "1")) == "1"
         self._each = str(kept.value(KEY + "each", "0")) == "1"
@@ -65,7 +66,7 @@ class SheetsDialog(WholeDialog):
         self._told: tuple = ("", "")
         self._working: Working | None = None
         super().__init__(window, tr("Sheets of the Structure"), (1080, 760), (
-            (tr("The sheets"), "sheets"), (tr("How they are drawn"), "looks"),
+            (tr("The sheets"), "sheets"), (tr("Standard of the sheets"), "standard"), (tr("How they are drawn"), "looks"),
             (tr("Paper and title block"), "paper"),
             (tr("Lines and layers"), "lines"),
             (tr("Typical details"), "details")))
@@ -280,11 +281,13 @@ class SheetsDialog(WholeDialog):
                         self._three, lambda on: self._keep("three", bool(
                             on)), tr("Joints in 3D")), None))
         off = said.get("no_lists") or []
-        box.addWidget(self.row(tr("Lists on the sheet"), *(self.check(
-            k not in off, lambda on, k=k: self._say(no_lists=[
-                o for o in calc_sheets.LISTED if (o in off and o != k)
-                or (o == k and not on)]), tr(words))
-            for k, words in calc_sheets.LISTED.items()), None))
+        box.addWidget(self.row(tr("Tables on the sheets")))
+        ticks = [self.check(k not in off, lambda on, k=k: self._say(no_lists=[
+            o for o in calc_sheets.LISTED if (o in off and o != k)
+            or (o == k and not on)]), tr(words))
+            for k, words in calc_sheets.LISTED.items()]
+        for k in range(0, len(ticks), 5):
+            box.addWidget(self.row(*ticks[k:k + 5], None))
         maps = calc_sheets.maps_of(self.whole)
         ticks = [self.check(k in maps, lambda on, k=k: self._say(maps=[
             m for m in calc_plans.MAPS if (m in maps and m != k)
@@ -618,7 +621,8 @@ class SheetsDialog(WholeDialog):
             if self.apply(calc_sheets.SheetsCommand(**got, revised=revised)):
                 self._told = tr("{n} drawings brought up to date.", n=len(
                     got["changes"]) + len(got["more"]) + sum(
-                        len(c.drawings) - 1 for c in got["new"])), GREEN
+                        d.role == "drawing" for c in got["new"]
+                        for d in c.drawings)), GREEN
                 self._shown()
 
         def work() -> dict:

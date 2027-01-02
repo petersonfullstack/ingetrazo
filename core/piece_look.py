@@ -36,6 +36,45 @@ def paint(scene, group) -> dict:
     return {"by_layer": {}, "color": COLORS.get(kind_of(scene, group), OTHER)}
 
 
+def only(scene, spec: dict) -> list:
+    """Hides what a view of some pieces does not show
+    (:func:`core.sheet_layout.within`), and parts a little the faces that lie
+    one on another, which would be drawn mixed: ``[(group, where it was)]``,
+    to put them back."""
+    import numpy as np
+    from PySide6.QtGui import QMatrix4x4
+
+    from core.sheet_layout import within
+    moved = []
+    for g in scene.groups:
+        kind = {"pile": "foundation", "ramp": "floor"}.get(
+            kind_of(scene, g), kind_of(scene, g))
+        at = np.array([(v.position.x(), v.position.y(), v.position.z())
+                       for v in g.mesh.vertices], float) if kind else None
+        if at is None or not len(at):
+            g.hidden = True
+            continue
+        if g.xform is not None:
+            m = np.array(g.xform.copyDataTo()).reshape(4, 4)
+            at = at @ m[:3, :3].T + m[:3, 3]
+        low, high = at.min(0), at.max(0)
+        g.hidden = bool(g.hidden) or not within(spec, kind, low, high)
+        if g.hidden or kind not in ("floor", "column"):
+            continue
+        a = QMatrix4x4()
+        if kind == "floor":
+            a.translate(0, 0, .03)
+        else:
+            x, y = (float(v) for v in (low + high)[:2] / 2)
+            a.translate(x, y, 0)
+            a.scale(*(float(1 + .02 / max(v, .05))
+                      for v in (high - low)[:2]), 1)
+            a.translate(-x, -y, 0)
+        moved.append((g, g.xform))
+        g.xform = a * g.xform if g.xform is not None else a
+    return moved
+
+
 def bars(scene):
     """The bars of the model that are shown, round and as lines
     (:func:`core.bar_rods.rods`); None when it has none."""

@@ -57,7 +57,7 @@ def _said(d: Draft, y: float, wide: float, *lines) -> float:
 
 
 def _hooks(c) -> Draft:
-    """The pins and the straight ends of hooks (NBR 6118, 9.4.2.3, 9.4.6.1
+    """The pins and the straight ends of hooks (NBR 6118:2023, 9.4.2.3, 9.4.6.1
     and Tables 9.1 and 9.2)."""
     d = Draft()
     # The three hooks of a bar.
@@ -88,7 +88,7 @@ def _hooks(c) -> Draft:
             code.stirrup_tail(v, 90) * 100) if s != "CA-25" else "—", num(code.stirrup_tail(
                 v, 135) * 100)] for s, v in hoops], [35, 33, 33, 33])
     _said(d, y + 5, 134, tr("Ends are the straight length after the bend. "
-                            "NBR 6118, {clauses}.",
+                            "NBR 6118:2023, {clauses}.",
                             clauses="9.4.2.3, 9.4.6.1"))
     return d
 
@@ -121,7 +121,7 @@ def _laps(c) -> Draft:
         "Anchorage of all a bar can take; less where the sheet says so. "
         "Laps with that part of the bars in one section. Bad bond: more than "
         "30 cm of concrete under the bar; the laps there are 1.43 times "
-        "these. NBR 6118, {clauses}.", clauses="9.3.1, 9.4.2, 9.5.2"))
+        "these. NBR 6118:2023, {clauses}.", clauses="9.3.1, 9.4.2, 9.5.2"))
     return d
 
 
@@ -144,7 +144,7 @@ def _cover(c) -> Draft:
         ], rows, [28, 20, 16, 36])
     _said(d, max(y, 30) + 6, 150, tr(
         "The cover is of the outermost bar, the stirrup too, kept by spacers "
-        "of that height. NBR 6118, {clauses}.", clauses="7.4.7"))
+        "of that height. NBR 6118:2023, {clauses}.", clauses="7.4.7"))
     return d
 
 
@@ -164,7 +164,7 @@ def _opening(c) -> Draft:
     _said(d, 84, 110, tr(
         "The bars cut by the opening are put back beside it, half on each "
         "side and no fewer than one, lb past its edges; its faces are closed "
-        "by bars in U. NBR 6118, {clauses}.", clauses="20.2"))
+        "by bars in U. NBR 6118:2023, {clauses}.", clauses="20.2"))
     return d
 
 
@@ -180,7 +180,7 @@ def _edge(c) -> Draft:
     d.dim((-6, 0), (-6, 22), "h", -1)
     _said(d, 37, 110, tr(
         "Bars in U along the edge, two slab depths into it, and one bar in "
-        "each of their corners. NBR 6118, {clauses}.", clauses="20.2"))
+        "each of their corners. NBR 6118:2023, {clauses}.", clauses="20.2"))
     return d
 
 
@@ -211,7 +211,7 @@ def _starter(c) -> Draft:
     _heading(d, 0, -8, tr("Column and footing"), tr("not to scale"))
     _said(d, 90, 120, tr(
         "The starter bars stand on the mesh of the footing, held by their "
-        "stirrups, and go over the joint by the lap of the column. NBR 6118, "
+        "stirrups, and go over the joint by the lap of the column. NBR 6118:2023, "
         "{clauses}.", clauses="9.5.2, 22.6.4.1"))
     return d
 

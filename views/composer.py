@@ -357,6 +357,8 @@ def view_title_extent(frame: MarcoVista) -> tuple:
         if t["scale"]:
             w += size * 1.1
         return (w + 1.0, 0.0, 0.0)
+    if style == "badge":
+        return (0.0, 0.0, 15.0)
     if style == "simple":
         h = 1.2 + size * 1.6 + (size * 1.0 if t["subtitle"] else 0.0)
     else:
@@ -401,6 +403,22 @@ def _paint_view_title_mm(painter: QPainter, frame: MarcoVista) -> None:
     t = view_title_texts(frame)
     w, h = frame.w_mm, frame.h_mm
     left, top, bottom = view_title_extent(frame)
+    if style == "badge":                  # as the drawings of the structure
+        from core.calc_sheets import DASHED
+        from core.drafting import Draft
+        from views import draft_paint
+        d = Draft()
+        d.title(-1.0, h + 9.2, t["number"] or "", t["title"], t["scale"]
+                or tr("not to scale"), w)
+        # Its cell: 5 mm beside it, 4 over it and 18 under.
+        if "r" in frame.rule:
+            d.line(w + 5, -4, w + 5, h + 18, DASHED, .25, "dash")
+        if "b" in frame.rule:
+            d.line(-5, h + 18, w + 5, h + 18, DASHED, .25, "dash")
+        painter.save()
+        draft_paint.paint(painter, d.marks)
+        painter.restore()
+        return
     if style == "bar":
         strip_w = left - 1.0
         strip = QRectF(-left, 0.0, strip_w, h)
@@ -4391,10 +4409,12 @@ class IndiceCanvasItem(_SheetItem):
 
 
 class DrawingCanvasItem(_SheetItem):
-    """A drawing of the structure, or the lists of its sheet: moved whole,
-    never stretched — it has a scale."""
+    """A drawing of the structure, moved whole and never stretched — it has a
+    scale —, or a table, as wide as the user wants."""
 
-    RESIZABLE = False
+    @property
+    def RESIZABLE(self) -> bool:          # noqa: N802 — as of its kind
+        return self.model.role == "table"
 
     def paint(self, painter, option, widget=None) -> None:
         paint_drawing_mm(painter, self.model, self.composer.comp)
@@ -9026,6 +9046,7 @@ class ComposerWindow(QMainWindow):
         self.title_style_combo = QComboBox()
         self.title_style_combo.addItem(tr("Numbered, rule under"), "layout")
         self.title_style_combo.addItem(tr("Vertical bar"), "bar")
+        self.title_style_combo.addItem(tr("Number in a square"), "badge")
         self.title_style_combo.addItem(tr("Simple line"), "simple")
         self.title_style_combo.currentIndexChanged.connect(
             self._on_frame_title)
@@ -16238,9 +16259,13 @@ class ComposerWindow(QMainWindow):
         # left the live model with its 3 402 groups hidden — the next
         # sheet drew the pergola over a missing fountain, the model tab
         # lost the plaza while orbiting (Marco, 16/19-11, final plaza).
-        hides = (saved_view is not None
-                 and (getattr(saved_view, "hidden_objects", None) is not None
-                      or getattr(saved_view, "hidden_shown", None) is not None))
+        # A view of some pieces of the building hides the others the same way.
+        pieces = getattr(frame, "pieces", None)
+        hides = pieces or (
+            saved_view is not None
+            and (getattr(saved_view, "hidden_objects", None) is not None
+                 or getattr(saved_view, "hidden_shown", None) is not None))
+        put_back = None
         keep_hidden = ([(g, bool(getattr(g, "hidden", False)))
                         for g in scene.groups_by_uid().values()]
                        if hides else None)
@@ -16255,6 +16280,9 @@ class ComposerWindow(QMainWindow):
         try:
             apply_frame_camera(cam, frame, saved_view, scene)
             apply_frame_shadows(frame, scene)
+            if pieces:
+                from core.piece_look import only
+                put_back = only(scene, pieces)
             if keep_hidden is not None:
                 # What is drawn, picked and collected keys on the version:
                 # objects shown or hidden by the scene must be seen (the
@@ -16262,7 +16290,8 @@ class ComposerWindow(QMainWindow):
                 # A view-only bump — the document is not edited — and only
                 # when something changed: the usual frame is the live view.
                 hidden_moved = (
-                    any(bool(getattr(g, "hidden", False)) != was
+                    bool(put_back)
+                    or any(bool(getattr(g, "hidden", False)) != was
                         for g, was in keep_hidden)
                     or keep_hidden_shown != (
                         getattr(scene, "show_hidden_objects", False),
@@ -16312,6 +16341,8 @@ class ComposerWindow(QMainWindow):
                 obj.visible = visible
             if keep_shadows is not None:
                 apply_shadow_state(scene, keep_shadows)
+            for g, was in put_back or ():
+                g.xform = was
             if keep_hidden is not None:
                 for g, was in keep_hidden:
                     g.hidden = was

@@ -61,8 +61,8 @@ def test_a_typical_storey_is_drawn_once_with_the_steel_of_all(tower):
     by = defaultdict(list)
     for kind, _f, d in rows:
         by[kind].append(d)
-    assert len(by["forms"]) == 1 and "3" in by["forms"][0].title
-    assert len({d.key[1] for d in by["beams"]}) == 4
+    assert [d.key[3] for d in by["forms"]] == [0, 1]
+    assert "3x" in by["forms"][0].title
     items = [calc_sheets.item_of(whole, d) for _k, _f, d in rows]
     assert calc_sheets.weight(items) == pytest.approx(
         kilos(whole, "beams", "slabs"), rel=.01)
@@ -190,9 +190,9 @@ def test_a_waffle_slab_is_solid_round_the_columns_of_its_beams():
     names = {c.name for c in whole.look(g).all}
     assert "Shear of the solid part of a waffle slab" in names
     # The holes of its forms are on the plan, as they are in the model.
-    d, = (d for _k, _f, d in calc_sheets.drawings(whole, s, ("forms",),
-                                                  "A1"))
-    words = " ".join(m[3] for m in d.marks if m[0] == "text")
+    d, table = (d for _k, _f, d in calc_sheets.drawings(
+        whole, s, ("forms",), "A1"))
+    words = " ".join(m[3] for m in table.marks if m[0] == "text")
     assert "80" in words and calc_model.now(h.scene) is not None
     assert sum(m[0] == "line" and m[4] and len(m[1]) == 4
                for m in d.marks) > 30
@@ -202,16 +202,14 @@ def test_the_first_sheet_has_the_model_and_what_it_is_made_of(tower):
     _h, whole, s, _a = tower
     rows = calc_sheets.drawings(whole, s, ("general", "forms"), "A1")
     first, *_more = calc_sheets.laid(rows, "A1", whole)
-    assert [f.style for f in first.frames] == [
-        "style:Colours by piece", "style:Reinforcement"]
-    table = first.drawings[0]
-    words = [m[3] for m in table.marks if m[0] == "text"]
+    assert {f.style for f in first.frames} == {"style:Colours by piece"}
+    table = next(d for d in first.drawings if d.table.get("what") == "kinds")
     steel = drafting.num(kilos(whole, "beams", "slabs", "columns"), 0)
-    assert steel in words
+    assert table.table["rows"][-1][3] == steel
     _left, _top, right, _bottom = first.sides_mm()
     assert first.cajetin.campos[4][1] == calc_sheets.tr("not to scale")
     for f in first.frames:
-        assert f.y_mm + f.h_mm < table.y_mm
+        assert f.pieces and f.cam_target
         assert f.x_mm + f.w_mm < 841 - right - first.cajetin.w_mm
     assert not calc_sheets.stale(_h.scene, whole)
 

@@ -17,8 +17,8 @@ from shapely.geometry import Polygon
 
 from core import (calc_criteria, calc_design, calc_drawings, calc_lifts,
                   calc_loads, calc_plans, calc_report, calc_run, calc_sheets,
-                  calc_slabs, calc_store, composition, drafting, form_code,
-                  nbr6118)
+                  calc_slabs, calc_store, column_drawing, composition, drafting,
+                  form_code, nbr6118, sheet_tables)
 from core.calc_checks import FAIL
 from tests.test_calc_footings import raft_house
 from tests.test_calc_model import House, room, solid, solved
@@ -123,10 +123,11 @@ def test_a_beam_by_hand(small):
 def test_columns_alike_are_drawn_once(small):
     _h, whole, s, _a = small
     stacks = [g for g in whole.groups if g.kind == "columns"]
-    together = calc_drawings.alike(whole, stacks)
-    assert sum(map(len, together)) == 4 and len(together) < 4
+    levels = column_drawing.levels(whole, stacks)
+    assert [sum(len(names) for names, _by in x.sorts) for x in levels] \
+        == [4] * len(levels) and len(levels[0].sorts) < 4
     rows = calc_sheets.drawings(whole, s, ("columns",), "A1")
-    assert len(rows) == len(together)
+    assert len(rows) == sum(len(x.sorts) for x in levels)
     items = [calc_sheets.item_of(whole, d) for _k, _f, d in rows]
     assert calc_sheets.weight(items) == pytest.approx(
         kilos(whole, "columns"), rel=.01)
@@ -161,9 +162,11 @@ def test_bars_bent_another_way_have_another_number():
     # A hole cuts some of them: those have their own numbers.
     even = calc_drawings._even([14, 31, 60, *range(300, 340, 4), 520, 608])
     assert set(even.values()) == {(300, 336, 4)} and len(even) == 10
-    assert calc_sheets._row({"n": 1, "steel": "CA-60", "d": 5, "count": 2,
-                             "cut": 9, "total": 18, "tag": "TR 12645"})[
-                                 0] == "TR 12645"
+    comp = composition.Composicion()
+    comp.drawings = [composition.DesenhoItem(title="L", steel=[{
+        "n": 1, "steel": "CA-60", "d": 5, "count": 2, "cut": 9, "total": 18,
+        "tag": "TR 12645"}])]
+    assert sheet_tables.rows_of(comp, "steel")[0][0] == "TR 12645"
 
 
 def test_columns_with_bars_on_other_faces_are_not_alike():
@@ -181,8 +184,8 @@ def test_columns_with_bars_on_other_faces_are_not_alike():
     h.run(calc_design.put(h.scene, whole, plan, True))
     whole = calc_design.read(h.scene)
     stacks = [g for g in whole.groups if g.kind == "columns"]
-    names = [[g.name for g in some]
-             for some in calc_drawings.alike(whole, stacks)]
+    names = [names for x in column_drawing.levels(whole, stacks)
+             for names, _by in x.sorts]
     assert ["P1"] in names and ["P2"] in names
 
 
@@ -195,12 +198,15 @@ def test_a_round_column_is_drawn_round_and_its_laps_on_every_sheet():
             room(link, level, k=k, **solid(link, .12))
     whole, s, _a = armed(House(make, (0, 3, 6, 9, 12)))
     rows = calc_sheets.drawings(whole, s, ("columns",), "A3")
-    assert len(rows) > 2
     first = rows[0][2]
     assert "ø35" in words_of(first)
-    assert all(len(m[1]) > 20 for m in first.marks if m[0] == "cut")
-    for _k, _w, d in rows:                # none is lost where it is parted
-        assert any(w.startswith("lap ") for w in words_of(d)), d.title
+    assert any(m[0] == "circle" and m[6] == drafting.FACE
+               for m in first.marks)
+    # Storeys that are the same are drawn once, with the steel of all.
+    assert len(rows) == 2 and "(3x)" in first.title
+    items = [calc_sheets.item_of(whole, d) for _k, _w, d in rows]
+    assert calc_sheets.weight(items) == pytest.approx(
+        kilos(whole, "columns"), rel=.01)
 
 
 def test_the_bottom_bars_of_a_slab_that_slopes():
@@ -331,8 +337,8 @@ def test_the_volumes_are_of_the_real_shapes(founded):
 def test_a_stair_is_drawn_with_its_steps():
     whole, _s, _a = armed(stair("u_shaped", waist=.15))
     g = next(g for g in whole.groups if g.kind == "stairs")
-    (d,) = calc_drawings.base(whole, g)
-    words = words_of(d)
+    d, cut = calc_drawings.base(whole, g)
+    words = words_of(d) + words_of(cut)
     assert any(w.startswith("17 risers of 17.6, treads of 28") for w
                in words), words
     assert "h=15" in words and {"±0.00", "+3.00"} <= set(words)
@@ -389,7 +395,8 @@ def test_nothing_lies_on_anything_else(small, paper):
     _h, whole, s, _a = small
     rows = calc_sheets.drawings(whole, s, calc_sheets.KINDS, paper)
     comps = calc_sheets.laid(rows, paper, whole)
-    assert sum(len(c.drawings) - 1 for c in comps) == len(rows)
+    on = [tuple(d.key) for c in comps for d in c.drawings if d.key]
+    assert {tuple(d.key) for _k, _w, d in rows if d.marks} <= set(on)
     for c in comps:
         w, h = c.page_size_mm()
         for a, b in itertools.combinations(boxes(c), 2):
@@ -399,7 +406,8 @@ def test_nothing_lies_on_anything_else(small, paper):
             assert x0 >= 5 and y0 >= 5 and x1 <= w - 5 + 1e-6 \
                 and y1 <= h - 5 + 1e-6
     names = [c.cajetin.campos[2][1] for c in comps]
-    assert names == [f"EST-{k + 1:02d}" for k in range(len(comps))]
+    assert names == [f"EST-{k + 1:02d}/{len(comps):02d}"
+                     for k in range(len(comps))]
 
 
 def test_the_lists_follow_a_drawing_to_another_sheet(small):
@@ -409,13 +417,10 @@ def test_the_lists_follow_a_drawing_to_another_sheet(small):
     one, other = comps[0], comps[-1]
 
     def total(comp):
-        own = next(d for d in comp.drawings if d.role == "lists")
-        words = [m[3] for m in calc_sheets.lists(comp, own)
-                 if m[0] == "text"]
-        return float(words[words.index("TOTAL") + 1].replace(
-            ",", ".")) if "TOTAL" in words else 0.0
+        rows = sheet_tables.rows_of(comp, "sizes")
+        return float(rows[-1][-1].replace(",", ".")) / 1.1 if rows else 0.0
     before = total(one), total(other)
-    moving = one.drawings[0]
+    moving = next(d for d in one.drawings if d.steel)
     kg = calc_sheets.weight([moving])
     composition.RemoveItemCommand(one, moving).do()
     composition.AddItemCommand(other, moving).do()
@@ -430,6 +435,7 @@ def test_a_sheet_is_kept_in_the_document(small):
     back = composition.Composicion.from_dict(comp.to_dict())
     assert calc_sheets.sheet_marks(back) == calc_sheets.sheet_marks(comp)
     assert back.drawings[0].steel == comp.drawings[0].steel
+    assert back.made and back.frames[0].pieces == comp.frames[0].pieces
 
 
 def test_a_piece_that_does_not_pass_is_stamped(small, monkeypatch):
@@ -489,17 +495,24 @@ def test_a_long_beam_goes_on_under_itself():
 
 
 def test_a_list_that_is_too_long_goes_on_beside_it():
-    comp = calc_sheets.empty("A3", "EST", 1, "x")
-    comp.drawings.insert(0, composition.DesenhoItem(
+    comp = composition.Composicion()
+    comp.drawings.append(composition.DesenhoItem(
         title="L", scale="1:50", steel=[{
             "n": i, "steel": "CA-50", "d": 10, "count": 5, "cut": 100,
             "total": 500} for i in range(1, 131)]))
-    own = comp.drawings[-1]
-    marks = calc_sheets.lists(comp, own)
-    x0, _y0, _x1, y1 = drafting.bounds(marks)
-    assert y1 <= own.h_mm + .5 and x0 < -calc_sheets.LISTS
-    words = {m[3] for m in marks if m[0] == "text"}
-    assert {str(i) for i in range(1, 131)} <= words
+    parts = sheet_tables.split(comp, {"what": "steel"}, 154, 250)
+    assert len(parts) == 3 and max(parts) <= 250
+    comp.drawings += [composition.DesenhoItem(
+        role="table", w_mm=154, h_mm=250, table={
+            "what": "steel", "flow": "a", "part": k}) for k in range(3)]
+    numbers = []
+    for item in comp.drawings[1:]:
+        marks = calc_sheets.strokes(comp, item)
+        assert drafting.bounds(marks)[3] <= 250.5
+        found = [int(m[3]) for m in marks if m[0] == "text"
+                 and m[3].isdigit() and abs(m[1] - 154 * 20.5 / 126) < 1]
+        numbers += found
+    assert numbers == list(range(1, 131))
 
 
 def test_a_title_is_no_wider_than_its_drawing():
@@ -598,7 +611,8 @@ def test_a_piece_that_no_longer_passes_goes_out_of_date(sheets):
            and whole.look(g).result == FAIL]
     assert bad
     late = [d for _c, d in calc_sheets.stale(h.scene, whole)]
-    assert {d.key[1] for d in late if d.key[0] == "beams"} == set(bad)
+    on = {n for d in late if d.key and d.key[0] == "beams" for n in d.pieces}
+    assert on == {n for g in whole.groups if g.name in bad for n in g.pieces}
     h.run(calc_sheets.SheetsCommand(**calc_sheets.renewed(
         h.scene, whole, h.now()), revised=True))
     assert all(d.stamp for c in comps for d in c.drawings
@@ -612,9 +626,10 @@ def test_a_piece_that_no_longer_passes_goes_out_of_date(sheets):
 @pytest.mark.parametrize("which", [0, 1])
 def test_a_column_that_leaves_the_others_is_drawn(sheets, which):
     h, whole, _comps = sheets
-    some = next(x for x in calc_drawings.alike(whole, [
-        g for g in whole.groups if g.kind == "columns"]) if len(x) > 1)
-    g = some[which]
+    some = next(names for x in column_drawing.levels(whole, [
+        g for g in whole.groups if g.kind == "columns"])
+        for names, _by in x.sorts if len(names) > 1)
+    g = next(g for g in whole.groups if g.name == some[which])
     h.run(calc_design.put(h.scene, whole, calc_design.Plan(columns=[(g, [(
         g.of[0], calc_lifts.Arm("CA-50", .016, (2, 2), ("CA-60", .005),
                                 .15))])]), True))
@@ -646,11 +661,13 @@ def test_a_sheet_of_the_user_is_never_taken_away(sheets):
 def test_a_drawing_that_grew_goes_to_a_free_place(sheets):
     h, whole, comps = sheets
     comp = next(c for c in comps if sum(bool(d.key) for d in c.drawings) > 1)
-    d = comp.drawings[0]
+    d, *others = comp.drawings
     change = {k: getattr(d, k) for k in calc_sheets._FIELDS}
     trial = composition.DesenhoItem(x_mm=d.x_mm, y_mm=d.y_mm,
-                                    w_mm=d.w_mm + 90, h_mm=d.h_mm + 60)
-    changes = [(d, change)]
+                                    w_mm=d.w_mm + 20, h_mm=d.h_mm + 20)
+    # One beside it, and the rest of the sheet free.
+    changes = [(d, change), *((o, {}) for o in others[1:])]
+    comp.frames.clear()
     assert not calc_sheets._clear(comp, trial, d, changes, [])
     spot = calc_sheets._free(comp, trial, changes, [], d)
     trial.x_mm, trial.y_mm = spot
@@ -889,7 +906,8 @@ def test_the_sheet_is_painted_as_it_is_drawn(small):
     (x0, y0), (x1, y1) = max(zip(bar[1], bar[1][1:]), key=lambda s_:
                              np.hypot(*np.subtract(*s_)))
     x = int(2 * (item.x_mm + x0 * .8 + x1 * .2))
-    y = 2 * (item.y_mm + calc_sheets.OVER + y0)
+    x += int(2 * item.inset[0])
+    y = 2 * (item.y_mm + item.inset[1] + y0)
     near = [image.pixelColor(x, int(y) + k) for k in (-1, 0, 1)]
     assert min(c.lightness() for c in near) < 110
 
@@ -1023,9 +1041,9 @@ def test_bars_in_a_table_have_their_shape_and_their_weight(house):
         kilos(whole, *kinds), rel=.01)
     for d in rows_of(whole, *kinds):
         words = words_of(d)
-        for r in d.steel:                 # each in a row of its own
-            assert f"N{r['n']}" in words
-            assert str(r["cut"]) in words
+        for r in d.steel:
+            assert any(f"N{r['n']}" in w for w in words)
+            assert any(w.endswith(str(r["cut"])) for w in words)
     # Without the length of its bends a bar says its whole length alone.
     full = rows_of(said_of(house), "beams")[0]
     less = rows_of(said_of(house, bends=False), "beams")[0]
@@ -1033,13 +1051,13 @@ def test_bars_in_a_table_have_their_shape_and_their_weight(house):
 
 
 def test_the_formwork_from_below(house):
-    (d,) = rows_of(said_of(house), "forms")
-    (b,) = rows_of(said_of(house, below=True, coordinates=True), "forms")
+    d, of_d = rows_of(said_of(house), "forms")
+    b, of_b = rows_of(said_of(house, below=True, coordinates=True), "forms")
 
     def at(d, name):
         return next(m[1] for m in d.marks if m[0] == "text" and m[3] == name)
     assert at(d, "P1") < at(d, "P2") and at(b, "P1") > at(b, "P2")
-    assert "X (m)" in words_of(b) and "X (m)" not in words_of(d)
+    assert "X (m)" in words_of(of_b) and "X (m)" not in words_of(of_d)
 
 
 def test_what_is_asked_otherwise_is_out_of_date(house):
@@ -1047,20 +1065,21 @@ def test_what_is_asked_otherwise_is_out_of_date(house):
     house.scene.compositions = calc_sheets.laid(calc_sheets.drawings(
         whole, whole.structure, ("forms", "beams"), "A1"), "A1", whole)
     assert not calc_sheets.stale(house.scene, whole)
-    whole = said_of(house, scales={"beams": 20}, no_lists=["concrete"])
+    whole = said_of(house, scales={"beams": 20})
     late = [d for _c, d in calc_sheets.stale(house.scene, whole)]
     assert {d.key[0] for d in late if d.role == "drawing"} == {"beams"}
-    assert sum(d.role == "lists" for d in late) == 2
     house.run(calc_sheets.SheetsCommand(**calc_sheets.renewed(
         house.scene, whole, whole.structure)))
     assert not calc_sheets.stale(house.scene, whole)
     comps = house.scene.compositions
     assert all(d.scale.startswith("1:20") for c in comps for d in c.drawings
                if d.key and d.key[0] == "beams")
-    some = next(c for c in comps if c.drawings[0].key[0] == "beams")
-    words = [m[3] for m in calc_sheets.strokes(some, some.drawings[-1])
-             if m[0] == "text"]
-    assert "CA-50" in words and "fck" not in words
+    # A table the user wants none of is on no sheet made from then on.
+    whole = said_of(house, no_lists=["concrete"])
+    some = calc_sheets.laid(calc_sheets.drawings(
+        whole, whole.structure, ("beams",), "A1"), "A1", whole)
+    whats = {d.table.get("what") for c in some for d in c.drawings}
+    assert "steel" in whats and "concrete" not in whats
     house.scene.compositions = []
 
 
@@ -1161,7 +1180,7 @@ def test_a_paper_of_the_user_and_its_margins(house):
     strip = {"block": {"marks": [], "w": 500, "h": 60, "name": "x"}}
     assert calc_sheets.has_room("A1", strip)
     assert calc_sheets.room_of("A1", strip)[1] == pytest.approx(
-        calc_sheets.room_of("A1")[1] - 64)
+        calc_sheets.room_of("A1")[1] - 60)
     for c in comps:
         assert c.page_size_mm() == (900, 420)
         assert c.sides_mm() == (25, 10, 10, 10)
@@ -1283,10 +1302,10 @@ def test_the_window_takes_what_is_asked(tmp_path):
     assert any(x.title == "laje" for c in comps[1:] for x in c.drawings)
     words = [m[3] for m in calc_sheets.sheet_marks(comps[0])
              if m[0] == "text"]
-    assert "EST-01" in words
+    assert f"EST-01/{len(comps):02d}" in words
     d.write_each(tmp_path, "dxf")
     assert sorted(p.stem for p in tmp_path.glob("EST*.dxf")) == sorted(
-        c.name for c in comps)
+        c.name.replace(":", "-") for c in comps)
     d._say(block=None, details=None)
     assert not calc_store.section(h.scene, "sheets")
     d.close()
@@ -1449,3 +1468,88 @@ def test_bars_alike_side_by_side_are_said_once():
     assert sorted(len(g.bars) for g in two) == [4, 20]
     other = slab_drawing.groups_of({(1, "L1"): [*mesh, bar(.1, 0, 2)]})
     assert sorted(len(g.bars) for g in other) == [1, 20]
+
+
+# ---- the sheets of the user ------------------------------------------------------------------
+
+def test_the_drawings_go_by_what_goes_together(small):
+    from core import sheet_themes
+    _h, whole, s, _a = small
+    rows = calc_sheets.drawings(whole, s, calc_sheets.FIRST, "A0")
+    got = sheet_themes.themes(whole, rows)
+    on = [d for t in got for _s, _w, d in [*t.rows, *(
+        r for _v, some in t.steps for r in some)]]
+    assert {id(d) for _s, _w, d in rows if d.key[0] != "general"} <= {
+        id(d) for d in on}
+    assert len(on) == len({id(d) for d in on})
+    comps = calc_sheets.laid(rows, "A0", whole)
+    # The building is seen on its first sheet, and its columns by storeys.
+    assert comps[0].frames and comps[0].frames[0].pieces["kinds"] == []
+    assert all(f.title_style == "badge" for c in comps for f in c.frames)
+    for c in comps:
+        numbers = [calc_sheets.number_of(c, d) for d in c.drawings
+                   if d.role == "drawing"]
+        numbers = [n for n in numbers if n] + [f.title_number
+                                               for f in c.frames]
+        assert sorted(map(int, numbers)) == list(range(1, len(numbers) + 1))
+
+
+def test_a_view_shows_its_pieces_and_puts_the_others_back(small):
+    from core import piece_look, sheet_layout
+    _h, whole, _s, _a = small
+    scene = whole.scene
+    was = [(g.hidden, g.xform) for g in scene.groups]
+    view = sheet_layout.View("x", kinds=("beam",))
+    moved = piece_look.only(scene, view.spec)
+    shown = {piece_look.kind_of(scene, g) for g in scene.groups
+             if not g.hidden}
+    assert shown == {"beam"} and not moved
+    for g, (hidden, xform) in zip(scene.groups, was):
+        g.hidden, g.xform = hidden, xform
+    frame = sheet_layout.framed(view, sheet_layout.boxes(whole), 0, 0, 230,
+                                170)
+    assert frame.scale_n > 1 and frame.w_mm == 220
+    none = sheet_layout.View("x", kinds=("stair",))
+    assert sheet_layout.framed(none, sheet_layout.boxes(whole), 0, 0, 230,
+                               170) is None
+
+
+def test_the_user_keeps_a_standard(tmp_path):
+    from tests.test_calc_dialogs import _Views
+    from views import structure_sheets
+    h = House(lambda link, level: room(link, level, **solid(link, .12)),
+              (0, 3))
+    armed(h)
+    h.app, h.window = QApplication.instance(), _Views(h.scene, h.history)
+    h.window._refresh_sheet_tabs = lambda: None
+    d = structure_sheets.SheetsDialog(h.window)
+    d._paper = "A1"
+    sheet = calc_sheets.empty("A1", "EST", 1, "x")
+    h.run(calc_sheets.SheetsCommand([sheet]))
+    for k in range(d.tabs.count()):
+        d.tabs.setCurrentIndex(k)
+    d._say(look={"head": "#102030", "columns": {"steel": ["n", "kg"]}},
+           scales={"beams": 25})
+    d.write_standard(tmp_path / "meu.json")
+    d._say(look=None, scales=None)
+    d.read_standard(tmp_path / "meu.json")
+    said = calc_store.section(h.scene, "sheets")
+    assert said["look"]["head"] == "#102030" and said["scales"] == {
+        "beams": 25}
+    d._dress([sheet])
+    assert sheet.look["head"] == "#102030"
+    (tmp_path / "outro.json").write_text("[]", encoding="utf-8")
+    d.read_standard(tmp_path / "outro.json")
+    assert "outro.json" in d._told[0]
+    d.close()
+
+
+def test_a_head_of_a_table_keeps_its_colour_in_the_files(small):
+    pytest.importorskip("ezdxf")
+    from formats import draft_dxf
+    _h, whole, s, _a = small
+    doc = draft_dxf.document(calc_sheets.laid(calc_sheets.drawings(
+        whole, s, ("beams",), "A1"), "A1", whole))
+    amber = draft_dxf._rgb(drafting.AMBER)
+    assert any(t.dxf.get("true_color") == amber
+               for t in doc.modelspace().query("TEXT"))

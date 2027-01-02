@@ -41,6 +41,10 @@ MASK = "#9aa3ad"
 MANY = 8
 
 
+#: Slabs and beams on the plans of the formwork.
+SLAB, WEB = "#e6e8ea", "#aab0b4"
+
+
 def said(key: str):
     """How the drawings being made are to be (:data:`USUAL`)."""
     return LOOK.get().get(key, USUAL[key])
@@ -111,6 +115,19 @@ def _shape(bar) -> tuple:
                                        sides[::-1]))
 
 
+def form_of(bar) -> list:
+    """A bar as it is bent, lying on its longest part, m: for the lists of
+    the steel."""
+    p = np.asarray(bar.points, float) if bar.closed else _corners(bar)
+    c = p - p.mean(0)
+    q = c @ np.linalg.svd(c, full_matrices=False)[2][:2].T
+    go = np.diff(np.vstack([q, q[:1]]) if bar.closed else q, axis=0)
+    u = go[int(np.hypot(*go.T).argmax())] if len(go) else np.array((1., 0.))
+    u = u / max(float(np.hypot(*u)), 1e-9)
+    q = np.column_stack([q @ u, q @ np.array((-u[1], u[0]))])
+    return (q - q.min(0)).round(3).tolist()
+
+
 def _even(cuts) -> dict:
     """Of many lengths, cm, those that go from one to the next by even steps:
     ``{length: (first, last, step)}``. One that is in no such row, for a hole
@@ -173,7 +190,8 @@ class Marks:
                 self.rows.append({
                     "n": n, "steel": s.grade, "d": key[1], "count": 0,
                     "cut": None if run else round(b.length * 100),
-                    "total": 0, **({"tag": tag} if tag else {}), **(dict(
+                    "total": 0, "form": form_of(b), "closed": bool(
+                        b.closed), **({"tag": tag} if tag else {}), **(dict(
                         zip(("from", "to", "step"), run)) if run else {})})
             row = self.rows[n - 1]
             row["count"] += 1
@@ -964,248 +982,6 @@ def _joint(whole, run, rows) -> tuple | None:
 
 # ---- columns ----------------------------------------------------------------------------------------------
 
-def column(whole, groups, room=(560.0, 380.0), three: bool = True
-           ) -> list[Drawing]:
-    """A stack of columns, or some that are alike: its elevation by lifts,
-    the bars pulled out, a section for each arrangement."""
-    g = groups[0]
-    lifts = g.of
-    out = []
-    scale = next((s for s in scales_of("columns", (25, 50, 75)) if max(
-        k.member.height for k in lifts) * 1000 / s <= room[1] - 40), 100)
-    k = 1000.0 / scale
-    parts, tall = [[]], 0.0
-    for lift in lifts:                    # as many as fit one over another
-        high = lift.member.height * k
-        if parts[-1] and tall + high > room[1] - 40:
-            parts.append([])
-            tall = 0.0
-        parts[-1].append(lift)
-        tall += high
-    names = " = ".join(o.name for o in groups)
-    short = names if len(groups) <= 4 else tr(
-        "{a} and {n} more alike", a=groups[0].name, n=len(groups) - 1)
-    marks = Marks()
-    for p, some in enumerate(parts):
-        before = [dict(r) for r in marks.rows]
-        d = Draft()
-        firsts = _stack(d, whole, some, marks, k, three,
-                        parts[p - 1][-1] if p else None,
-                        parts[p + 1][0] if p + 1 < len(parts) else None)
-        rows = []
-        for r in marks.rows:              # what this part adds
-            old = next((b for b in before if b["n"] == r["n"]), None)
-            new = {**r, "count": r["count"] - (old["count"] if old else 0),
-                   "total": r["total"] - (old["total"] if old else 0)}
-            if new["count"]:
-                rows.append({**new, "count": new["count"] * len(groups),
-                             "total": new["total"] * len(groups)})
-        if not said("pulled"):
-            _x0, y0, x1, _y1 = d.bounds
-            _shapes(d, x1 + 8, y0, [(r, firsts[r["n"]]) for r in rows])
-        sizes = sorted({tuple(round(v * 100, 1) for v in lift.size)
-                        for lift in some})
-        text = ", ".join(f"ø{num(a)}" if some[0].member.round
-                         else f"{num(a)}x{num(b)}" for a, b in sizes)
-        title = f"{tr('Structural column')} {short} ({text})" + (
-            f" · {p + 1}/{len(parts)}" if len(parts) > 1 else "")
-        if short != names:                # all of them, under it
-            x0, _y0, x1, y1 = d.bounds
-            for i, words in enumerate(wrapped(names, 2.0, max(
-                    x1 - x0, 100.0))):
-                d.text(x0, y1 + 6 + 3.4 * i, words, 2.0, INK, bold=True)
-        amounts = [(short, some[0].concrete.grade, *(
-            len(groups) * sum(v) for v in zip(*map(lift_bulk, some))))]
-        got = _drawing((g.kind, g.name, "", p), title, f"1:{scale} / 1:10",
-                       d, None, amounts, tuple(n for o in groups
-                                               for n in o.pieces))
-        got.steel = rows
-        out.append(got)
-    return out
-
-
-def _stack(d: Draft, whole, lifts, marks: Marks, k: float, three,
-           under=None, over=None) -> dict:
-    """One lift on another, and the first bar of each number of them; ``under`` and ``over`` are those that come before
-    and after them on other drawings, whose laps are seen on both."""
-    top = lifts[-1].member.z[1]
-    wide = max(lift.size[0] for lift in lifts) * k
-
-    def Y(z):
-        return (top - z) * k
-    sections, seen = [], {}
-    pulled = []
-    x_hoop = wide / 2 + 7
-    for j, lift in enumerate(lifts):
-        m = lift.member
-        w = lift.size[0] * k
-        d.box(-w / 2, Y(m.z[1]), w, m.height * k, INK, .4, FACE)
-        storey = whole.storeys.get(lift.storey, "")
-        d.line(-wide / 2 - 44, Y(m.z[1]), -w / 2 - 1, Y(m.z[1]), THIN, .13,
-               "axis")
-        d.level(-wide / 2 - 40, Y(m.z[1]), _height(m.z[1]), storey)
-        if j == 0:
-            d.line(-wide / 2 - 44, Y(m.z[0]), -w / 2 - 1, Y(m.z[0]), THIN,
-                   .13, "axis")
-            d.level(-wide / 2 - 40, Y(m.z[0]), _height(m.z[0]))
-        rows = sorted(whole.sets.get(lift.piece, ()), key=lambda s: (
-            not s.bars[0].closed, not _tied(s)))
-        here: list = []
-        lane = 0
-        for s in rows:
-            for n, bars in marks.of(s).items():
-                if _tied(s):
-                    zs = sorted(float(b.points[:, 2].mean()) for b in bars)
-                    for b in bars:
-                        p = m.local(b.points)[:, 0] * k
-                        y = Y(float(b.points[:, 2].mean()))
-                        d.line(p.min(), y, p.max(), y, HOOP, .18)
-                    for some in _zones(sorted(set(np.round(zs, 3)))):
-                        many = sum(some[0] - 1e-3 <= z <= some[-1] + 1e-3
-                                   for z in zs)
-                        a = x_hoop + lane * 5.5
-                        d.dim((a, Y(some[-1])), (a, Y(some[0])), marks.words(
-                            n, many, _apart(some)), None, HOOP, 1.8)
-                    lane += 1
-                else:
-                    for b in bars:
-                        p = m.local(b.points)
-                        d.path([(x * k, Y(z + m.z[0])) for x, _y, z in p],
-                               BAR, .3)
-                    pulled.append((n, bars, m))
-                here.append((n, s, bars))
-        # Those that come through from below are in its section alone.
-        for s in whole.lent.get(lift.piece, ()):
-            by: dict = {}
-            for b in s.bars:
-                by.setdefault(marks.named(s, b), []).append(b)
-            here += [(n, s, some) for n, some in by.items() if n]
-        own = _column_cut(m, here)
-        key = (tuple(round(v, 3) for v in lift.size), tuple(sorted((
-            n, round(x_, 2), round(y_, 2)) for x_, y_, n, _d in own["bars"])),
-               tuple(sorted(own["rings"])), tuple(sorted(own["ties"])))
-        sections.append((lift, here))
-        seen.setdefault(key, []).append(len(sections) - 1)
-    x = x_hoop + 5.5 * 4 + 4
-    for lift in lifts:
-        m = lift.member
-        d.dim((x, Y(m.z[1])), (x, Y(m.z[0])), num(m.height * 100), x - 3)
-    x += 8
-    lanes: list = []
-    ends = []
-    for n, bars, m in pulled:
-        by: dict = {}
-        for b in bars:
-            by.setdefault((round(float(b.points[:, 2].min()), 2), round(
-                float(b.points[:, 2].max()), 2)), []).append(b)
-        for (z0, z1), some in by.items():
-            if not said("pulled"):        # in a table, by their shape
-                ends.append((z0, z1, x))
-                continue
-            row = _lane(lanes, Y(z1), Y(z0), -.01)
-            at = x + row * 9
-            p = _corners(some[0])
-            q = m.local(p)
-            flat = [(at + (u - q[:, 0].mean()) * k if np.ptp(
-                q[:, 0]) > .02 and len(q) > 2 else at, Y(z)) for u, z in zip(
-                    q[:, 0], p[:, 2])]
-            d.path(flat, BAR, .55)
-            d.text(at - 1.0, (Y(z0) + Y(z1)) / 2, marks.words(
-                n, len(some), cut=True), 2.1, BAR, "center", True, -90)
-            ends.append((z0, z1, at))
-    ends.sort()
-    x += len(lanes) * 9 + 1
-    if under is not None:                 # what comes up from the drawing below
-        z = lifts[0].member.z[0]
-        tips = []
-        for s in whole.sets.get(under.piece, ()):
-            for b in () if _tied(s) else s.bars:
-                high = float(b.points[:, 2].max())
-                if z + .1 < high < z + lifts[0].member.height * .7:
-                    u = float(lifts[0].member.local(b.points)[
-                        int(b.points[:, 2].argmax()), 0]) * k
-                    d.line(u, Y(z), u, Y(high), BAR, .3, "dash")
-                    tips.append(high)
-        if tips:
-            ends.append((z - 1.0, max(tips), 0.0))
-    for lift in [*(lifts if under is not None else lifts[1:]), *(
-            [over] if over is not None else [])]:   # the laps over each floor
-        z = lift.member.z[0]
-        up = [e for e in ends if e[0] < z - .3 and z + .1 < e[1]
-              < z + lift.member.height * .7]
-        if up:
-            most = max(e[1] for e in up)
-            d.dim((x, Y(most)), (x, Y(z)), tr("lap {cm}", cm=num(
-                (most - z) * 100, 0)), x - 4, height=1.7)
-    x += 14
-    y, size = 6.0, 10 if max(max(v.size) for v in lifts) <= .8 else 20
-    scale = 1000.0 / size
-    limit = max(Y(lifts[0].member.z[0]), 120.0)
-    right = x
-    for idx in reversed(seen.values()):   # as they stand in the elevation
-        lift, here = sections[idx[0]]
-        m = lift.member
-        names = [whole.storeys.get(sections[i][0].storey, "") or _height(
-            sections[i][0].member.z[1]) for i in idx]
-        c = _column_cut(m, here)
-        need = c["h"] * scale + 22
-        if y + need > limit and y > 6.0:
-            x, y = right + 8, 6.0
-        _heading(d, x, y, ", ".join(names[:3]) + ("…" if len(names) > 3
-                                                  else ""), f"1:{size}")
-        got = _section(d, marks, x + 9, y + 9, c, scale)
-        right = max(right, x + 9 + got[0])
-        y += got[1] + 14
-    known = set()
-    for lift, here in sections:
-        for n, s, bars in here:
-            if n in known or not _tied(s) or not said("pulled"):
-                continue
-            known.add(n)
-            p = lift.member.local(bars[0].points)[:, :2]
-            wide_, high_ = (np.ptp(p, axis=0) * scale)
-            if y + high_ + 16 > limit and y > 6.0:
-                x, y = right + 8, 6.0
-            words = marks.words(n, marks.rows[n - 1]["count"], cut=True)
-            _heading(d, x, y, (tr("Stirrup") if bars[0].closed else tr(
-                "Cross tie")) + f" N{n}", f"1:{size}")
-            if bars[0].closed:
-                got = _ring(d, x + 5, y + 9, p, scale, words)
-            else:
-                q = (p - p.min(0)) * scale
-                q[:, 1] = q[:, 1].max() - q[:, 1]
-                q = q + (x + 7, y + 9)
-                d.path(q, HOOP, .45)
-                # Its hooks go round a bar at each end.
-                v = (q[-1] - q[0]) / max(float(np.hypot(*(q[-1] - q[0]))),
-                                         1e-9)
-                w = np.array((-v[1], v[0]))
-                w = w if w[1] > 1e-6 or abs(w[1]) < 1e-6 and w[0] > 0 else -w
-                for end, way_ in ((q[0], v), (q[-1], -v)):
-                    d.path([end, end + w * 1.4, end + w * 1.4 + way_ * max(
-                        .05 * scale, 2.0)], HOOP, .45)
-                d.text(*((q[0] + q[-1]) / 2 - w * 1.0), num(float(np.hypot(
-                    *(p[-1] - p[0]))) * 100), 1.8, DIM, "center",
-                    angle=(math.degrees(math.atan2(v[1], v[0])) + 90) % 180
-                    - 90)
-                d.text(x + 5, y + 15 + high_, words, 2.0, HOOP)
-                got = max(wide_, text_width(words, 2.0)), high_ + 4
-            right = max(right, x + 5 + got[0])
-            y += got[1] + 14
-    if three and len(lifts) > 1 and not lifts[0].member.round:
-        a, b = lifts[0].member, lifts[1].member
-        z = b.z[0]
-        plan = np.vstack([a.plan(), b.plan()])
-        box = (*plan.min(0), z - .30, *plan.max(0), z + 1.0)
-        d3 = cage([s for lift in lifts[:2] for s in whole.sets.get(
-            lift.piece, ())], [box], 62.0, [(2, z - .30, z + 1.0)], lean=22)
-        if y + 80 > limit and y > 6.0:
-            x, y = right + 8, 6.0
-        _heading(d, x, y, tr("Lap in 3D"), tr("not to scale"))
-        d.add(d3, x + 6, y + 7)
-    return {n: bars[0] for _lift, here in sections for n, _s, bars in here}
-
-
 def _column_cut(m, here) -> dict:
     """The section of a column with its bars, as :func:`_section` has it."""
     w, h = m.size
@@ -1242,22 +1018,6 @@ def _stands(m, s) -> tuple:
     return tuple(sorted(tuple(np.round((m.local(b.points) + 1e-4) * 100)
                               .astype(int).ravel().tolist())
                         for b in s.bars))
-
-
-def alike(whole, groups) -> list[list]:
-    """The stacks with the same sizes, heights and bars, together."""
-    out: dict = {}
-    for g in groups:
-        rows = []
-        for lift in g.of:
-            m = lift.member
-            rows.append((tuple(round(v, 3) for v in m.size), bool(m.round),
-                         round(math.degrees(m.turn)) % 180,
-                         tuple(round(v, 2) for v in m.z), lift.concrete.grade,
-                         tuple(sorted((s.grade, round(s.diameter, 4), _stands(
-                             m, s)) for s in whole.sets.get(m.id, ())))))
-        out.setdefault(tuple(rows), []).append(g)
-    return list(out.values())
 
 
 # ---- floors -------------------------------------------------------------------------------------------------
@@ -1333,7 +1093,7 @@ class _Plan:
                     if g.length > .02:
                         self.d.path([self.at(p) for p in g.coords], INK, .2)
 
-    def beams(self, names: bool = True, width=.3) -> list:
+    def beams(self, names: bool = True, width=.3, fill=None) -> list:
         """The beams of the storey, seen from under: ``(line, shape)``."""
         rows = []
         held = unary_union([c.outline() for c in self.s.read.columns
@@ -1344,6 +1104,17 @@ class _Plan:
             rows.append((b, line.buffer(wide / 2, cap_style="flat"), wide,
                          high))
         solid = unary_union([r[1] for r in rows]) if rows else Polygon()
+        for part in shapely.get_parts(solid) if fill else ():
+            # A hole between beams is a slab, drawn again over them.
+            self.ring(np.array(part.exterior.coords), "", 0, fill=fill)
+            for hole in part.interiors:
+                on = any(x.storey == self.st.key and x.area.buffer(
+                    .05).contains(Polygon(hole).representative_point())
+                    for x in self.s.panels)
+                self.ring(np.array(hole.coords), "", 0, fill=SLAB if on
+                          else "#ffffff")
+        if fill:                          # with their hollows
+            self.hollows()
         for ring in _rings(solid):
             self.ring(ring, INK, width)
         if names:
@@ -1414,7 +1185,8 @@ class _Plan:
             shown = link.shown.get(link.id_of(x.slab.id))
             for ring in _hollows(shown.group) if shown is not None else ():
                 if x.area.buffer(.02).contains(Polygon(ring).centroid):
-                    self.ring(ring, THIN, .13)
+                    self.ring(ring, THIN, .13, fill=None if said("mask")
+                              else "#f8f9fa")
                     out[x.name] = out.get(x.name, 0) + 1
         return out
 
@@ -1499,12 +1271,16 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
         p.masks(shape)
     p.bubbles(*([c.at[k] for c in s.read.columns if c.z[0] - .10 < st.z
                  <= c.z[1] + .10] for k in (0, 1)))
+    over = said("mask")                   # nothing hides what is under it
+    for x in s.panels:                    # slabs pale, and beams over them
+        if x.storey == st.key and not over:
+            p.ring(np.array(x.area.exterior.coords), "", 0, fill=SLAB)
     hollow = p.hollows()
     p.edges()
-    beams = p.beams()
+    beams = p.beams(fill=None if over else WEB)
     for h in holes:
         ring = [p.at(q) for q in h.coords]
-        d.path(ring, INK, .3, True)
+        d.path(ring, INK, .3, True, None if over else "#ffffff")
         x0, y0 = np.min(ring, 0)
         x1, y1 = np.max(ring, 0)
         d.line(x0, y0, x1, y1, INK, .13)
@@ -1581,6 +1357,8 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
                 d.text(u - to * 2.6, v - out * 4.5 + 1, name, 2.6, INK, "center",
                        True)
     d.level(p.w + 14, 4, _height(st.z))
+    plan_, d = d, Draft()
+    p.w, p.d = -8.0, d                    # the tables are another drawing
     names = s.names()
     first = {names.get(c.id, ""): c for c in sorted(
         columns, key=lambda c: -c.z[0])}
@@ -1607,10 +1385,14 @@ def forms(whole, s, st, room=(560.0, 380.0)) -> list[Drawing]:
                 d.text(u + 8, below + 2.4, tr(words), 2.0, INK)
                 below += 5
     _of_slabs(whole, s, st, p, hollow, below + 5)
-    return [_drawing(("forms", st.name, st.key, 0), tr(
+    out = [_drawing(("forms", st.name, st.key, 0), tr(
         "Formwork of {storey}", storey=st.name) + (
             f", {tr('seen from below')}" if p.below else ""),
-        f"1:{p.scale}", d)]
+        f"1:{p.scale}", plan_)]
+    if d.marks:
+        out.append(_drawing(("forms", st.name, st.key, 1), tr(
+            "Columns and slabs of {storey}", storey=st.name), "", d))
+    return out
 
 
 def _goes(s, st, c) -> str:
@@ -2595,7 +2377,7 @@ def base(whole, g, room=(560.0, 380.0), three: bool = True
     u, v = plan @ way, plan @ side
     heights = np.vstack([r for some in sides for r in some])[:, 1]
     scale = next((x for x in scales_of(g.kind, (
-        20, 25, 50, 75, 100, 125, 150, 200)) if (
+        25, 50, 75, 100, 125, 150, 200)) if (
         3 * np.ptp(u) + np.ptp(v) + .5) * 1000 / x < room[0] - 100 and (
             np.ptp(v) + np.ptp(heights)) * 1000 / x < room[1] - 60), 250)
     k = 1000.0 / scale
@@ -2667,6 +2449,12 @@ def base(whole, g, room=(560.0, 380.0), three: bool = True
         d.text(0, under + 5 + 3.4 * i, words, 2.0, INK)
         right = max(right, text_width(words, 2.0))
     x = right + 20
+    # A pad under one column is drawn close: its plan, one cut and its bars.
+    close = not stair and len(posts) == 1 and not (
+        piles or straps or faces[True])
+    plan_ = d
+    if stair:                             # its cut is a drawing of its own
+        d, x = Draft(), 0.0
     if faces[True]:                       # those on top, on another plan
         part = Draft()
         for i, ring in enumerate(rings):
@@ -2703,7 +2491,8 @@ def base(whole, g, room=(560.0, 380.0), three: bool = True
         cuts.append((tr("Section") + " C-C", ax, to, [np.array([
             (t.min(), z - s[4]), (t.max(), z - s[4]), (t.max(), z), (
                 t.min(), z)])], (a + e) / 2, .30))
-    for name, axis, across, some, middle, wide in cuts[:1 if stair else 3]:
+    for name, axis, across, some, middle, wide in cuts[
+            :1 if stair or close else 3]:
         low = min(r[:, 0].min() for r in some)
         z1 = max(r[:, 1].max() for r in some)
         part = Draft()
@@ -2752,27 +2541,37 @@ def base(whole, g, room=(560.0, 380.0), three: bool = True
                      y1 + 1)
         else:
             _levels(part, b.piece, axis, paper)
-            _heading(part, 0, part.bounds[1] - 6, name, f"1:{scale}")
         x0, _y0, x1, _y1 = part.bounds
         d.add(part, x - x0, 0)
         x += x1 - x0 + 10
-    if three and rows and x + 75 < room[0]:
+    if stair:
+        names = f"{tr('Stair')} {g.name}"
+        return [
+            _drawing((g.kind, g.name, g.storey, 0), f"{names}, " + tr(
+                "plan"), f"1:{scale}", plan_, marks, [(names, *bulk_row(
+                    whole, g)[1:])],
+                g.pieces),
+            _drawing((g.kind, g.name, g.storey, 1), f"{names}, " + tr(
+                "section A-A"), f"1:{scale}", d, None, [], g.pieces)]
+    if three and rows and (close or x + 75 < room[0]):
         every = np.vstack([p.points for r in rows for p in r.bars])
         low, high = every.min(0), every.max(0)
-        boxes = [(*low, *high)] if stair else [(
+        boxes = [(
             main[:, 0].min(), main[:, 1].min(), b.z[0], main[:, 0].max(),
             main[:, 1].max(), b.z[1])] + [(
                 p[:, 0].min(), p[:, 1].min(), b.z[1], p[:, 0].max(),
                 p[:, 1].max(), max(float(high[2]), b.z[1])) for p in posts]
-        d3 = cage(rows, boxes, 70.0, concrete=not stair)
-        _heading(d, x, -9, tr("Bars in 3D"), tr("not to scale"))
-        d.add(d3, x, 2)
+        d3 = cage(rows, boxes, 70.0)
+        at, y = (x - x1 + x0 + 4, part.bounds[3] + 12) if close else (x, -9)
+        _heading(d, at, y, tr("Bars in 3D"), tr("not to scale"))
+        d.add(d3, at, y + 9)
     _x0, _y0, x1, y1 = d.bounds
     firsts = {}
     for n, _r, bars in numbers:
         firsts.setdefault(n, bars[0])
-    _figures(d, marks, 0, y1 + 8, firsts, max(x1, 160.0))
-    title = f"{tr('Stair')} {g.name}" if stair else g.name
+    if not close:                         # else their form is in the list
+        _figures(d, marks, 0, y1 + 8, firsts, max(x1, 160.0))
+    title = g.name
     return [_drawing((g.kind, g.name, g.storey, 0), title, f"1:{scale}", d,
                      marks, [bulk_row(whole, g)], g.pieces)]
 
@@ -3142,12 +2941,11 @@ def foundation(whole, s, room=(560.0, 380.0)) -> list[Drawing]:
     for g, shape in zip(groups, shapes):
         b = g.of
         rings, _way, _sides = outlines(g)
-        p.ring(rings[0], INK, .4)
+        p.ring(rings[0], INK, .4, fill=FACE)
         for ring in rings[1:]:
             p.ring(ring, INK, .25)
         u, v = p.at(shape.bounds[2:])
         name = g.name
-        d.text(u + .8, v - .6, name, 2.0, INK, bold=True, backed=True)
         x0, y0, x1, y1 = shape.bounds
         size = f"ø{num(b.piles[0].size * 100)}" if getattr(
             b, "kind", "") == "caisson" else \
@@ -3167,6 +2965,18 @@ def foundation(whole, s, room=(560.0, 380.0)) -> list[Drawing]:
             n = q.rare[:, 2]
             j = int(n.argmax())
             least = min(float(n.min()), q.dead)     # with nothing on it
+            if len(b.posts) == 1:         # the column, and what is under it
+                m = whole.members.all.get(q.piece)
+                sides = getattr(m, "size", None) or ()
+                for w, (words, high, bold) in enumerate((
+                        (q.name, 2.3, True), ("x".join(num(
+                            c * 100) for c in sides), 1.8, False), (
+                            name.rpartition(" ")[0], 1.8, False), (
+                            size.rpartition("x")[0], 1.8, False), (
+                            "h=" + size.rpartition("x")[2], 1.8, False))):
+                    u_, v_ = p.at(shape.bounds[2:])
+                    d.text(u_ + .8, v_ + 1.0 + 2.9 * w, words, high, INK
+                           if bold else THIN, bold=bold)
             rows.append([q.name, num(q.at[0], 3), num(q.at[1], 3), name,
                          size, num(b.z[0], 2), num(n[j], 0),
                          num(least, 0), num(float(np.abs(q.rare[:, 3]).max())),
@@ -3183,10 +2993,13 @@ def foundation(whole, s, room=(560.0, 380.0)) -> list[Drawing]:
     if xs:
         p.bubbles(xs, ys)
         p.axes(xs, ys)
-    d.table(0, p.h + 12, tr("Loads on the foundation (characteristic)")
+    t = Draft()
+    t.table(0, 0, tr("Loads on the foundation (characteristic)")
             .upper(), [tr("Column"), "X (m)", "Y (m)", tr("Foundation"), tr("Size (cm)"), tr(
                 "Bottom (m)"), "N (kN)", tr("least N"), "Mx (kNm)",
                 "My (kNm)", "H (kN)"], sorted(rows, key=lambda r: _order(
                     r[0])), [16, 18, 18, 36, 30, 20, 18, 18, 18, 18, 18])
     return [_drawing(("foundation", tr("Foundation"), "", 0), tr(
-        "Foundation: places and loads"), f"1:{p.scale}", d)]
+        "Foundation: places and loads"), f"1:{p.scale}", d), _drawing((
+            "foundation", tr("Foundation"), "", 1), tr(
+                "Loads on the foundation (characteristic)"), "", t)]

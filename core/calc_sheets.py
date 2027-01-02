@@ -13,14 +13,15 @@ import re
 import unicodedata
 from collections import defaultdict
 
-from core import (calc_criteria, calc_drawings, calc_plans, calc_slabs,
-                  nbr6118, slab_drawing)
+from core import (beam_drawing, calc_criteria, calc_drawings, calc_plans,
+                  calc_slabs, column_drawing, sheet_layout, sheet_tables,
+                  slab_drawing)
 from core.calc_checks import FAIL
 from core.composition import (PAPER_SIZES_MM, PT_TO_MM, Cajetin,
-                              Composicion, DesenhoItem, MarcoVista,
+                              Composicion, DesenhoItem, FormaItem,
                               expand_fields)
-from core.drafting import (BAR, DIM, HEAD, HOOP, INK, THIN, Draft, num,
-                           scaled, text_width)
+from core.drafting import (BAR, DIM, HOOP, INK, THIN, TITLES, Draft, num,
+                           scaled, text_width, title_lines)
 from core.history import Command
 from core.i18n import tr
 
@@ -30,11 +31,17 @@ LEAST_PAPER = (290.0, 200.0)
 #: The margins — left, where it is bound, top, right and bottom —, mm
 #: (NBR 16752:2020, as ISO 5457).
 MARGINS = (20.0, 10.0, 10.0, 10.0)
-#: The column of the lists at the right of a sheet, the room between drawings
-#: and over each for its title, mm.
-LISTS, GAP, OVER = 180.0, 12.0, 15.0
+#: The column of the tables and the title block at the right of a sheet, that
+#: of the steel beside it, the room between drawings and, on older sheets, over
+#: each for its title, mm.
+SIDE, STEEL_WIDE, GAP, OVER = 180.0, 160.0, 12.0, 15.0
+#: What a drawing has around it in its cell, and under it for its title, mm.
+AROUND, FOOT = 5.0, 24.0
+#: A sheet with less than this for its drawings has the steel over the title
+#: block, mm.
+WIDE = 600.0
 #: The title block, mm: as wide as that of NBR 16752:2020 (ISO 7200).
-BLOCK = (180.0, 60.0)
+BLOCK = (180.0, 86.0)
 #: What may be drawn, in the order of the sheets: ``{key: words}``.
 KINDS = {"general": "General view", "forms": "Formwork plans", "cuts": "Formwork sections",
          "foundation": "Plan of the foundation",
@@ -45,9 +52,9 @@ KINDS = {"general": "General view", "forms": "Formwork plans", "cuts": "Formwork
          "details": "Typical details"}
 #: Those that are drawn when the user says nothing.
 FIRST = tuple(k for k in KINDS if k not in ("loads", "isolines", "details"))
-#: The lists a sheet may have.
-LISTED = {"steel": "List of the steel", "summary": "Summary of the steel",
-          "concrete": "Concrete and formwork"}
+#: The tables a sheet made by the program may have.
+LISTED = {k: words for k, words in {**sheet_tables.LIVE,
+                                    **sheet_tables.FIXED}.items()}
 #: What the strokes of each colour are.
 ROLES = {"outline": INK, "bars": BAR, "stirrups": HOOP, "dimensions": DIM,
          "thin": THIN}
@@ -57,14 +64,13 @@ FIELDS = {"projeto": 1, "project": 1, "numero": 2, "number": 2, "folha": 2,
           "prancha": 2, "desenho": 3, "titulo": 3, "drawing": 3, "escala": 4,
           "scale": 4, "engenheiro": 5, "responsavel": 5, "engineer": 5,
           "crea": 6, "revisao": 7, "revision": 7, "data": 8, "date": 8}
-STEEL = 7850.0
 #: The most water by mass of cement, of reinforced concrete, by class of
 #: exposure (NBR 6118:2023, Table 7.1).
 WET = {1: .65, 2: .60, 3: .55, 4: .45}
 #: The room of the warning over a drawing, mm.
 STAMP = 8.5
-#: The height of a row of the lists, and the least of it, mm.
-ROW, LEAST_ROW = 5.2, 2.6
+#: The lines between the cells of a sheet.
+DASHED = "#7c8286"
 
 
 # ---- what there is to draw ------------------------------------------------------------------------------
@@ -90,7 +96,7 @@ def paper_of(comp) -> str:
 class _Page:
     """Where things go on a paper: its margins, the title block — at the
     lower right, or along the foot when it is a wide one — and, over it, the
-    lists."""
+    tables."""
 
     def __init__(self, paper: str, sheet: dict) -> None:
         self.w, self.h = size_of(paper)
@@ -98,17 +104,19 @@ class _Page:
             sheet.get("margins") or MARGINS)
         block = sheet.get("block") or {}
         self.block = bw, bh = (block["w"], block["h"]) if block else BLOCK
-        strip = bw > max(LISTS, .45 * (self.w - left - right))
-        #: The column of the lists, and what the title block leaves over it.
-        self.column = LISTS if strip else max(LISTS, bw)
-        self.lists = self.h - top - bottom - bh - 10.0
-        self.board = (self.w - left - right - self.column - 16.0, self.h - top
-                      - bottom - 10.0 - (bh + 4.0 if strip else 0.0))
+        self.strip = bw > max(SIDE, .45 * (self.w - left - right))
+        #: The column of the tables, and how high it is.
+        self.column = SIDE if self.strip else max(SIDE, bw)
+        self.lists = self.h - top - bottom - bh
+        #: Where the drawings go.
+        self.board = (self.w - left - right - self.column,
+                      self.h - top - bottom - (bh if self.strip else 0.0))
 
     @property
     def room(self) -> tuple:
         """The width and the height a drawing may have."""
-        return self.board[0], self.board[1] - OVER
+        w, h = self.board
+        return w - 2 * AROUND - STEEL_WIDE * (w >= WIDE), h - FOOT
 
 
 def room_of(paper: str, sheet: dict | None = None) -> tuple:
@@ -164,17 +172,22 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
         return keys is None or any(k[:len(key)] == key for k in keys)
 
     if "general" in kinds and asked("general"):
-        add("general", "", lambda room: calc_plans.general(whole, room))
+        out.append(("general", "", calc_drawings.Drawing((
+            "general", "", "", 0), tr(KINDS["general"]), "", [], 0, 0)))
 
     def once(g) -> list:
         """A piece of a typical storey and the same one in those tied to it;
         none for these, drawn with it."""
         same = [o for o in whole.same(g) if o.of is not None]
         return same if same and same[0] is g else []
+    floors = sheet_tables.real_storeys(s)
     for kind, draw in (("forms", calc_drawings.forms), ("loads",
                                                         calc_plans.loads)):
         for st in s.storeys if kind in kinds else ():
             first, *others = typical(whole, st.key)
+            if kind == "forms" and not (st.flat and any(
+                    x.storey == st.key for x in s.panels) or st in floors):
+                continue                  # a landing, a ramp
             if not st.alone and asked(kind, st.name, st.key) and (
                     keys is not None or chosen(whole, storey=st.key)) \
                     and first == st.key:
@@ -184,7 +197,9 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
                 if others:
                     _of_all(whole, out[at:], [first, *others])
     if "cuts" in kinds and asked("cuts"):
-        add("cuts", "", lambda room: calc_drawings.sections(whole, s, room))
+        add("cuts", "", lambda room: calc_drawings.sections(
+            # The model in 3D goes under them.
+            whole, s, (room[0], room[1] * (.7 if "general" in kinds else 1))))
     if "foundation" in kinds and asked("foundation"):
         add("foundation", "", lambda room: calc_drawings.foundation(
             whole, s, room))
@@ -209,35 +224,45 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
             whole, g, s, room)) if kind == "raft" else (
                 lambda room, g=g: calc_drawings.base(whole, g, room, three)))
         if len(same) > 1:
-            _of_all(whole, out[at:], [], same)
+            _of_all(whole, out[at:], [], same, named=False)
             for _k, _f, d in out[at:]:
                 d.title = d.title.replace(g.name, " = ".join(
                     [g.name, *(o.name.rpartition(" ")[2] for o in same[1:])]),
                     1)
-    if "columns" in kinds:
-        stacks = [g for g in groups["columns"] if asked(g.kind, g.name)]
-        for some in calc_drawings.alike(whole, stacks):
-            if any(asked(g.kind, g.name) for g in some):
-                add("columns", "", lambda room, some=some:
-                    calc_drawings.column(whole, some, room, three))
-    def repeated(g, at: int) -> None:
-        same = once(g)
-        if len(same) > 1:
-            _of_all(whole, out[at:], [o.storey for o in same], same)
+                d.amounts = [(d.title, *a[1:]) for a in d.amounts]
+    if "columns" in kinds and asked("columns"):
+        for level in column_drawing.levels(whole, [
+                g for g in groups["columns"] if asked("columns", g.name)]):
+            out += [("columns", column_drawing.words_of(level), d)
+                    for d in column_drawing.drawings(whole, level,
+                                                     whole_room)]
+
+    def repeated(some: list, at: int) -> None:
+        same = [once(g) for g in some]
+        if len(same[0]) > 1:
+            _of_all(whole, out[at:], [o.storey for o in same[0]], [
+                o for row in same for o in row], len(same[0]))
+    floor: dict = defaultdict(list)
+    for g in groups["beams"] if "beams" in kinds else ():
+        floor[g.storey, len(once(g))].append(g)
     order = {st.key: k for k, st in enumerate(s.storeys)}
-    for g in sorted(groups["beams"], key=lambda g: order.get(
-            g.storey, 99)) if "beams" in kinds else ():
-        if asked(g.kind, g.name, g.storey):
+    for (storey, _n), mine in sorted(floor.items(), key=lambda r: order.get(
+            r[0][0], 99)):
+        if keys is not None and not any(asked("beams", g.name, storey)
+                                        for g in mine):
+            continue
+        for some in beam_drawing.alike(whole, mine):
             at = len(out)
-            add("beams", whole.storeys.get(g.storey, ""),
-                lambda room, g=g: calc_drawings.beam(whole, g, room, three))
-            repeated(g, at)
+            add("beams", whole.storeys.get(storey, ""),
+                lambda room, some=some: beam_drawing.beam(
+                    whole, some, room, three))
+            repeated(some, at)
     for g in groups["slabs"] if "slabs" in kinds else ():
         if asked(g.kind, g.name, g.storey):
             at = len(out)
             add("slabs", whole.storeys.get(g.storey, ""),
                 lambda room, g=g: slab_drawing.slab(whole, g, s, room))
-            repeated(g, at)
+            repeated([g], at)
     for kind, draw in (("walls", calc_drawings.wall),
                        ("stairs", calc_drawings.base)):
         for g in groups[kind] if kind in kinds else ():
@@ -245,7 +270,8 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
                 at = len(out)
                 add(kind, "", lambda room, g=g, draw=draw: draw(
                     whole, g, room, three))
-                repeated(g, at)
+                repeated([g], at)
+    _as_one(out, "walls")
     for g in groups["isolines"] if "isolines" in kinds else ():
         storey = whole.storeys.get(g.storey, "")
         maps = [m for m in calc_plans.MAPS if (
@@ -277,16 +303,35 @@ def _named(whole, storeys: list) -> str:
         "{first} to {last}", first=names[0], last=names[-1])
 
 
-def _of_all(whole, rows: list, storeys: list, groups=()) -> None:
+def _as_one(rows: list, sort: str) -> None:
+    """Drawings of some pieces that are the same: one, of them all."""
+    first: dict = {}
+    for row in [r for r in rows if r[0] == sort]:
+        d = row[2]
+        was = first.setdefault(json.dumps([round(d.w), round(d.h), d.scale, [
+            [r["d"], r["count"], r["cut"], r["total"]] for r in d.steel]]), d)
+        if was is d or not d.steel:
+            continue
+        rows.remove(row)
+        name, *size = was.title.split(" (", 1)
+        was.title = " (".join((f"{name} = {d.key[1]}", *size))
+        was.steel = [{**a, "count": a["count"] + b["count"], "total": a[
+            "total"] + b["total"]} for a, b in zip(was.steel, d.steel)]
+        was.amounts = [(was.title, a[1], a[2] + b[2], a[3] + b[3])
+                       for a, b in zip(was.amounts, d.amounts)]
+        was.pieces = (*was.pieces, *d.pieces)
+
+
+def _of_all(whole, rows: list, storeys: list, groups=(), many: int = 0,
+            named: bool = True) -> None:
     """Drawings of a typical storey are of all of its storeys: their titles
     say so, and their steel and their concrete are of them all."""
-    names, many = _named(whole, storeys), len(groups) or len(storeys)
+    names, many = _named(whole, storeys), many or len(groups) or len(storeys)
     own = whole.storeys.get(storeys[0], "") if storeys else ""
     for _sort, _floor, d in rows:
-        words = tr("{storeys}: {n} times", storeys=names, n=many) \
-            if names else tr("{n} times", n=many)
-        d.title = d.title.replace(own, words, 1) if own and own in d.title \
-            else f"{d.title} ({words})"
+        d.title = d.title.replace(own, names, 1) if own and names \
+            and own in d.title else d.title
+        d.title += f" · {many}x" * named
         d.steel = [{**r, "count": r["count"] * many,
                     "total": r["total"] * many} for r in d.steel]
         d.amounts = [(a, b, c * many, e * many) for a, b, c, e in d.amounts]
@@ -322,12 +367,19 @@ def undrawn(whole, kinds=tuple(KINDS)) -> list[tuple]:
 
 
 def item_of(whole, d) -> DesenhoItem:
-    """A drawing as an item of a sheet, with a warning when its piece does not
-    pass."""
+    """A drawing as an item of a sheet, its title under it, with a warning
+    when its piece does not pass."""
     bad = _fails(whole, d.pieces)
+    over = AROUND + 1 + STAMP * bool(bad)
+    # The tables of a plan say themselves what they are.
+    bare = d.key[0] in ("forms", "foundation") and d.key[3] == 1
+    wide = max(d.w + 2 * AROUND, 0 if bare else min(
+        _title_wide(d.title), 100.0))
+    two = not bare and len(title_lines(d.title, wide - AROUND - 12)) > 1
     return DesenhoItem(
-        w_mm=round(max(d.w, min(_title_wide(d.title), 170.0)), 2),
-        h_mm=round(d.h + OVER + STAMP * bool(bad), 2), title=d.title,
+        w_mm=round(wide, 2), h_mm=round(d.h + over + (
+            AROUND if bare else FOOT - AROUND - 1 + 6 * two), 2),
+        inset=[AROUND, over], number="—" if bare else "", title=d.title,
         scale=d.scale, marks=d.marks if d.key[:2] == (
             "details", "own") else inked(d.marks, whole.sheet.get(
                 "pens")), steel=d.steel, amounts=[
@@ -353,8 +405,8 @@ def inked(marks, pens: dict | None) -> list:
     return out
 
 
-def _title_wide(words: str, height: float = 2.3) -> float:
-    return text_width(words.upper(), height, True) + 18.0
+def _title_wide(words: str, height: float = 4.6) -> float:
+    return text_width(words, height, face=TITLES) + 20.0
 
 
 def _fails(whole, pieces) -> bool | None:
@@ -468,93 +520,234 @@ def _form(whole, n: int) -> str:
 
 # ---- side by side on the paper ---------------------------------------------------------------------------
 
-class _Board:
-    """What is free on a sheet, as the height already taken along it."""
-
-    def __init__(self, w: float, h: float) -> None:
-        self.w, self.h = w, h
-        self.line = [(0.0, 0.0)]          # from x on, taken down to y
-
-    def put(self, w: float, h: float) -> tuple | None:
-        """The highest place, the leftmost of them, where it fits."""
-        best = None
-        for x, _y in self.line:
-            if x + w > self.w + 1e-6:
-                continue
-            y = max(b for (a, b), end in zip(self.line, [
-                *(p[0] for p in self.line[1:]), self.w]) if a < x + w - 1e-6
-                    and end > x + 1e-6)
-            if y + h <= self.h + 1e-6 and (best is None or (y, x) < best):
-                best = y, x
-        if best is None:
-            return None
-        y, x = best
-        cut = x + w + GAP
-        after = next((b for a, b in reversed(self.line) if a <= cut), 0.0)
-        self.line = sorted([(a, b) for a, b in self.line if a < x - 1e-6
-                            or a > cut + 1e-6] + [(x, y + h + GAP)] + (
-                                [(cut, after)] if cut < self.w else []))
-        return x, y
-
-
 def laid(rows, paper: str, whole, prefix: str = "EST", first: int = 1,
-         by=("", ""), notes=()) -> list[Composicion]:
-    """The sheets of some drawings (:func:`drawings`): a new one for each
-    sort, and when one is full."""
-    out: list[Composicion] = []
+         by=("", ""), notes=(), views: bool = True) -> list[Composicion]:
+    """The sheets of some drawings (:func:`drawings`), each with what goes
+    together (:mod:`core.sheet_themes`) and, with ``views``, the model in 3D;
+    more than one when they do not fit."""
+    from core import sheet_themes
     page = _Page(paper, whole.sheet)
-    shown = lists_of(whole)
-    board = last = None
-    floors: list = []
-    for sort, floor, d in rows:
-        item = item_of(whole, d)
-        spot = None
-        if board is not None and sort == last:
-            spot = board.put(item.w_mm, item.h_mm)
-            if spot is not None and list_height(
-                    [*out[-1].drawings, item], shown=shown) > page.lists:
-                spot = None
-        if spot is None:
-            comp = empty(paper, prefix, first + len(out), tr(KINDS[sort]),
-                         by, notes, whole.sheet)
-            floors.append([])
+    boxes = sheet_layout.boxes(whole) if views else []
+    out: list[Composicion] = []
+    for theme in sheet_themes.themes(whole, rows):
+        for k, (blocks, steel) in enumerate(_pages(
+                whole, theme, paper, page, boxes)):
+            words = theme.words + (f" ({tr('cont.')})" if k else "")
+            comp = empty(paper, prefix, first + len(out), words, by,
+                         whole.sheet)
+            _filled_in(comp, whole, page, theme, blocks, steel, boxes, notes)
             out.append(comp)
-            more = max(LISTS * _columns([item], page.lists, shown)
-                       - page.column, 0.0)
-            board, last = _Board(page.board[0] - more, page.board[1]), sort
-            spot = board.put(item.w_mm, item.h_mm)
-            if spot is None:              # over the paper: alone, and said
-                spot, board = (0.0, 0.0), None
-        item.x_mm = round(page.sides[0] + 6.0 + spot[0], 2)
-        item.y_mm = round(page.sides[1] + 5.0 + spot[1], 2)
-        if sort == "general":             # the model itself, over its table
-            high = page.board[1] - item.h_mm - 30.0
-            item.y_mm = round(item.y_mm + high + 25.0, 2)
-            out[-1].frames += _views(page, high)
-        out[-1].drawings.insert(len(out[-1].drawings) - 1, item)
-        if floor and floor not in floors[-1]:
-            floors[-1].append(floor)
-    for comp, names in zip(out, floors):
-        if names:                         # the storeys it is of
-            words = f" — {', '.join(names)}"
-            comp.name += words
-            comp.cajetin.campos[3][1] += words
-        _scaled(comp)
+    counted(out)
     return out
 
 
-def _views(page: _Page, high: float) -> list:
-    """The model by its pieces and by its bars, one beside the other."""
-    wide = (page.board[0] - GAP) / 2
-    return [MarcoVista(
-        x_mm=round(page.sides[0] + 6.0 + k * (wide + GAP), 2),
-        y_mm=page.sides[1] + 6.0, w_mm=round(wide, 2), h_mm=round(high, 2),
-        view_key="std:iso", style=f"style:{style}", paper_bg=True,
-        perspective=True, annotations=False, show_title=True,
-        title_source="custom", title_text=tr(words), title_scale=False,
-        title_number=str(k + 2)) for k, (style, words) in enumerate((
-            ("Colours by piece", "Structure by its pieces"),
-            ("Reinforcement", "Reinforcement")))]
+def _pages(whole, theme, paper: str, page: _Page, boxes: list) -> list:
+    """What goes on each sheet of a theme: ``[(cells, (columns of steel, all
+    of it in them?))]``."""
+    def cell(row) -> sheet_layout.Block:
+        item = item_of(whole, row[2])
+        return sheet_layout.Block(item.w_mm, item.h_mm, item)
+
+    def seen(view, w, h) -> list:
+        return [sheet_layout.Block(w, h, view)] if any(
+            sheet_layout.within(view.spec, *b) for b in boxes) else []
+    steps = [[*seen(*view), *map(cell, some)] for view, some in theme.steps]
+    units = steps or [[b] for b in map(cell, theme.rows)]
+    extra = [b for v in theme.views for b in seen(*v)]
+
+    def placed(some: list, more=()) -> tuple | None:
+        return _placed(paper, page, [*some, *([b] for b in more)],
+                       bool(steps), theme)
+    if not units and not extra:
+        return []
+    for part in (1.0, .8, .65):
+        small = [sheet_layout.Block(b.w * part, b.h * part, b.item)
+                 for b in extra]
+        if got := placed(units, small):
+            return [got]
+    out, left = [], list(units)
+    while left:
+        n = next((n for n in range(len(left), 0, -1) if placed(left[:n])), 0)
+        if not n and len(left[0]) > 1:    # a step too large: piece by piece
+            left[:1] = [[b] for b in left[0]]
+            continue
+        some, left = left[:max(n, 1)], left[max(n, 1):]
+        more = []
+        for b in extra:
+            if n and placed(some, [*more, b]):
+                more.append(b)
+        extra = [b for b in extra if not any(b is o for o in more)]
+        out.append(placed(some, more) or _alone(page, some[0][0]))
+    return out
+
+
+def _alone(page: _Page, block) -> tuple:
+    """A drawing larger than the paper: alone, and said."""
+    return [(block, 0.0, 0.0, block.w, block.h)], (0, False)
+
+
+def _placed(paper: str, page: _Page, units: list, steps: bool, theme
+            ) -> tuple | None:
+    """The cells of some drawings and of their steel on one sheet, or
+    None."""
+    comp = Composicion()
+    blocks = [b for unit in units for b in unit]
+    comp.drawings = [b.item for b in blocks if isinstance(
+        b.item, DesenhoItem)]
+    wide, high = page.board
+    parts = sheet_tables.split(comp, {"what": "steel"}, STEEL_WIDE - 6, high
+                               - 8) if weight(comp.drawings) else []
+    ways = [(len(parts), False)]
+    if len(parts) > 1 and parts[-1] < .18 * high:
+        ways.append((len(parts) - 1, False))    # the last a little smaller
+    if parts and wide < WIDE:             # over the title block, if it fits
+        over = sum(h + 4 for h in _side_heights(comp, page, theme))
+        long = sheet_tables.split(comp, {"what": "steel"}, page.column - 10,
+                                  1e9)[0]
+        if over + long + 8 <= page.lists or len(blocks) == 1:
+            ways.insert(0, (0, True))
+    for many, side in ways:
+        free = wide - STEEL_WIDE * many
+        if free < max((b.w for b in blocks), default=0.0) and len(blocks) > 1:
+            continue
+        if steps:
+            _in_rows(units, free)
+        cells, tall = sheet_layout.arrange(blocks, free, high)
+        if cells is not None and tall <= high + .01:
+            return [(b, *c) for b, c in zip(blocks, cells)], (many, side)
+    if len(blocks) == 1 and blocks[0].w <= wide + .01 \
+            and blocks[0].h <= high + .01:
+        # Its steel takes what it leaves, smaller.
+        many = int((wide - blocks[0].w) // STEEL_WIDE)
+        return [(blocks[0], 0.0, 0.0, wide - STEEL_WIDE * many, high)], (
+            many, not many)
+    return None
+
+
+def _in_rows(units: list, wide: float) -> None:
+    """Steps go one under another, two in a row when they are narrow."""
+    row, used = 0, 0.0
+    for unit in units:
+        w = sum(b.w for b in unit)
+        if used and used + w > wide:
+            row, used = row + 1, 0.0
+        used += w
+        for b in unit:
+            b.row = f"{row}"
+
+
+def _side_heights(comp, page: _Page, theme) -> list:
+    out = []
+    for what in theme.side:
+        if what in sheet_tables.LIVE and sheet_tables.rows_of(comp, what):
+            out.append(sheet_tables.split(comp, {"what": what}, page.column
+                                          - 10, 1e9)[0])
+    return out
+
+
+def _in_cell(item: DesenhoItem, w: float, h: float) -> None:
+    """A drawing in the middle of a cell larger than it; tables of a plan, in
+    its corner."""
+    if item.number != "—":
+        free = h - item.h_mm
+        item.inset = [round((w - item.w_mm) / 2 + item.inset[0], 2), round(
+            item.inset[1] + (free / 2 if free < 60 else 6), 2)]
+    item.w_mm, item.h_mm = round(w, 2), round(h, 2)
+
+
+def _filled_in(comp, whole, page: _Page, theme, blocks: list, steel: tuple,
+               boxes: list, notes) -> None:
+    """Puts on a sheet its cells, its tables and its notes."""
+    left, top, _right, _bottom = page.sides
+    wide, high = page.board
+    (many, side), n = steel, 0
+    edge = wide - STEEL_WIDE * many
+    rules = sheet_tables.look_of(comp)["rules"]
+    for b, x, y, w, h in sorted(blocks, key=lambda c: (round(c[2]), c[1])):
+        rule = "" if not rules else "r" * (x + w < wide - 1) + "b" * (y + h < high - 1)
+        if isinstance(b.item, DesenhoItem):
+            item = b.item
+            bare = item.number == "—"
+            n += not bare
+            _in_cell(item, w, h)
+            item.x_mm, item.y_mm = round(left + x, 2), round(top + y, 2)
+            item.number, item.rule = item.number or str(n), rule
+            comp.drawings.append(item)
+            continue
+        n += 1
+        frame = sheet_layout.framed(b.item, boxes, left + x, top + y, w, h,
+                                    str(n))
+        frame.rule = rule
+        comp.frames.append(frame)
+    shown = set(LISTED) - set(whole.sheet.get("no_lists") or ())
+    if "steel" not in shown:
+        many, side = 0, False
+    title = (lambda what: f"{tr(LISTED[what])} · {theme.short}"
+             if theme.short else tr(LISTED[what]))
+    for k in range(many):
+        item = table_of(whole, "steel", left + edge + STEEL_WIDE * k, top,
+                        STEEL_WIDE, high, title=title("steel"), flow="steel",
+                        part=k)
+        item.inset, item.rule = [3.0, 4.0], "l" * bool(k and rules)
+        comp.drawings.append(item)
+    _side(comp, whole, page, [*theme.side, *["steel"] * side], shown, title,
+          notes)
+    x = left + wide
+    comp.shapes.append(FormaItem(
+        kind="linea", x_mm=x, y_mm=top, w_mm=0.0, h_mm=high, stroke_mm=.35,
+        color=INK, list_name=tr("Edge of the tables")))
+    _scaled(comp)
+
+
+#: The tables at the foot of their column, from the title block up: of those
+#: together, side by side.
+FOOT_TABLES = (("notes",), ("covers", "materials"), ("pins",), ("laps",))
+
+
+def _side(comp, whole, page: _Page, whats: list, shown: set, title, notes
+          ) -> None:
+    """The column of the tables: those of the sheet from the top, those of
+    the work on the title block, while there is room."""
+    left, top, right, _bottom = page.sides
+    x, w = page.w - right - page.column + 5, page.column - 10
+    y, end = top + 4, top + page.lists - 4
+    for what in whats:
+        if what not in shown or what in sheet_tables.LIVE \
+                and not sheet_tables.rows_of(comp, what):
+            continue
+        item = table_of(whole, what, x, y, w, 10)
+        if what in sheet_tables.LIVE or what == "blinding":
+            item.table["title"] = title(what)
+        if not item.table.get("rows", True):
+            continue
+        h = sheet_tables.split(comp, item.table, w, 1e9)[0]
+        if what == "steel":               # the last: what is left
+            h = min(h, end - y)
+            item.table["flow"] = "steel"
+        elif y + h > end + .1:
+            continue
+        item.h_mm = round(h, 2)
+        comp.drawings.append(item)
+        y += h + 6
+    rows, free = [], end - y
+    for some in FOOT_TABLES:
+        some = [k for k in some if k in shown and (k != "notes" or notes)]
+        each = (w - 4 * (len(some) - 1)) / max(len(some), 1)
+        row = [table_of(whole, k, x + (each + 4) * i, 0, each, 0, foot=True)
+               for i, k in enumerate(some)]
+        for item in row:
+            item.h_mm = round(sheet_tables.split(comp, item.table, each,
+                                                 1e9)[0], 2)
+        h = max((item.h_mm for item in row), default=0.0)
+        if row and h <= free:
+            rows.append((h, row))
+            free -= h + 4
+    y = end
+    for h, row in reversed(rows):
+        for item in row:
+            item.y_mm = round(y - h, 2)
+        comp.drawings += row
+        y -= h + 4
 
 
 def _scaled(comp) -> None:
@@ -562,7 +755,50 @@ def _scaled(comp) -> None:
     scales = sorted({x for d in comp.drawings if d.scale
                      for x in d.scale.split(" / ")},
                     key=lambda t: float(t[2:]))
-    comp.cajetin.campos[4][1] = " / ".join(scales) or tr("not to scale")
+    comp.cajetin.campos[4][1] = tr("as said") if len(scales) > 3 \
+        else " / ".join(scales) or tr("not to scale")
+
+
+_NUMBER = re.compile(r"(.*-)(\d+)(?:/\d+)?$")
+
+
+def counted(comps) -> None:
+    """The number of each sheet says how many there are."""
+    some = [(c.cajetin.campos[2], m) for c in comps if c.cajetin is not None
+            and len(c.cajetin.campos) > 2
+            and (m := _NUMBER.match(str(c.cajetin.campos[2][1])))]
+    for row, m in some:
+        row[1] = f"{m[1]}{m[2]}/{len(some):02d}"
+
+
+def empty(paper: str, prefix: str, n: int, words: str, by=("", ""),
+          sheet: dict | None = None) -> Composicion:
+    """A sheet with its title block and nothing drawn; ``by`` is the engineer
+    and their number, ``sheet`` how the user wants it."""
+    number, sheet = f"{prefix}-{n:02d}", sheet or {}
+    page = _Page(paper, sheet)
+    _left, _top, right, bottom = page.sides
+    comp = Composicion(name=f"{number} {words}", landscape=True, border=True,
+                       margin_mm=page.sides[0], margins_mm=[] if len(set(
+                           page.sides)) == 1 else list(page.sides))
+    comp.made, comp.look = True, dict(sheet.get("look") or {})
+    if paper in PAPER_SIZES_MM:
+        comp.paper = paper
+    else:
+        comp.set_custom_page_mm(page.w, page.h)
+    w, h, (bw, bh) = page.w, page.h, page.block
+    comp.cajetin = Cajetin(
+        x_mm=w - right - bw, y_mm=h - bottom - bh, w_mm=bw, h_mm=bh,
+        layout="structure", drawn={k: v for k, v in (sheet.get(
+            "block") or {}).items() if k in ("marks", "w", "h")}, campos=[
+            [tr("Structural Design").upper(), tr(
+                "Reinforced concrete · construction drawings")],
+            [tr("PROJECT"), "{archivo}"], [tr("SHEET"), number],
+            [tr("DRAWING"), words], [tr("SCALE"), ""],
+            [tr("RESPONSIBLE ENGINEER"), by[0]], ["CREA", by[1]],
+            [tr("REVISION"), "00"], [tr("DATE"), "{fecha}"],
+            [tr("DESCRIPTION"), tr("First issue")]])
+    return comp
 
 
 def over_the_paper(comps) -> list[str]:
@@ -587,199 +823,79 @@ def _on(a, b) -> bool:
         and min(a.y_mm + a.h_mm, b.y_mm + b.h_mm) > max(a.y_mm, b.y_mm) + .1
 
 
-def _columns(items, room: float, shown=()) -> int:
-    """How many columns the lists of some drawings take, beside one
-    another."""
-    return max(-(-int(list_height(items, LEAST_ROW, shown)) // int(room)), 1)
-
-
-def empty(paper: str, prefix: str, n: int, words: str, by=("", ""),
-          notes=(), sheet: dict | None = None) -> Composicion:
-    """A sheet with its title block and its lists, and nothing drawn; ``by``
-    is the engineer and their number, ``sheet`` how the user wants it."""
-    number, sheet = f"{prefix}-{n:02d}", sheet or {}
-    page = _Page(paper, sheet)
-    _left, top, right, bottom = page.sides
-    comp = Composicion(name=f"{number} {words}", landscape=True, border=True,
-                       margin_mm=page.sides[0], margins_mm=[] if len(set(
-                           page.sides)) == 1 else list(page.sides))
-    if paper in PAPER_SIZES_MM:
-        comp.paper = paper
-    else:
-        comp.set_custom_page_mm(page.w, page.h)
-    w, h, (bw, bh) = page.w, page.h, page.block
-    comp.cajetin = Cajetin(
-        x_mm=w - right - bw, y_mm=h - bottom - bh, w_mm=bw, h_mm=bh,
-        layout="structure", drawn={k: v for k, v in (sheet.get(
-            "block") or {}).items() if k in ("marks", "w", "h")}, campos=[
-            [tr("Structural Design").upper(), ""], [tr("PROJECT"),
-                                                    "{archivo}"],
-            [tr("SHEET"), number], [tr("DRAWING"), words], [tr("SCALE"), ""],
-            [tr("RESPONSIBLE ENGINEER"), by[0]], ["CREA", by[1]],
-            [tr("REVISION"), "00"], [tr("DATE"), "{fecha}"]])
-    comp.drawings = [DesenhoItem(
-        x_mm=w - right - LISTS, y_mm=top + 6.0, w_mm=LISTS, h_mm=round(
-            page.lists, 2), role="lists", notes=list(notes), key=_listed(
-                sheet))]
-    return comp
-
-
-def _listed(sheet: dict) -> list:
-    """The lists of the sheets; empty when they are all there."""
-    off = sheet.get("no_lists") or ()
-    return [k for k in LISTED if k not in off] or ["none"] if off else []
-
-
-def lists_of(whole) -> list:
-    return _listed(whole.sheet)
-
-
-# ---- the lists of a sheet ----------------------------------------------------------------------------------
-
-def _amounts(items) -> tuple:
-    """``(rows of the list, rows of the summary, whole kg, amounts)``."""
-    rows, by = [], defaultdict(float)
-    for d in items:
-        if d.steel:
-            rows.append(d.title)
-        for r in d.steel:
-            rows.append(r)
-            by[r["steel"], r["d"]] += r["total"] / 100
-    summary = [(steel, d, long, long * STEEL * nbr6118.area(d / 1000))
-               for (steel, d), long in sorted(by.items())]
-    concrete: dict = {}
-    for d in items:
-        for _name, grade, volume, forms in d.amounts:
-            old = concrete.get(grade, (0.0, 0.0))
-            concrete[grade] = old[0] + volume, old[1] + forms
-    return rows, summary, sum(r[3] for r in summary), concrete
+def table_of(whole, what: str, x: float, y: float, w: float, h: float,
+             **more) -> DesenhoItem:
+    """A table as an item of a sheet: one that reads its drawings, or one of
+    the work as it is now."""
+    table = {"what": what, **more}
+    if what in sheet_tables.FIXED and "rows" not in table:
+        table.update(sheet_tables.fixed(whole, what))
+    return DesenhoItem(x_mm=round(x, 2), y_mm=round(y, 2), w_mm=round(w, 2),
+                       h_mm=round(h, 2), role="table", table=table)
 
 
 def weight(items) -> float:
     """The steel of some drawings, kg."""
-    return _amounts(items)[2]
+    return sum(r["total"] / 100 * sheet_tables.weight(r["d"])
+               for d in items for r in d.steel)
 
 
-def _of(items, shown) -> tuple:
-    """:func:`_amounts`, without the lists that are not ``shown``."""
-    rows, summary, kg, concrete = _amounts(items)
-    return (rows if not shown or "steel" in shown else [],
-            summary if not shown or "summary" in shown else [], kg,
-            concrete if not shown or "concrete" in shown else {})
-
-
-def list_height(items, row: float = ROW, shown=()) -> float:
-    rows, summary, _kg, concrete = _of(items, shown)
-    return (5.6 + row * (len(rows) + 1) + 5) * bool(rows) + (
-        5.6 + row * (len(summary) + 2) + 5) * bool(summary) + (
-            5.6 + row * (len(concrete) + 1) + 5) * bool(concrete) + 22.0
-
-
-def lists(comp, own: DesenhoItem) -> list:
-    """The strokes of the lists of a sheet, from the drawings that are on it
-    now: every bar by piece and number, the steel by size, the concrete and
-    the formwork; and the notes."""
-    items = [d for d in comp.drawings if d.role == "drawing"
-             and not d.hidden]
-    shown = own.key
-    rows, summary, kg, concrete = _of(items, shown)
-    d = Draft()
-    room = own.h_mm
-    row = min(ROW, max(LEAST_ROW, ROW * room / max(list_height(
-        items, shown=shown), 1e-6)))
-    size = 2.3 * row / ROW
-    y = 0.0
-    # What does not fit goes on at the left, column after column.
-    many = max(int((room - 5.6 - row) / row), 5)
-    first = max(many - int((list_height(items, row, shown) - 5.6 - row * (
-        len(rows) + 1)) / row), 5)
-    aside = -(LISTS + 4.0)
-    rest, rows = (rows[first:], rows[:first]) if len(rows) > many \
-        else ([], rows)
-    while rest:
-        part = Draft()
-        _titled(part, 0.0, tr("List of the steel").upper(), _HEADS(), [
-            _row(r) for r in rest[:many]], _WIDE, size, row)
-        d.add(part, aside, 0)
-        rest, aside = rest[many:], aside - (LISTS + 4.0)
-    if rows:
-        y = _titled(d, y, tr("List of the steel").upper(), _HEADS(), [
-            _row(r) for r in rows], _WIDE, size, row)
-    if summary:
-        cells = [[steel, num(dd), num(long), num(w)]
-                 for steel, dd, long, w in summary]
-        y = d.table(0, y, tr("Summary of the steel").upper(), [
-            tr("STEEL"), "ø (mm)", tr("LENGTH (m)"), tr("WEIGHT (kg)")],
-            [*cells, ["", "", "TOTAL", num(kg)]], [45] * 4, size, row,
-            (len(cells),)) + 5
-    if concrete:
-        cells = [[f"C{grade}", num(v, 2), num(f, 1),
-                  num(kg / v, 0) if len(concrete) == 1 and v and kg else "—"]
-                 for grade, (v, f) in sorted(concrete.items())]
-        y = d.table(0, y, tr("Concrete and formwork").upper(), [
-            "fck", tr("VOLUME (m³)"), tr("FORMWORK (m²)"), tr(
-                "STEEL (kg/m³)")], cells, [45] * 4, size, row) + 5
-    notes = [n for n in own.notes if n]
-    if notes:
-        lines = []
-        for k, words in enumerate(notes):
-            lines += calc_drawings.wrapped(f"{k + 1}. {words}", 2.2, LISTS - 2)
-        y = max(y + 3, room - 3.9 * len(lines))
-        d.text(0, y - 1.5, tr("NOTES"), 2.8, INK, bold=True)
-        for k, words in enumerate(lines):
-            d.text(0, y + 3.4 + 3.9 * k, words, 2.2)
-    return d.marks
-
-
-_WIDE = [26, 14, 26, 26, 42, 46]
-
-
-def _HEADS() -> list:
-    return [tr("STEEL"), "N", "ø (mm)", tr("COUNT"), tr("EACH (cm)"), tr(
-        "TOTAL (cm)")]
-
-
-def _row(r) -> list:
-    return [r, "", "", "", "", ""] if isinstance(r, str) else [
-        r["tag"] if r.get("tag", "").startswith("TR ") else r["steel"],
-        r["n"], num(r["d"]), r["count"], calc_drawings.cut_text(r),
-        r["total"]]
-
-
-def _titled(d: Draft, y, title, head, cells, widths, size, row) -> float:
-    """A table whose rows with one cell alone are the names of the pieces."""
-    names = [k for k, c in enumerate(cells) if c[1] == ""]
-    plain = [[""] * len(c) if k in names else c for k, c in enumerate(cells)]
-    top = y + 5.6 + row
-    end = d.table(0, y, title, head, plain, widths, size, row, names)
-    for k in names:
-        at = top + row * k
-        d.box(0, at, sum(widths), row, INK, .13, "#f3f5f6")
-        words = str(cells[k][0])
-        fit = min(size, size * (sum(widths) - 3) / max(text_width(
-            words, size, True), 1e-6))
-        d.text(1.5, at + row / 2 + fit / 2, words, fit, INK, bold=True)
-    return end + 5
+def number_of(comp, item) -> str:
+    """The number of a drawing on its sheet: its own, or the first that no
+    other has."""
+    if item.number == "—":
+        return ""
+    some = [(x, x.number) for x in comp.drawings if x.role == "drawing"]
+    some += [(f, f.title_number) for f in comp.frames
+             if f.title_style == "badge"]
+    taken: set = set()
+    bare = []
+    for x, n in some:
+        if n == "—":
+            continue
+        if n and n not in taken:
+            taken.add(n)
+            if x is item:
+                return n
+        else:
+            bare.append(x)
+    k = 0
+    for x in bare:
+        k = next(i for i in range(k + 1, 9999) if str(i) not in taken)
+        if x is item:
+            return str(k)
+    return ""
 
 
 def strokes(comp, item: DesenhoItem) -> list:
     """What an item of a sheet is made of, from its upper left corner: its
     title with its number on the sheet, and its drawing."""
-    if item.role == "lists":
-        return lists(comp, item)
     d = Draft()
-    others = [x for x in comp.drawings if x.role == "drawing"]
-    n = next((k for k, x in enumerate(others) if x is item), 0) + 1
-    name, *sizes = item.title.split(" (", 1)
-    d.title(0, 5.2, str(n), " (".join((name.upper(), *sizes)), tr("SCALE")
-            + " " + item.scale if item.scale else tr("not to scale"), max(
-                item.w_mm, 60.0))
-    d.add(item.marks, 0, OVER + STAMP * bool(item.stamp))
+    w, h = item.w_mm, item.h_mm
+    if "r" in item.rule:
+        d.line(w, 0, w, h, DASHED, .25, "dash")
+    if "b" in item.rule:
+        d.line(0, h, w, h, DASHED, .25, "dash")
+    if "l" in item.rule:
+        d.line(0, 0, 0, h, DASHED, .25, "dash")
+    if item.role == "table":
+        d.add(sheet_tables.strokes(comp, item), *(item.inset or (0, 0)))
+        return d.marks
+    n = number_of(comp, item)
+    scale = tr("Scale") + " " + item.scale if item.scale \
+        else tr("not to scale")
+    x, y = item.inset or (0, OVER + STAMP * bool(item.stamp))
+    if n and item.inset:
+        d.title(AROUND - 1, h - 7.8, n, item.title, scale, w - AROUND)
+    elif n:
+        d.title(0, 5.2, n, item.title, scale, max(w, 60.0))
+    d.add(item.marks, x, y)
     if item.stamp:
         wide = text_width(item.stamp, 3.0, True) + 6
-        y = OVER - 2
-        d.box(0, y, wide, 6.5, "#c62828", .4, "#ffffff")
-        d.text(wide / 2, y + 4.7, item.stamp, 3.0, "#c62828", "center", True)
+        x, y = (AROUND, 3) if item.inset else (0, OVER - 2)
+        d.box(x, y, wide, 6.5, "#c62828", .4, "#ffffff")
+        d.text(x + wide / 2, y + 4.7, item.stamp, 3.0, "#c62828", "center",
+               True)
     return d.marks
 
 
@@ -818,29 +934,39 @@ def title_block(rows, w: float, h: float, drawn: dict | None = None) -> list:
         return out
     d = Draft()
     got = {k: (str(r[0]), str(r[1])) for k, r in enumerate(rows)}
-    k, m = w / 120.0, h / 46.0
-    d.box(0, 0, w, h, INK, .5, "#ffffff")
-    d.box(0, 0, w, 11 * m, INK, .5, HEAD)
-    d.text(4, 7.2 * m, got.get(0, ("", ""))[0], 4.0, "#ffffff", bold=True)
-    if got.get(0, ("", ""))[1]:
-        d.text(w - 4, 7 * m, got[0][1], 2.4, "#f5a35c", "right", True)
+    k, m = w / BLOCK[0], h / BLOCK[1]
+    d.box(0, 0, w, h, INK, .35, "#ffffff")
 
-    def cell(i, x, y, wide, high, size) -> None:
-        name, value = got.get(i, ("", ""))
-        d.box(x * k, y * m, wide * k, high * m, INK, .2)
+    def text(x, y, words, size, ink=INK, wide=1e9) -> None:
         size *= min(k, m)
-        d.text(x * k + 1.5, y * m + 3.2, name, 1.8, THIN)
-        fit = min(size, size * (wide * k - 3) / max(text_width(
-            value, size, True), 1e-6))
-        d.text(x * k + 1.5, (y + high) * m - 1.8, value, fit, INK, bold=True)
-    cell(1, 0, 11, 90, 11.5, 2.6)
-    cell(2, 90, 11, 30, 11.5, 3.4)
-    cell(3, 0, 22.5, 90, 11.5, 2.6)
-    cell(4, 90, 22.5, 30, 11.5, 2.2)
-    cell(5, 0, 34, 56, 12, 2.0)
-    cell(6, 56, 34, 22, 12, 2.0)
-    cell(7, 78, 34, 18, 12, 2.4)
-    cell(8, 96, 34, 24, 12, 2.0)
+        size = min(size, size * (wide * k - 6) / max(text_width(
+            words, size), 1e-6))
+        d.text(x * k, y * m, words, size, ink)
+    for x, i, words in ((5, 7, ""), (35, 8, ""), (70, 9, "")):
+        name, words = got.get(i, ("", ""))
+        text(x, 4.6, name, 1.7, THIN)
+        text(x, 9.2, words, 2.0, wide=110 if i == 9 else 34)
+    d.line(5 * k, 11 * m, w - 5 * k, 11 * m, "#c9ccce", .13)
+    d.line(0, 16 * m, w, 16 * m, INK, .35)
+    name, under = got.get(0, ("", ""))
+    text(5, 25.5, name, 5.2, wide=180)
+    text(5, 30.2, under, 2.4, THIN, 180)
+
+    def cell(i, x, y, wide, high, size=2.8) -> None:
+        name, value = got.get(i, ("", ""))
+        d.line(x * k, y * m, (x + wide) * k, y * m, INK, .18)
+        if x:
+            d.line(x * k, y * m, x * k, (y + high) * m, INK, .18)
+        text(x + 5, y + 3.7, name, 1.7, THIN)
+        text(x + 5, y + high - 2.6, value, size, wide=wide)
+    cell(1, 0, 34, 180, 12)
+    cell(3, 0, 46, 180, 12, 3.2)
+    cell(5, 0, 58, 120, 13)
+    cell(6, 120, 58, 60, 13)
+    cell(4, 0, 71, 44, 15)
+    cell(8, 44, 71, 44, 15)
+    cell(7, 88, 71, 32, 15)
+    cell(2, 120, 71, 60, 15, 5.4)
     return d.marks
 
 
@@ -950,10 +1076,8 @@ def ours(scene) -> list:
 
 def made_here(scene) -> list:
     """Of them, those that were made by :func:`laid`: they alone are taken
-    away when all are made again. One of the user's own that took a drawing
-    has no lists."""
-    return [c for c in ours(scene) if any(d.role == "lists"
-                                          for d in c.drawings)]
+    away when all are made again."""
+    return [c for c in ours(scene) if c.made]
 
 
 class SheetsCommand(Command):
@@ -974,7 +1098,8 @@ class SheetsCommand(Command):
 
     def do(self, scene) -> None:
         self._before = list(scene.compositions)
-        self._drawings = [(c, list(c.drawings)) for c in self._before]
+        self._drawings = [(c, list(c.drawings), list(c.frames))
+                          for c in self._before]
         self._fields = [(d, {k: getattr(d, k) for k in change})
                         for d, change in self.changes]
         self._blocks = [(c, [list(r) for r in c.cajetin.campos])
@@ -992,7 +1117,8 @@ class SheetsCommand(Command):
                     if not change:
                         c.drawings[:] = [x for x in c.drawings if x is not d]
         for c, item in self.more:
-            c.drawings.insert(max(len(c.drawings) - 1, 0), item)
+            (c.drawings if isinstance(item, DesenhoItem)
+             else c.frames).append(item)
             touched.append(c)
         for c in {id(c): c for c in touched}.values():
             if c.cajetin is None or c.cajetin.layout != "structure":
@@ -1002,12 +1128,16 @@ class SheetsCommand(Command):
                 row = c.cajetin.campos[7]
                 if str(row[1]).isdigit():
                     row[1] = f"{int(row[1]) + 1:0{len(row[1])}d}"
+                    if len(c.cajetin.campos) > 9:
+                        c.cajetin.campos[9][1] = tr("Brought up to date "
+                                                    "with the model")
+        counted(_numbers(scene))
         scene.version += 1
 
     def undo(self, scene) -> None:
         scene.compositions[:] = self._before
-        for c, drawings_ in self._drawings:
-            c.drawings[:] = drawings_
+        for c, drawings_, frames in self._drawings:
+            c.drawings[:], c.frames[:] = drawings_, frames
         for d, was in self._fields:
             for k, v in was.items():
                 setattr(d, k, v)
@@ -1029,7 +1159,6 @@ class DressCommand(Command):
     def do(self, scene) -> None:
         self._before = []
         for c in self.comps:
-            own = next((d for d in c.drawings if d.role == "lists"), None)
             new = empty(paper_of(c), "", 0, "", sheet=self.sheet)
             block = new.cajetin
             if c.cajetin is not None:
@@ -1040,24 +1169,30 @@ class DressCommand(Command):
                     if len(block.campos) > k and (now or block.campos[k][
                             1] in (self.sheet.get("signed") or ())):
                         block.campos[k][1] = now
+            items = [*c.drawings, *c.frames, *c.shapes]
             self._before.append((c, c.cajetin, c.margin_mm, c.margins_mm,
+                                 c.look,
                                  [(d, d.x_mm, d.y_mm, d.h_mm)
-                                  for d in c.drawings]))
+                                  for d in items]))
             was, now = c.sides_mm(), new.sides_mm()
-            for d in c.drawings:
-                if d.role == "drawing":
-                    d.x_mm = round(d.x_mm + now[0] - was[0], 2)
-                    d.y_mm = round(d.y_mm + now[1] - was[1], 2)
+            old = c.cajetin or block
+            edge = c.page_size_mm()[0] - was[2] - max(old.w_mm, SIDE) - .1
+            for d in items:
+                # The tables go with the title block under them.
+                side = d.x_mm >= edge
+                low = side and d in c.drawings and d.table.get("foot")
+                d.x_mm = round(d.x_mm + (was[2] - now[2] if side
+                                         else now[0] - was[0]), 2)
+                d.y_mm = round(d.y_mm + (
+                    block.y_mm - old.y_mm if low else now[1] - was[1]), 2)
             c.cajetin, c.margin_mm = block, new.margin_mm
-            c.margins_mm = new.margins_mm
-            if own is not None:
-                at = new.drawings[0]
-                own.x_mm, own.y_mm, own.h_mm = at.x_mm, at.y_mm, at.h_mm
+            c.margins_mm, c.look = new.margins_mm, new.look
         scene.version += 1
 
     def undo(self, scene) -> None:
-        for c, block, margin, sides, places in self._before:
+        for c, block, margin, sides, look, places in self._before:
             c.cajetin, c.margin_mm, c.margins_mm = block, margin, sides
+            c.look = look
             for d, x, y, h in places:
                 d.x_mm, d.y_mm, d.h_mm = x, y, h
         scene.version += 1
@@ -1067,14 +1202,17 @@ class DressCommand(Command):
 
 def stale(scene, whole) -> list:
     """The drawings of the sheets that are not as the model is: their pieces
-    changed, or pass no more, or pass again; and the notes that no longer say
-    what the criteria do."""
-    out, notes, shown = [], notes_of(whole.criteria), lists_of(whole)
+    changed, or pass no more, or pass again; and the tables of the work that
+    no longer say what it is."""
+    out, now = [], {}
     for comp in scene.compositions:
         for d in comp.drawings:
-            if d.role == "lists" and (d.notes and d.notes != notes
-                                      or d.key != shown):
-                out.append((comp, d))
+            what = d.table.get("what")
+            if d.role == "table" and what in sheet_tables.FIXED:
+                if what not in now:
+                    now[what] = sheet_tables.fixed(whole, what)
+                if any(d.table.get(k) != v for k, v in now[what].items()):
+                    out.append((comp, d))
             if d.role != "drawing" or not d.key:
                 continue
             bad = _fails(whole, d.pieces) if d.pieces else None
@@ -1096,7 +1234,7 @@ def left_out(scene, whole) -> list[str]:
                 whole.sets.get(n) for n in g.pieces)]
 
 
-_FIELDS = ("w_mm", "h_mm", "title", "scale", "marks", "steel", "amounts",
+_FIELDS = ("w_mm", "h_mm", "inset", "title", "scale", "marks", "steel", "amounts",
            "key", "pieces", "sign", "stamp")
 
 
@@ -1106,51 +1244,56 @@ def renewed(scene, whole, s, three: bool = True) -> dict:
     ``more`` ``(sheet, item)`` of those that were on none — a column that is
     no longer like the others —, and ``new`` sheets for what fits on none.
     One that grew over another goes to a free place."""
+    def sort_of(key) -> tuple:
+        """Drawn by those alike: one that changes, all of its sort — of its
+        storey, if a beam."""
+        return key[0], key[2] if key[0] == "beams" else ""
     late = [d for _c, d in stale(scene, whole)]
     lost = left_out(scene, whole)
     comps = [c for c in scene.compositions if any(
         d.role == "drawing" and d.key for d in c.drawings)]
     changes, more, new = [], [], []
     done: set = set()
+    rows_of: dict = {}
     for paper in dict.fromkeys(map(paper_of, comps)):
         here = [(c, d) for c in comps if paper_of(c) == paper for d in c.drawings
                 if d.role == "drawing" and d.key]
-        mine = [(c, d) for c, d in here if any(d is x for x in late)]
         keys = {tuple(d.key[:4 if d.key[0] == "isolines" else 3])
-                for _c, d in mine}
-        # Columns are drawn by those alike: one that changes, all of them.
-        columns = any(k[0] == "columns" for k in keys) or any(
-            g.kind == "columns" and g.name in lost for g in whole.groups)
-        columns = columns and any(d.key[0] == "columns" for _c, d in here)
-        if columns:
-            on = {n for _c, d in here for n in d.pieces}
-            keys |= {("columns", g.name, "") for g in whole.groups
-                     if g.kind == "columns" and (chosen(whole, g.name)
-                                                 or on & set(g.pieces))}
-            mine = [(c, d) for c, d in here if d.key[0] == "columns"
-                    or any(d is x for _c2, x in mine)]
-        for g in whole.groups:
-            if g.name in lost and g.kind != "columns" and any(
-                    d.key[0] == g.kind for _c, d in here):
-                keys.add((g.kind, g.name, g.storey))
+                for _c, d in here if any(d is x for x in late)}
+        kinds = {d.key[0] for _c, d in here}
+        keys |= {(g.kind, g.name, g.storey) for g in whole.groups
+                 if g.name in lost and g.kind in kinds}
         if not keys:
             continue
+        sorts = {sort_of(k) for k in keys
+                 if k[0] in ("columns", "beams", "walls")}
+        on = {n for _c, d in here for n in d.pieces}
+        keys |= {(g.kind, g.name, g.storey) for g in whole.groups
+                 if sort_of((g.kind, g.name, g.storey)) in sorts and (
+                     chosen(whole, g.name, g.storey) or on & set(g.pieces))}
+        mine = [(c, d) for c, d in here if any(d is x for x in late)
+                or sort_of(d.key) in sorts]
         rows = drawings(whole, s, {k[0] for k in keys}, paper, three, keys)
-        made = {tuple(d.key): (sort, words, d) for sort, words, d in rows}
+        made = {tuple(r[2].key): r for r in rows}
         for _c, d in mine:
-            got = made.pop(tuple(d.key), None)
+            got = made.get(tuple(d.key))
             if got is None:
                 changes.append((d, {}))
                 continue
+            done.add(tuple(d.key))
+            rows_of[id(d)] = got
             fresh = item_of(whole, got[2])
+            if d.inset and fresh.w_mm <= d.w_mm + .1 \
+                    and fresh.h_mm <= d.h_mm + .1:
+                _in_cell(fresh, d.w_mm, d.h_mm)
             change = {k: getattr(fresh, k) for k in _FIELDS}
             if any(change[k] != getattr(d, k) for k in _FIELDS):
                 changes.append((d, change))
-        for key, (sort, words, d) in made.items():
+        for key, row in made.items():
             if key in done:
                 continue
             done.add(key)
-            item = item_of(whole, d)
+            item = item_of(whole, row[2])
             where = next((c for c in reversed(comps) if paper_of(c) == paper and (
                 any(x.key and x.key[0] == key[0] for x in c.drawings))), None)
             spot = _free(where, item, changes, more) if where else None
@@ -1158,18 +1301,13 @@ def renewed(scene, whole, s, three: bool = True) -> dict:
                 item.x_mm, item.y_mm = spot
                 more.append((where, item))
                 continue
-            new += _another(scene, whole, paper, [(sort, words, d)], new)
-    notes, shown = notes_of(whole.criteria), lists_of(whole)
-    said = [(d, {"notes": notes if d.notes else [], "key": shown})
-            for c in scene.compositions for d in c.drawings
-            if d.role == "lists" and any(d is x for x in late)]
+            new += _another(scene, whole, paper, [row], new)
     # What grew over another, or over the edge of its sheet.
     for i, (d, change) in enumerate(changes):
-        if not change:
+        if not change or (change["w_mm"], change["h_mm"]) == (
+                d.w_mm, d.h_mm):
             continue
         c = next(c for c in comps if any(x is d for x in c.drawings))
-        if (change["w_mm"], change["h_mm"]) == (d.w_mm, d.h_mm):
-            continue
         trial = DesenhoItem(x_mm=d.x_mm, y_mm=d.y_mm, w_mm=change["w_mm"],
                             h_mm=change["h_mm"])
         if _clear(c, trial, d, changes, more):
@@ -1179,30 +1317,29 @@ def renewed(scene, whole, s, three: bool = True) -> dict:
             change.update(x_mm=spot[0], y_mm=spot[1])
             continue
         # Nowhere on its sheet: on another.
-        sort = d.key[0]
-        fresh = DesenhoItem(x_mm=0, y_mm=0)
-        for k in _FIELDS:
-            setattr(fresh, k, change[k])
         changes[i] = (d, {})
-        comp = empty(paper_of(c), *_numbered(scene, new), tr(KINDS[sort]),
-                     _signed(c), _noted(c), whole.sheet)
-        left, top, *_more = comp.sides_mm()
-        fresh.x_mm, fresh.y_mm = left + 6.0, top + 5.0
-        comp.drawings.insert(0, fresh)
-        _scaled(comp)
-        new.append(comp)
+        new += _another(scene, whole, paper_of(c), [rows_of[id(d)]], new)
+    said = [(d, {"table": {**d.table, **sheet_tables.fixed(
+        whole, d.table["what"])}}) for d in late if d.role == "table"]
     return {"changes": changes + said, "more": more, "new": new}
+
+
+def _numbers(scene) -> list:
+    """The sheets that are numbered together: those with the title block of
+    the structure."""
+    return [c for c in scene.compositions if c.cajetin is not None
+            and c.cajetin.layout == "structure"]
 
 
 def _numbered(scene, new) -> tuple[str, int]:
     """The prefix and the number of the next sheet."""
-    names = [str(c.cajetin.campos[2][1]) for c in [*made_here(scene), *new]
+    names = [str(c.cajetin.campos[2][1]) for c in [*_numbers(scene), *new]
              if c.cajetin is not None and len(c.cajetin.campos) > 2]
     best = ("EST", 0)
     for words in names:
-        head, _, tail = words.rpartition("-")
-        if tail.isdigit() and int(tail) > best[1]:
-            best = head, int(tail)
+        m = _NUMBER.match(words)
+        if m and int(m[2]) > best[1]:
+            best = m[1][:-1], int(m[2])
     return best[0], best[1] + 1
 
 
@@ -1211,16 +1348,14 @@ def _signed(comp) -> tuple:
     return (rows[5][1], rows[6][1]) if len(rows) > 6 else ("", "")
 
 
-def _noted(comp) -> list:
-    return next((d.notes for d in comp.drawings if d.role == "lists"), [])
-
-
 def _another(scene, whole, paper, rows, new) -> list:
     like = next(iter(made_here(scene)), None)
     prefix, n = _numbered(scene, new)
+    noted = like is None or any(d.table.get("what") == "notes"
+                                for d in like.drawings)
     return laid(rows, paper, whole, prefix, n,
-                _signed(like) if like else ("", ""), _noted(like)
-                if like else ())
+                _signed(like) if like else ("", ""), notes_of(
+                    whole.criteria) if noted else (), False)
 
 
 def _boxes(comp, changes, more, but=None) -> list:
@@ -1233,6 +1368,9 @@ def _boxes(comp, changes, more, but=None) -> list:
             continue
         out.append(tuple((change or {}).get(k, getattr(d, k)) for k in (
             "x_mm", "y_mm", "w_mm", "h_mm")))
+    out += [(f.x_mm - 5, f.y_mm - 4, f.w_mm + 10, f.h_mm + 22)
+            if f.title_style == "badge" else (f.x_mm, f.y_mm, f.w_mm, f.h_mm)
+            for f in comp.frames if not f.hidden]
     c = comp.cajetin
     if c is not None and not c.hidden:
         out.append((c.x_mm, c.y_mm, c.w_mm, c.h_mm))

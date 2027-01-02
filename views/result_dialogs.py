@@ -549,7 +549,10 @@ class CalculateDialog(ModelDialog):
         self._results = self.link.working = None
         if what == "done":
             self.link.worked = (more[0].mark, run.s)
+            first = self._scene.calc_results is None
             if self._history.execute(SetResultsCommand(more[0])):
+                if first:
+                    self._by_piece()
                 self._window.viewport.notify_scene_changed()
             else:
                 self._said = (self._history.last_error or "", RED)
@@ -563,6 +566,15 @@ class CalculateDialog(ModelDialog):
                 self.picked = pieces[0]
                 self.show_piece(pieces[0])
         self.later()
+
+    def _by_piece(self) -> None:
+        """A structure is seen from then on by the colours of its pieces, as
+        on its sheets, if nobody chose another look."""
+        from core.style import BUILTIN_STYLES
+        now = getattr(self._scene, "display_style", None)
+        if getattr(now, "name", "") == "Default":
+            self._window._apply_display_style(next(
+                s for s in BUILTIN_STYLES if s.color_by_kind and not s.bars))
 
 
 def _when(results) -> str:

@@ -25,45 +25,6 @@ MANY = 8
 
 # ---- what the structure is made of -----------------------------------------------------------------
 
-def general(whole, room=(560.0, 380.0)) -> list[Drawing]:
-    """The colour of each sort of piece in the views of the model, with its
-    concrete, its formwork and its steel."""
-    from core import calc_report
-    from core.bar_rods import AROUND
-    from core.piece_look import COLORS
-    got: dict = defaultdict(lambda: [0.0, 0.0, 0.0])
-    for r in calc_report.amounts(whole):
-        for i, k in enumerate(("volume", "forms", "kg")):
-            got[r["kind"]][i] += r[k]
-    rows, tints = [], []
-    for kind, colour, words in SORTS:
-        if kind in got:
-            v, f, kg = got[kind]
-            tints.append(COLORS[colour])
-            rows.append(["", tr(words), num(v, 1), num(f, 0), num(kg, 0),
-                         num(kg / v, 0) if v else "—"])
-    if not rows:
-        return []
-    v, f, kg = (sum(got[k][i] for k, _c, _w in SORTS if k in got)
-                for i in range(3))
-    rows.append(["", "TOTAL", num(v, 1), num(f, 0), num(kg, 0), num(
-        kg / v, 0) if v else "—"])
-    rows.append(["", tr("Stirrups and ties, of any of them"), "", "", "",
-                 ""])
-    d = Draft()
-    high, top = 6.0, 5.6
-    d.table(0, 0, tr("Pieces and materials").upper(), [
-        "", tr("Piece"), tr("Concrete (m³)"), tr("Formwork (m²)"), tr(
-            "Steel (kg)"), "kg/m³"], rows, [12, 78, 30, 30, 30, 22], 2.4,
-        high, (len(rows) - 2,))
-    for k, tint in enumerate([*tints, None, AROUND]):
-        if tint is not None:
-            d.box(3, top + high * (k + 1) + 1.4, 6, high - 2.8, INK, .1,
-                  "#" + "".join(f"{round(c * 255):02x}" for c in tint))
-    return [_drawing(("general", "", "", 0), tr("Pieces and materials"), "",
-                     d)]
-
-
 #: The groups of the design, the piece whose colour they have and their name.
 SORTS = (("footings", "foundation", "Foundations"),
          ("columns", "column", "Structural columns"),

@@ -69,6 +69,19 @@ def text_width(words: str, height: float, bold: bool = False,
         1.07 if bold else 1.0) * (BROAD if face else 1.0)
 
 
+def title_lines(words: str, room: float) -> list[str]:
+    """The name of a drawing in one line; in two, when it is too long for
+    its room."""
+    def wide(some) -> float:
+        return text_width(" ".join(some), 4.6, face=TITLES)
+    parts = words.split(" ")
+    if wide(parts) <= room / .7:          # a little smaller
+        return [words]
+    n = next((n for n in range(len(parts) - 1, 0, -1)
+              if wide(parts[:n]) <= room), 0)
+    return [" ".join(parts[:n]), " ".join(parts[n:])] if n else [words]
+
+
 class Draft:
     """Strokes being put on paper."""
 
@@ -165,9 +178,14 @@ class Draft:
         """The number, the name and the scale of a drawing; how wide: no more
         than ``most``, its words smaller, and then cut, when they are."""
         size, room = 4.6, (most or 1e9) - 12
+        lines = title_lines(words, room)
+        if len(lines) > 1:
+            self.text(x + 11, y - 6.2, lines[0], size, INK, face=TITLES)
+            words = lines[1]
         size = max(2.4, min(size, size * room / max(text_width(
             words, size, face=TITLES), 1e-6)))
-        while text_width(words, size, face=TITLES) > room and len(words) > 4:
+        while text_width(words, size, face=TITLES) > room + .05 \
+                and len(words) > 4:
             words = words[:-2].rstrip("… ") + "…"
         self.box(x, y - 5.2, 8.6, 8.6, HEAD, .1, HEAD)
         self.text(x + 4.3, y + 1.0, number, 3.9 if len(number) < 3 else 3.0,

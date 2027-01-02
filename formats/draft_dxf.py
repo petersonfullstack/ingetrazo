@@ -47,11 +47,14 @@ def good_name(name: str) -> bool:
     return bool(name.strip()) and not set(name) & set('<>/\\":;?*|=`,')
 
 
-def _fill(msp, names, points, color) -> None:
+def _rgb(color: str) -> int:
     from ezdxf.colors import rgb2int
+    return rgb2int(tuple(int(color[i:i + 2], 16) for i in (1, 3, 5)))
+
+
+def _fill(msp, names, points, color) -> None:
     hatch = msp.add_hatch(dxfattribs={"layer": names.role("fills")})
-    hatch.dxf.true_color = rgb2int(tuple(int(color[i:i + 2], 16)
-                                         for i in (1, 3, 5)))
+    hatch.dxf.true_color = _rgb(color)
     hatch.paths.add_polyline_path(points, is_closed=True)
 
 
@@ -85,8 +88,10 @@ def write_marks(msp, names: _Names, marks, x: float, top: float) -> None:
                 "layer": names.ink(color), "lineweight": _weight(width)})
         elif kind == "text":
             _k, u, v, words, height, color, side, _b, angle, _w, *_f = m
+            # Those on the head of a table keep their own colour.
+            own = {} if color in _BY_INK else {"true_color": _rgb(color)}
             msp.add_text(words, height=height, rotation=-angle, dxfattribs={
-                "layer": names.ink(color, True), "style": "EST"}
+                "layer": names.ink(color, True), "style": "EST", **own}
                 ).set_placement(at((u, v)), align=align[side])
         elif kind == "hatch":
             for a, b in drafting.strokes(m):

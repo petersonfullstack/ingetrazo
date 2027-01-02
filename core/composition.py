@@ -315,7 +315,13 @@ class MarcoVista:
     hybrid: bool = False
     #: Draw the view title under the frame («Planta — 1:100»).
     show_title: bool = False
-    #: How the title reads. "layout": the classic sheet label — numbered bubble +
+    #: Only some pieces of the building: ``{"kinds": […], "z": [from, to],
+    #: "xy": [x0, y0, x1, y1]}`` (core/sheet_layout.py); None: all there is.
+    pieces: Optional[dict] = None
+    #: With a "badge" title, the sides of its cell with a dashed line: ``rb``.
+    rule: str = ""
+    #: How the title reads. "badge": its number in a black square, as on the
+    #: sheets of the structure. "layout": the classic sheet label — numbered bubble +
     #: title + «ESC. 1:N» over a rule; "bar": a vertical strip at the
     #: frame's left with title / subtitle / scale turned 90° (the habit of
     #: Brazilian offices' plans); "simple": the historic centred line.
@@ -1308,15 +1314,16 @@ class FormaItem:
 @dataclass(eq=False)
 class DesenhoItem:
     """A drawing of the structure (core/calc_sheets.py), one block that goes
-    whole to another place or sheet; or, with ``role`` ``lists``, the lists of
-    the steel, the concrete and the notes of the sheet it is on, read from the
-    drawings there each time it is painted."""
+    whole to another place or sheet; with ``role`` ``table``, a table
+    (core/sheet_tables.py), as ``table`` says: many read the drawings of their
+    sheet each time they are painted; or, of older sheets, with ``lists``, all
+    the lists of their sheet together."""
 
     x_mm: float = 20.0
     y_mm: float = 20.0
     w_mm: float = 100.0
     h_mm: float = 60.0
-    role: str = "drawing"         # drawing | lists
+    role: str = "drawing"         # drawing | table | lists
     title: str = ""
     scale: str = ""
     #: Strokes of :mod:`core.drafting`, mm of paper under the title.
@@ -1329,6 +1336,15 @@ class DesenhoItem:
     key: list = field(default_factory=list)
     pieces: list = field(default_factory=list)
     sign: str = ""
+    #: What a table is: ``{what, title, columns, kinds, storeys, …}``.
+    table: dict = field(default_factory=dict)
+    #: Where its strokes begin in it; with none, its title is over them, as
+    #: on older sheets.
+    inset: list = field(default_factory=list)
+    #: Its number on the sheet; none: by its place among the drawings.
+    number: str = ""
+    #: The sides with a dashed line, apart from what is beside it: ``rb``.
+    rule: str = ""
     #: A warning across it.
     stamp: str = ""
     notes: list = field(default_factory=list)
@@ -1991,6 +2007,11 @@ class Composicion:
     bim_tables: list = field(default_factory=list)
     #: Drawings of the structure, and the lists of their steel.
     drawings: list = field(default_factory=list)
+    #: How its drawings and tables look, where not as usual
+    #: (:data:`core.sheet_tables.LOOK`).
+    look: dict = field(default_factory=dict)
+    #: The program laid it: made again, it is put in its place.
+    made: bool = False
     cajetin: Optional[Cajetin] = None
     #: Sheet border drawn on the margin rectangle: width, colour, rounded
     #: corners and line type (single | double | dashed).
@@ -2139,6 +2160,10 @@ class Composicion:
             d["print_in_all"] = False
         if self.uid:
             d["uid"] = self.uid
+        if self.look:
+            d["look"] = dict(self.look)
+        if self.made:
+            d["made"] = True
         return d
 
     @classmethod
@@ -2186,6 +2211,8 @@ class Composicion:
         c.folder_id = str(fid) if fid is not None else None
         c.print_in_all = bool(d.get("print_in_all", True))
         c.uid = str(d.get("uid") or "")
+        c.look = dict(d["look"]) if isinstance(d.get("look"), dict) else {}
+        c.made = bool(d.get("made", False))
         _migrate_fixed_scale_labels(c)
         return c
 
