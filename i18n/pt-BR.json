@@ -11144,5 +11144,12 @@
   "Slabs: {storey}": "Lajes do {storey}",
   "Drag it from the navigator to a sheet": "Arraste do navegador para uma prancha",
   "It is larger than the sheet: choose a smaller scale in its Properties, or a larger paper.": "É maior que a prancha: escolha uma escala menor nas Propriedades ou um papel maior.",
-  "being checked…": "em verificação…"
+  "being checked…": "em verificação…",
+  "No longer in the structure": "Não está mais na estrutura",
+  "The BIM engine is not running: the views of the project on the sheet cannot be drawn.": "O motor BIM não está em uso: as vistas do projeto nesta prancha não podem ser desenhadas.",
+  "The structure changed and was not calculated again: the drawings of the sheet are of the last calculation.": "A estrutura mudou e não foi recalculada: os desenhos da prancha são do último cálculo.",
+  "No longer in the structure: {names}. Delete their drawings.": "Não estão mais na estrutura: {names}. Exclua os desenhos.",
+  "Not in a DXF: {what}. They go in the PDF.": "Não vão no DXF: {what}. Vão no PDF.",
+  "Export it all the same?": "Exportar assim mesmo?",
+  "{name} was not saved: {why}": "{name} não foi salvo: {why}"
 }

@@ -124,8 +124,11 @@ def item_sections(scene, shelf, comp, item) -> list[Section]:
         return _of_table(comp, item)
     scale = item.scale.partition(" ")[0]
     now = int(float(scale[2:])) if scale.startswith("1:") else None
+    # Its own title stays when it is drawn again; left empty, that of the
+    # piece comes back.
     rows = [Row(tr("Title"), item.title, "text", lambda v: EditItemCommand(
-        item, {"title": v}))]
+        item, {"title": v or item.title, "own": {
+            k: x for k, x in {**item.own, "title": v}.items() if x}}))]
     if item.number != "—":
         rows.append(Row(tr("Number"), calc_sheets.number_of(comp, item),
                         "text", lambda v: EditItemCommand(

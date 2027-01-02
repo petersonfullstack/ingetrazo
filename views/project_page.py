@@ -4,14 +4,17 @@ or a detail of the navigator, on its own ground, to move about and to export.
 The model stays under it, as it was."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from types import SimpleNamespace
+
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView,
-                               QLabel, QMenu, QPushButton, QStackedWidget,
+                               QLabel, QMenu, QMessageBox, QPushButton,
+                               QStackedWidget,
                                QTableWidget, QTableWidgetItem, QToolButton,
                                QVBoxLayout, QWidget)
 
-from core import calc_store, sheet_views
+from core import calc_sheets, calc_store, sheet_views
 from core.bim_engine import EngineError, EngineRefused
 from core.composition import Composicion
 from core.i18n import tr
@@ -396,7 +399,18 @@ QTableWidget::item {{ padding: 0 10px; }}""")
         self._place()
         self.show()
         self._window._sync_project_tabs()
+        self._piece_checked()
         return True
+
+    def _piece_checked(self) -> None:
+        """Whether what is looked at passes, worked out beside the program."""
+        item, shelf = self.look.item, shelf_of(self._window.viewport.scene)
+        if self.piece is None or item is None or not item.pieces:
+            return
+        if shelf.checking(SimpleNamespace(drawings=[item])):
+            QTimer.singleShot(500, self, self._piece_checked)
+        else:
+            self._window.tray.properties_changed()
 
     def _seen_in_3d(self, frame):
         """A view of the structure as it is on a sheet."""
@@ -446,6 +460,7 @@ QTableWidget::item {{ padding: 0 10px; }}""")
                 return
             self.name.setText(self.sheet.name)
             self._buttons()
+            self.desk.model_changed()
             self.pages.setCurrentWidget(self.desk)
             return
         if self.view is None:
@@ -585,18 +600,42 @@ QTableWidget::item {{ padding: 0 10px; }}""")
     def _export_dxf(self) -> None:
         from formats import draft_dxf
         path = self._ask_path(".dxf", "DXF (*.dxf)")
-        if path:
-            self.desk.final()
+        if path and self._goes_out():
             scene = self._window.viewport.scene
-            draft_dxf.document([self.sheet], (calc_store.section(
-                scene, "sheets") or {}).get("layers"), scene.bim).saveas(path)
+            left = calc_sheets.not_in_files([self.sheet])
+            try:
+                draft_dxf.document([self.sheet], (calc_store.section(
+                    scene, "sheets") or {}).get("layers"), scene.bim
+                    ).saveas(path)
+            except OSError as why:
+                self._not_saved(path, why)
+                return
             self._window.statusBar().showMessage(tr(
-                "Saved in {name}.", name=path), 5000)
+                "Saved in {name}.", name=path) + (" " + tr(
+                    "Not in a DXF: {what}. They go in the PDF.",
+                    what=", ".join(left)) if left else ""), 12000)
+
+    def _goes_out(self) -> bool:
+        """The sheet as the model is; else the user says whether it goes out
+        all the same."""
+        why = self.desk.final()
+        return not why or QMessageBox.question(
+            self._window, tr("Export"), why + "\n\n" + tr(
+                "Export it all the same?")) == QMessageBox.Yes
+
+    def _not_saved(self, path, why) -> None:
+        QMessageBox.warning(self._window, tr("Export"), tr(
+            "{name} was not saved: {why}", name=path, why=why))
 
     def _export_sheet(self) -> None:
         path = self._ask_path(".pdf", "PDF (*.pdf)")
-        if path:
-            self.desk.final()
+        if path and self._goes_out():
+            try:                          # one open in a reader is not written
+                with open(path, "ab"):
+                    pass
+            except OSError as why:
+                self._not_saved(path, why)
+                return
             self._window._ensure_composer().export_all_pdf(path, [self.sheet])
             self._window.statusBar().showMessage(tr(
                 "Saved in {name}.", name=path), 5000)

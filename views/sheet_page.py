@@ -123,6 +123,7 @@ class SheetDesk(QWidget):
             self._box.addWidget(area)
             composer._view.installEventFilter(self._keys)
         area.show()
+        composer._view.setFocus()         # its keys are the sheet's
         QTimer.singleShot(0, self, self.fit)
         QTimer.singleShot(0, self, self.bring_up)
 
@@ -147,12 +148,22 @@ class SheetDesk(QWidget):
             self.comp = None
             self.composer.take_back()
 
+    def touched(self) -> None:
+        """A drawing was put, drawn at another scale or brought back: its
+        checks are to be seen to, once nothing more comes for a while."""
+        if self.comp is not None:
+            self.comp.seen = self.comp.seen.removesuffix(sheet_views.CHECKED)
+            self._later.start(2500)
+
     def _checks(self) -> None:
         """The warnings of what does not pass, while the checks are made
         beside the program."""
         scene = self._window.viewport.scene
         shelf = shelf_of(scene)
-        if self.comp is None or shelf.whole is None:
+        if self.comp is None or not sheet_views.of_structure(self.comp):
+            return
+        if sheet_views.late(scene, self.comp) or not shelf.ready():
+            self.bring_up()               # drawn before the model changed
             return
         if shelf.stamp(self.comp):
             self.composer._rebuild_canvas()
@@ -162,19 +173,14 @@ class SheetDesk(QWidget):
             self.comp.seen = sheet_views.mark(scene) + sheet_views.CHECKED
             self._selected()
 
-    def final(self) -> None:
-        """The sheet as it goes out: as the model is, with every check
-        made."""
-        self.bring_up()
+    def final(self) -> str:
+        """The sheet as it goes out; what keeps it from being as the model
+        is, in words."""
         scene = self._window.viewport.scene
-        shelf = shelf_of(scene)
-        if shelf.there() and not sheet_views.final(scene, self.comp) \
-                and any(d.role == "drawing" for d in self.comp.drawings):
-            with Waiting():
-                changed = shelf.load() and shelf.stamp(self.comp, True)
-                self.comp.seen = sheet_views.mark(scene) + sheet_views.CHECKED
-            if changed:
-                self.composer._rebuild_canvas()
+        with Waiting():
+            why = sheet_views.finished(scene, shelf_of(scene), self.comp)
+        self.composer._rebuild_canvas()
+        return why
 
     def _selected(self) -> None:
         if self.comp is not None:
@@ -188,31 +194,44 @@ class SheetDesk(QWidget):
         return item.model if item is not None else None
 
     # ---- as the model is ----------------------------------------------------------------
-    def bring_up(self, comp=None) -> int:
+    def bring_up(self) -> None:
         """Draws again what changed in the model since the sheet was last
-        seen; how many drawings were."""
-        comp = comp or self.comp
-        scene = self._window.viewport.scene
-        if comp is None or not sheet_views.late(scene, comp) \
-                or scene.bim is None or not scene.bim.awake:
-            return 0
-        self._window.statusBar().showMessage(tr(
-            "Checking the sheet against the model…"))
-        QApplication.processEvents()
-        with Waiting():
-            n = sheet_views.bring_up(scene, shelf_of(scene), comp)
-        self._window.statusBar().showMessage(tr(
-            "{n} drawings of the sheet were brought up to date.", n=n)
-            if n else tr("The sheet is as the model is."), 5000)
-        if n and comp is self.comp:
+        seen, and says it."""
+        comp, scene = self.comp, self._window.viewport.scene
+        if comp is None:
+            return
+        say = self._window.statusBar().showMessage
+        n, gone, why = sheet_views.refresh_views(scene, comp), [], ""
+        if sheet_views.late(scene, comp):
+            say(tr("Checking the sheet against the model…"))
+            QApplication.processEvents()
+            with Waiting():
+                more, gone, why = sheet_views.bring_up(scene, shelf_of(
+                    scene), comp)
+            n += more
+            say(why or (tr("No longer in the structure: {names}. Delete "
+                           "their drawings.", names=", ".join(gone)) if gone
+                        else tr("{n} drawings of the sheet were brought up "
+                                "to date.", n=n) if n else tr(
+                                    "The sheet is as the model is.")),
+                15000 if why or gone else 5000)
+        if n:
             self.composer._rebuild_canvas()
             self._selected()
-        return n
+
+    def model_changed(self) -> None:
+        """The views of the project on the sheet follow it at once."""
+        scene = self._window.viewport.scene
+        if self.comp is not None and sheet_views.refresh_views(
+                scene, self.comp):
+            self.composer._rebuild_canvas()
 
     # ---- what is put on it -----------------------------------------------------------------
     def put(self, key: tuple, x=None, y=None):
         """A view or a table of the navigator on the sheet; what was put."""
         scene, comp = self._window.viewport.scene, self.comp
+        if sheet_views.of_structure(comp) and sheet_views.late(scene, comp):
+            self.bring_up()               # the others, before one more
         say = self._window.statusBar().showMessage
         with Waiting():
             if key[0] == "view" and scene.bim.query("view_get", view=key[1])[
@@ -229,13 +248,13 @@ class SheetDesk(QWidget):
         item.z = self.composer._next_z()
         if isinstance(item, MarcoVista):
             item.title_number = self._next_number()
-        if not any(d.role == "drawing" for d in comp.drawings) \
-                or sheet_views.final(scene, comp):
-            comp.seen = sheet_views.mark(scene)    # what comes is unchecked
+        if not sheet_views.of_structure(comp):
+            comp.seen = sheet_views.mark(scene)
         self.composer.canvas.clearSelection()
         self.composer._pending_sel = item
         self.composer.history.execute(AddItemCommand(comp, item))
-        self._later.start(2500)           # not while more is being put
+        self.touched()
+        self.composer._view.setFocus()
         if isinstance(item, MarcoVista):
             QTimer.singleShot(0, self, self.composer._auto_render_stale)
         left, top, right, bottom = comp.sides_mm()

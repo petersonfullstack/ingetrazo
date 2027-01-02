@@ -8240,6 +8240,7 @@ class MainWindow(QMainWindow):
             scene.compositions.append(comp)
             self._ensure_composer()
             scene.compositions.pop()
+        self._ensure_composer()
 
         def change() -> None:
             scene.compositions.append(comp)
@@ -10937,7 +10938,17 @@ class MainWindow(QMainWindow):
             tr("Selection cleared ({n} entities)", n=n), 2500)
 
     # ---- Undo / redo --------------------------------------------------------
+    def _sheet_open(self):
+        """The composer while a sheet is open in the modelling area: undo
+        and redo are of the sheet then, not of the model under it."""
+        tray = self.__dict__.get("tray")
+        return self._composer if tray is not None \
+            and tray.page.sheet is not None else None
+
     def _on_undo(self) -> None:
+        if self._sheet_open() is not None:
+            self._composer._on_undo()
+            return
         # A tool in the middle of something answers Ctrl+Z first: the Line
         # steps its chain back one vertex instead of staying anchored to
         # the end of the segment just undone (#175).
@@ -10956,6 +10967,9 @@ class MainWindow(QMainWindow):
             self.viewport.notify_scene_changed()
 
     def _on_redo(self) -> None:
+        if self._sheet_open() is not None:
+            self._composer._on_redo()
+            return
         # The same first refusal as undo: Push/Pull ends a drag whose staged
         # preview sits in the model, so the redo lands on the clean one.
         tool = self.viewport.active_tool

@@ -8334,17 +8334,28 @@ class ComposerWindow(QMainWindow):
         self._last_drawn = (item, start, tuple(end), cmd)
 
     def _drawing_scale(self, a, b) -> float | None:
-        """1 to how many the drawing of the project under two points of the
-        sheet is; 0 where it is of no scale or of two; None with no drawing
-        under both."""
+        """1 to how many two points of the sheet are, with drawings of the
+        project on it: 0 — no measure — from one drawing to another, out of
+        them, and where there is no scale, as in a view in 3D. None on a
+        sheet without them, or over an ordinary view of the model."""
         from core.calc_sheets import scale_at
-        for d in reversed(getattr(self.comp, "drawings", None) or []):
-            if d.role in ("drawing", "view") and not d.hidden and all(
-                    d.x_mm <= x <= d.x_mm + d.w_mm
-                    and d.y_mm <= y <= d.y_mm + d.h_mm for x, y in (a, b)):
-                n, m = scale_at(d, *a), scale_at(d, *b)
-                return n if n == m else 0
-        return None
+        ours = [d for d in getattr(self.comp, "drawings", None) or []
+                if d.role in ("drawing", "view") and not d.hidden]
+        flat = [f for f in self.comp.frames if f.title_style == "badge"]
+        if not ours and not flat:
+            return None
+
+        def under(p):
+            return next((d for d in (*reversed(ours), *reversed(
+                self.comp.frames)) if d.x_mm <= p[0] <= d.x_mm + d.w_mm
+                and d.y_mm <= p[1] <= d.y_mm + d.h_mm), None)
+        one = under(a)
+        if one is None or one is not under(b) or any(one is f for f in flat):
+            return 0
+        if isinstance(one, MarcoVista):
+            return None
+        n, m = scale_at(one, *a), scale_at(one, *b)
+        return n if n == m else 0
 
     def _new_cota(self, a, b, sep_mm: float, anchors=None,
                   axis: str = "") -> CotaItem:
@@ -13720,7 +13731,9 @@ class ComposerWindow(QMainWindow):
 
     def _on_history_change(self) -> None:
         from core.calc_sheets import block_scale
+        from core.sheet_views import regrow
         block_scale(self.comp)
+        regrow(self.comp)
         self._mark_dirty()
         self._note_anchor_kinds()
         # Commands mutate the models; a rebuild keeps canvas and panel
@@ -13782,10 +13795,22 @@ class ComposerWindow(QMainWindow):
             self._window.set_dirty()
 
     def _on_undo(self) -> None:
-        self.history.undo()
+        self._step(self.history.undo)
 
     def _on_redo(self) -> None:
-        self.history.redo()
+        self._step(self.history.redo)
+
+    def _step(self, go) -> None:
+        """A step back or on. A drawing that comes back with it may be of
+        the model as it was: the sheet is held against it again."""
+        def drawn() -> list:
+            return [(id(d), id(d.marks), d.stamp) for d in self.comp.drawings]
+        comp, was = self.comp, drawn()
+        go()
+        if comp is self.comp and drawn() != was:
+            comp.seen = ""
+            if self._lent is not None:
+                self._lent.touched()
 
     def _on_delete_item(self) -> None:
         from PySide6.QtWidgets import (QApplication, QAbstractSpinBox,
@@ -16976,7 +17001,12 @@ class ComposerWindow(QMainWindow):
             return
         ct.x_mm, ct.y_mm = a
         ct.dx_mm, ct.dy_mm = b[0] - a[0], b[1] - a[1]
-        ct.scale_n = self._drawing_scale(a, b) or ct.scale_n
+        n = self._drawing_scale(a, b)
+        ct.scale_n = n or ct.scale_n
+        if not n:
+            ct.text = tr("not to scale")
+        elif ct.text == tr("not to scale"):
+            ct.text = ""
 
     def _reproject_anchored_cotas(self) -> None:
         """Anchored cotas follow the model: re-attach each 3D anchor to the
@@ -18042,9 +18072,24 @@ class ComposerWindow(QMainWindow):
         name or id; #1519) exports that set instead, in its own order, its
         pages numbered within it (see :meth:`export_scope`)."""
         comps, name = self._sheets_to_export(sheets, sheet_set)
+        late = self._finish_sheets(comps)
         with self.export_scope(comps if sheet_set is not None else None,
                                name):
-            return self._paint_atlas_pdf(path, comps)
+            return [*late, *(n for n in self._paint_atlas_pdf(path, comps)
+                             if n not in late)]
+
+    def _finish_sheets(self, comps) -> list:
+        """The sheets about to go out, as the model is now; the names of
+        those that could not be brought up to it."""
+        from core.sheet_views import finished
+        from views.sheet_page import shelf_of
+        scene, late = self._scene(), []
+        for c in comps:
+            if c.drawings and finished(scene, shelf_of(scene), c):
+                late.append(c.name)
+        if any(c is self.comp and c.drawings for c in comps):
+            self._rebuild_canvas()
+        return late
 
     def _paint_atlas_pdf(self, path: str, comps) -> list:
         """``comps`` as they are given into one PDF (in whatever export
@@ -18127,6 +18172,7 @@ class ComposerWindow(QMainWindow):
         per sheet (see :meth:`export_sheet_files`). Returns ``{"files":
         [...], "errors": {sheet: [messages]}}``."""
         comps, set_name = self._sheets_to_export(sheets, sheet_set)
+        self._finish_sheets(comps)
         fmt = (fmt or "pdf").lower()
         with self.export_scope(comps if sheet_set is not None else None,
                                set_name):
@@ -18309,6 +18355,7 @@ class ComposerWindow(QMainWindow):
         sheets = [c for c in sheets if c in self._scene().compositions]
         if not sheets:
             return False
+        self._finish_sheets(sheets)
         mod = self.print_support()
         if mod is None and printer is None:
             QMessageBox.information(

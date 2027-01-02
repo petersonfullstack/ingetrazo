@@ -53,9 +53,13 @@ def with_sheets(rows: list, scene, shelf) -> list[dict]:
     """The same with the sheets of the document among those of the engine,
     and with the drawings, the tables and the views in 3D of the structure:
     once they are read, or what reads them."""
-    if not rows:
-        return rows
     from core import sheet_views
+    if not rows:                          # the sheets need no engine
+        return [{"kind": "Sheet", "name": tr("The sheets"), "icon": "sheet",
+                 "add": True, "views": [
+                     {"key": ("sheet", sheet_views.uid_of(c)), "name": c.name}
+                     for c in scene.compositions]}] if scene.compositions \
+            else []
     out, drawn = [], []
     ready = shelf.there() and shelf.ready()
     if ready:

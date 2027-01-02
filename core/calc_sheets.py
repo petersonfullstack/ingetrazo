@@ -21,7 +21,7 @@ from core import (beam_drawing, calc_criteria, calc_drawings, calc_plans,
 from core.calc_checks import FAIL
 from core.composition import (PAPER_SIZES_MM, PT_TO_MM, Cajetin,
                               Composicion, DesenhoItem, FormaItem,
-                              expand_fields)
+                              cota_line_deg, expand_fields)
 from core.drafting import (BAR, DIM, HOOP, INK, THIN, TITLES, Draft, num,
                            scaled, text_width, title_lines)
 from core.history import Command
@@ -238,11 +238,14 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
                     1)
                 d.amounts = [(d.title, *a[1:]) for a in d.amounts]
     if "columns" in kinds and asked("columns"):
-        for level in column_drawing.levels(whole, [
-                g for g in groups["columns"] if asked("columns", g.name)]):
+        # Those alike first, and then those asked: one is drawn with all of
+        # its like.
+        some = [g for g in groups["columns"] if asked("columns", g.name)
+                or chosen(whole, g.name)]
+        for level in column_drawing.levels(whole, some):
             out += [("columns", column_drawing.words_of(level), d)
-                    for d in column_drawing.drawings(whole, level,
-                                                     whole_room)]
+                    for d in column_drawing.drawings(whole, level, whole_room)
+                    if _any_asked(asked, some, d)]
 
     def repeated(some: list, at: int) -> None:
         same = [once(g) for g in some]
@@ -272,13 +275,16 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
             repeated([g], at)
     for kind, draw in (("walls", calc_drawings.wall),
                        ("stairs", calc_drawings.base)):
-        for g in groups[kind] if kind in kinds else ():
-            if asked(g.kind, g.name, calc_drawings.place_of(g)):
+        for g in groups[kind] if kind in kinds and asked(kind) else ():
+            if asked(g.kind, g.name, calc_drawings.place_of(g)) \
+                    or kind == "walls" and chosen(whole, g.name):
                 at = len(out)
                 add(kind, "", lambda room, g=g, draw=draw: draw(
                     whole, g, room, three))
                 repeated([g], at)
     _as_one(out, "walls")
+    out = [r for r in out if r[0] != "walls" or _any_asked(
+        asked, groups["walls"], r[2])]
     for g in groups["isolines"] if "isolines" in kinds else ():
         storey = whole.storeys.get(g.storey, "")
         maps = [m for m in calc_plans.MAPS if (
@@ -308,6 +314,12 @@ def _named(whole, storeys: list) -> str:
              if k]
     return "".join(names) if len(names) < 2 else tr(
         "{first} to {last}", first=names[0], last=names[-1])
+
+
+def _any_asked(asked, groups, d) -> bool:
+    """Whether a drawing is of one of the pieces asked."""
+    return any(asked(g.kind, g.name) for g in groups
+               if set(g.pieces) & set(d.pieces))
 
 
 def _as_one(rows: list, sort: str) -> None:
@@ -912,9 +924,10 @@ def words_of(item: DesenhoItem) -> list:
     place: ``[(name, stroke)]``."""
     out, seen = [], defaultdict(int)
     for m in item.marks:
-        if m[0] == "text" and re.search(r"\bN\d", str(m[3])):
-            seen[m[3]] += 1
-            out.append((f"{m[3]}|{seen[m[3]]}", m))
+        n = re.search(r"\bN\d+", str(m[3])) if m[0] == "text" else None
+        if n:                             # by its bar: what it says changes
+            seen[n[0]] += 1
+            out.append((f"{n[0]}|{seen[n[0]]}", m))
     return out
 
 
@@ -1075,6 +1088,9 @@ def sheet_marks(comp) -> list:
     for f in comp.shapes:
         if not f.hidden:
             _shape(d, f)
+    for ct in comp.cotas:
+        if not ct.hidden:
+            _dimension(d, ct)
     for e in comp.etiquetas:
         if not e.hidden:
             _label(d, e)
@@ -1084,6 +1100,37 @@ def sheet_marks(comp) -> list:
                            for a, b in c.campos], c.w_mm, c.h_mm, c.drawn),
               c.x_mm, c.y_mm)
     return d.marks
+
+
+def _dimension(d: Draft, ct) -> None:
+    """A dimension the user put on the sheet."""
+    a, b = (0.0, 0.0), (ct.dx_mm, ct.dy_mm)
+    p, q = ct.line_points()
+    x, y = ct.x_mm, ct.y_mm
+    for s, e in ((a, p), (b, q)):
+        long = math.dist(s, e)
+        if long > .05:
+            u, v = (e[0] - s[0]) / long, (e[1] - s[1]) / long
+            d.line(x + s[0] + u, y + s[1] + v, x + e[0] + 1.2 * u,
+                   y + e[1] + 1.2 * v, ct.color, ct.stroke_mm)
+    d.line(x + p[0], y + p[1], x + q[0], y + q[1], ct.color, ct.stroke_mm)
+    long = max(math.dist(p, q), 1e-6)
+    u, v = (q[0] - p[0]) / long, (q[1] - p[1]) / long
+    for (ex, ey), way in ((p, 1), (q, -1)):
+        ex, ey = x + ex, y + ey
+        if ct.ends == "arrow":
+            _head(d, (ex + 3 * u * way, ey + 3 * v * way), (ex, ey), ct.color,
+                  2.0)
+        elif ct.ends == "tick":
+            d.line(ex - .8 * (u - v), ey - .8 * (v + u), ex + .8 * (u - v),
+                   ey + .8 * (v + u), ct.color, ct.stroke_mm * 1.6)
+    turn = cota_line_deg(ct)
+    r = math.radians(turn)
+    off = ct.offset_mm
+    d.text(x + (p[0] + q[0]) / 2 + math.sin(r) * off + ct.text_dx_mm,
+           y + (p[1] + q[1]) / 2 - math.cos(r) * off + ct.text_dy_mm,
+           ct.label(), ct.text_mm, ct.text_color or ct.color, "center",
+           angle=turn)
 
 
 def _shape(d: Draft, f) -> None:
@@ -1138,7 +1185,7 @@ def _label(d: Draft, e) -> None:
 #: What a sheet may have that does not go out as strokes, in words.
 OTHERS = {"frames": "views of the model", "images": "images", "scalebars":
           "scale bars", "nortes": "north arrows", "leyendas": "legends",
-          "cotas": "dimensions", "cotas_ang": "dimensions", "cotas_rad":
+          "cotas_ang": "dimensions", "cotas_rad":
           "dimensions", "perfiles": "ground profiles", "niveles":
           "height marks", "llamadas": "callouts", "indices":
           "tables of sheets", "bim_tables": "tables of the model"}
@@ -1317,6 +1364,15 @@ def left_out(scene, whole) -> list[str]:
                 whole.sets.get(n) for n in g.pieces)]
 
 
+#: On a drawing of the user's sheet whose piece was taken from the model.
+GONE = "No longer in the structure"
+
+
+def key_of(key) -> tuple:
+    """What a drawing is asked by, of its key: a map by its sort too."""
+    return tuple(key[:4 if key[0] == "isolines" else 3])
+
+
 _FIELDS = ("w_mm", "h_mm", "inset", "title", "scale", "marks", "steel", "amounts",
            "key", "pieces", "sign", "stamp", "zones")
 
@@ -1343,8 +1399,7 @@ def renewed(scene, whole, s, three: bool = True, only=None) -> dict:
     for paper in dict.fromkeys(map(paper_of, comps)):
         here = [(c, d) for c in comps if paper_of(c) == paper for d in c.drawings
                 if d.role == "drawing" and d.key]
-        keys = {tuple(d.key[:4 if d.key[0] == "isolines" else 3])
-                for _c, d in here if any(d is x for x in late)}
+        keys = {key_of(d.key) for _c, d in here if any(d is x for x in late)}
         kinds = {d.key[0] for _c, d in here}
         keys |= {(g.kind, g.name, calc_drawings.place_of(g)) for g in whole.groups
                  if g.name in lost and g.kind in kinds}
@@ -1368,8 +1423,13 @@ def renewed(scene, whole, s, three: bool = True, only=None) -> dict:
                         d.pieces)), None)
             if got is not None and d.own.get("scale"):
                 got = next((r for r in drawings(
-                    whole, s, {d.key[0]}, paper, three, {tuple(d.key[:3])},
+                    whole, s, {d.key[0]}, paper, three, {key_of(d.key)},
                     d.own["scale"]) if r[2].key == got[2].key), got)
+            if got is None and only is not None:
+                gone = {"stamp": tr(GONE), "steel": [], "amounts": []}
+                if any(getattr(d, k) != v for k, v in gone.items()):
+                    changes.append((d, gone))
+                continue
             if got is None:
                 changes.append((d, {}))
                 continue
@@ -1380,6 +1440,7 @@ def renewed(scene, whole, s, three: bool = True, only=None) -> dict:
                     and fresh.h_mm <= d.h_mm + .1:
                 _in_cell(fresh, d.w_mm, d.h_mm)
             change = {k: getattr(fresh, k) for k in _FIELDS}
+            change["title"] = d.own.get("title") or change["title"]
             if any(change[k] != getattr(d, k) for k in _FIELDS):
                 changes.append((d, change))
         if only is not None:              # no longer alike: on it as well

@@ -12,6 +12,7 @@ import json
 import uuid
 
 from core import calc_sheets, sheet_layout, sheet_tables
+from core.bim_engine import EngineError, EngineRefused
 from core.composition import DesenhoItem, MarcoVista
 from core.i18n import tr
 from core.sheet_themes import in_3d
@@ -171,14 +172,14 @@ class Shelf:
     def item(self, key: tuple, scale: int = 0) -> DesenhoItem | None:
         """A drawing of the structure, for a sheet."""
         w = self.whole
-        kind, *rest = key[1:]
+        kind = key[1]
         if scale or kind == "slabs":      # the two plans of a storey, once
-            what = (kind, *rest[:2], scale)
+            what = (*calc_sheets.key_of(key[1:]), scale)
             rows = self._rows.get(what)
             if rows is None:
                 rows = self._rows[what] = calc_sheets.drawings(
-                    w, w.structure, (kind,), "A0", True, {(
-                        kind, *rest[:2])}, scale)
+                    w, w.structure, (kind,), "A0", True, {calc_sheets.key_of(
+                        key[1:])}, scale)
         else:
             rows = self.rows(kind)
         d = next((d for _k, _w, d in rows if tuple(d.key) == tuple(
@@ -397,6 +398,7 @@ def rescaled(scene, shelf: Shelf, item: DesenhoItem, scale: float) -> dict:
         return {}
     change = {k: getattr(new, k) for k in calc_sheets._FIELDS}
     change["own"] = {**item.own, "scale": scale}
+    change["title"] = item.own.get("title") or change["title"]
     return change
 
 
@@ -411,32 +413,81 @@ def final(scene, comp) -> bool:
     return comp.seen == mark(scene) + CHECKED
 
 
-def bring_up(scene, shelf: Shelf, comp) -> int:
-    """Draws again what changed on a sheet; how many were drawn."""
-    changes, more = [], []
+def finished(scene, shelf: Shelf, comp) -> str:
+    """The sheet as it goes out: as the model is, with every check made;
+    what keeps it from being so, in words."""
+    why = bring_up(scene, shelf, comp)[2] if of_structure(comp) \
+        and not final(scene, comp) else ""
+    refresh_views(scene, comp)
     link = scene.bim
+    if any(d.role == "view" for d in comp.drawings) and (
+            link is None or not link.awake):
+        return tr("The BIM engine is not running: the views of the project "
+                  "on the sheet cannot be drawn.")
+    return why
+
+
+def of_structure(comp) -> bool:
+    return any(d.role == "drawing" for d in comp.drawings)
+
+
+def regrow(comp) -> None:
+    """The tables that read their sheet are as high as what they have."""
     for d in comp.drawings:
+        if d.role == "table" and d.table.get("what") in sheet_tables.LIVE:
+            d.h_mm = high_of(comp, d)
+
+
+def refresh_views(scene, comp) -> int:
+    """The views and the tables of the project on a sheet as they are now;
+    how many changed."""
+    link, n = scene.bim, 0
+    regrow(comp)
+    for d in comp.drawings:
+        if link is None or not link.awake or d.role != "view" \
+                and d.table.get("what") != "schedule":
+            continue
         try:
             if d.role == "view":
                 new = view_item(link, d.key[1], d.own.get("scale") or 0)
                 fields = {k: getattr(new, k) for k in (
-                    "title", "scale")}
-            elif d.table.get("what") == "schedule":
-                now = schedule(link, d.table["view"])
-                fields = {"table": {**d.table, **{k: now[k] for k in (
-                    "head", "rows")}}}
+                    "title", "scale", "w_mm", "h_mm")} | {"stamp": ""}
+                fields["title"] = d.own.get("title") or fields["title"]
             else:
-                continue
-        except Exception:                 # noqa: BLE001 — its view is gone
+                now = schedule(link, d.table["view"])
+                fields = {"stamp": "", "table": {**d.table, **{
+                    k: now[k] for k in ("head", "rows")}}}
+        except (EngineError, EngineRefused):
             fields = {"stamp": tr("Its view is no longer in the project")}
         if any(getattr(d, k) != v for k, v in fields.items()):
-            changes.append((d, fields))
-    if shelf.there() and shelf.load():
-        w = shelf.whole
-        shelf.stamp(comp, True)
-        got = calc_sheets.renewed(scene, w, w.structure, True, comp)
-        changes, more = changes + got["changes"], got["more"]
+            n += 1
+            for k, v in fields.items():
+                setattr(d, k, v)
+            if d.role == "table":
+                d.h_mm = high_of(comp, d)
+    return n
+
+
+def bring_up(scene, shelf: Shelf, comp) -> tuple[int, list, str]:
+    """Draws again what changed of the structure on a sheet: how many were
+    drawn, the names of those whose piece is gone, and why it could not, in
+    words. What could not be read is not said to be as the model is."""
+    if not of_structure(comp) and not any(
+            d.table.get("what") in sheet_tables.FIXED for d in comp.drawings):
+        return 0, [], ""
+    if not shelf.there() or not shelf.load():
+        return 0, [], tr("The structure changed and was not calculated "
+                         "again: the drawings of the sheet are of the last "
+                         "calculation.")
+    w = shelf.whole
+    stamped = shelf.stamp(comp, True)
+    got = calc_sheets.renewed(scene, w, w.structure, True, comp)
+    changes, more = got["changes"], got["more"]
     if changes or more:
         calc_sheets.SheetsCommand(changes=changes, more=more).do(scene)
+        shelf.stamp(comp, True)
+    refresh_views(scene, comp)
     comp.seen = mark(scene) + CHECKED
-    return len(changes) + len(more)
+    gone = [d.title for d, change in changes
+            if change.get("stamp") == tr(calc_sheets.GONE)]
+    return len(changes) + len(more) + stamped, gone, ""

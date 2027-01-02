@@ -135,7 +135,8 @@ def test_a_sheet_follows_a_column_that_leaves_the_others(house, shelf):
         (g, [(g.of[0], calc_lifts.Arm("CA-50", .016, (2, 2), (
             "CA-60", .005), .15))])]), True))
     assert sheet_views.late(house.scene, comp) and not shelf.ready()
-    assert sheet_views.bring_up(house.scene, shelf, comp)
+    n, gone, why = sheet_views.bring_up(house.scene, shelf, comp)
+    assert n and not gone and not why
     now = {n for d in comp.drawings for n in d.pieces}
     assert now == on and len(comp.drawings) > 1
     assert not sheet_views.late(house.scene, comp)
@@ -235,8 +236,39 @@ def test_a_sheet_is_made_and_filled_in_the_window(house, tmp_path):
         out = tmp_path / "s.pdf"
         win._composer.export_all_pdf(str(out), [comp])
         assert out.stat().st_size > 1000
-        win._composer._on_undo()
-        assert item.scale.startswith("1:50")
+        win._on_undo()                    # of the sheet, not of the model
+        assert item.scale.startswith("1:50") and comp.seen == ""
+        # A measure is of one drawing, at its scale: none between two, out
+        # of them or on the model in 3D.
+        page.desk.put(next(v["key"] for b in nav.branches()
+                           if b["kind"] == "piece:beams"
+                           for v in b["views"][1:]), 250, 400)
+        page.desk.put(("three", "all"), 600, 200)
+        other, frame = comp.drawings[1], comp.frames[0]
+
+        def spot(one, by=12.0):
+            return one.x_mm + one.inset[0] + by, one.y_mm + one.inset[1] + 20
+        scale = win._composer._drawing_scale
+        assert scale(spot(item), spot(item, 40)) == 50
+        assert scale(spot(item), spot(other)) == 0
+        assert scale(spot(item), (item.x_mm - 9, item.y_mm)) == 0
+        assert scale((frame.x_mm + 9, frame.y_mm + 9), (
+            frame.x_mm + 50, frame.y_mm + 9)) == 0
+        win._composer.tool_mode = "cota"
+        ct = win._composer._new_cota(spot(item), spot(other), 8.0)
+        assert ct.label() == "not to scale"
+        win._composer.tool_mode = "select"
+        # Opened again from its file, the cross makes another.
+        igz.save_scene(scene, path)
+        again = MainWindow()
+        try:
+            igz.load_into(again.viewport.scene, path)
+            assert bim_link.of(again.viewport.scene).asleep() is None
+            again.new_sheet()
+            assert len(again.viewport.scene.compositions) == 2
+        finally:
+            again._saved_version = again.viewport.scene.version
+            again.close()
         page.close_page()
         assert page.sheet is None and win._composer._canvas_area \
             .parentWidget() is win._composer._splitter
@@ -248,6 +280,97 @@ def test_a_sheet_is_made_and_filled_in_the_window(house, tmp_path):
 def sheet_views_shelf(scene):
     from views.sheet_page import shelf_of
     return shelf_of(scene)
+
+
+@pytest.mark.parametrize("kind", ["columns", "slabs", "isolines", "forms"])
+def test_another_scale_keeps_every_piece_and_its_steel(shelf, kind):
+    """One of four columns alike, drawn larger, is still of the four."""
+    key = next(v["key"] for b in shelf.branches()
+               if b["kind"] == f"piece:{kind}" for v in b["views"])
+    item = shelf.item(key)
+    change = sheet_views.rescaled(shelf.scene, shelf, item, 25)
+    assert change["scale"].startswith("1:25")
+    assert set(change["pieces"]) == set(item.pieces)
+    assert sum(r["total"] for r in change["steel"]) == sum(
+        r["total"] for r in item.steel)
+
+
+def test_what_was_not_calculated_again_is_not_said_to_be_up_to_date(house):
+    from core import calc_loads
+    shelf, comp = sheet_views.Shelf(house.scene), a_sheet()
+    assert shelf.load()
+    comp.drawings.append(beam(shelf))
+    comp.seen = sheet_views.mark(house.scene) + sheet_views.CHECKED
+    house.scene.compositions = [comp]
+    house.run(calc_loads.keep(house.scene, "storeys", "n1", use="club.dance",
+                              finish="none"))
+    assert sheet_views.late(house.scene, comp)
+    assert sheet_views.finished(house.scene, shelf, comp)
+    assert not sheet_views.final(house.scene, comp)
+    house.history.undo()
+    assert not sheet_views.finished(house.scene, shelf, comp)
+    assert sheet_views.final(house.scene, comp)
+    house.scene.compositions = []
+
+
+def test_the_title_of_the_user_stays(house, shelf):
+    comp, item = a_sheet(), beam(shelf)
+    comp.drawings.append(item)
+    row = next(r for s in sheet_props.item_sections(
+        house.scene, shelf, comp, item) for r in s.rows
+        if r.name == "Title")
+    row.change("BEAM OF THE CLIENT").do()
+    change = sheet_views.rescaled(house.scene, shelf, item, 25)
+    assert change["title"] == "BEAM OF THE CLIENT"
+    plan = next(v["id"] for v in house.scene.bim.query("views_list")
+                if v["category"] == "floor_plan")
+    view = sheet_views.view_item(house.scene.bim, plan)
+    view.title, view.own, view.stamp = "MINE", {"title": "MINE"}, "gone"
+    comp.drawings.append(view)
+    sheet_views.refresh_views(house.scene, comp)
+    assert view.title == "MINE" and not view.stamp
+
+
+def test_a_table_put_first_grows_with_what_comes(shelf):
+    comp = a_sheet()
+    table = sheet_views.table_item(shelf, comp, "steel")
+    comp.drawings.append(table)
+    small = table.h_mm
+    comp.drawings.append(beam(shelf))
+    sheet_views.regrow(comp)
+    assert table.h_mm > small
+
+
+def test_the_words_moved_stay_when_the_bar_is_another(shelf):
+    item = beam(shelf)
+    name, m = calc_sheets.words_of(item)[0]
+    item.own = {"moved": {name: [9.0, 9.0]}}
+    at = item.marks.index(m)
+    other = [*m[:3], m[3].replace("ø10", "ø16"), *m[4:]]
+    item.marks = [*item.marks[:at], other, *item.marks[at + 1:]]
+    assert [x for x in calc_sheets.placed_words(item) if x[0] == "text"
+            and x[3] == other[3]][0][1] == m[1] + 9.0
+
+
+def test_the_sheets_are_listed_without_the_engine():
+    from types import SimpleNamespace
+
+    from core import project_views
+    scene = SimpleNamespace(compositions=[a_sheet()], calc_results=None)
+    row, = project_views.with_sheets([], scene, sheet_views.Shelf(scene))
+    assert row["kind"] == "Sheet" and len(row["views"]) == 1
+
+
+def test_a_dimension_goes_out_in_the_strokes_of_the_sheet():
+    from core.composition import CotaItem
+    comp = a_sheet()
+    lines = sum(m[0] == "line" for m in calc_sheets.sheet_marks(comp))
+    comp.cotas.append(CotaItem(x_mm=100, y_mm=100, dx_mm=80, scale_n=50,
+                               sep_mm=-8))
+    marks = calc_sheets.sheet_marks(comp)
+    assert comp.cotas[0].label() in [m[3] for m in marks if m[0] == "text"]
+    assert sum(m[0] == "line" for m in marks) >= lines + 5
+    assert not calc_sheets.not_in_files([comp])
 
 
 def test_a_view_of_the_project_goes_on_a_sheet_and_to_a_file(house):

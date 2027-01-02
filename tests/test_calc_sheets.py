@@ -870,7 +870,10 @@ def test_the_composer_shows_and_prints_them(small, tmp_path, monkeypatch):
                  if isinstance(i, DrawingCanvasItem)]
         assert len(items) == len(comps[0].drawings)
         path = tmp_path / "sheets.pdf"
-        assert not composer.export_all_pdf(str(path), comps)
+        # No model in this window: it prints, and says what it could not
+        # bring up to it.
+        assert composer.export_all_pdf(str(path), comps) == [
+            c.name for c in comps]
         pdf = QPdfDocument()
         pdf.load(str(path))
         assert pdf.pageCount() == len(comps)

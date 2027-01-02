@@ -404,7 +404,10 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
             return False
         if isinstance(command, ComposerCommand):
             page = self._window.tray.page
+            was = [id(d.marks) for d in page.sheet.drawings]
             page.desk.composer.history.execute(command)
+            if was != [id(d.marks) for d in page.sheet.drawings]:
+                page.desk.touched()
             page.refresh()
             self._window.navigator_dock.navigator.refresh()
             QTimer.singleShot(0, self, self.refresh)
