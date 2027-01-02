@@ -11151,5 +11151,17 @@
   "No longer in the structure: {names}. Delete their drawings.": "Não estão mais na estrutura: {names}. Exclua os desenhos.",
   "Not in a DXF: {what}. They go in the PDF.": "Não vão no DXF: {what}. Vão no PDF.",
   "Export it all the same?": "Exportar assim mesmo?",
-  "{name} was not saved: {why}": "{name} não foi salvo: {why}"
+  "{name} was not saved: {why}": "{name} não foi salvo: {why}",
+  "{n} piles ø{d}": "{n} estacas ø{d}",
+  "{n} pile ø{d}": "{n} estaca ø{d}",
+  "Where the piles go": "Locação das estacas",
+  "Formwork of the foundation and of its beams": "Fôrma da fundação e dos baldrames",
+  "Section {a}-{a}": "Corte {a}-{a}",
+  "Cap": "Bloco",
+  "Foundation: beams, pile caps, piles and bars": "Fundação: baldrames, blocos, estacas e arranques",
+  "From above, bars over the piles": "De cima, barras sobre as estacas",
+  "From above, meshes at the bottom and on top": "De cima, malhas inferior e superior",
+  "Foundation: formwork, piles, loads and starter bars": "Fundação: fôrma, baldrames, estacas e arranques",
+  "Foundation: pile caps and piles": "Fundação: blocos e estacas",
+  "Concrete of the piles C{n}": "Concreto das estacas C{n}"
 }

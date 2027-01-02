@@ -174,13 +174,17 @@ class Marks:
             s.grade, round(s.diameter * 1000, 1), bar.closed)
             and key[4] == shape), None)
 
-    def of(self, s, bars=None, tag: str = "") -> dict:
+    def of(self, s, bars=None, tag: str = "", one: bool = False) -> dict:
         """The numbers of the bars of a set: ``{n: bars}``. ``tag``: what they
-        are of, said with them."""
+        are of, said with them. ``one``: bars cut each to the edge of what
+        they are in have one number, from the shortest to the longest."""
         bars = list(s.bars if bars is None else bars)
         shapes = [self._like(s, b, _shape(b)) for b in bars]
         runs = _even({round(b.length * 100) for b in bars}) \
             if len(set(shapes)) > MANY else {}
+        if one and len(set(shapes)) > 1:
+            long = {round(b.length * 100) for b in bars}
+            runs = dict.fromkeys(long, (min(long), max(long), 0))
         out: dict = {}
         for b, shape in zip(bars, shapes):
             run = runs.get(round(b.length * 100))
@@ -2346,6 +2350,23 @@ def _of_stair(piece, called: dict) -> list[str]:
     return out
 
 
+def _turned_alike(a, b) -> bool:
+    """Whether two caps are the same one turned half a turn."""
+    if not a.kind == b.kind == "cap" or not len(a.posts) == len(
+            b.posts) == 1 or len(a.piles) != len(b.piles) \
+            or a.concrete != b.concrete or a.rules != b.rules or any(
+                abs(v - w) > .005 for v, w in zip(a.z, b.z)):
+        return False
+    mid = np.add(a.plan.centroid.coords[0], b.plan.centroid.coords[0])
+
+    def over(p) -> Polygon:
+        return shapely.transform(p, lambda at: mid - at)
+    return all(over(p).symmetric_difference(q).area < .01 for p, q in (
+        (a.plan, b.plan), (a.posts[0].plan, b.posts[0].plan))) and all(
+            any(abs(p.size - q.size) + abs(p.long - q.long) + math.dist(
+                mid - p.at, q.at) < .01 for q in b.piles) for p in a.piles)
+
+
 def alike_bases(whole, groups) -> list[list]:
     """The footings of one size, height and bars, together."""
     def steel(g) -> list:
@@ -2355,13 +2376,14 @@ def alike_bases(whole, groups) -> list[list]:
 
     def same(g, o) -> bool:
         p, q = steel(g), steel(o)
-        return calc_footings.alike(g.of, o.of) and len(p) == len(q) and all(
+        return (calc_footings.alike(g.of, o.of) or _turned_alike(
+            g.of, o.of)) and len(p) == len(q) and all(
             a[:3] == b[:3] and abs(a[3] - b[3]) < .005 * max(a[3], 1.0)
             for a, b in zip(p, q))
     out: list = []
     for g in groups:
         some = next((r for r in out if getattr(g.of, "kind", "")
-                     == getattr(r[0].of, "kind", "") == "footing"
+                     == getattr(r[0].of, "kind", "") in ("footing", "cap")
                      and same(r[0], g)), None)
         if some is None:
             out.append([g])
@@ -2374,6 +2396,10 @@ def base(whole, g, room=(560.0, 380.0), three: bool = True
          ) -> list[Drawing]:
     """A foundation or a stair: from above, cut along and across, with every
     bar by itself."""
+    if getattr(g.of, "kind", "") == "cap" and len(g.of.posts) == 1 and len(
+            g.of.piles) > 1:
+        from core import cap_drawing
+        return [cap_drawing.drawing(whole, g, room, three)]
     rows = [r for n in g.pieces for r in whole.sets.get(n, ())]
     marks = Marks()
     numbers = []

@@ -1556,3 +1556,37 @@ def test_a_head_of_a_table_keeps_its_colour_in_the_files(small):
     amber = draft_dxf._rgb(drafting.AMBER)
     assert any(t.dxf.get("true_color") == amber
                for t in doc.modelspace().query("TEXT"))
+
+
+def test_the_plan_of_the_foundation_has_its_beams_over_the_caps(founded):
+    """The beams of the ground floor go over the caps, from column to column;
+    each pile has its number, and its place in a table."""
+    from core import foundation_drawing
+    _h, whole, s, _a = founded
+    groups = [g for g in whole.groups if g.kind == "footings"
+              and g.of is not None]
+    piles = foundation_drawing.piles_of(groups)
+    assert [n for n, _p, _g in piles] == list(range(1, 4))
+    plan, loads, places = foundation_drawing.drawings(whole, s, (900, 700))
+    words = {m[3] for m in plan.marks if m[0] == "text"}
+    assert {"E1", "E2", "E3"} <= words
+    beams = foundation_drawing.ground_beams(s, groups)
+    line = {n.name for n in s.lines if set(n.pieces) & {b.id for b in beams}}
+    assert all(any(w.startswith(n + " ") for w in words) for n in line)
+    assert {"E1", "E2", "E3"} <= {m[3] for m in places.marks
+                                  if m[0] == "text"}
+    assert loads.marks
+
+
+def test_a_cap_has_few_numbers_and_all_its_steel(founded):
+    """The bars over the piles are cut alike, those of a mesh have one number
+    a way, and the list has every bar of the model."""
+    _h, whole, _s, _a = founded
+    g = _group(whole, "Pile cap")
+    (d,) = calc_drawings.base(whole, g)
+    bars = [(x, s) for n in g.pieces for s in whole.sets.get(n, ())
+            for x in s.bars]
+    assert sum(r["count"] for r in d.steel) == len(bars)
+    assert sum(r["total"] for r in d.steel) == pytest.approx(sum(
+        x.length for x, _s in bars) * 100, rel=.01)
+    assert len(d.steel) <= 11

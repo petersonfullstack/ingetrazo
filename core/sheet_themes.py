@@ -177,9 +177,19 @@ class _Sorted:
         rows.sort(key=lambda r: ("foundation", "columns", "footings").index(
             r[0]))
         view = self._of_foundation()
-        self.out.append(Theme(tr("Foundation: places, loads and bars"), tr(
+        caps = any(getattr(g.of, "kind", "") == "cap"
+                   for g in self.whole.groups if g.kind == "footings")
+        bars = [r for r in rows if r[0] == "footings"] if caps else []
+        rows = [r for r in rows if not caps or r[0] != "footings"]
+        self.out.append(Theme(tr(
+            "Foundation: formwork, piles, loads and starter bars" if caps else
+            "Foundation: places, loads and bars"), tr(
             "Foundation"), rows, [(view, *LARGE)] if view else [], (
                 "sizes", "concrete", "forms", "blinding")))
+        if bars:                          # the caps, on sheets of their own
+            self.out.append(Theme(tr("Foundation: pile caps and piles"), tr(
+                "Foundation"), bars, [], (
+                    "sizes", "concrete", "forms", "blinding")))
 
     def _small(self) -> list[list]:
         """The storeys with little of them, those one over another together,

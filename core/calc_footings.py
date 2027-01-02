@@ -522,10 +522,11 @@ def reached(b: Base, columns: dict) -> Base:
 
 
 def alike(a: Base, b: Base | None) -> bool:
-    """Whether two footings of a column each are one and the same but for
-    where they are."""
-    if b is None or a.why or b.why or not a.kind == b.kind == "footing" \
-            or a.straps or b.straps or len(a.posts) != 1 \
+    """Whether two footings, or two caps with their piles, of a column each
+    are one and the same but for where they are."""
+    if b is None or a.why or b.why or a.kind != b.kind \
+            or a.kind not in ("footing", "cap") \
+            or len(a.piles) != len(b.piles) or a.straps or b.straps or len(a.posts) != 1 \
             or len(b.posts) != 1 or a.concrete != b.concrete \
             or a.rules != b.rules:
         return False
@@ -534,7 +535,11 @@ def alike(a: Base, b: Base | None) -> bool:
         q).area < .01 for p, q in ((a.plan, b.plan), (
             a.posts[0].plan, b.posts[0].plan))) and all(
                 abs(v - w) < .005 for v, w in zip((*a.z, a.edge), (
-                    *b.z, b.edge)))
+                    *b.z, b.edge))) and all(
+                        p.kind == q.kind and max(
+                            abs(p.size - q.size), abs(p.long - q.long),
+                            math.dist(np.add(p.at, go), q.at)) < .005
+                        for p, q in zip(a.piles, b.piles))
 
 
 def _apart(a: Base, b: Base) -> np.ndarray:
@@ -561,8 +566,8 @@ def moved_to(b: Base, first: Base, d: Design) -> Design:
     """The bars of a footing in another that is like it, held against what
     comes down on this one."""
     go = np.array([*_apart(first, b), 0.0])
-    host = dict(zip((*first.pieces, first.posts[0].piece), (
-        *b.pieces, b.posts[0].piece)))
+    host = dict(zip(*((*o.pieces, o.posts[0].piece, *(
+        p.piece for p in o.piles)) for o in (first, b))))
     rods = [replace(r, lines=[np.asarray(v, float) + go for v in r.lines],
                     host=host.get(r.host, r.host)) for r in d.rods]
     return Design(rods, verify(b, rods), list(d.left))
@@ -2330,16 +2335,26 @@ def _cap_bars(b: Base, criteria) -> Design:
             up = min(b.h - (z - b.z[0]) - b.cover - .02, max(
                 .7 * code.basic_anchorage(b.concrete, steel, d, True), .15))
             level = z + d / 2 + (n % 2) * (d + .003)
-            lines = []
+            spots = []
             for k in range(count):
                 mid = a + side * (band * (k / (count - 1) - .5))
                 cut = LineString([mid - way * 1e3, mid + way * 1e3]
                                  ).intersection(room)
-                for g in shapely.get_parts(cut):
-                    if g.length > .30:
-                        x, y = np.array(g.coords)[[0, -1]]
-                        lines.append([(*x, level + up), (*x, level), (
-                            *y, level), (*y, level + up)])
+                spots += [(mid, sorted(float((np.array(q) - a) @ way)
+                                       for q in (g.coords[0], g.coords[-1])))
+                          for g in shapely.get_parts(cut) if g.length > .30]
+            # All of a band are cut alike: as long as its shortest.
+            lo = max((t[0] for _m, t in spots), default=0.0)
+            hi = min((t[1] for _m, t in spots), default=0.0)
+            if lo > -.5 * size or hi < math.dist(a, e) + .5 * size:
+                lo, hi = -1e9, 1e9        # that would leave a pile bare
+            lines = []
+            for mid, (t0, t1) in spots:
+                off = float((mid - a) @ way)
+                x, y = (mid + way * (t - off) for t in (max(t0, lo), min(
+                    t1, hi)))
+                lines.append([(*x, level + up), (*x, level), (*y, level), (
+                    *y, level + up)])
             rods.append(Rods("band", steel, d, lines, b.pieces[0], round(
                 band / max(count - 1, 1), 3)))
         area = most / fy

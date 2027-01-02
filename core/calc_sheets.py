@@ -16,8 +16,8 @@ from collections import defaultdict
 from types import SimpleNamespace
 
 from core import (beam_drawing, calc_criteria, calc_drawings, calc_plans,
-                  calc_slabs, column_drawing, sheet_layout, sheet_tables,
-                  slab_drawing)
+                  calc_slabs, column_drawing, foundation_drawing, sheet_layout,
+                  sheet_tables, slab_drawing)
 from core.calc_checks import FAIL
 from core.composition import (PAPER_SIZES_MM, PT_TO_MM, Cajetin,
                               Composicion, DesenhoItem, FormaItem,
@@ -208,7 +208,7 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
             # The model in 3D goes under them.
             whole, s, (room[0], room[1] * (.7 if "general" in kinds else 1))))
     if "foundation" in kinds and asked("foundation"):
-        add("foundation", "", lambda room: calc_drawings.foundation(
+        add("foundation", "", lambda room: foundation_drawing.drawings(
             whole, s, room))
     groups: dict = defaultdict(list)
     for g in whole.groups:
@@ -232,11 +232,12 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
                 lambda room, g=g: calc_drawings.base(whole, g, room, three)))
         if len(same) > 1:
             _of_all(whole, out[at:], [], same, named=False)
+            words = " = ".join([g.name, *(o.name.rpartition(" ")[2]
+                                          for o in same[1:])])
             for _k, _f, d in out[at:]:
-                d.title = d.title.replace(g.name, " = ".join(
-                    [g.name, *(o.name.rpartition(" ")[2] for o in same[1:])]),
-                    1)
-                d.amounts = [(d.title, *a[1:]) for a in d.amounts]
+                d.title = d.title.replace(g.name, words, 1)
+                d.amounts = [(a[0].replace(g.name, words, 1), *a[1:])
+                             for a in d.amounts]
     if "columns" in kinds and asked("columns"):
         # Those alike first, and then those asked: one is drawn with all of
         # its like.
@@ -391,7 +392,7 @@ def item_of(whole, d) -> DesenhoItem:
     bad = _fails(whole, d.pieces)
     over = AROUND + 1 + STAMP * bool(bad)
     # The tables of a plan say themselves what they are.
-    bare = d.key[0] in ("forms", "foundation") and d.key[3] == 1
+    bare = d.key[0] in ("forms", "foundation") and d.key[3] > 0
     wide = max(d.w + 2 * AROUND, 0 if bare else min(
         _title_wide(d.title), 100.0))
     two = not bare and len(title_lines(d.title, wide - AROUND - 12)) > 1
@@ -533,6 +534,11 @@ def _shown(whole, kind: str, name: str, storey: str, part) -> list:
                 row.append([[q.name, r(q.rare.max(0)), r(q.rare.min(0)), r(
                     q.dead)] for q in getattr(b, "posts", ())])
             rows.append(row)
+    if kind == "foundation":              # and the beams that tie them
+        rows += [["b", names.get(b.id, ""), r([*b.path, b.z, b.section.size])]
+                 for b in foundation_drawing.ground_beams(s, [
+                     g for g in whole.groups if g.kind == "footings"
+                     and g.of is not None])]
     if kind == "loads" and st is not None:
         rows += calc_plans.said_of(s, st)
     if kind == "isolines":
