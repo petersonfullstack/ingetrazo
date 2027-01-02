@@ -259,6 +259,8 @@ class Floor:
     #: The middle of the box of each piece: where the model has the regions of
     #: its bars from.
     origins: dict = field(default_factory=dict)
+    #: What the criteria say of its bars, over the code.
+    rules: dict = field(default_factory=dict)
 
     def field(self, name: str) -> Field:
         return next(f for f in self.fields if f.name == name)
@@ -373,9 +375,9 @@ def floor_of(s, a, st, members, criteria) -> Floor | None:
         z[p.piece] = m.z
         group = m.group
         low = criteria.cover(group, m.id)
-        high = low
+        high = criteria.over_cover(group, m.id)
         if criteria["screed"] and m.covered:
-            high = min(low, code.UNDER_SCREED)
+            high = min(high, code.UNDER_SCREED)
         own = (s.held.get("slabs") or {}).get(str(p.piece)) or {}
         turn = p.angle % 180 if p.angle is not None else own["turn"] % 180 \
             if p.slab.system is None and own.get("turn") is not None \
@@ -413,7 +415,7 @@ def floor_of(s, a, st, members, criteria) -> Floor | None:
                 for h in g.interiors if Polygon(h).area > 1e-3] + list({
                     id(h): h for p in panels for h in p.slab.small}.values()),
         how,
-        exposure, z, margin, origins=origins)
+        exposure, z, margin, origins=origins, rules=criteria["slab"])
     floor.sides = _sides(floor, beams)
     floor.posts = _posts(s, a, st, floor, holders, found["ultimate"], margin)
     for f in fields:                      # from column to column

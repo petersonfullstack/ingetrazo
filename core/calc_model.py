@@ -706,7 +706,8 @@ class _Make:
             name = first.mark
             while not name:
                 k += 1
-                name = f"P{k}" if f"P{k}" not in taken else ""
+                name = self.naming["column"]["stem"] + str(k)
+                name = name if name not in taken else ""
             self.stacks.append(Stack(name, pieces))
             self.names.update(dict.fromkeys(pieces, name))
 
@@ -1001,15 +1002,20 @@ class _Make:
                 at, end = step[0], 1 - step[1]
             found.append(chain)
 
+        named = self.naming["beam"]
+
         def place(chain):
             pts = [p for n, _end in chain for p in (rows[n].path[0],
                                                     rows[n].path[-1])]
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
             lying = max(xs) - min(xs) >= max(ys) - min(ys)
-            return (not lying, -round(max(ys) / .5) if lying else round(
-                min(xs) / .5), min(xs) if lying else -max(ys))
+            row = named["y"] * (min(ys) if named["y"] > 0 else max(ys)) \
+                if lying else named["x"] * (min(xs) if named["x"] > 0
+                                            else max(xs))
+            return (lying != (named["first"] == "x"), round(row / .5),
+                    named["x"] * min(xs) if lying else named["y"] * max(ys))
         taken = {b.mark for b in self.read.beams if b.mark}
-        stem = self.stem("V", st)
+        stem = self.stem(named["stem"], st)
         for chain in sorted(found, key=place):
             # From left to right and from the top down.
             (first, out), (last, end) = chain[0], chain[-1]
@@ -1174,9 +1180,13 @@ class _Make:
                 self.tell("slab-lost", tr(
                     "A slab is too small or too thin to be one, and is left "
                     "out"), [s.id], (c.x, c.y), st.key)
-        found.sort(key=lambda f: (-round(f[1].centroid.y / 1.0),
-                                  f[1].centroid.x))
-        stem = self.stem("L", st)
+        named = self.naming["slab"]
+
+        def place(f) -> tuple:
+            x, y = (named[k] * getattr(f[1].centroid, k) for k in "xy")
+            return (round(y), x) if named["first"] == "x" else (round(x), y)
+        found.sort(key=place)
+        stem = self.stem(named["stem"], st)
         part: dict = defaultdict(int)
         for s, p in found:
             name = ""
@@ -1678,6 +1688,7 @@ def build(link, scene, criteria) -> Structure:
             **(calc_store.section(scene, "restraints") or {})}
     read = calc_read.read(link, criteria, kept["walls"], held["slabs"])
     make = _Make(read, scene, kept, hand, held)
+    make.naming = criteria["names"]
     make.wind, make.sway = (calc_wind.said(scene, k) for k in ("wind",
                                                                "sway"))
     make.find_storeys()

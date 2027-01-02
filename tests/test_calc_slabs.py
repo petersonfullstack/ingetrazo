@@ -782,3 +782,35 @@ def test_a_floor_is_armed_evenly_and_passes():
                if x.use == "joist" and x.face == "low" and x.turn == turn}
         assert len(low) <= 2
     assert not [x for x in even.sheets if x.use == "more"]
+
+
+@real
+@solved
+def test_the_bars_of_slabs_by_the_criteria():
+    """Least steels, how far the top goes, no bends over a beam and a cover
+    of its own on top: each in what is laid, which still passes."""
+    from dataclasses import replace as other
+    floor, c, _h = floor_of(porch)
+    was = calc_slab_bars.design(floor, c)
+    ruled = other(floor, rules={**c["slab"], "low": .003, "top": .004,
+                                "other": .9, "over": .35, "rim": .25,
+                                "fold": False})
+    d = calc_slab_bars.design(ruled, c)
+    assert not d.verdict.fails and d.kg > was.kg
+    for f in floor.fields:
+        if f.hangs:
+            continue
+        low = [s for s in d.sheets if s.panel == f.name and s.use == "mesh"
+               and s.face == "low"]
+        assert all(s.area >= .003 * f.h * .999 for s in low)
+    top = [s for s in d.sheets if s.use == "support"]
+    assert top and not any(s.leg for s in top)
+    over = next(s for s in top if s.panel == "L101 | L102")
+    x0, _y0, x1, _y1 = over.region.bounds
+    far = min(f.spans[0] for f in floor.fields if f.name in (
+        "L101", "L102"))
+    assert min(5 - x0, x1 - 5) >= .35 * far - .01
+    assert {s.leg > 0 for s in was.sheets if s.use == "support"} == {True}
+    new, _ = calc_criteria.changed(c, cover={"slab_over": .04})
+    assert new.over_cover("slab") == .04 and c.over_cover("slab") \
+        == c.cover("slab")

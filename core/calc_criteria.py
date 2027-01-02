@@ -262,6 +262,23 @@ SUGGESTED = {
              "hold": 0.0, "inside": 0.0, "run_part": 0.0, "run_middle": 0.0,
              "skin": {"from": 0.0, "apart": 0.0, "least": 0.0}, "step": 0.0,
              "more_top": 1.0, "more_low": 1.0, "peaks": False},
+    # Of the bars of the plates, over what the code asks: the least of the
+    # bottom (``low``) and of the ``top``, parts of the section; the least of
+    # the bottom across the main bars as a part of those (``other``); how far
+    # past its axis the top goes over a beam with a slab at each side
+    # (``over``) and at an edge (``rim``), parts of the smaller span; the
+    # ``step`` of those lengths, m; and whether their ends over a beam are
+    # bent down to stand on the formwork (``fold``).
+    "slab": {"low": 0.0, "top": 0.0, "other": 0.0, "over": 0.0, "rim": 0.0,
+             "step": .05, "fold": True},
+    # How what has no mark is called: its letter; whether those along X come
+    # ``first``; and from which side, 1 the way the axis goes, they are
+    # counted along ``x`` and along ``y``.
+    "names": {"beam": {"stem": "V", "first": "x", "x": 1, "y": -1},
+              "slab": {"stem": "L", "first": "x", "x": 1, "y": -1},
+              "column": {"stem": "P"}},
+    # Of the steel lost in cutting, the kinds of piece that lose another part.
+    "losses": {},
     # Of the footings, over what the code asks: a mesh on ``top`` and bars
     # round their sides (``belt``) in all of them, how the bars of the bottom
     # are ``bend``ed at their ends (-1: up the whole side; 0: not; m; or four
@@ -323,8 +340,8 @@ class Criteria:
             return {**_as_others(kept), **kept}
         # What came later than a document has its usual value there.
         return {**SUGGESTED[key], **kept} if key in (
-            "margin", "design", "metal", "fire", "column", "beam",
-            "footing") else kept
+            "margin", "design", "metal", "fire", "column", "beam", "slab",
+            "names", "footing") else kept
 
     def own(self, piece) -> dict:
         """What the piece (the engine's number) has of its own."""
@@ -384,6 +401,17 @@ class Criteria:
         return max(self.least_cover(group, piece),
                    self._told("cover", group, piece, 0.0),
                    self.own(piece).get("cover") or 0.0)
+
+    def over_cover(self, group: str, piece=None) -> float:
+        """The cover of the top bars of a slab: of their own, or the one
+        below."""
+        own = self["cover"].get("slab_over") or 0.0
+        return max(self.least_cover(group, piece), own) if own \
+            else self.cover(group, piece)
+
+    def lost(self, kind: str) -> float:
+        """The part of the steel of that kind of piece lost in cutting."""
+        return self["losses"].get(kind, self["waste"])
 
     def in_deck(self, where: str) -> float:
         """The cover of a bar in the ribs of a composite slab: over the sheet
@@ -540,6 +568,12 @@ def refusal(criteria: Criteria) -> str | None:
                   "(NBR 6118:2023, 17.3.5.2.3 and 18.3.5)")
     if not .9 - 1e-9 <= k["walls"] <= 1 + 1e-9:
         return tr("At least 90 % of the points of a wall have to do")
+    b = criteria["slab"]
+    if max(b["low"], b["top"]) > .04 or max(b["other"], b["over"], b[
+            "rim"]) > 1 or not .01 - 1e-9 <= b["step"] <= .50:
+        return tr("A part goes from 0 to 100 %")
+    if not all(n["stem"].strip() for n in criteria["names"].values()):
+        return tr("The names of the pieces begin with a letter")
     if not 0 < criteria["twist"] <= 1 or not 0 < criteria["head"] <= 1:
         return tr("A part goes from 0 to 100 %")
     if any(k < 1 for k in criteria["margin"].values()):
@@ -576,7 +610,8 @@ def _merged(kept: dict, change: dict) -> dict:
     for key, value in change.items():
         if key in ("grade", "cover", "bars", "margin", "design",
                    "standard", "metal", "fire", "column", "beam",
-                   "footing", "exposures", "gravel", "rocks"):
+                   "footing", "exposures", "gravel", "rocks", "slab",
+                   "names", "losses"):
             out[key] = {k: v for k, v in {**out.get(key, {}), **value
                                           }.items() if v is not None}
         else:

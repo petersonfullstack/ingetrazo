@@ -160,3 +160,14 @@ def test_those_of_the_program_are_put_back():
     # A standard with less in it leaves nothing of what was there.
     assert cc.replaced(c, {"grade": {**cc.SUGGESTED["grade"], "slab": 30}}
                        ).cover("slab") == .025
+
+
+def test_each_kind_may_lose_another_part_of_its_steel():
+    from core import calc_criteria, calc_report
+    c, _ = calc_criteria.changed(calc_criteria.Criteria(), losses={
+        "slabs": .05})
+    assert (c.lost("slabs"), c.lost("beams")) == (.05, .10)
+    whole = type("Whole", (), {"criteria": c})()
+    rows = [{"kind": "slabs", "kg": 1000.0}, {"kind": "beams", "kg": 1000.0}]
+    assert "2150" in calc_report._bought(whole, rows, 2000.0).replace(
+        ".", "").replace(",", "")

@@ -262,12 +262,14 @@ def _amounts(whole, deduct: bool = True) -> str:
             "and slabs.") + ("" if deduct else " " + tr(
                 "The openings of the slabs are not deducted from it."))) \
         + _by_metre(whole, rows) + _by_size(whole) + _p(_bought(
-            whole, whole_[2])) + _left_out(whole)
+            whole, rows, whole_[2])) + _left_out(whole)
 
 
-def _bought(whole, kg: float) -> str:
+def _bought(whole, rows, kg: float) -> str:
     """The steel of the bars with what is lost in cutting."""
-    waste = whole.criteria["waste"]
+    c = whole.criteria
+    lost = sum(r["kg"] * c.lost(r["kind"]) for r in rows)
+    waste = lost / kg if kg else c["waste"]
     return tr("Steel to buy, with {p} % lost in cutting: {kg} kg", p=num(
         waste * 100, 1 if waste * 1000 % 10 else 0), kg=num(kg * (
             1 + waste), 0))

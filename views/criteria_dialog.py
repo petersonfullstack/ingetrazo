@@ -6,6 +6,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import QMenu
 
 from core import (calc_criteria, calc_footings, calc_loads, calc_model,
+                  calc_report,
                   column_ties, combinations, rebar_code)
 from core import nbr6118 as code
 from core.i18n import tr
@@ -55,6 +56,8 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         "columns": ("", "", "bars"),
         "corners": ("", "", "columns"), "tie_limits": ("", "", "columns"),
         "footings": ("", "", "bars"),
+        "slabs": ("", "", "bars"), "losses": ("", "", "bars"),
+        "names": ("", "", "bars"),
         "soil": ("criteria-ground", "", ""),
         "piles": ("", "", "soil"),
         "metal": ("criteria-steel", "Profiles, and the slabs on a steel deck.", ""), "deck": ("", "", "metal"),
@@ -87,6 +90,9 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
             (tr("Bars of the columns"), "columns"),
             (tr("By the bar at the corners"), "corners"),
             (tr("Limits of the ties"), "tie_limits"),
+            (tr("Bars of the slabs"), "slabs"),
+            (tr("Steel lost by kind of piece"), "losses"),
+            (tr("Names of the pieces"), "names"),
             (tr("Footings"), "footings"), (tr("Foundation"), "soil"),
             (tr("Piles"), "piles"), (tr("Steel structure"), "metal"),
             (tr("Steel deck"), "deck"), (tr("Wind"), "wind_page"),
@@ -372,7 +378,9 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         for name, page in ((tr("Bars by use"), "sizes"), (
                 tr("Bars of the beams"), "beams"), (
                     tr("Bars of the columns"), "columns"), (
-                        tr("Footings"), "footings")):
+                        tr("Bars of the slabs"), "slabs"), (
+                            tr("Footings"), "footings"), (
+                                tr("Names of the pieces"), "names")):
             self.way(rows, name, "", page)
         rows = self.rows(box, tr("Bars bought"))
         yours = tr("Your choice")
@@ -386,6 +394,68 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         self.line(rows, tr("Steel lost in cutting"), self.number(
             c["waste"] * 100, lambda v: self.change(waste=v / 100), 0.0,
             30.0, " %", 1, tr("Steel lost in cutting")), yours)
+        self.way(rows, tr("Steel lost by kind of piece"), "", "losses")
+
+    def losses(self, box) -> None:
+        c, rows = self.criteria, self.rows(box)
+        for kind, name in calc_report.KINDS.items():
+            if kind != "steel":
+                self.line(rows, tr(name), self.number(
+                    100 * c["losses"].get(kind, 0.0), lambda v, kind=kind:
+                    self.change(losses={kind: v / 100 or None}), 0, 30, " %",
+                    1, tr(name), tr("as the rest")), tr("Your choice"))
+
+    def slabs(self, box) -> None:
+        """What the bars of the plates keep to over the code."""
+        b, yours, rows = self.criteria["slab"], tr("Your choice"), self.rows(
+            box)
+        none = tr("of the code")
+        for key, name, most, unit, places, where in (
+                ("low", tr("Steel of the bottom, at the least"), 4, " %", 2,
+                 f"{tr('Table')} 19.1"),
+                ("top", tr("Steel of the top, at the least"), 4, " %", 2,
+                 f"{tr('Table')} 19.1"),
+                ("other", tr("Bottom steel across the main bars, at the "
+                             "least"), 100, " %", 0, f"{tr('Table')} 19.1"),
+                ("over", tr("Top bars past a beam between two slabs"), 100,
+                 " % L", 0, "20.1"),
+                ("rim", tr("Top bars past a beam at an edge"), 100, " % L", 0,
+                 f"{tr('Table')} 19.1")):
+            self.line(rows, name, self.number(
+                b[key] * 100, lambda v, key=key: self.change(slab={
+                    key: v / 100}), 0, most, unit, places, name, none),
+                f"{yours} · NBR 6118:2023, {where}")
+        name = tr("Lengths of the top bars by steps of")
+        self.line(rows, name, self.number(
+            b["step"] * 100, lambda v: self.change(slab={"step": v / 100}), 1,
+            50, " cm", 0, name), yours)
+        name = tr("Ends over the beams bent down to the formwork")
+        self.line(rows, name, self.check(b["fold"], lambda on: self.change(
+            slab={"fold": on}), "", name), yours)
+        self.way(rows, tr("Cover"), "", "cover")
+
+    def names(self, box) -> None:
+        """How what has no mark of its own is called and counted."""
+        for kind, head in (("beam", tr("Beams")), ("slab", tr("Slabs")), (
+                "column", tr("Structural columns"))):
+            own, rows = self.criteria["names"][kind], self.rows(box, head)
+
+            def put(key, kind=kind, own=own):
+                return lambda v: self.change(names={kind: {**own, key: v}})
+            name = tr("Begins with")
+            self.line(rows, name, self.edit(own["stem"], put("stem"),
+                                            f"{head} · {name}"))
+            if kind == "column":
+                continue
+            for key, text, choices in (
+                    ("first", tr("First"), (("x", tr("those along X")), (
+                        "y", tr("those along Y")))),
+                    ("y", tr("Along Y"), ((1, tr("from the bottom up")), (
+                        -1, tr("from the top down")))),
+                    ("x", tr("Along X"), ((1, tr("from left to right")), (
+                        -1, tr("from right to left"))))):
+                self.line(rows, text, self.choice(
+                    own[key], list(choices), put(key), f"{head} · {text}"))
 
     def sizes(self, box) -> None:
         c = self.criteria
@@ -437,6 +507,18 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
                                      else tr("of the code")),
                 number_text(c.cover(key) * 100, 1) + " cm",
                 f"NBR 6118:2023, {tr('Table')} 7.2")
+            if key == "slab":
+                words = tr("the bars on top")
+                self.line(
+                    table, "            " + words, number_text(
+                        c.least_cover(key) * 100, 1) + " cm", self.number(
+                            (c["cover"].get("slab_over") or 0.0) * 100,
+                            lambda v: self.change(cover={
+                                "slab_over": v / 100 or None}), 0.0, 15.0,
+                            " cm", 1, f"{tr(name)}, {words}",
+                            tr("as below")), number_text(
+                                c.over_cover(key) * 100, 1) + " cm",
+                    f"NBR 6118:2023, {tr('Table')} 7.2")
             if key != "deck":
                 continue
             for where, words in (("low", "over the sheet, in its ribs"), (

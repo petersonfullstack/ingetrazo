@@ -18,6 +18,7 @@ from shapely.ops import unary_union
 from core import calc_slabs as slabs
 from core import nbr6118 as code
 from core import slab_strength
+from core.calc_criteria import SUGGESTED
 from core.calc_beam_bars import HOUR_KG, HOURS, MARK_KG, STEEL
 from core.calc_slabs import Field, Floor, Mat, Rings, Verdict
 from core.i18n import tr
@@ -31,7 +32,6 @@ HOLD = ("CA-60", .005, .25)
 RIM = ("CA-50", .008)
 #: How much less a mesh with more bars here and there has to cost.
 WORTH = .92
-ROUND = .05
 
 
 @dataclass
@@ -298,7 +298,9 @@ def _bottom(floor: Floor, f: Field, criteria) -> tuple:
     """The ways to arm the bottom of a plate: ``(one mesh, a mesh with more
     bars where it is not enough)``, each a list of sheets or None."""
     bars = criteria.bars("slab_bottom")
-    want = slabs.least_of(f)
+    rules = {**SUGGESTED["slab"], **floor.rules}
+    want = {k: max(v, rules["low"] * f.h) for k, v in slabs.least_of(
+        f).items()}
     main = slabs.short_way(f) % 180
     region = _reach(floor, f, slabs.PAST)
     if f.hangs:
@@ -315,6 +317,8 @@ def _bottom(floor: Floor, f: Field, criteria) -> tuple:
             most = float(need.max()) if len(need) else 0.0
             if other and not f.two_way and whole:
                 least = max(least, code.SECONDARY_PART * whole[0].area)
+            if other and whole:
+                least = max(least, rules["other"] * whole[0].area)
             for name, area in (("whole", max(most, least)), (
                     "spare", max(least, _base(need, least)))):
                 for b in pick([(steel, d)], area, f.h, cap)[:1]:
@@ -429,6 +433,8 @@ def _top(floor: Floor, criteria, first=None) -> tuple:
     """The bars on top over the beams and along the edges."""
     out, left = [], []
     bars = criteria.bars("slab_top")
+    rules = {**SUGGESTED["slab"], **floor.rules}
+    step = rules["step"]
     for side in floor.sides:
         both = [(floor.field(n) if n else None, sign) for n, sign in (
             (side.left, 1), (side.right, -1))]
@@ -450,7 +456,8 @@ def _top(floor: Floor, criteria, first=None) -> tuple:
             area = max(area, float(middle.max()))
             some = offs[middle > 1e-7]
             reach.append((f, float(some.max()) if len(some) else side.half))
-        least = max(slabs.least_of(f)["top" if goes or hangs else "edge"]
+        least = max(max(slabs.least_of(f)["top" if goes or hangs else
+                                          "edge"], rules["top"] * f.h)
                     for f in plates)
         got = pick(bars, max(area, least), thin.h, first=first)
         if not got:
@@ -462,6 +469,8 @@ def _top(floor: Floor, criteria, first=None) -> tuple:
         # Down to the cover of the slab each end is in.
         legs = [_leg(p or host, d) for p in (item and item[0]
                                              for item in reach)]
+        if goes and not rules["fold"]:
+            legs = [0.0, 0.0]
         ends = []
         for k, item in enumerate(reach):
             if item is None:              # turned down into the beam
@@ -476,15 +485,17 @@ def _top(floor: Floor, criteria, first=None) -> tuple:
                             - max(f.cover))
                 continue
             far = max(zero + 1.5 * d0 + max(.7 * hold, 10 * d),
-                      side.half + slabs.EDGE_REACH * f.spans[0])
+                      side.half + max(slabs.EDGE_REACH, 0 if goes else
+                                      rules["rim"]) * f.spans[0])
             if goes:
-                far = max(far, .25 * f.spans[0] if not hangs else 0.0)
+                far = max(far, max(.25, rules["over"]) * f.spans[0]
+                          if not hangs else 0.0)
             if hangs:                     # as far in as it hangs, at least
                 other = next(o for o, _s in both if o is not None
                              and o.hangs)
                 far = max(far, 1.5 * other.spans[0])
             ends.append(math.ceil(min(far, _tip(f, side, both[k][1]))
-                                  / ROUND - 1e-6) * ROUND)
+                                  / step - 1e-6) * step)
         way = side.way
         across = np.array((-way[1], way[0]))
         a, b = np.array(side.a), np.array(side.b)

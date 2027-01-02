@@ -98,9 +98,9 @@ def test_every_option_is_found_by_its_name_and_by_that_of_cypecad(
                 # Said once the page has what it is about.
                 "Basic speed, V0", "Beside those over the supports")]
     assert not lost
-    dialog.tabs.search.setText("losses")
+    dialog.tabs.search.setText("longest bar sold")
     hit, = dialog.tabs._hits.findChildren(settings_pages.Row)
-    assert hit.name == "Losses of steel"
+    assert hit.name == "Longest bar sold"
     QTest.keyClick(hit, Qt.Key_Return)
     assert dialog._pages[dialog.tabs.currentIndex()][1] == "bars"
     dialog.tabs.search.clear()

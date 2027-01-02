@@ -196,4 +196,24 @@ KNOWN_AS = {
     "Stirrups that overlap: ratio and sizes of the column": (
         "columns", "Limits of the ties"),
     "Diamond stirrups: ratio and sizes of the column": (
-        "columns", "Limits of the ties")}
+        "columns", "Limits of the ties"),
+    "Least ratios in slabs, bottom": (
+        "slabs", "Steel of the bottom, at the least"),
+    "Least ratios in slabs, top": (
+        "slabs", "Steel of the top, at the least"),
+    "Steel one way as a part of the other": (
+        "slabs", "Bottom steel across the main bars, at the least"),
+    "Least lengths in slabs": (
+        "slabs", "Top bars past a beam between two slabs"),
+    "Bends of the bars of slabs": (
+        "slabs", "Ends over the beams bent down to the formwork"),
+    "Lengths of bars rounded, slabs": (
+        "slabs", "Lengths of the top bars by steps of"),
+    "How beams are numbered": (
+        "bars", "Names of the pieces"),
+    "How slabs are ordered and numbered": (
+        "bars", "Names of the pieces"),
+    "Base name of the beams": (
+        "bars", "Names of the pieces"),
+    "Losses of steel by element": (
+        "bars", "Steel lost by kind of piece")}

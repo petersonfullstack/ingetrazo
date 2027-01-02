@@ -1396,3 +1396,40 @@ def test_a_column_that_begins_on_another_is_told():
     (p,) = told(h := House(make((.15, 0)), (0, 3)))
     assert p.weight == calc_model.TELLS and "15" in p.text
     assert set(p.pieces) == {h.ids["high"], h.ids["c0"]}
+
+
+def test_pieces_are_numbered_by_the_criteria():
+    """From the top down and from left to right, or as it is said."""
+    def make(link, level):
+        out = {}
+        for x in (0, 5, 10):
+            for y in (0, 4):
+                link.run("column_create", position=(x, y), level=level[0],
+                         height=3)
+        for n, y in enumerate((0, 4)):
+            out[f"h{n}"] = link.run("beam_create", start=(0, y), end=(10, y),
+                                    level=level[1], top_offset=0)["id"]
+        for n, x in enumerate((0, 5, 10)):
+            out[f"v{n}"] = link.run("beam_create", start=(x, 0), end=(x, 4),
+                                    level=level[1], top_offset=0)["id"]
+        out["s"] = link.run("floor_create", boundary=(
+            (0, 0), (10, 0), (10, 4), (0, 4)), level=level[1],
+            structural=True, **solid(link, .10))["id"]
+        return out
+    h = House(make, (0, 3))
+
+    def called() -> tuple:
+        s = h.now()
+        names = s.names()
+        slabs = sorted(s.panels, key=lambda p: p.area.centroid.x)
+        return tuple(names[h.ids[k]] for k in ("h0", "h1", "v0", "v2")), \
+            tuple(p.name for p in slabs), s.stacks[0].name
+    assert called() == (("V102", "V101", "V103", "V105"), ("L101", "L102"),
+                        "P1")
+    beam = {"stem": "VT", "first": "y", "x": -1, "y": 1}
+    new, _ = calc_criteria.changed(calc_criteria.of(h.scene), names={
+        "beam": beam, "slab": {"stem": "L", "first": "x", "x": -1, "y": -1},
+        "column": {"stem": "C"}})
+    h.run(calc_criteria.keep(h.scene, new))
+    assert called() == (("VT104", "VT105", "VT103", "VT101"), (
+        "L102", "L101"), "C1")
