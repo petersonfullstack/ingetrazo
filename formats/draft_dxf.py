@@ -110,8 +110,10 @@ def _weight(width: float) -> int:
     return min(VALID_DXF_LINEWEIGHTS, key=lambda w: abs(w - width * 100))
 
 
-def document(comps, layers: dict | None = None):
-    """The sheets as a drawing, on the ``layers`` of the user."""
+def document(comps, layers: dict | None = None, link=None):
+    """The sheets as a drawing, on the ``layers`` of the user; the views of
+    the project on them, as the engine of the document (``link``) has them."""
+    from views import sheet_drawing
     import ezdxf
     doc = ezdxf.new("R2010", setup=True, units=4)     # millimetres
     doc.styles.add("EST", font="arialn.ttf")
@@ -120,6 +122,11 @@ def document(comps, layers: dict | None = None):
     for comp in comps:
         w, h = comp.page_size_mm()
         write_marks(msp, names, calc_sheets.sheet_marks(comp), x, h)
+        for item in comp.drawings:
+            if item.role == "view" and not item.hidden:
+                write_marks(msp, names, drafting.moved(
+                    sheet_drawing.marks_of(item, link), item.x_mm,
+                    item.y_mm), x, h)
         x += w + APART
     return doc
 
@@ -129,10 +136,11 @@ def dxf2dwg() -> Path | None:
     return _find_tool("dxf2dwg")
 
 
-def save(comps, path: str | Path, layers: dict | None = None) -> None:
+def save(comps, path: str | Path, layers: dict | None = None, link=None
+         ) -> None:
     """The sheets as a DXF or a DWG, by the name of the file."""
     path = Path(path)
-    doc = document(comps, layers)
+    doc = document(comps, layers, link)
     if path.suffix.lower() != ".dwg":
         doc.saveas(path)
         return

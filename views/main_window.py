@@ -8212,6 +8212,58 @@ class MainWindow(QMainWindow):
         viewport.notify_scene_changed()
         return done
 
+    def open_sheet(self, comp) -> None:
+        """A sheet in the modelling area, as a plan is."""
+        comps = self.viewport.scene.compositions
+        self._last_sheet = next(k for k, c in enumerate(comps) if c is comp)
+        self.tray.page.open_sheet(comp)
+        self._refresh_sheet_tabs()
+
+    def new_sheet(self) -> None:
+        """A sheet with its title block and nothing else, numbered after
+        those there are, and opened."""
+        from PySide6.QtCore import QSettings
+        from core import calc_sheets, calc_store, sheet_views
+        scene = self.viewport.scene
+        said = calc_store.section(scene, "sheets") or {}
+        kept = QSettings()
+        prefix, n = calc_sheets._numbered(scene, [])
+        if n == 1:
+            prefix = str(kept.value("calc/sheets/prefix", "EST"))
+        paper = str(kept.value("calc/sheets/new_paper", "A1"))
+        comp = calc_sheets.empty(paper, prefix, n, tr("New drawing sheet"), (said.get(
+            "engineer", ""), said.get("crea", "")), said)
+        comp.made = False
+        sheet_views.uid_of(comp)
+        first = not scene.compositions
+        if first:                         # the composer makes none of its own
+            scene.compositions.append(comp)
+            self._ensure_composer()
+            scene.compositions.pop()
+
+        def change() -> None:
+            scene.compositions.append(comp)
+            self._composer.comp = comp
+        self._composer._sheet_set_step(change)
+        self.navigator_dock.navigator.refresh()
+        self.open_sheet(comp)
+
+    def _read_structure(self) -> None:
+        """The drawings of the structure for the navigator: of a large
+        building, some seconds."""
+        from views.sheet_page import Waiting, shelf_of
+        self.statusBar().showMessage(tr(
+            "Reading the drawings of the structure…"))
+        QApplication.processEvents()
+        with Waiting():
+            there = shelf_of(self.viewport.scene).load()
+            self.navigator_dock.navigator.refresh()
+        self.statusBar().showMessage(tr(
+            "The drawings of the structure are in the navigator: drag them "
+            "to a sheet.") if there else tr(
+                "Out of date: the structure changed since it was calculated. "
+                "Calculate again."), 8000)
+
     def open_project_view(self, key: tuple) -> None:
         """Open a view of the navigator (core.project_views) in the view
         being worked in: a plan, an elevation or a section as the BIM engine
@@ -8222,7 +8274,21 @@ class MainWindow(QMainWindow):
         from core.section import PlanCut
         kind, *what = key
         vp, scene = self._active_view(), self.viewport.scene
+        if kind == "sheet":
+            from core.sheet_views import sheet_of
+            comp = sheet_of(scene, what[0])
+            if comp is not None:
+                self.open_sheet(comp)
+            return
+        if kind == "read":                # the drawings of the structure
+            self._read_structure()
+            return
         self.tray.page.close_page()
+        if kind in ("piece", "table", "three"):
+            if not self.tray.page.open_piece(key):
+                self.statusBar().showMessage(tr(
+                    "There is nothing of it to draw now."), 5000)
+            return
         plane = None
         if kind == "section":
             plane = next((sp for sp in scene.section_planes
@@ -10442,6 +10508,9 @@ class MainWindow(QMainWindow):
         lámina… cuando regrese a lámina, que regrese a la lámina 2»). A
         document without sheets offers «+» instead."""
         composer = getattr(self, "_composer", None)
+        if self.__dict__.get("tray") is not None:    # the sheets, as they are
+            self.tray.page.refresh()
+            self.navigator_dock.navigator.on_scene_changed()
         if composer is not None and hasattr(composer, "views_panel"):
             composer.views_panel.on_scene_changed()
         tabs = getattr(self, "_sheet_tabs", None)
@@ -10470,7 +10539,9 @@ class MainWindow(QMainWindow):
         self._last_sheet = last
         self._strip_sheets = [last]
         tabs.set_show_new(False)
-        tabs.refresh([comps[last].name], None)
+        here = self.__dict__.get("tray") is not None \
+            and self.tray.page.sheet is not None
+        tabs.refresh([comps[last].name], 0 if here else None)
 
     def sync_covered_paint(self) -> None:
         """No painting at all while the composer covers this window, one
@@ -10528,27 +10599,17 @@ class MainWindow(QMainWindow):
 
     def _show_model(self) -> None:
         from views.composer import bring_to_front
+        self.tray.page.close_page()
         bring_to_front(self)
         self._refresh_sheet_tabs()
 
     def _show_sheet(self, index: int) -> None:
-        """A sheet tab: the composer opens on that sheet. This window keeps
-        showing the model, so its own strip snaps back to «Model»."""
-        self._last_sheet = index
-        self._on_open_composer()
-        self._composer.show_sheet(index)
-        self._refresh_sheet_tabs()
+        """A sheet tab: the sheet opens here, in the modelling area."""
+        self.open_sheet(self.viewport.scene.compositions[index])
 
     def _show_new_sheet(self) -> None:
-        """The «+» tab: the composer on a NEW sheet. A document without
-        sheets gets its first one just by opening the composer."""
-        comps = getattr(self.viewport.scene, "compositions", None) or []
-        had = len(comps)
-        self._on_open_composer()
-        if len(self.viewport.scene.compositions) == had:
-            self._composer._on_comp_add()
-        self._composer.show_sheet(len(self.viewport.scene.compositions) - 1)
-        self._refresh_sheet_tabs()
+        """The «+» tab: a new sheet, opened here."""
+        self.new_sheet()
 
     def _on_standard_view(self, key: str) -> None:
         """A standard view (Views bar, Ctrl+1…7) in the view being worked
@@ -16289,6 +16350,7 @@ class MainWindow(QMainWindow):
                 and not self._confirm_quit()):
             event.ignore()
             return
+        self.tray.page.close_page()       # the canvas back in its window
         # A game or a walk ends with its window, also when the program goes on
         # in another one.
         for view in {id(v): v for v in (

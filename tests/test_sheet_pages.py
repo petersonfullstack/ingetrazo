@@ -47,7 +47,7 @@ def composer(monkeypatch):
     for name in "ABCD":
         win.viewport.scene.compositions.append(Composicion(name=name))
     win._update_title()
-    win._sheet_tabs.click(1)
+    win._on_open_composer()
     comp = win._composer
     comp.resize(1400, 900)
     _spin()

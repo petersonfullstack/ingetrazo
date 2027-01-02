@@ -48,6 +48,7 @@ from core.composition import (COMMON_SCALES, CUSTOM_PAPER, CUSTOM_PAPER_MAX_MM,
                               TextoItem, apply_frame_camera, cota_line_deg,
                               IMPERIAL_SCALES, format_scale, parse_scale,
                               readable_deg, snap_mm)
+from views import sheet_drawing
 from views.color_dialog import get_color
 from core.i18n import tr
 from views.theme import style as theme_style
@@ -3254,15 +3255,6 @@ def cajetin_outline(c: Cajetin):
                          getattr(c, "radius_mm", 0.0))
 
 
-def paint_drawing_mm(painter: QPainter, m: DesenhoItem, comp) -> None:
-    """A drawing of the structure, or the lists of the sheet it is on."""
-    from core import calc_sheets
-    from views import draft_paint
-    painter.save()
-    draft_paint.paint(painter, calc_sheets.strokes(comp, m))
-    painter.restore()
-
-
 def paint_cajetin_mm(painter: QPainter, c: Cajetin) -> None:
     """The title block in its design: the outline shape (square / rounded /
     chamfered, optionally doubled), then the rows as a labelled grid, a
@@ -4417,8 +4409,53 @@ class DrawingCanvasItem(_SheetItem):
         return self.model.role == "table"
 
     def paint(self, painter, option, widget=None) -> None:
-        paint_drawing_mm(painter, self.model, self.composer.comp)
+        sheet_drawing.paint(painter, self.model, self.composer.comp,
+                            self.composer._scene().bim)
         self._paint_selection(painter)
+
+    # The words of a bar go by themselves, once the drawing is selected: what
+    # they say stays, it is of the bar.
+    _word = None
+
+    def _word_under(self, event) -> str | None:
+        return sheet_drawing.word_at(
+            self.model, event.pos().x(), event.pos().y()) \
+            if self.isSelected() and not self.model.locked else None
+
+    def hoverMoveEvent(self, event) -> None:
+        super().hoverMoveEvent(event)
+        if self._word_under(event):
+            self.setCursor(Qt.SizeAllCursor)
+
+    def mousePressEvent(self, event) -> None:
+        name = self._word_under(event) if event.button() == Qt.LeftButton \
+            else None
+        if name is None:
+            super().mousePressEvent(event)
+            return
+        was = dict(self.model.own)
+        self._word = (name, event.pos(), was, (was.get("moved") or {}).get(
+            name) or [0, 0])
+        event.accept()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._word is None:
+            super().mouseMoveEvent(event)
+            return
+        name, start, was, by = self._word
+        go = event.pos() - start
+        self.model.own = {**was, "moved": {**(was.get("moved") or {}), name: [
+            round(by[0] + go.x(), 2), round(by[1] + go.y(), 2)]}}
+        self.update()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self._word is None:
+            super().mouseReleaseEvent(event)
+            return
+        was, self._word = self._word[2], None
+        if self.model.own != was:
+            self.composer.history.execute(EditItemCommand(
+                self.model, {"own": self.model.own}, {"own": was}))
 
 
 class BimTableCanvasItem(_SheetItem):
@@ -5605,19 +5642,32 @@ class ComposerCanvasView(QGraphicsView):
         super().drawBackground(painter, rect)
 
     def dragEnterEvent(self, event) -> None:
-        if event.mimeData().hasFormat(SCENE_MIME):
+        if event.mimeData().hasFormat(SCENE_MIME) or self._view_of(event):
             event.acceptProposedAction()
             return
         super().dragEnterEvent(event)
 
+    def _view_of(self, event) -> tuple | None:
+        """The view of the navigator dragged over a sheet open in the window
+        of the model."""
+        from views.sheet_page import key_in
+        return key_in(event.mimeData()) if getattr(
+            self.composer, "_lent", None) is not None else None
+
     def dragMoveEvent(self, event) -> None:
-        if event.mimeData().hasFormat(SCENE_MIME):
+        if event.mimeData().hasFormat(SCENE_MIME) or self._view_of(event):
             event.acceptProposedAction()
             return
         super().dragMoveEvent(event)
 
     def dropEvent(self, event) -> None:
         data = event.mimeData()
+        key = self._view_of(event)
+        if key:
+            pos = self.mapToScene(event.position().toPoint())
+            event.acceptProposedAction()
+            self.composer._lent.put(key, pos.x(), pos.y())
+            return
         if not data.hasFormat(SCENE_MIME):
             super().dropEvent(event)
             return
@@ -8283,6 +8333,19 @@ class ComposerWindow(QMainWindow):
         self._reselect([item])
         self._last_drawn = (item, start, tuple(end), cmd)
 
+    def _drawing_scale(self, a, b) -> float | None:
+        """1 to how many the drawing of the project under two points of the
+        sheet is; 0 where it is of no scale or of two; None with no drawing
+        under both."""
+        from core.calc_sheets import scale_at
+        for d in reversed(getattr(self.comp, "drawings", None) or []):
+            if d.role in ("drawing", "view") and not d.hidden and all(
+                    d.x_mm <= x <= d.x_mm + d.w_mm
+                    and d.y_mm <= y <= d.y_mm + d.h_mm for x, y in (a, b)):
+                n, m = scale_at(d, *a), scale_at(d, *b)
+                return n if n == m else 0
+        return None
+
     def _new_cota(self, a, b, sep_mm: float, anchors=None,
                   axis: str = "") -> CotaItem:
         """A cota from page point *a* to *b* in the sheet's remembered
@@ -8290,6 +8353,8 @@ class ComposerWindow(QMainWindow):
         forces the dimension line horizontal or vertical (AutoCAD's
         DIMLINEAR) instead of measuring the segment itself."""
         n = self.comp.frames[0].scale_n if self.comp.frames else 100.0
+        over = self._drawing_scale(a, b)
+        n = n if over is None else over or 1.0
         style = dict(getattr(self, "_last_cota_style", None) or {})
         # The document's units, every time. The remembered style used to
         # carry ``units`` and ``decimals``, so a feet document still bore
@@ -8325,6 +8390,8 @@ class ComposerWindow(QMainWindow):
         item = CotaItem(x_mm=a[0], y_mm=a[1], dx_mm=b[0] - a[0],
                         dy_mm=b[1] - a[1], scale_n=n, sep_mm=sep_mm,
                         axis=axis, **style)
+        if over == 0:                     # said, and no measure made up
+            item.text = tr("not to scale")
         if anchors is not None:
             frame, a_world, b_world = anchors
             if not frame.uid:
@@ -8333,6 +8400,8 @@ class ComposerWindow(QMainWindow):
             item.anchor_uid = frame.uid
             item.a_world = list(a_world)
             item.b_world = list(b_world)
+            if isinstance(frame, DesenhoItem):
+                return item
             item.scale_n = frame.scale_n
             # Take the hold now, while both points sit on their vertices.
             self._follow_anchor(item, "a_world")
@@ -10673,6 +10742,44 @@ class ComposerWindow(QMainWindow):
             self.history = self._history_for_another_sheet()
         self._after_outside_sheet_edit()
 
+    # ---- lent to the window of the model -------------------------------------
+    #: The page of the modelling area that has the canvas now
+    #: (views/sheet_page.py).
+    _lent = None
+
+    def borrow(self, desk) -> None:
+        """The canvas goes to a page of the window of the model, and the
+        pages of what is selected with it, to its Properties."""
+        self._lent = desk
+        if self._canvas_area.parentWidget() is self._splitter:
+            self._gap = QWidget()         # the panels keep their sizes
+            self._splitter.replaceWidget(1, self._gap)
+        at = self._tabs.indexOf(self.props)
+        if at >= 0:
+            self._props_tab = at, self._tabs.tabText(at)
+
+    def take_back(self) -> None:
+        """It comes back to this window."""
+        self._lent = None
+        if self._canvas_area.parentWidget() is not self._splitter:
+            self._splitter.replaceWidget(1, self._canvas_area)
+            self._splitter.setStretchFactor(1, 1)
+            self._canvas_area.show()
+            self._gap.deleteLater()
+        if self._tabs.indexOf(self.props) < 0:
+            at, words = self._props_tab
+            self._tabs.insertTab(at, self.props, words)
+
+    def _ask_back(self) -> None:
+        page = getattr(getattr(self._window, "tray", None), "page", None)
+        if self._lent is not None and self.isVisible() and page is not None:
+            page.close_page()
+
+    def _on_screen(self) -> bool:
+        """Whether the sheet is seen, here or in the window of the model."""
+        return self.isVisible() or (self._lent is not None
+                                    and self._lent.isVisible())
+
     def _after_outside_sheet_edit(self) -> None:
         if self.comp not in self._scene().compositions:
             return                  # the open sheet went (undo of a paste…)
@@ -10808,9 +10915,11 @@ class ComposerWindow(QMainWindow):
         sheet shown, the strips, the sheet numbers and the pages follow.
         The canvas is rebuilt — once — by the history's own change call
         (:meth:`_on_history_change`), which also marks the document."""
+        from core.calc_sheets import _numbers, counted
         from views.sheet_pages import holds
         scene = self._scene()
         comps = scene.compositions
+        counted(_numbers(scene))
         if opened is not None and opened is not self.comp:
             self.comp = opened
         elif not holds(comps, self.comp) and comps:
@@ -11833,7 +11942,9 @@ class ComposerWindow(QMainWindow):
         self.history.execute(cmd, notify=False)
         self._mark_dirty()
         if (extra or isinstance(model, MarcoVista)
-                or getattr(model, "anchored", False)):
+                or getattr(model, "anchored", False)
+                or isinstance(model, DesenhoItem) and model.uid and any(
+                    c.anchor_uid == model.uid for c in self.comp.cotas)):
             # From the event loop, never here: this runs inside the dropped
             # item's mouseReleaseEvent, and _rebuild_canvas clears the
             # canvas — deleting the very item Qt is still delivering the
@@ -11963,7 +12074,7 @@ class ComposerWindow(QMainWindow):
         self._stale.add(id(frame))
         self.refresh_items()               # the stale badge is painted here
         item.update()
-        if self._auto_render and self.isVisible():
+        if self._auto_render and self._on_screen():
             self._auto_timer.start()       # 400 ms: off the release, coalesced
 
     # ---- Sheet templates (QGIS layout templates) ------------------------------
@@ -13560,7 +13671,7 @@ class ComposerWindow(QMainWindow):
         self._hybrid_previews().clear()
         self._forget_thumbnail_renders()
         self.refresh_items()          # the stale badges are painted BY the items
-        if self._auto_render and self.isVisible():
+        if self._auto_render and self._on_screen():
             self._auto_timer.start()
 
     def is_stale(self, frame) -> bool:
@@ -13578,7 +13689,7 @@ class ComposerWindow(QMainWindow):
         frames; vector frames keep their badge and wait for Update — their
         exact pass costs seconds on a real model."""
         self._auto_timer.stop()          # a pending auto pass is this one
-        if not self._auto_render or not self.isVisible():
+        if not self._auto_render or not self._on_screen():
             return
         done = False
         previews = self._hybrid_previews()
@@ -13608,6 +13719,8 @@ class ComposerWindow(QMainWindow):
         return (image.width(), image.height()) != (w, h)
 
     def _on_history_change(self) -> None:
+        from core.calc_sheets import block_scale
+        block_scale(self.comp)
         self._mark_dirty()
         self._note_anchor_kinds()
         # Commands mutate the models; a rebuild keeps canvas and panel
@@ -14107,7 +14220,7 @@ class ComposerWindow(QMainWindow):
             self.render_frame(m)
             item.update()
         self.refresh_items()                 # bound scale labels re-read {escala}
-        if (self._auto_render and self.isVisible()
+        if (self._auto_render and self._on_screen()
                 and changed - paint_only - annot_only):
             # The picture was dropped above: let the auto pass bring the
             # raster frames back on its own instead of asking for a manual
@@ -16849,6 +16962,22 @@ class ComposerWindow(QMainWindow):
             except Exception:  # noqa: BLE001 — never in the way of an edit
                 pass
 
+    def _hold_to_drawing(self, ct, d) -> None:
+        """A dimension goes with the points of the drawing it measures; on
+        one that is there no more, it stays as it is, held to nothing."""
+        link = self._scene().bim
+        if d.role == "view" and (link is None or not link.awake):
+            return
+        a = sheet_drawing.held(d, ct.a_world, (ct.x_mm, ct.y_mm), link)
+        b = sheet_drawing.held(d, ct.b_world, (
+            ct.x_mm + ct.dx_mm, ct.y_mm + ct.dy_mm), link)
+        if a is None or b is None:
+            ct.anchor_uid, ct.a_world, ct.b_world = "", None, None
+            return
+        ct.x_mm, ct.y_mm = a
+        ct.dx_mm, ct.dy_mm = b[0] - a[0], b[1] - a[1]
+        ct.scale_n = self._drawing_scale(a, b) or ct.scale_n
+
     def _reproject_anchored_cotas(self) -> None:
         """Anchored cotas follow the model: re-attach each 3D anchor to the
         nearest CURRENT snap point within a small paper tolerance (the
@@ -16863,8 +16992,13 @@ class ComposerWindow(QMainWindow):
         # Nor does it have edges: its anchors can only sit on points.
         edges_of = getattr(self, "frame_snap_edges", None) or (lambda _: None)
         memo = self.__dict__.setdefault("_edge_anchor_kinds", {})
+        drawn = {d.uid: d for d in getattr(self.comp, "drawings", ()) or ()
+                 if d.uid}
         for ct in self.comp.cotas:
             if not ct.anchored:
+                continue
+            if ct.anchor_uid in drawn:
+                self._hold_to_drawing(ct, drawn[ct.anchor_uid])
                 continue
             frame = frames.get(ct.anchor_uid)
             if frame is None:
@@ -16982,6 +17116,14 @@ class ComposerWindow(QMainWindow):
         has; with none in reach and *edges* on, the closest point along an
         edge the view shows answers (#1219), flagged ``on_edge``."""
         import numpy as np
+        # The drawings of the project hold a dimension, which reads their
+        # scale there; other things are only put over them.
+        if str(getattr(self, "tool_mode", "")).startswith("cota") \
+                and getattr(self.comp, "drawings", None):
+            hit = sheet_drawing.nearest(self.comp.drawings, x_mm, y_mm,
+                                        thr_mm, self._scene().bim)
+            if hit is not None:
+                return hit
         frames = [f for f in self.comp.frames
                   if not getattr(f, "hidden", False)]  # hidden views: none
         # The DRAWN edges first; the edges a see-through frame shows behind
@@ -18272,7 +18414,7 @@ class ComposerWindow(QMainWindow):
                     pictures=self.bim_pictures(
                         m, "held" if small is not None else "now"))
             elif isinstance(m, DesenhoItem):
-                paint_drawing_mm(painter, m, comp)
+                sheet_drawing.paint(painter, m, comp, self._scene().bim)
             elif isinstance(m, FormaItem):
                 paint_forma_mm(painter, m)
             elif isinstance(m, CotaItem):
@@ -18754,6 +18896,8 @@ class ComposerWindow(QMainWindow):
             6000)
 
     def showEvent(self, event) -> None:
+        if self._lent is not None:        # its sheet, once the window is up
+            QTimer.singleShot(0, self, self._ask_back)
         QTimer.singleShot(0, self._ensure_toolbars)
         QTimer.singleShot(0, self._auto_render_stale)
         QTimer.singleShot(0, self._reload_scale_options)

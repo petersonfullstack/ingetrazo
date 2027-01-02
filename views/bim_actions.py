@@ -621,9 +621,7 @@ class BimActions:
                                           segments=True, view=view)))
 
     def sheet(self, _key: str) -> None:
-        if self._link() is not None:
-            self._open(bim_link.BimCommand(lambda link, _s: link.run(
-                "view_create", kind="sheet")["id"]))
+        self._window.new_sheet()
 
     def area_plan(self, _key: str) -> None:
         link = self._link()

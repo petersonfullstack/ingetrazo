@@ -12,10 +12,12 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel,
                                QVBoxLayout, QWidget)
 
 from core import (bim_link, bim_sheet, bim_types, bim_walls, road_sheet,
-                  roads)
+                  roads, sheet_props)
+from core.composition import ComposerCommand, EditItemCommand
 from core.i18n import tr
 from views import ribbon_icons, theme
 from views.property_table import PropertyTable
+from views.sheet_page import is_drawing, shelf_of
 
 #: The icon of each category, where it is not called as it.
 ICONS = {
@@ -194,7 +196,21 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
             return picked[1]
         return self._window._active_view().drawing_view
 
+    def _on_sheet(self) -> tuple | None:
+        """``(sheet, what is selected on it or None)`` of the sheet open in
+        the modelling area."""
+        tray = getattr(self._window, "tray", None)   # not while it is made
+        page = getattr(tray, "page", None)
+        if page is not None and page.piece is not None:
+            return None, page.look.item   # looked at by itself
+        if page is None or page.sheet is None:
+            return None
+        one = page.desk.picked()
+        return page.sheet, one if is_drawing(one) else None
+
     def concerns(self) -> bool:
+        if self._on_sheet() is not None:
+            return True
         if road_sheet.the_work(self._scene()) is not None:
             return True
         link = self._scene().bim
@@ -217,6 +233,10 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
     def refresh(self) -> None:
         if not self.concerns():
             self._seen = None
+            return
+        sheet = self._on_sheet()
+        if sheet is not None:
+            self._show_sheet(*sheet)
             return
         work = road_sheet.the_work(self._scene())
         if work is not None:
@@ -257,6 +277,31 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
         self.emblem.update()
         self.title.setText(title)
         self.about.setText(about)
+
+    def _show_sheet(self, comp, one) -> None:
+        """A sheet, or a drawing, a table or a view in 3D on it."""
+        for part in (self.wait, self._type_row, self._actions):
+            part.hide()
+        for part in (self.emblem, self.title, self.about, self.table):
+            part.show()
+        self._seen = None
+        if comp is None:
+            self._head("structural-plan", sheet_props.title_of(one)
+                       if one is not None else tr("Model in 3D"), tr(
+                           "Drag it from the navigator to a sheet"))
+            self.table.show_sections(sheet_props.read_sections(
+                one, shelf_of(self._scene())))
+            return
+        if one is None:
+            self._head("sheet", comp.name, tr("Drawing sheet"))
+            self.table.show_sections(sheet_props.sheet_sections(comp))
+            return
+        kind = ("view-3d", tr("Model in 3D")) if not hasattr(one, "role") \
+            else ("schedule", tr("Table")) if one.role == "table" else (
+                "structural-plan", tr("View on the sheet"))
+        self._head(kind[0], sheet_props.title_of(one), kind[1])
+        self.table.show_sections(sheet_props.item_sections(
+            self._scene(), shelf_of(self._scene()), comp, one))
 
     def _show_work(self, work) -> None:
         """A road or a platform of a terrain: none of the engine's."""
@@ -357,6 +402,13 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
             self._seen = None
             self.refresh()
             return False
+        if isinstance(command, ComposerCommand):
+            page = self._window.tray.page
+            page.desk.composer.history.execute(command)
+            page.refresh()
+            self._window.navigator_dock.navigator.refresh()
+            QTimer.singleShot(0, self, self.refresh)
+            return True
         return self._window.run_bim(command)
 
     def _choose(self, index: int) -> None:
@@ -436,6 +488,15 @@ QComboBox#bim_type::down-arrow {{ image: url({arrow}); width: 9px;
         elif action.startswith("block_"):
             from views import block_list
             block_list.ask(self, action, self._groups())
+        elif action == "sheet_add":
+            self._window.tray.page.put.showMenu()
+        elif action == "sheet_words":
+            one = self._on_sheet()[1]
+            self.run(EditItemCommand(one, {"own": {
+                k: v for k, v in one.own.items() if k != "moved"}}))
+        elif action == "sheet_frame":
+            composer = self._window.tray.page.desk.composer
+            composer.zoom_extents(composer._selected_item())
         elif action == "open":
             view = self._view()
             if view is not None:

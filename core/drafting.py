@@ -83,12 +83,20 @@ def title_lines(words: str, room: float) -> list[str]:
 
 
 class Draft:
+    #: The scales in it, ``[(x0, y0, x1, y1, 1 to how many)]``, the last over
+    #: the others: 0 where it is of no scale. None is said of the rest.
+    zones: tuple = ()
+
     """Strokes being put on paper."""
 
     def __init__(self) -> None:
         self.marks: list = []
 
     # ---- strokes ----------------------------------------------------------------------
+    def zone(self, x0, y0, x1, y1, scale) -> None:
+        """A part of it at a scale of its own."""
+        self.zones = (*self.zones, (x0, y0, x1, y1, scale))
+
     def line(self, x1, y1, x2, y2, color=INK, width=.18, dash="") -> None:
         self.path([(x1, y1), (x2, y2)], color, width, dash=dash)
 
@@ -180,7 +188,7 @@ class Draft:
         size, room = 4.6, (most or 1e9) - 12
         lines = title_lines(words, room)
         if len(lines) > 1:
-            self.text(x + 11, y - 6.2, lines[0], size, INK, face=TITLES)
+            self.text(x + 11, y - 6.8, lines[0], size, INK, face=TITLES)
             words = lines[1]
         size = max(2.4, min(size, size * room / max(text_width(
             words, size, face=TITLES), 1e-6)))

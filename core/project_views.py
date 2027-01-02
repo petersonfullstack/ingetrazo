@@ -49,6 +49,43 @@ def tree(scene) -> list[dict]:
     return out
 
 
+def with_sheets(rows: list, scene, shelf) -> list[dict]:
+    """The same with the sheets of the document among those of the engine,
+    and with the drawings, the tables and the views in 3D of the structure:
+    once they are read, or what reads them."""
+    if not rows:
+        return rows
+    from core import sheet_views
+    out, drawn = [], []
+    ready = shelf.there() and shelf.ready()
+    if ready:
+        drawn = shelf.branches()
+    elif shelf.there():
+        drawn = [{"kind": "piece", "name": tr("Drawings of the structure"),
+                  "icon": "structural-plan", "add": False, "views": [
+                      {"key": ("read",), "name": tr(
+                          "Read the drawings of the structure…")}]}]
+    for row in rows:
+        views = list(row["views"])
+        if row["kind"] == "Sheet":
+            # Those of the engine with nothing on them are of its template.
+            link = scene.bim
+            row = {**row, "name": tr("The sheets")}
+            views = [{"key": ("sheet", sheet_views.uid_of(c)),
+                      "name": c.name} for c in scene.compositions] + [
+                v for v in views if link.query("view_get", view=v["key"][
+                    1])["params"]["viewports"]]
+        elif row["kind"] == "Schedule" and ready:
+            views += sheet_views.tables()
+        elif row["kind"] == "ThreeD" and ready:
+            views += sheet_views.threes(shelf.whole)
+        if row["kind"] == "Schedule":     # the structure, before the tables
+            out += drawn
+            drawn = []
+        out.append({**row, "views": views})
+    return out + drawn
+
+
 def current(scene, viewport) -> tuple | None:
     """The key of the view being shown."""
     drawn = getattr(viewport, "drawing_view", None)

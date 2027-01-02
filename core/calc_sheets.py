@@ -7,11 +7,13 @@ another sheet, and the lists of both follow it."""
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import math
 import re
 import unicodedata
 from collections import defaultdict
+from types import SimpleNamespace
 
 from core import (beam_drawing, calc_criteria, calc_drawings, calc_plans,
                   calc_slabs, column_drawing, sheet_layout, sheet_tables,
@@ -144,12 +146,17 @@ def chosen(whole, name: str | None = None, storey: str | None = None
 
 
 def drawings(whole, s, kinds, paper: str, three: bool = True,
-             keys=None) -> list:
+             keys=None, scale: int = 0) -> list:
     """The drawings of some kinds: ``[(kind, storey, Drawing)]``. ``keys``:
     only those. One that does not fit on the paper is made again smaller.
-    How they are to be is in :attr:`core.calc_design.Whole.sheet`."""
-    kept = calc_drawings.LOOK.set({
-        k: v for k, v in whole.sheet.items() if k in calc_drawings.USUAL})
+    How they are to be is in :attr:`core.calc_design.Whole.sheet`; at a
+    ``scale`` of their own, as large as they come out."""
+    look = {k: v for k, v in whole.sheet.items() if k in calc_drawings.USUAL}
+    if scale:
+        look["scales"] = {**(look.get("scales") or {}), **{
+            k: scale for k in kinds}}
+        paper = "9000x9000"
+    kept = calc_drawings.LOOK.set(look)
     try:
         return _drawings(whole, s, kinds, paper, three, keys)
     finally:
@@ -266,7 +273,7 @@ def _drawings(whole, s, kinds, paper: str, three: bool, keys) -> list:
     for kind, draw in (("walls", calc_drawings.wall),
                        ("stairs", calc_drawings.base)):
         for g in groups[kind] if kind in kinds else ():
-            if asked(g.kind, g.name, g.storey):
+            if asked(g.kind, g.name, calc_drawings.place_of(g)):
                 at = len(out)
                 add(kind, "", lambda room, g=g, draw=draw: draw(
                     whole, g, room, three))
@@ -378,14 +385,27 @@ def item_of(whole, d) -> DesenhoItem:
     two = not bare and len(title_lines(d.title, wide - AROUND - 12)) > 1
     return DesenhoItem(
         w_mm=round(wide, 2), h_mm=round(d.h + over + (
-            AROUND if bare else FOOT - AROUND - 1 + 6 * two), 2),
+            AROUND if bare else FOOT - AROUND - 1 + 6.6 * two), 2),
         inset=[AROUND, over], number="—" if bare else "", title=d.title,
         scale=d.scale, marks=d.marks if d.key[:2] == (
             "details", "own") else inked(d.marks, whole.sheet.get(
                 "pens")), steel=d.steel, amounts=[
-            list(a) for a in d.amounts], key=list(d.key), pieces=list(
-                d.pieces), sign=sign(whole, d), stamp=tr(
+            list(a) for a in d.amounts], key=list(d.key), zones=d.zones,
+        pieces=list(d.pieces), sign=sign(whole, d), stamp=tr(
                     "DOES NOT PASS: not to be built") if bad else "")
+
+
+def stamped(item: DesenhoItem, bad: bool) -> bool:
+    """Puts or takes off the warning of a drawing already on a sheet; whether
+    anything changed."""
+    if bad == bool(item.stamp) or item.role != "drawing":
+        return False
+    item.stamp = tr("DOES NOT PASS: not to be built") if bad else ""
+    by = STAMP if bad else -STAMP
+    if item.inset:
+        item.inset = [item.inset[0], round(item.inset[1] + by, 2)]
+    item.h_mm = round(item.h_mm + by, 2)
+    return True
 
 
 def inked(marks, pens: dict | None) -> list:
@@ -521,11 +541,14 @@ def _form(whole, n: int) -> str:
 # ---- side by side on the paper ---------------------------------------------------------------------------
 
 def laid(rows, paper: str, whole, prefix: str = "EST", first: int = 1,
-         by=("", ""), notes=(), views: bool = True) -> list[Composicion]:
+         by=("", ""), notes=(), views: bool = True, taken=()
+         ) -> list[Composicion]:
     """The sheets of some drawings (:func:`drawings`), each with what goes
     together (:mod:`core.sheet_themes`) and, with ``views``, the model in 3D;
-    more than one when they do not fit."""
+    more than one when they do not fit. They are numbered from ``first`` on,
+    but for the numbers ``taken``."""
     from core import sheet_themes
+    numbers = (n for n in itertools.count(first) if n not in taken)
     page = _Page(paper, whole.sheet)
     boxes = sheet_layout.boxes(whole) if views else []
     out: list[Composicion] = []
@@ -533,7 +556,7 @@ def laid(rows, paper: str, whole, prefix: str = "EST", first: int = 1,
         for k, (blocks, steel) in enumerate(_pages(
                 whole, theme, paper, page, boxes)):
             words = theme.words + (f" ({tr('cont.')})" if k else "")
-            comp = empty(paper, prefix, first + len(out), words, by,
+            comp = empty(paper, prefix, next(numbers), words, by,
                          whole.sheet)
             _filled_in(comp, whole, page, theme, blocks, steel, boxes, notes)
             out.append(comp)
@@ -759,6 +782,22 @@ def _scaled(comp) -> None:
         else " / ".join(scales) or tr("not to scale")
 
 
+def block_scale(comp) -> None:
+    """The scale in the title block follows what is on the sheet, unless the
+    user wrote another thing."""
+    c = comp.cajetin
+    if c is None or c.layout != "structure" or len(c.campos) < 5:
+        return
+    was = str(c.campos[4][1])
+    if was in ("", tr("as said"), tr("not to scale")) or re.fullmatch(
+            r"1:[\d.]+( / 1:[\d.]+)*", was):
+        if any(d.role in ("drawing", "view") for d in comp.drawings) \
+                or comp.frames:
+            _scaled(comp)
+        else:
+            c.campos[4][1] = ""
+
+
 _NUMBER = re.compile(r"(.*-)(\d+)(?:/\d+)?$")
 
 
@@ -845,7 +884,8 @@ def number_of(comp, item) -> str:
     other has."""
     if item.number == "—":
         return ""
-    some = [(x, x.number) for x in comp.drawings if x.role == "drawing"]
+    some = [(x, x.number) for x in comp.drawings
+            if x.role in ("drawing", "view")]
     some += [(f, f.title_number) for f in comp.frames
              if f.title_style == "badge"]
     taken: set = set()
@@ -865,6 +905,49 @@ def number_of(comp, item) -> str:
         if x is item:
             return str(k)
     return ""
+
+
+def words_of(item: DesenhoItem) -> list:
+    """The words of the bars of a drawing, that the user may take to another
+    place: ``[(name, stroke)]``."""
+    out, seen = [], defaultdict(int)
+    for m in item.marks:
+        if m[0] == "text" and re.search(r"\bN\d", str(m[3])):
+            seen[m[3]] += 1
+            out.append((f"{m[3]}|{seen[m[3]]}", m))
+    return out
+
+
+def placed_words(item: DesenhoItem) -> list:
+    """Its strokes with the words where the user took them, and a line to
+    where they were when it is far."""
+    moved_ = item.own.get("moved")
+    if not moved_:
+        return item.marks
+    names = {id(m): name for name, m in words_of(item)}
+    out = []
+    for m in item.marks:
+        by = moved_.get(names.get(id(m)))
+        if by:
+            x, y = m[1], m[2]
+            m = [m[0], x + by[0], y + by[1], *m[3:]]
+            if math.hypot(*by) > 7:
+                out.append(["line", [[x, y], [m[1], m[2] + .6]], THIN, .13,
+                            False, None, ""])
+        out.append(m)
+    return out
+
+
+def scale_at(item: DesenhoItem, x: float, y: float) -> float:
+    """1 to how many a drawing is at a place of its sheet; 0 where it is of
+    no scale."""
+    x, y = x - item.x_mm - (item.inset or [0])[0], y - item.y_mm - (
+        item.inset or [0, OVER])[1]
+    for a, b, c, e, n in reversed(item.zones):
+        if a <= x <= c and b <= y <= e:
+            return float(n)
+    m = re.match(r"1:([\d.]+)", item.scale)
+    return float(m[1]) if m else 0.0
 
 
 def strokes(comp, item: DesenhoItem) -> list:
@@ -889,7 +972,7 @@ def strokes(comp, item: DesenhoItem) -> list:
         d.title(AROUND - 1, h - 7.8, n, item.title, scale, w - AROUND)
     elif n:
         d.title(0, 5.2, n, item.title, scale, max(w, 60.0))
-    d.add(item.marks, x, y)
+    d.add(placed_words(item), x, y)
     if item.stamp:
         wide = text_width(item.stamp, 3.0, True) + 6
         x, y = (AROUND, 3) if item.inset else (0, OVER - 2)
@@ -1235,23 +1318,25 @@ def left_out(scene, whole) -> list[str]:
 
 
 _FIELDS = ("w_mm", "h_mm", "inset", "title", "scale", "marks", "steel", "amounts",
-           "key", "pieces", "sign", "stamp")
+           "key", "pieces", "sign", "stamp", "zones")
 
 
-def renewed(scene, whole, s, three: bool = True) -> dict:
+def renewed(scene, whole, s, three: bool = True, only=None) -> dict:
     """What brings the sheets up to date, for :class:`SheetsCommand`:
     ``changes`` ``(item, {field: value})``, empty for one whose piece is gone;
     ``more`` ``(sheet, item)`` of those that were on none — a column that is
     no longer like the others —, and ``new`` sheets for what fits on none.
-    One that grew over another goes to a free place."""
+    One that grew over another goes to a free place. With ``only``, a sheet,
+    what is on it alone and where it is."""
     def sort_of(key) -> tuple:
         """Drawn by those alike: one that changes, all of its sort — of its
         storey, if a beam."""
         return key[0], key[2] if key[0] == "beams" else ""
-    late = [d for _c, d in stale(scene, whole)]
-    lost = left_out(scene, whole)
+    late = [d for c, d in stale(scene, whole) if only is None or c is only]
+    lost = left_out(scene, whole) if only is None else []
     comps = [c for c in scene.compositions if any(
-        d.role == "drawing" and d.key for d in c.drawings)]
+        d.role == "drawing" and d.key for d in c.drawings) and (
+            only is None or c is only)]
     changes, more, new = [], [], []
     done: set = set()
     rows_of: dict = {}
@@ -1261,14 +1346,14 @@ def renewed(scene, whole, s, three: bool = True) -> dict:
         keys = {tuple(d.key[:4 if d.key[0] == "isolines" else 3])
                 for _c, d in here if any(d is x for x in late)}
         kinds = {d.key[0] for _c, d in here}
-        keys |= {(g.kind, g.name, g.storey) for g in whole.groups
+        keys |= {(g.kind, g.name, calc_drawings.place_of(g)) for g in whole.groups
                  if g.name in lost and g.kind in kinds}
         if not keys:
             continue
         sorts = {sort_of(k) for k in keys
                  if k[0] in ("columns", "beams", "walls")}
         on = {n for _c, d in here for n in d.pieces}
-        keys |= {(g.kind, g.name, g.storey) for g in whole.groups
+        keys |= {(g.kind, g.name, calc_drawings.place_of(g)) for g in whole.groups
                  if sort_of((g.kind, g.name, g.storey)) in sorts and (
                      chosen(whole, g.name, g.storey) or on & set(g.pieces))}
         mine = [(c, d) for c, d in here if any(d is x for x in late)
@@ -1277,6 +1362,14 @@ def renewed(scene, whole, s, three: bool = True) -> dict:
         made = {tuple(r[2].key): r for r in rows}
         for _c, d in mine:
             got = made.get(tuple(d.key))
+            if got is None and only is not None:   # one of others alike now
+                got = next((r for r in rows if r[0] == d.key[0] and r[
+                    2].key[3] == d.key[3] and set(r[2].pieces) & set(
+                        d.pieces)), None)
+            if got is not None and d.own.get("scale"):
+                got = next((r for r in drawings(
+                    whole, s, {d.key[0]}, paper, three, {tuple(d.key[:3])},
+                    d.own["scale"]) if r[2].key == got[2].key), got)
             if got is None:
                 changes.append((d, {}))
                 continue
@@ -1289,7 +1382,17 @@ def renewed(scene, whole, s, three: bool = True) -> dict:
             change = {k: getattr(fresh, k) for k in _FIELDS}
             if any(change[k] != getattr(d, k) for k in _FIELDS):
                 changes.append((d, change))
-        for key, row in made.items():
+        if only is not None:              # no longer alike: on it as well
+            then = {id(d): change.get("pieces", ()) for d, change in changes}
+            lost_ = {n for _c, d in here for n in d.pieces} - {
+                n for _c, d in here for n in then.get(id(d), d.pieces)}
+            for key, row in made.items():
+                if lost_ & set(row[2].pieces) and key not in done:
+                    item = item_of(whole, row[2])
+                    item.x_mm, item.y_mm = _free(only, item, changes, more) \
+                        or only.sides_mm()[:2]
+                    more.append((only, item))
+        for key, row in made.items() if only is None else ():
             if key in done:
                 continue
             done.add(key)
@@ -1304,8 +1407,8 @@ def renewed(scene, whole, s, three: bool = True) -> dict:
             new += _another(scene, whole, paper, [row], new)
     # What grew over another, or over the edge of its sheet.
     for i, (d, change) in enumerate(changes):
-        if not change or (change["w_mm"], change["h_mm"]) == (
-                d.w_mm, d.h_mm):
+        if only is not None or not change or (
+                change["w_mm"], change["h_mm"]) == (d.w_mm, d.h_mm):
             continue
         c = next(c for c in comps if any(x is d for x in c.drawings))
         trial = DesenhoItem(x_mm=d.x_mm, y_mm=d.y_mm, w_mm=change["w_mm"],
@@ -1329,6 +1432,27 @@ def _numbers(scene) -> list:
     the structure."""
     return [c for c in scene.compositions if c.cajetin is not None
             and c.cajetin.layout == "structure"]
+
+
+def as_another(scene, comp) -> None:
+    """A copy of a sheet is another: with a number of its own, and the
+    user's."""
+    comp.uid, comp.made = "", False
+    others = [c for c in _numbers(scene) if c is not comp]
+    if comp.cajetin is None or len(comp.cajetin.campos) < 4 or not others:
+        return
+    prefix, n = _numbered(SimpleNamespace(compositions=others), [])
+    rows = comp.cajetin.campos
+    rows[2][1] = f"{prefix}-{n:02d}"
+    comp.name = f"{rows[2][1]} {rows[3][1]}"
+    counted(_numbers(scene))
+
+
+def taken(comps, prefix: str) -> set[int]:
+    """The numbers some sheets have, of those that begin with ``prefix``."""
+    found = (_NUMBER.match(str(c.cajetin.campos[2][1])) for c in comps
+             if c.cajetin is not None and len(c.cajetin.campos) > 2)
+    return {int(m[2]) for m in found if m and m[1] == f"{prefix}-"}
 
 
 def _numbered(scene, new) -> tuple[str, int]:

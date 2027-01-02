@@ -27,7 +27,7 @@ def _composer(monkeypatch):
     from views.main_window import MainWindow
     monkeypatch.setattr(ComposerWindow, "render_frame", lambda self, f: None)
     win = MainWindow()
-    win._show_new_sheet()
+    win._on_open_composer()
     return win, win._composer
 
 

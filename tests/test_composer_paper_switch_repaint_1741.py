@@ -55,7 +55,7 @@ def test_switching_a3_to_a4_repaints_the_whole_viewport(monkeypatch):
     scene.compositions.append(Composicion(name="A3", paper="A3"))
     scene.compositions.append(Composicion(name="A4", paper="A4"))
     win._update_title()
-    win._sheet_tabs.click(1)
+    win._on_open_composer()
     comp = win._composer
     try:
         comp.resize(1400, 900)

@@ -98,7 +98,9 @@ def drawings(whole, level: Level, room=(560.0, 380.0)) -> list[Drawing]:
         scale = next((x for x in base.scales_of("columns", (50, 75, 100, 125))
                       if first.member.height * 1000 / x <= room[1] - 45), 150)
         size = 20 if max(first.size) < 1.4 else 50
-        _lift(d, whole, first, marks, level, 1000.0 / scale, 1000.0 / size)
+        x = _lift(d, whole, first, marks, level, 1000.0 / scale,
+                  1000.0 / size)
+        d.zone(x, -1e3, 1e4, 1e4, size)
         text = f"{' = '.join(names)} · {words_of(level)}"
         vol, forms = map(sum, zip(*map(lift_bulk, lifts)))
         got = _drawing(("columns", names[0], level.storeys[0], 0), text,
@@ -112,7 +114,9 @@ def drawings(whole, level: Level, room=(560.0, 380.0)) -> list[Drawing]:
 
 
 def _lift(d: Draft, whole, lift, marks: Marks, level: Level, k: float,
-          kc: float) -> None:
+          kc: float) -> float:
+    """Its two faces and its cut; from where on it is at the scale of the
+    cut."""
     m = lift.member
     hoops, long, here = [], [], []
     for s in sorted(whole.sets.get(lift.piece, ()), key=lambda s: (
@@ -189,6 +193,7 @@ def _lift(d: Draft, whole, lift, marks: Marks, level: Level, k: float,
         d.text(0, y + 2.9, _height(z), 1.8, DIM)
     _cross(d, m, marks, cut, hoops, long, through, turned, x + 8.5,
            max(0.0, y0 - 8), kc, (0.0, y1 + 8.5) if short else None)
+    return x + 3.0
 
 
 def _floor(whole, lift, level: Level) -> str:

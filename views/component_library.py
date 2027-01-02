@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QLineEdit
 
 from core.bim_link import BimCommand
 from core.i18n import tr
-from views import filedialogs
+from views.filedialogs import file_dialogs as filedialogs
 from views.graphics_dialog import ListDialog
 
 _FOLDERS = "bim/library"

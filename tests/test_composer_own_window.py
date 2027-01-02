@@ -53,7 +53,7 @@ def test_a_minimised_composer_comes_back_from_the_sheet_tab(monkeypatch):
         comp = win._composer
         comp.showMinimized()
         assert comp.isMinimized()
-        win._sheet_tabs.click(1)                  # the model's sheet tab
+        win._on_open_composer()                   # File > Sheet composer
         assert comp.isVisible()
         assert not comp.isMinimized()
     finally:

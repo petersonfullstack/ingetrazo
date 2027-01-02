@@ -11,9 +11,10 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QFileDialog, QGridLayout, QLabel, QWidget
 
 from core import (calc_drawings, calc_plans, calc_sheets, calc_slabs,
-                  calc_store, drafting, typical_details)
+                  calc_store, drafting, sheet_views, typical_details)
 from core.composition import CUSTOM_PAPER_MAX_MM
 from core.i18n import tr
+from core.sheet_views import CHECKED
 from formats import draft_dxf
 from views import draft_paint
 from views.calc_dialogs import number_text
@@ -592,18 +593,22 @@ class SheetsDialog(SheetStandard, WholeDialog):
         said = self._said()
         old = calc_sheets.made_here(self._scene)
         gone = old if self._again else []
-        first = 1 + len(old) - len(gone)
+        kept = [c for c in self._scene.compositions
+                if not any(c is g for g in gone)]
+        taken = calc_sheets.taken(kept, self._prefix)
 
         def work() -> list:
             for g in whole.groups:        # what does not pass is stamped
                 whole.look(g)
             return calc_sheets.laid(
                 calc_sheets.drawings(whole, s, kinds, paper, three), paper,
-                whole, self._prefix, first, (said.get("engineer", ""),
-                                             said.get("crea", "")),
-                calc_sheets.notes_of(whole.criteria))
+                whole, self._prefix, 1, (said.get("engineer", ""),
+                                         said.get("crea", "")),
+                calc_sheets.notes_of(whole.criteria), taken=taken)
 
         def then(new) -> None:
+            for c in new:
+                c.seen = sheet_views.mark(self._scene) + CHECKED
             if not new:
                 self._told = tr("There is nothing with bars to draw yet: "
                                 "design the structure first."), AMBER
@@ -639,12 +644,9 @@ class SheetsDialog(SheetStandard, WholeDialog):
             composer.document_changed()
 
     def _open(self) -> None:
-        from views.composer import bring_to_front
-        composer = self._window._ensure_composer()
-        composer.document_changed()
-        composer.show_sheet(self._scene.compositions.index(
-            calc_sheets.ours(self._scene)[0]))
-        bring_to_front(composer)
+        self._window._ensure_composer().document_changed()
+        self._window.open_sheet(calc_sheets.ours(self._scene)[0])
+        self._window.raise_()
 
     def _save(self, kind: str) -> None:
         if self._each:
@@ -684,7 +686,8 @@ class SheetsDialog(SheetStandard, WholeDialog):
                 self._window._ensure_composer().export_all_pdf(
                     str(path), sheets)
             else:
-                draft_dxf.save(sheets, path, self._said().get("layers"))
+                draft_dxf.save(sheets, path, self._said().get("layers"),
+                               self._scene.bim)
             return True
         except FileNotFoundError:
             self._told = tr("DWG needs LibreDWG's dxf2dwg, which is not "

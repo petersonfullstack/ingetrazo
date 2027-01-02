@@ -11382,13 +11382,29 @@ class Tray(SidePanel):
         self.soften.refresh()
         self.properties_changed()
 
+    def _sheet_thing(self):
+        """The page of the composer for what is selected on the sheet open
+        here — a text, a dimension, an image… —, None when it is another
+        thing."""
+        from views.sheet_page import is_drawing
+        page = getattr(self, "page", None)
+        one = page.desk.picked() if page is not None else None
+        props = page.desk.composer.props if one is not None else None
+        if one is None or is_drawing(one):
+            return None
+        if self._stack.indexOf(props) < 0:
+            self._props_home = props.parentWidget()
+            self._stack.addWidget(props)
+        return props
+
     def _fit_to_selection(self) -> None:
         """Only what the selection has: an element of the BIM project or a
         view its own properties; else the softening of its edges, the
         options of a component."""
         self.head.about.setText(tr("Mass") if self._is_mass() else "")
         ours = self.elements.concerns()
-        self._stack.setCurrentWidget(self.elements if ours else self._cards)
+        self._stack.setCurrentWidget(self._sheet_thing() or (
+            self.elements if ours else self._cards))
         from core.terrain_mesh import is_terrain
         window = self.entity_info._window
         sel = getattr(getattr(window, "viewport", None), "scene", None)

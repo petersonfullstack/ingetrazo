@@ -25,7 +25,8 @@ def test_ctrl_tab_goes_to_the_sheets_and_back(monkeypatch):
         assert not win.viewport.scene.compositions
         _fire(win, "Ctrl+Tab")               # no sheet yet: the first one
         comp = win._composer
-        assert comp.isVisible() and len(win.viewport.scene.compositions) == 1
+        assert len(win.viewport.scene.compositions) == 1
+        assert win.tray.page.sheet is comp.comp
         back = []
         monkeypatch.setattr(comp, "_show_model", lambda: back.append(1))
         for seq in ("Ctrl+Tab", "Ctrl+Shift+Tab"):

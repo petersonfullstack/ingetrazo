@@ -8,13 +8,22 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView,
                                QLabel, QMenu, QPushButton, QStackedWidget,
-                               QTableWidget, QTableWidgetItem, QVBoxLayout,
-                               QWidget)
+                               QTableWidget, QTableWidgetItem, QToolButton,
+                               QVBoxLayout, QWidget)
 
+from core import calc_store, sheet_views
 from core.bim_engine import EngineError, EngineRefused
+from core.composition import Composicion
 from core.i18n import tr
-from views import panel_look, project_look, ribbon_icons, theme
+from core.sheet_props import title_of
+from views import (panel_look, project_look, ribbon_icons, sheet_drawing,
+                   theme)
 from views.drawing_paint import Drawing
+from views.icons import tool_icon
+from views.sheet_page import TOOLS, SheetDesk, Waiting, shelf_of
+
+#: The keys of the navigator that go on a sheet.
+PUT = ("view", "piece", "table", "three")
 
 
 class Paper(QWidget):
@@ -182,6 +191,72 @@ class Paper(QWidget):
         p.drawRect(box)
 
 
+class _Strokes(QWidget):
+    """A drawing of the structure by itself, as large as it goes; the wheel
+    zooms and a drag moves."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._item = self._picture = None
+        self._zoom, self._by, self._held = 1.0, QPointF(), None
+
+    @property
+    def item(self):
+        """The drawing or the table shown; None for a picture."""
+        return self._item
+
+    def show_item(self, item) -> None:
+        item.rule, self._item, self._picture = "", item, None
+        self._zoom, self._by = 1.0, QPointF()
+        self.update()
+
+    def show_picture(self, picture) -> None:
+        self._item, self._picture = None, picture
+        self._zoom, self._by = 1.0, QPointF()
+        self.update()
+
+    def wheelEvent(self, event) -> None:  # noqa: N802 — Qt override
+        k = 1.0015 ** event.angleDelta().y()
+        at = event.position() - QPointF(self.width(), self.height()) / 2
+        self._by = at + (self._by - at) * k
+        self._zoom *= k
+        self.update()
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 — Qt override
+        self._held = event.position()
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802 — Qt override
+        if self._held is not None:
+            self._by += event.position() - self._held
+            self._held = event.position()
+            self.update()
+
+    def mouseReleaseEvent(self, _event) -> None:  # noqa: N802
+        self._held = None
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 — Qt override
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing
+                         | QPainter.SmoothPixmapTransform)
+        p.fillRect(self.rect(), Qt.white)
+        one = self._item
+        if one is None and self._picture is None:
+            return
+        w, h = (one.w_mm, one.h_mm) if one is not None else (
+            self._picture.width(), self._picture.height())
+        k = .94 * min(self.width() / max(w, 1), self.height() / max(h, 1)
+                      ) * self._zoom
+        p.translate(self.width() / 2 + self._by.x() - w * k / 2,
+                    self.height() / 2 + self._by.y() - h * k / 2)
+        p.scale(k, k)
+        if one is None:
+            p.drawImage(0, 0, self._picture)
+            return
+        comp = Composicion()
+        comp.drawings = [one]
+        sheet_drawing.paint(p, one, comp)
+
+
 class ProjectPage(QWidget):
     """The page over the modelling area, with its name, its exports and the
     cross that closes it."""
@@ -215,7 +290,23 @@ class ProjectPage(QWidget):
         self.put = QPushButton(tr("Place View…"))
         self.put.setMenu(QMenu(self.put))
         self.put.menu().aboutToShow.connect(self._views_to_put)
-        for button in (self.put, self.define, self.csv, self.pdf, close):
+        self.dxf = QPushButton(tr("DXF…"))
+        self.dxf.clicked.connect(self._export_dxf)
+        self.tools = QWidget()
+        bar = QHBoxLayout(self.tools)
+        bar.setContentsMargins(0, 0, 0, 0)
+        bar.setSpacing(2)
+        for mode, icon, words in TOOLS:
+            tool = QToolButton()
+            tool.setIcon(tool_icon(icon))
+            tool.setToolTip(tr(words))
+            tool.setAccessibleName(tr(words))
+            tool.setAutoRaise(True)
+            tool.clicked.connect(lambda _on=False, m=mode: self._tool(m))
+            bar.addWidget(tool)
+        head.addWidget(self.tools)
+        for button in (self.put, self.define, self.csv, self.pdf, self.dxf,
+                       close):
             button.setCursor(Qt.PointingHandCursor)
             head.addWidget(button)
         box.addLayout(head)
@@ -240,6 +331,14 @@ class ProjectPage(QWidget):
             lambda view: window.open_project_view(("view", view)))
         self.pages.addWidget(self.table)
         self.pages.addWidget(self.paper)
+        self.desk = SheetDesk(window)
+        self.pages.addWidget(self.desk)
+        #: The sheet of the document open here, and the drawing of the
+        #: structure, by its key, that is only looked at.
+        self.sheet = None
+        self.piece: tuple | None = None
+        self.look = _Strokes()
+        self.pages.addWidget(self.look)
         box.addWidget(self.pages, 1)
         self.setAutoFillBackground(True)
         theme.style(self, panel_look.SHEET + """
@@ -266,7 +365,59 @@ QTableWidget::item {{ padding: 0 10px; }}""")
         self.setGeometry(stack.geometry())
         self.raise_()
 
+    def open_sheet(self, comp) -> None:
+        """A sheet of the document, to lay views on and to write on."""
+        self.view, self.piece, self._category = None, None, "paper"
+        self.sheet = comp
+        self._place()
+        self.show()
+        self.refresh()
+        self.desk.open(comp)
+        self._window._sync_project_tabs()
+
+    def open_piece(self, key: tuple) -> bool:
+        """A drawing or a table of the structure by itself, to look at."""
+        scene = self._window.viewport.scene
+        with Waiting():
+            item = sheet_views.item_for(scene, shelf_of(scene),
+                                        Composicion(), key)
+            if item is None or key[0] == "three":
+                picture = self._seen_in_3d(item) if item is not None else None
+                if picture is None:
+                    return False
+                self.look.show_picture(picture)
+            else:
+                self.look.show_item(item)
+        self.view, self.sheet, self._category = None, None, "piece"
+        self.piece = tuple(key)
+        self.name.setText(title_of(item))
+        self._buttons()
+        self.pages.setCurrentWidget(self.look)
+        self._place()
+        self.show()
+        self._window._sync_project_tabs()
+        return True
+
+    def _seen_in_3d(self, frame):
+        """A view of the structure as it is on a sheet."""
+        return self._window._ensure_composer().render_frame(frame)
+
+    def _tool(self, mode: str) -> None:
+        self._window._ensure_composer().canvas.clearSelection()
+        self._window._ensure_composer()._set_tool_mode(mode)
+        self._window._ensure_composer()._view.setFocus()
+
+    def _buttons(self) -> None:
+        kind = self._category
+        self.csv.setVisible(kind == "schedule")
+        self.define.setVisible(kind == "schedule")
+        self.put.setVisible(kind in ("sheet", "paper"))
+        self.pdf.setVisible(kind not in ("schedule", "piece"))
+        self.dxf.setVisible(kind == "paper")
+        self.tools.setVisible(kind == "paper")
+
     def open_page(self, view: int, known: dict) -> None:
+        self._leave()
         self.view, self._category = view, known["category"]
         self.paper.clear()
         self.refresh()
@@ -274,14 +425,29 @@ QTableWidget::item {{ padding: 0 10px; }}""")
         self.show()
         self._window.tray.properties_changed()
 
+    def _leave(self) -> None:
+        self.desk.release()
+        self.sheet = self.piece = None
+
     def close_page(self) -> None:
-        if self.isVisible():
+        if self.isVisible() or self.sheet is not None:
+            self._leave()
             self.view = None
             self.hide()
             self._window._sync_project_tabs()
+            self._window._refresh_sheet_tabs()
 
     def refresh(self) -> None:
         """The page as the project is now."""
+        if self.sheet is not None:
+            if not any(c is self.sheet for c in
+                       self._window.viewport.scene.compositions):
+                self.close_page()         # it is gone
+                return
+            self.name.setText(self.sheet.name)
+            self._buttons()
+            self.pages.setCurrentWidget(self.desk)
+            return
         if self.view is None:
             return
         link = self._window.viewport.scene.bim
@@ -309,10 +475,7 @@ QTableWidget::item {{ padding: 0 10px; }}""")
         except (EngineError, EngineRefused):
             self.close_page()                    # the view is gone
             return
-        self.csv.setVisible(self._category == "schedule")
-        self.define.setVisible(self._category == "schedule")
-        self.put.setVisible(self._category == "sheet")
-        self.pdf.setVisible(self._category != "schedule")
+        self._buttons()
 
     def _sheet(self, command: str, **args) -> None:
         """A change of the sheet shown."""
@@ -323,10 +486,29 @@ QTableWidget::item {{ padding: 0 10px; }}""")
         self.refresh()
 
     def _views_to_put(self) -> None:
-        """The views that may go on the sheet: those of no sheet yet."""
+        """The views that may go on the sheet: those of no sheet yet; on one
+        of the document, all those of the navigator, by their branches."""
         from core.bim_sheet import view_look
         link, menu = self._window.viewport.scene.bim, self.put.menu()
         menu.clear()
+        if self.sheet is not None:
+            for kind in self._window.navigator_dock.navigator.branches():
+                if kind["kind"] == "Sheet" or not kind["views"]:
+                    continue
+                if kind["kind"] == "piece":     # not read yet
+                    menu.addAction(ribbon_icons.icon(kind["icon"], 16), kind[
+                        "views"][0]["name"]).triggered.connect(
+                            lambda _on=False: self._window
+                            .open_project_view(("read",)))
+                    continue
+                part = menu.addMenu(ribbon_icons.icon(kind["icon"], 16),
+                                    kind["name"])
+                for view in kind["views"]:
+                    if view["key"][0] in PUT:
+                        part.addAction(view["name"]).triggered.connect(
+                            lambda _on=False, k=view["key"]:
+                            self.desk.put(k))
+            return
         views = link.query("views_list")
         there = {p["view"] for v in views if v["category"] == "sheet"
                  for p in link.query("view_get", view=v["id"])["params"][
@@ -388,7 +570,7 @@ QTableWidget::item {{ padding: 0 10px; }}""")
 
     # ---- taking it out ----------------------------------------------------------
     def _ask_path(self, ending: str, what: str) -> str:
-        from views import filedialogs
+        from views.filedialogs import file_dialogs as filedialogs
         name = self.name.text().replace("/", "-")
         path, _f = filedialogs.getSaveFileName(
             self._window, tr("Export"), f"{name}{ending}", what)
@@ -400,7 +582,29 @@ QTableWidget::item {{ padding: 0 10px; }}""")
         if path:
             save_table(self._answer, path)
 
+    def _export_dxf(self) -> None:
+        from formats import draft_dxf
+        path = self._ask_path(".dxf", "DXF (*.dxf)")
+        if path:
+            self.desk.final()
+            scene = self._window.viewport.scene
+            draft_dxf.document([self.sheet], (calc_store.section(
+                scene, "sheets") or {}).get("layers"), scene.bim).saveas(path)
+            self._window.statusBar().showMessage(tr(
+                "Saved in {name}.", name=path), 5000)
+
+    def _export_sheet(self) -> None:
+        path = self._ask_path(".pdf", "PDF (*.pdf)")
+        if path:
+            self.desk.final()
+            self._window._ensure_composer().export_all_pdf(path, [self.sheet])
+            self._window.statusBar().showMessage(tr(
+                "Saved in {name}.", name=path), 5000)
+
     def _export_pdf(self) -> None:
+        if self.sheet is not None:
+            self._export_sheet()
+            return
         path = self._ask_path(".pdf", "PDF (*.pdf)")
         if path:
             link = self._window.viewport.scene.bim

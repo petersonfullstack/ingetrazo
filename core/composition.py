@@ -1323,7 +1323,7 @@ class DesenhoItem:
     y_mm: float = 20.0
     w_mm: float = 100.0
     h_mm: float = 60.0
-    role: str = "drawing"         # drawing | table | lists
+    role: str = "drawing"         # drawing | table | view | lists
     title: str = ""
     scale: str = ""
     #: Strokes of :mod:`core.drafting`, mm of paper under the title.
@@ -1345,6 +1345,14 @@ class DesenhoItem:
     number: str = ""
     #: The sides with a dashed line, apart from what is beside it: ``rb``.
     rule: str = ""
+    #: What the user said of this one alone: ``scale`` (1 to how many) and
+    #: ``moved``, the words taken to another place, ``{words and which of
+    #: them: [dx, dy]}``.
+    own: dict = field(default_factory=dict)
+    #: Where its scale is another, or none (0): ``[[x0, y0, x1, y1, n]]``.
+    zones: list = field(default_factory=list)
+    #: By which the dimensions put on it know it.
+    uid: str = ""
     #: A warning across it.
     stamp: str = ""
     notes: list = field(default_factory=list)
@@ -2012,6 +2020,8 @@ class Composicion:
     look: dict = field(default_factory=dict)
     #: The program laid it: made again, it is put in its place.
     made: bool = False
+    #: Of which model its drawings were last (:func:`core.sheet_views.mark`).
+    seen: str = ""
     cajetin: Optional[Cajetin] = None
     #: Sheet border drawn on the margin rectangle: width, colour, rounded
     #: corners and line type (single | double | dashed).
@@ -2164,6 +2174,8 @@ class Composicion:
             d["look"] = dict(self.look)
         if self.made:
             d["made"] = True
+        if self.seen:
+            d["seen"] = self.seen
         return d
 
     @classmethod
@@ -2200,6 +2212,10 @@ class Composicion:
         c.indices = _items(IndiceLaminas, d.get("indices"))
         c.bim_tables = _items(TablaBim, d.get("bim_tables"))
         c.drawings = _items(DesenhoItem, d.get("drawings"))
+        for item in c.drawings:           # the lists of older sheets
+            if item.role == "lists":
+                item.role, item.table = "table", {"what": "steel",
+                                                  "flow": "lists"}
         c.cotas = _items(CotaItem, d.get("cotas"))
         if isinstance(d.get("cajetin"), dict):
             c.cajetin = _build(Cajetin, d["cajetin"])
@@ -2213,6 +2229,7 @@ class Composicion:
         c.uid = str(d.get("uid") or "")
         c.look = dict(d["look"]) if isinstance(d.get("look"), dict) else {}
         c.made = bool(d.get("made", False))
+        c.seen = str(d.get("seen") or "")
         _migrate_fixed_scale_labels(c)
         return c
 

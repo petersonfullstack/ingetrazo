@@ -354,6 +354,7 @@ def _cut_out(d: Draft, one: _Read, X, y0: float, y1: float, k: float,
         kinds.setdefault(tuple(sorted((round(z, 2), round(dd, 4))
                                       for _v, z, _n, dd in c["bars"])), c)
     x, low = X(one.high) + 20, 12.0
+    d.zone(x, -1e3, 1e4, 1e4, size)
     for name, c in zip("ABCDEFG", kinds.values()):
         u = X(flat(c["x"]))
         near = [X(h.high) + text_width(h.name, 2.3) + 4 for h in one.holds

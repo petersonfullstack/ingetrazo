@@ -75,6 +75,8 @@ class Drawing:
     #: ``(name of the piece, class of the concrete, m³, m² of formwork)``.
     amounts: list = field(default_factory=list)
     pieces: tuple = ()
+    #: Where its scale is another, or none (:attr:`core.drafting.Draft.zones`).
+    zones: list = field(default_factory=list)
 
 
 # ---- bars alike ----------------------------------------------------------------------------------------
@@ -255,8 +257,17 @@ def fitted(long: float, high: float, room: tuple, scales) -> int | None:
 def _drawing(key, title, scale, d: Draft, marks: Marks | None = None,
              amounts=(), pieces=()) -> Drawing:
     strokes, w, h = d.trimmed()
+    x, y = d.bounds[:2]
     return Drawing(tuple(key), title, scale, strokes, w, h,
-                   marks.rows if marks else [], list(amounts), tuple(pieces))
+                   marks.rows if marks else [], list(amounts), tuple(pieces),
+                   [[round(float(v), 2) for v in (a - x, b - y, c - x, e - y)]
+                    + [n] for a, b, c, e, n in d.zones])
+
+
+def place_of(g) -> str:
+    """What tells a group from another of its name: its storey; of a stair,
+    that is of none, its first piece."""
+    return g.storey or (str(g.pieces[0]) if g.kind == "stairs" else "")
 
 
 def _heading(d: Draft, x, y, words, scale) -> None:
@@ -2166,6 +2177,7 @@ def _figure(d: Draft, marks: Marks, x, y, bar, n: int, size: float = 34.0,
 
 def _figures(d: Draft, marks: Marks, x, y, firsts: dict, wide: float) -> None:
     """Every bar of a piece by itself, in rows."""
+    d.zone(x - 50, y - 4, 1e4, 1e4, 0)
     if not said("pulled"):
         _shapes(d, x, y, [(marks.rows[n - 1], bar) for n, bar
                           in sorted(firsts.items())])
@@ -2547,11 +2559,11 @@ def base(whole, g, room=(560.0, 380.0), three: bool = True
     if stair:
         names = f"{tr('Stair')} {g.name}"
         return [
-            _drawing((g.kind, g.name, g.storey, 0), f"{names}, " + tr(
+            _drawing((g.kind, g.name, place_of(g), 0), f"{names}, " + tr(
                 "plan"), f"1:{scale}", plan_, marks, [(names, *bulk_row(
                     whole, g)[1:])],
                 g.pieces),
-            _drawing((g.kind, g.name, g.storey, 1), f"{names}, " + tr(
+            _drawing((g.kind, g.name, place_of(g), 1), f"{names}, " + tr(
                 "section A-A"), f"1:{scale}", d, None, [], g.pieces)]
     if three and rows and (close or x + 75 < room[0]):
         every = np.vstack([p.points for r in rows for p in r.bars])
@@ -2565,6 +2577,7 @@ def base(whole, g, room=(560.0, 380.0), three: bool = True
         at, y = (x - x1 + x0 + 4, part.bounds[3] + 12) if close else (x, -9)
         _heading(d, at, y, tr("Bars in 3D"), tr("not to scale"))
         d.add(d3, at, y + 9)
+        d.zone(at, y + 4, at + 80, y + 90, 0)
     _x0, _y0, x1, y1 = d.bounds
     firsts = {}
     for n, _r, bars in numbers:

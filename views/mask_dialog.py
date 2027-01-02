@@ -16,7 +16,8 @@ from core import drawing_masks, levels
 from core.history import CommandRejected
 from core.i18n import tr
 from core.units import localized
-from views import filedialogs, theme
+from views import theme
+from views.filedialogs import file_dialogs as filedialogs
 from views.calc_dialogs import CalcDialog
 from views.calc_plan import PlanView
 

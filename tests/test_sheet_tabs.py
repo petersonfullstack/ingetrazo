@@ -51,7 +51,7 @@ def test_the_main_window_strip_lists_model_and_the_document_sheets(monkeypatch):
         _close(win)
 
 
-def test_a_sheet_tab_opens_the_composer_on_that_sheet(monkeypatch):
+def test_a_sheet_tab_opens_that_sheet_here(monkeypatch):
     win = _window(monkeypatch)
     try:
         from core.composition import Composicion
@@ -60,12 +60,20 @@ def test_a_sheet_tab_opens_the_composer_on_that_sheet(monkeypatch):
         win._update_title()
         win._sheet_tabs.click(1)                         # «Planta», the first
         comp = win._composer
-        assert comp.isVisible()
-        assert comp.comp is win.viewport.scene.compositions[0]
+        page = win.tray.page
+        assert page.sheet is win.viewport.scene.compositions[0]
+        assert comp.comp is page.sheet and not comp.isVisible()
+        assert win._sheet_tabs.current() == 0            # in this window
+        # Its own window takes the sheet back, and the model is seen here.
+        win._on_open_composer()
+        _settle()
+        assert comp.isVisible() and page.sheet is None
+        assert comp._canvas_area.parentWidget() is comp._splitter
         # the composer's strip lists every sheet and marks its own
         assert comp._sheet_tabs.names() == ["Model", "Planta", "Cortes"]
         assert comp._sheet_tabs.current() == 0
         assert win._sheet_tabs.current() is None
+        monkeypatch.setattr(win, "_covered_by_composer", lambda: False)
         comp._sheet_tabs.click(2)                        # «Cortes», from the composer
         assert comp.comp is win.viewport.scene.compositions[1]
         assert comp._sheet_tabs.current() == 1
@@ -78,7 +86,7 @@ def test_a_sheet_tab_opens_the_composer_on_that_sheet(monkeypatch):
 def test_both_strips_follow_added_renamed_and_deleted_sheets(monkeypatch):
     win = _window(monkeypatch)
     try:
-        win._sheet_tabs.click(1)                         # the default sheet
+        win._on_open_composer()
         comp = win._composer
         n0 = len(win.viewport.scene.compositions)
         comp._on_comp_add()
@@ -103,7 +111,7 @@ def test_the_model_tab_brings_the_model_window_back(monkeypatch):
     win = _window(monkeypatch)
     try:
         win.show()
-        win._sheet_tabs.click(1)
+        win._on_open_composer()
         comp = win._composer
         win.hide()                                       # as if behind / minimised
         comp._sheet_tabs.click(0)                        # «Model» from the composer
@@ -133,7 +141,7 @@ def test_the_strip_sits_in_the_status_bar_and_outlives_a_hint(monkeypatch):
         while bar.currentMessage() != standing and time.monotonic() - t0 < 2:
             _app.processEvents()
         assert bar.currentMessage() == standing     # the hint comes back
-        win._sheet_tabs.click(1)
+        win._on_open_composer()
         comp = win._composer
         assert comp._sheet_tabs.parent() is comp.statusBar()
     finally:
@@ -166,7 +174,7 @@ def test_the_standing_hint_never_widens_the_window(monkeypatch):
         _close(win)
 
 
-def test_the_plus_tab_opens_the_composer_on_a_new_sheet(monkeypatch):
+def test_the_plus_tab_opens_a_new_sheet_here(monkeypatch):
     """A fresh document has no sheets, and a strip that only said «Model»
     gave no way into the composer (Marco, 0.3.13 Flatpak: «no aparece
     compositor de láminas abajo»). «+» is AutoCAD's new-layout tab."""
@@ -178,17 +186,18 @@ def test_the_plus_tab_opens_the_composer_on_a_new_sheet(monkeypatch):
         assert tabs.tabText(tabs.plus_index()) == "+"
         tabs.click(tabs.plus_index())
         comp = win._composer
-        assert comp.isVisible()
         assert len(win.viewport.scene.compositions) == 1      # the first sheet, once
-        assert comp._sheet_tabs.current() == 0
+        assert win.tray.page.sheet is comp.comp and not comp.comp.frames
         assert win._sheet_tabs.names() == ["Model", comp.comp.name]
+        win._on_open_composer()
+        _settle()
         comp._sheet_tabs.click(comp._sheet_tabs.plus_index())  # «+» in the composer
         assert len(win.viewport.scene.compositions) == 2
         assert comp._sheet_tabs.current() == 1
-        win._sheet_tabs.click(win._sheet_tabs.plus_index())    # «+» in the model window
+        win.new_sheet()                                        # from the navigator
         assert len(win.viewport.scene.compositions) == 3
         assert comp.comp is win.viewport.scene.compositions[2]
-        assert win._sheet_tabs.current() is None
+        assert win._sheet_tabs.current() == 0
     finally:
         _close(win)
 
@@ -203,7 +212,7 @@ def test_a_mouse_click_hands_over_after_the_press_and_the_strips_end_right(monke
     win = _window(monkeypatch)
     try:
         win.show()
-        win._sheet_tabs.click(1)                          # first sheet, composer up
+        win._on_open_composer()
         comp = win._composer
         ct = comp._sheet_tabs
         pin = comp.statusBar().model_tab                  # «Model», pinned left
@@ -214,6 +223,9 @@ def test_a_mouse_click_hands_over_after_the_press_and_the_strips_end_right(monke
         mt = win._sheet_tabs
         QTest.mouseClick(mt, Qt.LeftButton, Qt.NoModifier, mt.tabRect(1).center())
         _app.processEvents()
+        assert mt.current() == 0                          # the sheet, here
+        win._on_open_composer()
+        _settle()
         assert mt.current() is None                       # the model window shows the model
         assert ct.current() == 0
         comp._on_comp_add()
@@ -250,12 +262,12 @@ def test_model_tab_steps_the_composer_aside_when_it_overlaps_the_model_window(mo
     win = _window(monkeypatch)
     try:
         win.show()
-        win._sheet_tabs.click(1)
+        win._on_open_composer()
         comp = win._composer
         monkeypatch.setattr(type(comp), "_covers", lambda self, other: True)
         comp._sheet_tabs.click(0)                        # «Model»
         assert not comp.isVisible()                      # stepped aside at once
-        win._sheet_tabs.click(1)                         # …and comes back
+        win._on_open_composer()
         assert comp.isVisible()
         monkeypatch.setattr(type(comp), "_covers", lambda self, other: False)
         comp._sheet_tabs.click(0)                        # two monitors: stays
@@ -270,7 +282,7 @@ def test_ctrl_s_in_the_composer_saves_the_whole_document(monkeypatch):
     win = _window(monkeypatch)
     try:
         win.show()
-        win._sheet_tabs.click(1)
+        win._on_open_composer()
         comp = win._composer
         calls = []
         monkeypatch.setattr(win, "_on_save", lambda: calls.append("save"))
@@ -389,12 +401,12 @@ def test_the_model_window_returns_to_the_last_sheet(monkeypatch):
         for name in ("Planta", "Cortes", "Detalles"):
             win.viewport.scene.compositions.append(Composicion(name=name))
         win._update_title()
-        win._sheet_tabs.click(1)                         # into the composer
+        win._on_open_composer()
         comp = win._composer
         comp._sheet_tabs.click(2)                        # «Cortes»
         comp._sheet_tabs.click(0)                        # back to the model
         assert win._sheet_tabs.names() == ["Model", "Cortes"]
-        win._sheet_tabs.click(1)                         # the sheet tab again
+        win._on_open_composer()
         assert comp.comp is win.viewport.scene.compositions[1]
     finally:
         _close(win)
@@ -421,7 +433,7 @@ def _composer_with(win, count):
         for i in range(count)]
     win._update_title()
     if getattr(win, "_composer", None) is None:
-        win._sheet_tabs.click(1)
+        win._on_open_composer()
     comp = win._composer
     comp._refresh_sheet_tabs()
     comp.show_sheet(0)
@@ -588,7 +600,7 @@ def test_a_new_sheet_while_the_composer_is_hidden_is_not_squeezed(monkeypatch):
         comp = _composer_with(win, 1)
         comp.hide()
         _settle()
-        win._sheet_tabs.click(1)
+        win._on_open_composer()
         comp.show_sheet(0)
         comp.show()
         comp.resize(1920, 900)
@@ -696,7 +708,7 @@ def test_five_long_names_fit_at_the_laptops_width_and_model_stays(monkeypatch):
         win.viewport.scene.compositions[:] = [
             Composicion(name=n) for n in _LONG]
         win._update_title()
-        win._sheet_tabs.click(1)
+        win._on_open_composer()
         comp = win._composer
         comp.show()
         comp.resize(1536, 800)

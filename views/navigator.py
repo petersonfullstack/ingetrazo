@@ -14,8 +14,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from core import project_views as V
+from core import calc_sheets, sheet_views
 from core.i18n import tr
+from core.sheet_props import sheet_sections
 from views import ribbon_icons, theme
+from views.sheet_page import shelf_of
 
 ROW = 22
 #: The kinds that start closed.
@@ -31,6 +34,8 @@ class _Rows(QStyledItemDelegate):
 class NavigatorTree(QTreeWidget):
     KEY, ICON, COUNT, CAN_ADD = (Qt.UserRole + n for n in range(4))
     addAsked = Signal(object)
+    #: Of these a sheet may be made.
+    DRAGGED = ("view", "piece", "table", "three")
 
     def __init__(self) -> None:
         super().__init__()
@@ -46,6 +51,15 @@ class NavigatorTree(QTreeWidget):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setItemDelegate(_Rows(self))
         self.setMouseTracking(True)
+        self.setDragEnabled(True)
+        self.setDragDropMode(QAbstractItemView.DragOnly)
+
+    def mimeData(self, items):  # noqa: N802 — Qt override
+        """A view or a table goes to a sheet by its key."""
+        from views.sheet_page import mime_of
+        key = items[0].data(0, self.KEY) if items else None
+        return mime_of(key) if key and key[0] in self.DRAGGED \
+            else super().mimeData([])
 
     def _add_spot(self, item) -> QRect:
         row = self.visualItemRect(item)
@@ -219,7 +233,7 @@ QLineEdit:focus {{ border-color: {accent}; }}""")
 
     def refresh(self) -> None:
         """The views as the project has them now."""
-        rows = V.tree(self._scene())
+        rows = self.branches()
         if rows:
             there = {v["key"] for kind in rows for v in kind["views"]}
             for vp in self._window.shown_viewports():
@@ -233,6 +247,12 @@ QLineEdit:focus {{ border-color: {accent}; }}""")
             self._rows = rows
             self._fill()
         self.sync_view()
+
+    def branches(self) -> list[dict]:
+        """What the project has, with its sheets, the drawings of its
+        structure and its tables."""
+        return V.with_sheets(V.tree(self._scene()), self._scene(),
+                             shelf_of(self._scene()))
 
     def _fill(self) -> None:
         wanted = self.search.text().strip().casefold()
@@ -273,12 +293,27 @@ QLineEdit:focus {{ border-color: {accent}; }}""")
                 "1" if opened else "0")
 
     def sync_view(self) -> None:
-        page = self._window.tray.page.view
-        now = (("view", page) if page is not None else
+        page = self._window.tray.page
+        now = (("sheet", sheet_views.uid_of(page.sheet))
+               if page.sheet is not None else page.piece if page.piece
+               is not None else ("view", page.view)
+               if page.view is not None else
                V.current(self._scene(), self._window._active_view()))
         if now != self.tree.shown_key:
             self.tree.shown_key = now
+            if now is not None and now[0] == "sheet":
+                self._bring(now)
             self.tree.viewport().update()
+
+    def _bring(self, key) -> None:
+        """The branch of a view opened, and the view in sight."""
+        for i in range(self.tree.topLevelItemCount()):
+            top = self.tree.topLevelItem(i)
+            for k in range(top.childCount()):
+                if top.child(k).data(0, NavigatorTree.KEY) == key:
+                    top.setExpanded(True)
+                    self.tree.scrollToItem(top.child(k))
+                    return
 
     def picked(self):
         """The view the user stands on in the tree, or None."""
@@ -298,6 +333,9 @@ QLineEdit:focus {{ border-color: {accent}; }}""")
 
     def _add(self, item) -> None:
         kind = item.data(0, NavigatorTree.KEY)[1]
+        if kind == "Sheet":
+            self._window.new_sheet()
+            return
         entries = V.new_entries(self._scene(), kind)
         if len(entries) == 1:
             self._make(entries[0][1])
@@ -324,10 +362,17 @@ QLineEdit:focus {{ border-color: {accent}; }}""")
         key = item.data(0, NavigatorTree.KEY) if item is not None else None
         if not key or key[0] == "kind":
             return
+        if key[0] == "sheet":
+            self._sheet_menu(key[1], item, pos)
+            return
         menu = QMenu(self)
         act = QAction(tr("Open"), menu)
         act.triggered.connect(lambda: self._open(item))
         menu.addAction(act)
+        sheet = self._window.tray.page.sheet
+        if sheet is not None and key[0] in NavigatorTree.DRAGGED:
+            menu.addAction(tr("Put on the sheet")).triggered.connect(
+                lambda: self._window.tray.page.desk.put(key))
         if key[0] == "view":
             menu.addSeparator()
             menu.addAction(tr("Rename…")).triggered.connect(
@@ -336,6 +381,37 @@ QLineEdit:focus {{ border-color: {accent}; }}""")
                 lambda: self._make(V.duplicate(key[1])))
             menu.addAction(tr("Delete")).triggered.connect(
                 lambda: self._window.run_bim(V.delete(key[1])))
+        menu.exec(self.tree.viewport().mapToGlobal(pos))
+
+    def _sheet_menu(self, uid: str, item, pos) -> None:
+        """A sheet opened, copied, renamed and taken away."""
+        comps = self._scene().compositions
+        comp = sheet_views.sheet_of(self._scene(), uid)
+        composer = self._window._ensure_composer()
+        k = next(i for i, c in enumerate(comps) if c is comp)
+
+        def rename() -> None:
+            text, ok = QInputDialog.getText(
+                self, tr("Rename sheet"), tr("Name"), text=comp.name)
+            row = next(r for s in sheet_sections(comp) for r in s.rows
+                       if r.name == tr("Name"))
+            if ok and text.strip() and text.strip() != comp.name:
+                composer.history.execute(row.change(text.strip()))
+                self.refresh()
+
+        def duplicate() -> None:
+            new, = composer.duplicate_sheets([comp]) or (None,)
+            if new is not None:
+                calc_sheets.as_another(self._scene(), new)
+                self._window.open_project_view(("sheet", sheet_views.uid_of(
+                    new)))
+        menu = QMenu(self)
+        for words, act in ((tr("Open"), lambda: self._open(item)),
+                           (tr("Rename…"), rename),
+                           (tr("Duplicate"), duplicate),
+                           (tr("Delete"), lambda: (composer.delete_sheet(
+                               k, self._window), self.refresh()))):
+            menu.addAction(words).triggered.connect(act)
         menu.exec(self.tree.viewport().mapToGlobal(pos))
 
     def _rename(self, view: int, name: str) -> None:

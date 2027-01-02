@@ -13,6 +13,7 @@ import copy
 import hashlib
 import json
 import queue
+import sys
 import threading
 from dataclasses import dataclass, field, replace
 from functools import cached_property
@@ -272,15 +273,22 @@ class Whole:
 
 
 class Looking(threading.Thread):
-    """The bars of every group held against the forces."""
+    """The bars of every group, or of some, held against the forces."""
 
-    def __init__(self, whole: Whole) -> None:
+    def __init__(self, whole: Whole, groups=None) -> None:
         super().__init__(daemon=True)
-        self.whole = whole
+        self.whole, self.groups = whole, groups
 
     def run(self) -> None:
-        for g in self.whole.groups:
-            self.whole.look(g)
+        # The window asks for its turn many times in a stroke: with the usual
+        # 5 ms for each it would all but stop.
+        was = sys.getswitchinterval()
+        sys.setswitchinterval(.0003)
+        try:
+            for g in self.groups or self.whole.groups:
+                self.whole.look(g)
+        finally:
+            sys.setswitchinterval(was)
 
 
 def sign(sets) -> str:
