@@ -165,7 +165,7 @@ def walls_of(s, a, criteria) -> list[Wall]:
         # foundations.
         harsh = max(criteria.exposure(g, piece) for g in (
             ("column", "foundation") if "earth" in own else ("column",)))
-        widest = cs.WIDEST[harsh]
+        widest = criteria.crack(harsh)
         if "liquid" in own and criteria["tight"]:
             widest = min(widest, criteria["tight"])
         wall = Wall(first.name, (piece,), [], first.concrete, covers,

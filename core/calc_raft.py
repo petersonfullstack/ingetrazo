@@ -274,7 +274,7 @@ def _ground(b: Raft, rows) -> None:
     most = b.press.max(1)
     f = b.field
     if takes:
-        limit = np.where(b.windy, cf.WIND, 1.0) * takes
+        limit = np.where(b.windy, b.soil.get("gust", cf.WIND), 1.0) * takes
         k = int((most / limit).argmax())
         rows.append(compared(
             "Pressure on the ground", "NBR 6122, 7.6", float(most[k]), float(

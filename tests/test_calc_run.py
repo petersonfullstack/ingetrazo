@@ -378,6 +378,15 @@ def test_buckling_lengths_by_hand():
     own = calc_columns.buckling(h.now(), h.scene)[low.id][0]
     assert own.why == "user"
     assert own.length == pytest.approx(.7 * (3 - deep / 2))
+    # Those of the criteria, for the columns that have none of their own.
+    new, _ = calc_criteria.changed(calc_criteria.of(h.scene), beta={
+        "concrete": [1.5, 0.0]})
+    h.run(calc_criteria.keep(h.scene, new))
+    got = calc_columns.buckling(h.now(), h.scene)
+    assert got[low.id][0].length == pytest.approx(own.length)
+    other = next(b for b in s.bars.values() if b.kind == "column"
+                 and b.piece not in stack.pieces)
+    assert got[other.id][0].why == "user" and got[other.id][1].why != "user"
 
 
 def test_a_free_top_is_twice_as_long():

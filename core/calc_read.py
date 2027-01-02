@@ -245,9 +245,9 @@ def mixed_of(criteria, piece: int, profile):
     said = criteria.own(piece).get("mixed")
     if not said or profile is None:
         return None
-    from core import calc_criteria
     from core.composite_strength import Mixed
-    concrete = code.Concrete(int(said.get("fck", 30)), criteria.gamma(),
+    concrete = code.Concrete(int(said.get("fck", 30)), criteria.gamma(
+        "column", piece),
                              criteria.rock("column", piece))
     kind = said["kind"]
     wide, high = said.get("box") or (0.0, 0.0)
@@ -267,7 +267,7 @@ def mixed_of(criteria, piece: int, profile):
         elif many >= 8 and kind != "between":
             places += [(0.0, -v), (0.0, v), (-u, 0.0), (u, 0.0)]
         bars = [(x, y, math.pi * d * d / 4) for x, y in places]
-    fy = calc_criteria.STEELS[criteria.own(piece).get(
+    fy = criteria.steels()[criteria.own(piece).get(
         "steel", criteria["steel"])][0]
     return Mixed(profile, kind, concrete.fck, concrete.ecs,
                  fy * 1000.0, (wide, high), tuple(bars))

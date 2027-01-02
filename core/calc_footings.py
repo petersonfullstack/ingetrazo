@@ -684,7 +684,7 @@ def _on_ground(b: Base, rows: list) -> np.ndarray | None:
                 "say what the ground takes: Calculation › Project Criteria "
                 "› Foundation soil")))
     else:
-        limit = np.where(b.windy, WIND, 1.0) * takes
+        limit = np.where(b.windy, b.soil.get("gust", WIND), 1.0) * takes
         where = int((most / limit).argmax())
         rows.append(compared(
             "Pressure on the ground", "NBR 6122, 7.6", float(most[where]),
@@ -698,11 +698,11 @@ def _on_ground(b: Base, rows: list) -> np.ndarray | None:
         "Part of the base that presses", "NBR 6122, 7.6.2", float(part[k]),
         PRESSED, unit="%", slack=1e-3, used=None if part[k] >= PRESSED
         - 1e-3 else PRESSED / max(part[k], 1e-6)))
-    _steady(b, t, own, base, rows)
+    _steady(b, t, own, base, rows, part)
     return most
 
 
-def _steady(b: Base, t, own, base, rows) -> None:
+def _steady(b: Base, t, own, base, rows, part) -> None:
     """Turning over about each side, sliding and lifting."""
     at = np.array(base.exterior.coords)
     held = (np.maximum(t[:, 0], 0) + own) / foot.HELPS
@@ -735,7 +735,8 @@ def _steady(b: Base, t, own, base, rows) -> None:
             unit="kN", note=tr("say the friction of the ground: Calculation "
                                "› Project Criteria › Foundation soil")))
         return
-    takes = held[k] * rough / foot.GROUND
+    takes = held[k] * rough / foot.GROUND + b.soil.get("grip", 0.0) * float(
+        part[k]) * b.plan.area / foot.GROUND
     rows.append(compared(
         "Sliding", "NBR 6122, 6.2.1.1.2", foot.PUSHES * float(push[k]),
         float(takes), False, "kN", slack=.01, used=foot.PUSHES * float(
@@ -2513,7 +2514,7 @@ def _caisson(b: Base, rods) -> Verdict:
                     "say what the ground takes: Calculation › Project "
                     "Criteria › Foundation soil")))
         else:
-            limit = np.where(b.windy, WIND, 1.0) * takes
+            limit = np.where(b.windy, b.soil.get("gust", WIND), 1.0) * takes
             k = int((most / limit).argmax())
             rows.append(compared(
                 "Pressure under the caisson", "NBR 6122, 8.2.3", float(

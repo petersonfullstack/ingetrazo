@@ -747,7 +747,8 @@ def stairs_of(s, criteria) -> list[Stair]:
     out = []
     for p in s.read.stairs:
         g = Stair(p, p.name, (p.id,), p.concrete, criteria.cover(
-            "slab", p.id), cs.WIDEST[criteria.exposure("slab", p.id)],
+            "slab", p.id), criteria.crack(criteria.exposure(
+                "slab", p.id)),
             why=p.why)
         if not g.why:
             _analysed(g, criteria)

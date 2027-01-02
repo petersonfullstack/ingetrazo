@@ -3,10 +3,12 @@
 window, what is used each day at hand and the rest a click further in."""
 from __future__ import annotations
 
+from datetime import date
+
 from PySide6.QtWidgets import QMenu
 
 from core import (calc_criteria, calc_footings, calc_loads, calc_model,
-                  calc_report,
+                  calc_report, calc_store,
                   column_ties, combinations, rebar_code)
 from core import nbr6118 as code
 from core.i18n import tr
@@ -47,6 +49,8 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
     ABOUT = {
         "codes": ("criteria-codes", "The code of each material and of each load.", ""),
         "sum_concrete": ("", "", "codes"), "sum_steel": ("", "", "codes"),
+        "notes": ("", "", "codes"), "steels": ("", "", "metal"),
+        "betas": ("", "", "design"),
         "concrete": ("criteria-concrete", "Strength, where it stands and what covers the bars.", ""),
         "pieces": ("", "", "concrete"), "cover": ("", "", "concrete"),
         "bars": ("criteria-bars", "The bars the work uses and how they are laid.", ""),
@@ -79,7 +83,7 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
             (tr("Codes"), "codes"),
             (tr("Combinations for concrete"), "sum_concrete"),
             (tr("Combinations for steel"), "sum_steel"),
-            (tr("Concrete"), "concrete"),
+            (tr("Comments"), "notes"), (tr("Concrete"), "concrete"),
             (tr("Concrete of each piece"), "pieces"), (tr("Cover"), "cover"),
             (tr("Reinforcement"), "bars"), (tr("Bars by use"), "sizes"),
             (tr("Bars of the beams"), "beams"),
@@ -95,6 +99,8 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
             (tr("Names of the pieces"), "names"),
             (tr("Footings"), "footings"), (tr("Foundation"), "soil"),
             (tr("Piles"), "piles"), (tr("Steel structure"), "metal"),
+            (tr("Steels of your own"), "steels"),
+            (tr("Buckling lengths of the columns"), "betas"),
             (tr("Steel deck"), "deck"), (tr("Wind"), "wind_page"),
             (tr("Fire"), "fire"), (tr("Protection of the steel"), "shield"),
             (tr("Loads and combinations"), "loads"),
@@ -240,6 +246,25 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
                 self.way(rows, tr(name), which, page)
             else:
                 self.line(rows, tr(name), which, "")
+        rows = self.rows(box, tr("Of the project"))
+        many = len(calc_store.section(self._scene, "notes") or [])
+        self.way(rows, tr("Comments"), str(many) if many else "", "notes")
+
+    def notes(self, box) -> None:
+        """What was decided and when, kept in the document."""
+        rows = list(calc_store.section(self._scene, "notes") or [])
+
+        def keep(new) -> None:
+            self.apply(calc_store.set_sections(self._scene, notes=new or None))
+        table = self.grid(box, [tr("Comment"), tr("Date"), ""])
+        for k, (day, text) in enumerate(rows):
+            self.line(table, self.edit(text, lambda v, k=k, day=day: keep([
+                *rows[:k], [day, v], *rows[k + 1:]]), tr("Comment")),
+                day, self.small("delete", tr("Remove"), lambda k=k: keep(
+                    rows[:k] + rows[k + 1:])))
+        box.addWidget(self.row(self.button(tr("Add a comment"), lambda: keep([
+            *rows, [date.today().strftime("%d/%m/%Y"), tr(
+                "Comment")]])), None))
 
     def sum_concrete(self, box) -> None:
         self._sums_of(box, "concrete", {
@@ -324,7 +349,7 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         c = self.criteria
         table = self.grid(box, [
             tr("Piece"), tr("Concrete"), tr("Aggressiveness"),
-            tr("Largest gravel"), tr("Rock")])
+            tr("Largest gravel"), tr("Rock"), tr("Casting")])
         made = self.grid(box, [tr("What comes of it"), tr("Least"),
                                "fcd (MPa)", "fctd (MPa)", "Ecs (GPa)"])
         for key, name, group in self._kinds():
@@ -352,7 +377,10 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
                                   for a in code.AGGREGATES], tr(
                                       "of the project"), tr("Largest gravel")),
                 told("rocks", [(k, tr(v)) for k, v in ROCKS.items()], tr(
-                    "of the project"), tr("Rock")))
+                    "of the project"), tr("Rock")), "—" if pile else told(
+                        "hard", [(False, tr("usual, γc 1.4")), (
+                            True, tr("hard, γc 1.54"))], tr(
+                                "of the project"), tr("Casting")))
             if not pile:
                 mix = c.concrete(key)
                 self.line(made, words,
@@ -968,7 +996,7 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         name = tr("Steel of the profiles")
         self.line(table, name, self.choice(c["steel"], [
             (k, f"{k} · fy {fy}, fu {fu} MPa")
-            for k, (fy, fu) in calc_criteria.STEELS.items()],
+            for k, (fy, fu) in c.steels().items()],
             lambda v: self.change(steel=v), name),
             f"{yours} · {given}{tr('Annex')} A")
         name = tr("The slab is fixed to the beams and holds them sideways")
@@ -979,7 +1007,7 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         name = tr("Steel of the profiles bent from a sheet")
         self.line(table, name, self.choice(m["cold"], [
             (k, f"{k} · fy {fy}, fu {fu} MPa")
-            for k, (fy, fu) in calc_criteria.ALL_STEELS.items()],
+            for k, (fy, fu) in c.steels(True).items()],
             lambda v: self.change(metal={"cold": v}), name),
             f"{yours} · NBR 14762:2010, {tr('Table')} 1")
         name = tr("The roof, screwed to the purlins, holds their top flange")
@@ -1003,6 +1031,42 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
                           "screws of 5.5 mm and washers every 300 mm at the "
                           "most (NBR 14762:2010, Annex F)."))
         self.way(table, tr("Steel deck"), "", "deck")
+        self.way(table, tr("Steels of your own"), tr(
+            "{n} of them", n=len(c["steels"])) if c["steels"] else tr(
+                "none"), "steels")
+
+    def steels(self, box) -> None:
+        """The steels that are in no list."""
+        own = self.criteria["steels"]
+        table = self.grid(box, [tr("Name"), tr("Yields at, fy"), tr(
+            "Breaks at, fu"), tr("What for"), ""])
+
+        def put(name, **new) -> None:
+            self.change(steels={name: {**own[name], **new}})
+        for name, s in own.items():
+            self.line(table, self.edit(name, lambda v, name=name, s=s:
+                                       self.change(steels={name: None, v: s})
+                                       if v and v not in own else self.later(),
+                                       tr("Name")), *(self.number(
+                s[key], lambda v, name=name, key=key: put(name, **{key: v}),
+                1, 900, " MPa", 0, f"{name} · {key}") for key in (
+                    "fy", "fu")), self.choice(bool(s.get("bent")), [
+                        (False, tr("rolled and welded")), (True, tr(
+                            "bent from a sheet"))], lambda v, name=name: put(
+                                name, bent=v), f"{name} · {tr('What for')}"),
+                self.small("delete", tr("Remove"), lambda name=name:
+                           self.change(steels={name: None})))
+
+        def add() -> None:
+            n = next(k for k in range(1, 99) if tr("Steel {n}", n=k)
+                     not in own)
+            self.change(steels={tr("Steel {n}", n=n): {
+                "fy": 250, "fu": 400, "bent": False}})
+        box.addWidget(self.row(self.button(tr("Add a steel"), add), None))
+        self.hint(box, tr("It yields at 450 MPa at the most and breaks at no "
+                          "less than 1.15 times that (NBR 8800:2024, 4.6.2.2.1), "
+                          "or 1.08 times when it is bent from a sheet "
+                          "(NBR 14762:2010, 4.1.1)."))
 
     def deck(self, box) -> None:
         m = self.criteria["metal"]
@@ -1191,6 +1255,10 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         self.line(table, name, self.number(
             c["tight"] * 1000, lambda v: self.change(tight=v / 1000), 0, .4,
             " mm", 2, name, tr("not said")), f"{yours} · {given}13.4.3")
+        name = tr("Widest crack, at the most")
+        self.line(table, name, self.number(
+            d["crack"] * 1000, of("crack", 1000), 0, .4, " mm", 2, name,
+            tr("of the class")), f"{yours} · {given}{tr('Table')} 13.4")
         name = tr("Second order of the columns")
         self.line(table, name, self.choice(d["second"], [
             ("curvature", tr("approximate curvature")),
@@ -1222,7 +1290,27 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
                 c[key] * 100, lambda v, key=key: self.change(**{key: v / 100}),
                 1, 100, " %", 0, name), yours)
         self.way(table, tr("Out of plumb and second order"), "", "plumb")
+        self.way(table, tr("Buckling lengths of the columns"), "", "betas")
         self.way(table, tr("Forces multiplied by"), "", "margins")
+
+    def betas(self, box) -> None:
+        """What the lengths of the columns that have none of their own are
+        multiplied by."""
+        b, table = self.criteria["beta"], self.grid(box, [
+            tr("Columns"), "βx", "βy"])
+        for kind, name in (("concrete", tr("Of concrete, and composite")),
+                           ("steel", tr("Of steel"))):
+            self.line(table, name, *(self.number(
+                b[kind][k], lambda v, k=k, kind=kind: self.change(beta={
+                    kind: [v if j == k else q for j, q in enumerate(
+                        self.criteria["beta"][kind])]}), 0, 10, "", 3,
+                f"{name} · β{'xy'[k]}", tr("by the model"))
+                for k in range(2)))
+        self.hint(box, tr("βx across the width of the section, βy across its "
+                          "depth. Without them each length is found by what "
+                          "holds the column (NBR 6118:2023, 15.6; "
+                          "NBR 8800:2024, 4.10). A column may have its own in "
+                          "its window."))
 
     def margins(self, box) -> None:
         c = self.criteria
@@ -1259,7 +1347,10 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
                 ("weight", tr("Weight of the earth"), " kN/m³", 1, 30.0,
                  tr("of what is against the retaining walls")),
                 ("angle", tr("Friction of the earth"), "°", 1, 50.0,
-                 tr("its own angle, for what it pushes the walls with"))):
+                 tr("its own angle, for what it pushes the walls with")),
+                ("grip", tr("Adhesion under the footings"), " kN/m²", 1,
+                 500.0, tr("what it holds the concrete by, against "
+                           "sliding"))):
             self.line(table, text, self.number(
                 known.get(key, 0.0), lambda v, key=key: self.apply(
                     calc_criteria.keep_values(self._scene, "soil",
@@ -1270,6 +1361,12 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         def keep(**change) -> None:
             self.apply(calc_criteria.keep_values(self._scene, "soil",
                                                  **change))
+        text = tr("With the wind as the main action, the pressure by")
+        self.line(table, text, self.number(
+            known.get("gust", calc_footings.WIND), lambda v: keep(
+                gust=None if v == calc_footings.WIND else v), 1.0, 1.30, "", 2,
+            text), tr("1.15 at the most, 1.30 in sheds, towers, silos and "
+                      "tanks up high (NBR 6122:2022, 6.3.2)"))
         water = known.get("water")
         text = tr("Depth of the water")
         self.line(table, text, self.row(self.check(

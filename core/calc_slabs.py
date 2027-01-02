@@ -1366,7 +1366,7 @@ def _sag_rows(floor, f, rows, now, use, own, grows, note) -> dict:
 def _crack(floor, f, mats, z, rows) -> None:
     """The widest crack over the bars (17.3.3)."""
     _d, m, names = f.service["frequent"]
-    limit = cs.WIDEST[floor.exposure]
+    limit = min(cs.WIDEST[floor.exposure], floor.how.get("crack") or 1.0)
     cracks = cs.cracking(f.concrete, f.h ** 3 / 12, f.h / 2, "rect",
                          for_sag=False)
     best = None

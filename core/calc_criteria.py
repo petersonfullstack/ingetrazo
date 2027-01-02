@@ -19,6 +19,7 @@ from PySide6.QtCore import QSettings
 from core import calc_store
 from core import nbr6118 as code
 from core.cold_formed import STEELS as SHEETS
+from core.concrete_strength import WIDEST
 from core.i18n import tr
 from core.units import localized
 
@@ -142,6 +143,13 @@ SUGGESTED = {
     # the largest gravel and its rock.
     "exposures": {}, "gravel": {}, "rocks": {},
     "rock": "granite", "aggregate": .019, "badly_cast": False,
+    # Of some groups or sorts alone, whether they are hard to cast well.
+    "hard": {},
+    # The steels of the user: ``{name: {"fy", "fu", "bent"}}``, MPa.
+    "steels": {},
+    # What the lengths of the columns are multiplied by where they have none of
+    # their own, across their width and their depth; 0: found by the model.
+    "beta": {"concrete": [0.0, 0.0], "steel": [0.0, 0.0]},
     "bars": {
         "beam_main": [["CA-50", .010], ["CA-50", .0125], ["CA-50", .016],
                       ["CA-50", .020]],
@@ -309,9 +317,12 @@ SUGGESTED = {
         "fy": 280.0, "area": 0.0, "m": 0.0, "k": 0.0, "gamma": 1.25}},
     "design": {"model": 1, "angle": 45.0, "near": True, "flange": True,
                "redistribute": 1.0, "no_torsion": 0.0, "loaded": 1.0,
-               "walls": True, "second": "curvature", "short": 0.0}}
+               "walls": True, "second": "curvature", "short": 0.0,
+               # The widest crack, m, when it is to be less than that of the
+               # class of aggressiveness (0).
+               "crack": 0.0}}
 SOIL = ("pressure", "depth", "spring", "piles", "friction", "weight",
-        "angle", "water", "sound")
+        "angle", "water", "sound", "gust", "grip")
 PRICES = ("steel", "concrete", "formwork", "labour", "profile")
 
 
@@ -341,7 +352,7 @@ class Criteria:
         # What came later than a document has its usual value there.
         return {**SUGGESTED[key], **kept} if key in (
             "margin", "design", "metal", "fire", "column", "beam", "slab",
-            "names", "footing") else kept
+            "names", "footing", "beta") else kept
 
     def own(self, piece) -> dict:
         """What the piece (the engine's number) has of its own."""
@@ -380,12 +391,28 @@ class Criteria:
     def rock(self, group: str, piece=None) -> str:
         return self._told("rocks", group, piece, self["rock"])
 
-    def gamma(self) -> float:
-        return round(code.GAMMA_C * (code.BADLY_CAST if self["badly_cast"]
-                                     else 1.0), 4)
+    def hard(self, group: str, piece=None) -> bool:
+        """Whether its concrete is hard to cast well (12.4.1)."""
+        return bool(self._told("hard", group, piece, self["badly_cast"]))
+
+    def gamma(self, group: str = "beam", piece=None) -> float:
+        return round(code.GAMMA_C * (code.BADLY_CAST if self.hard(
+            group, piece) else 1.0), 4)
+
+    def crack(self, exposure: int) -> float:
+        """The widest crack let in a class of aggressiveness, m (13.4.2)."""
+        return min(WIDEST[exposure], self["design"]["crack"] or 1.0)
+
+    def steels(self, bent: bool = False) -> dict:
+        """``{name: (fy, fu)}`` a profile may be of, with those of the
+        user; of one ``bent`` from a sheet, those of a sheet too."""
+        return {**(ALL_STEELS if bent else STEELS), **{
+            k: (s["fy"], s["fu"]) for k, s in self["steels"].items()
+            if bent or not s.get("bent")}}
 
     def concrete(self, group: str, piece=None) -> code.Concrete:
-        return code.Concrete(self.grade(group, piece), self.gamma(),
+        return code.Concrete(self.grade(group, piece), self.gamma(
+            group, piece),
                              self.rock(group, piece))
 
     def least_cover(self, group: str, piece=None) -> float:
@@ -523,9 +550,16 @@ def refusal(criteria: Criteria) -> str | None:
                   "taken off (NBR 6118, 14.6.4.3)")
     if not 0 <= d["short"] <= .05 + 1e-9:
         return tr("The steel of a beam may be short by 5 % at the most")
-    if criteria["steel"] not in STEELS or criteria["metal"]["cold"] \
-            not in ALL_STEELS or any(
-            own.get("steel", "MR250") not in ALL_STEELS
+    every = criteria.steels(True)
+    if any(not 0 < s["fy"] <= 450 or s["fu"] < (1.08 if s.get("bent")
+                                                else 1.15) * s["fy"]
+           for s in criteria["steels"].values()):
+        return tr("A steel yields at 450 MPa at the most and breaks at no "
+                  "less than 1.15 times that (NBR 8800:2024, 4.6.2.2.1), or 1.08 "
+                  "times when it is bent from a sheet (NBR 14762:2010, 4.1.1)")
+    if criteria["steel"] not in criteria.steels() or criteria["metal"][
+            "cold"] not in every or any(
+            own.get("steel", "MR250") not in every
             for own in criteria["pieces"].values()):
         return tr("The steel of the profiles is not one of the list")
     for own in criteria["pieces"].values():
@@ -611,7 +645,7 @@ def _merged(kept: dict, change: dict) -> dict:
         if key in ("grade", "cover", "bars", "margin", "design",
                    "standard", "metal", "fire", "column", "beam",
                    "footing", "exposures", "gravel", "rocks", "slab",
-                   "names", "losses"):
+                   "names", "losses", "hard", "steels", "beta"):
             out[key] = {k: v for k, v in {**out.get(key, {}), **value
                                           }.items() if v is not None}
         else:
@@ -712,7 +746,9 @@ def soil(scene) -> dict:
     the concrete on the ground (a ratio), and of the earth against a wall its
     ``weight`` (kN/m³), the ``angle`` of its own friction (degrees) and how
     deep the ``water`` is (m); and whether it is ``sound`` round the piles:
-    it neither settles beside them nor leaves them free. What is not there was not given, and nothing
+    it neither settles beside them nor leaves them free. ``gust``: how many
+    times that pressure it takes with the wind as the main action, 1.15 when
+    it is not said; ``grip``: what it holds the concrete by, kN/m². What is not there was not given, and nothing
     stands for it."""
     return dict(calc_store.section(scene, "soil") or {})
 

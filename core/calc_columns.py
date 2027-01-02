@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from shapely.geometry import Point
 
-from core import calc_store
+from core import calc_criteria, calc_store
 from core.bim_link import BimCommand
 from core.calc_model import REACH, SAME, Structure
 from core.presize import _sized, held_at, holding
@@ -105,14 +105,14 @@ def buckling(s: Structure, scene) -> dict:
         "columns") or {}
     turns = {c.id: c.turn for c in s.read.columns}
     held, out = _braces(s), {}
+    usual = calc_criteria.shown(scene)["beta"]["concrete"]
 
     def z(node) -> float:
         return s.nodes[node][2]
     for lifts in lifts_of(s).values():
         for k, b in enumerate(lifts):
             c, n = math.cos(turns[b.piece]), math.sin(turns[b.piece])
-            beta = (said.get(str(b.piece)) or {}).get("length") or (None,
-                                                                    None)
+            beta = (said.get(str(b.piece)) or {}).get("length") or usual
             rows = []
             for way, to in enumerate(((c, n), (-n, c))):
                 turn = math.sqrt((b.section.w if way == 0 else b.section.i)

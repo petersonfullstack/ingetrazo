@@ -216,4 +216,18 @@ KNOWN_AS = {
     "Base name of the beams": (
         "bars", "Names of the pieces"),
     "Losses of steel by element": (
-        "bars", "Steel lost by kind of piece")}
+        "bars", "Steel lost by kind of piece"),
+    "Comments of the project": (
+        "codes", "Comments"),
+    "Library of steels of the user": (
+        "metal", "Steels of your own"),
+    "Buckling coefficients βx and βy": (
+        "design", "Buckling lengths of the columns"),
+    "Environment: widest crack": (
+        "design", "Widest crack, at the most"),
+    "Adhesion between ground and footing": (
+        "soil", "Adhesion under the footings"),
+    "Combinations with the wind, pressure on the ground": (
+        "soil", "With the wind as the main action, the pressure by"),
+    "Concrete: usual, unfavourable conditions": (
+        "concrete", "Concrete of each piece")}

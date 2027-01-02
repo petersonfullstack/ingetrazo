@@ -171,3 +171,25 @@ def test_each_kind_may_lose_another_part_of_its_steel():
     rows = [{"kind": "slabs", "kg": 1000.0}, {"kind": "beams", "kg": 1000.0}]
     assert "2150" in calc_report._bought(whole, rows, 2000.0).replace(
         ".", "").replace(",", "")
+
+
+def test_what_the_review_of_the_criteria_added():
+    """A piece hard to cast alone, a steel of the user, a narrower crack."""
+    from core import calc_criteria
+    from core.calc_criteria import Criteria, Refused, changed
+    c, _ = changed(Criteria(), hard={"column": True}, design={"crack": 2e-4},
+                   steels={"Mine": {"fy": 300, "fu": 400, "bent": False},
+                           "Sheet": {"fy": 300, "fu": 330, "bent": True}})
+    assert c.concrete("column").gamma == pytest.approx(1.54)
+    assert c.concrete("beam").gamma == pytest.approx(1.4)
+    assert c.concrete("wall").gamma == pytest.approx(1.54), "of the columns"
+    assert (c.crack(2), c.crack(4)) == (2e-4, 2e-4)
+    assert Criteria().crack(1) == 4e-4
+    assert c.steels()["Mine"] == (300, 400) and "Sheet" not in c.steels()
+    assert c.steels(True)["Sheet"] == (300, 330)
+    assert changed(c, steel="Mine")[0]["steel"] == "Mine"
+    with pytest.raises(Refused):
+        changed(changed(c, steel="Mine")[0], steels={"Mine": None})
+    with pytest.raises(Refused):
+        changed(c, steels={"Weak": {"fy": 400, "fu": 410, "bent": False}})
+    assert calc_criteria.STEELS.get("Mine") is None

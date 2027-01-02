@@ -374,9 +374,8 @@ class SteelBarDialog(WholeDialog):
     def _own(self, box, g) -> None:
         own = self.criteria.own(g.pieces[0])
         bent = any(isinstance(p.profile, Cold) for p in g.of.parts)
-        usual, known = (self.criteria["metal"]["cold"],
-                        calc_criteria.ALL_STEELS) if bent else (
-            self.criteria["steel"], calc_criteria.STEELS)
+        usual, known = self.criteria["metal"]["cold"] if bent \
+            else self.criteria["steel"], self.criteria.steels(bent)
         row = [tr("Steel"), self.choice(own.get("steel"), [
             (None, tr("of the project ({k})", k=usual)),
             *((k, f"{k} · fy {fy}, fu {fu} MPa")

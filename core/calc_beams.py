@@ -1859,7 +1859,7 @@ def _cracks(run, rows, rods) -> None:
     c = run.concrete
     ratio = code.E_S / c.ecs
     i_all, y_all = _gross(run)
-    limit = cs.WIDEST[run.exposure]
+    limit = min(cs.WIDEST[run.exposure], run.how.get("crack") or 1.0)
     for span in run.spans:
         here = np.flatnonzero((run.x >= span.a - 1e-9)
                               & (run.x <= span.b + 1e-9))

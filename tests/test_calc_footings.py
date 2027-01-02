@@ -107,6 +107,10 @@ def test_the_wind_lets_the_ground_take_more():
     a, w = (named(v.rows, "Pressure on the ground")[0] for v in (calm,
                                                                 windy))
     assert w.limit == pytest.approx(1.15 * a.limit)
+    # A tower up high, as its engineer says (6.3.2).
+    b.soil = {**b.soil, "gust": 1.30}
+    high, = named(calc_footings.verify(b, []).rows, "Pressure on the ground")
+    assert high.limit == pytest.approx(1.30 * a.limit)
     assert (a.result, w.result) == (FAIL, PASS)
 
 
@@ -923,3 +927,13 @@ def test_a_document_of_before_has_the_bars_of_its_beams():
     assert sizes["embedment"] == .10 and "embut" not in form_code.foot_name(
         "cap", sizes, "pair") and "piles" not in form_code.foot_name(
             "cap", sizes, "pair").lower().replace("2 piles", "")
+
+
+def test_the_ground_holds_a_footing_by_its_adhesion_too():
+    def takes(**soil):
+        b = base([post(400, (.30, .30), h=(60, 0))], (2.0, 2.0), .50, soil={
+            "pressure": 300, "friction": .40, **soil})
+        row, = named(calc_footings.verify(b, []).rows, "Sliding")
+        return row.limit
+    assert takes(grip=10.0) - takes() == pytest.approx(10 * 4.0 / 1.4,
+                                                       rel=.02)

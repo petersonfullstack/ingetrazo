@@ -255,7 +255,7 @@ class _Profiles:
 def _steel(criteria, piece, profile) -> tuple[float, float]:
     usual = criteria["metal"]["cold"] if isinstance(profile, Cold) \
         else criteria["steel"]
-    fy, fu = calc_criteria.ALL_STEELS[criteria.own(piece).get(
+    fy, fu = criteria.steels(True)[criteria.own(piece).get(
         "steel", usual)]
     return fy * MPA, fu * MPA
 
@@ -388,8 +388,9 @@ def members_of(s: Structure, answer, link, criteria, scene) -> list[Member]:
         m = Member(stack.name, "column", mine, of, parts,
                    _merged(strong), _merged(weak), stiff=stiff,
                    margin=criteria["margin"]["column"], betas={
-                       n: (v[1], v[0]) for n in mine if (v := (said[
-                           "columns"].get(str(n)) or {}).get("length"))})
+                       n: (v[1], v[0]) for n in mine if any(v := (said[
+                           "columns"].get(str(n)) or {}).get(
+                               "length") or criteria["beta"]["steel"])})
         m.fy, m.fu = _steel(criteria, lifts[0].piece, parts[0].profile)
         m.answer = answer
         m.rooted = all(ground.get(s.bars[lifts[0].bar].i, [False] * 6)[3:5])
