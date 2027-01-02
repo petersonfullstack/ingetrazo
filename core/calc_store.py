@@ -33,7 +33,8 @@ NUMBERS = "calc/results.npz"
 
 SECTIONS = ("criteria", "uses", "loads", "restraints", "soil", "bars",
             "locks", "prices", "typical", "wind", "sway", "armed", "sheets",
-            "reviewed", "together", "designed", "notes")
+            "reviewed", "together", "designed", "notes",
+            "quake")
 
 
 class LaterVersion(RuntimeError):

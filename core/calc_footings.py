@@ -156,6 +156,8 @@ class Base:
     #: How the bars that go up into the columns are, when the criteria say.
     starter: dict | None = None
     why: str = ""
+    #: Which of its combinations of service are of an earthquake.
+    quaked: np.ndarray | None = None
     #: The sharpest corner of one of a free outline, degrees.
     angle: float = 90.0
     #: The flat of its top, when it slopes.
@@ -284,6 +286,10 @@ def bases_of(s, a, link, members, criteria, soil, turned=None) -> list[Base]:
     by = {c.id: c.nature == "dead" for c in s.cases}
     dead = np.array([float(by.get(i, False)) for i in a.order])
     windy = np.array([c.main.startswith("wind") for c in wind])
+    shaken, more_ = a.combos("shaken", False, True)
+    quaked = np.array([False] * len(wind) + [True] * len(shaken))
+    windy = np.concatenate([windy, [False] * len(shaken)]).astype(bool)
+    rare = np.vstack([rare, more_]) if shaken else rare
 
     def post(f) -> Post:
         m = members.all.get(f["piece"])
@@ -316,7 +322,8 @@ def bases_of(s, a, link, members, criteria, soil, turned=None) -> list[Base]:
             piles.setdefault(own["cap"]["cap"], []).append(pile)
         else:
             alone.append(pile)
-    more = dict(names=[c.id for c in names], windy=windy, hoops=tuple(
+    more = dict(names=[c.id for c in names], windy=windy, quaked=quaked,
+                hoops=tuple(
         criteria.bars("foundation_stirrup")))
 
     def of(n) -> None:
@@ -554,7 +561,9 @@ def together(rows: list) -> Base:
     most = max(posts, key=lambda p: p.pull)
     return replace(
         first, names=[n for b in rows for n in b.names],
-        windy=np.concatenate([b.windy for b in rows]), posts=[replace(
+        windy=np.concatenate([b.windy for b in rows]), quaked=None
+        if first.quaked is None else np.concatenate(
+            [b.quaked for b in rows]), posts=[replace(
             posts[0], ultimate=np.concatenate([p.ultimate for p in posts]),
             rare=np.concatenate([p.rare for p in posts]), dead=max(
                 p.dead for p in posts), pull=most.pull, eased=max(
@@ -656,6 +665,17 @@ def _brought(b: Base, kind: str) -> np.ndarray:
     return np.maximum(turn, 0) / np.maximum(reach, .1)
 
 
+def allowed(b, takes: float) -> np.ndarray:
+    """What the ground takes under each combination of service: with the wind
+    as the main action, more (NBR 6122, 6.3.2); in an earthquake, what the
+    report of the soundings says, or no more."""
+    limit = np.where(b.windy, b.soil.get("gust", WIND), 1.0) * takes
+    if b.quaked is not None:
+        limit = np.where(b.quaked, max(b.soil.get("shock", 0.0), takes),
+                         limit)
+    return limit
+
+
 def _on_ground(b: Base, rows: list) -> np.ndarray | None:
     """The pressure on the ground, how much of the base presses, and that it
     neither turns over nor slides (NBR 6122, 6.2.1.1.2, 7.6)."""
@@ -684,7 +704,7 @@ def _on_ground(b: Base, rows: list) -> np.ndarray | None:
                 "say what the ground takes: Calculation › Project Criteria "
                 "› Foundation soil")))
     else:
-        limit = np.where(b.windy, b.soil.get("gust", WIND), 1.0) * takes
+        limit = allowed(b, takes)
         where = int((most / limit).argmax())
         rows.append(compared(
             "Pressure on the ground", "NBR 6122, 7.6", float(most[where]),
@@ -2514,7 +2534,7 @@ def _caisson(b: Base, rods) -> Verdict:
                     "say what the ground takes: Calculation › Project "
                     "Criteria › Foundation soil")))
         else:
-            limit = np.where(b.windy, b.soil.get("gust", WIND), 1.0) * takes
+            limit = allowed(b, takes)
             k = int((most / limit).argmax())
             rows.append(compared(
                 "Pressure under the caisson", "NBR 6122, 8.2.3", float(

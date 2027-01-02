@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHeaderView,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 from core import (calc_answer, calc_columns, calc_criteria, calc_design,
-                  calc_model, calc_run, calc_sway)
+                  calc_model, calc_quake, calc_run, calc_sway)
 from core.calc_answer import MY, MZ, N, VY, VZ, Answer
 from core.calc_checks import FAIL, PASS
 from core.calc_model import STOPS
@@ -1178,6 +1178,8 @@ class ResultsDialog(ModelDialog):
                 cells += [self._held(1000 * r["whole"], limit), "—"
                           if limit is None else f"{number_text(limit, 1)} mm"]
                 self.line(rows, *cells, r["column"])
+        if w.get("quake") and w["quake"]["rows"]:
+            self._quake(box, w["quake"]["rows"])
         floors = [c for c in w["centres"] if c["mass"] and c["stiff"]]
         if floors:
             rows = self.grid(box, [tr("Storey"), tr("Middle of the mass"), tr(
@@ -1196,6 +1198,18 @@ class ResultsDialog(ModelDialog):
             "under {part} % of the wind alone. The farther the mass is from the "
             "stiffness, the more the building twists.",
             part=number_text(100 * w["part"], 0)))
+
+    def _quake(self, box, rows) -> None:
+        """How far each storey goes in the earthquake (NBR 15421:2023)."""
+        table = self.grid(box, [tr("Earthquake"), tr("Along"), "Δx", tr(
+            "Its limit"), "θ", "θmax", "δmax/δ", ""], (0, 7))
+        for r in rows:
+            self.line(table, r["name"], "XY"[r["axis"]], self._held(
+                1000 * r["between"], 1000 * r["limit"]),
+                f"{number_text(1000 * r['limit'], 1)} mm", number_text(
+                    r["theta"], 3), number_text(r["unstable"], 3),
+                number_text(r["uneven"], 2), "; ".join(
+                    tr(calc_quake.WRONG[w]) for w in r["bad"]) or tr("good"))
 
     @staticmethod
     def _held(value: float, limit: float | None) -> QLabel:

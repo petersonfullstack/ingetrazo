@@ -28,6 +28,9 @@ class _Views(_Window):
     def _on_zoom_selection(self):
         self.zoomed = True
 
+    def _apply_display_style(self, style):
+        self.style = style
+
 
 def _choose(dialog, name: str, key_text: str) -> None:
     box = _named(dialog, QComboBox, name)[0]

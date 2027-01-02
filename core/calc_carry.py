@@ -12,7 +12,8 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import nearest_points, unary_union
 
-from core import calc_loads, calc_stairs, calc_wind, combinations, nbr6120
+from core import (calc_loads, calc_quake, calc_stairs, calc_wind, combinations,
+                  nbr6120)
 from core.calc_model import (REACH, TABLE, TELLS, _along, _lines, _off,
                              _parts, _strip, ribbed)
 from core.combinations import Case
@@ -930,11 +931,16 @@ class Carry:
             slabs.append(row)
         slabs += [w.row() for w in make.shells]
         self.put("own", {"type": "weight", "factor": 1.0})
-        self.sideways.lean(calc_wind.gathered(
-            make.nodes, make.members, slabs, [
+        def weigh(of) -> dict:
+            return calc_wind.gathered(make.nodes, make.members, slabs, [
                 {"id": i, "loads": make.loads.get(i, [])}
-                for i, c in make.cases.items() if c.nature in ("dead", "use")],
-            make.where))
+                for i, c in make.cases.items() if of(c)], make.where)
+        self.sideways.lean(weigh(lambda c: c.nature in ("dead", "use")))
+        if make.quake["ag"]:
+            self.sideways.report.quake = calc_quake.shake(
+                self.sideways, make.quake, weigh(
+                    lambda c: c.nature == "dead"), weigh(
+                        lambda c: c.nature == "use" and c.sort == "store"))
         beside = self.sideways.report.beside
         cases = [{"id": i, "loads": make.loads.get(i, [])}
                  for i in dict.fromkeys((*make.cases, *beside.values()))]

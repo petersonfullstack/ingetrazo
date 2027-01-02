@@ -12,7 +12,7 @@ from collections import defaultdict
 
 import numpy as np
 
-from core import calc_wind, combinations
+from core import calc_quake, calc_wind, combinations
 from core.calc_answer import N
 from core.calc_columns import lifts_of
 from core.calc_wind import PLAIN, SIDEWAYS, SLOW
@@ -386,7 +386,18 @@ def look(s, sway: dict, soft: Moved, whole: Moved, periods, turns) -> dict:
     drifts: dict = {}
     each: dict = {}
     storeys = 0
+    shaken = [c for c in sideways(s) if c.nature == "quake"]
+    if shaken:
+        out["quake"] = calc_quake.look(s, soft, shaken)
+        for case in shaken:
+            k = out["factors"][case.id] = out["quake"]["factors"][case.id]
+            out["cases"][case.id] = {
+                "axis": axis_of(case), "nature": "quake", "how": "theta",
+                "alpha": 0.0, "alpha_limit": 1.0, "gz": k, "first": 0.0,
+                "second": 0.0, "storeys": 0, "block": 0}
     for case in sideways(s):
+        if case.nature == "quake":
+            continue
         row = {"axis": axis_of(case), "nature": case.nature,
                **_stands(s, sway, kind, soft, whole, case)}
         gz, how = row["gz"], row["how"]
@@ -437,6 +448,7 @@ def words(how: str) -> str:
         "none": tr("Nodes held fixed: no second order of the whole"),
         "first": tr("Nodes held fixed: first order, of the whole section"),
         "gz": tr("Pushed sideways by 0.95·γz (15.7.2)"),
+        "theta": tr("By θ of NBR 15421:2023, 9.6"),
         "pdelta": tr("Worked out with P-Δ"),
         "steel": tr("Of steel: worked out with P-Δ (NBR 8800, 4.10.7)")}[how]
 

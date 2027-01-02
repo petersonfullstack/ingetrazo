@@ -49,7 +49,7 @@ WAYS = ("+X", "−X", "+Y", "−Y")
 #: of steel is (NBR 8800, 4.10.7.1.1).
 LEAST, MOST, STEEL = 1 / 300, 1 / 200, .003
 #: The natures of the cases that are not of weights.
-SIDEWAYS, IMPOSED = ("wind", "tilt"), ("heat", "set")
+SIDEWAYS, IMPOSED = ("wind", "tilt", "quake"), ("heat", "set")
 #: Before the name of a case: as it is in the first order, of the whole
 #: section and with nothing beside it, for the service.
 PLAIN = "plain|"
@@ -155,6 +155,8 @@ class Report:
     beside: dict = field(default_factory=dict)
     #: How long it takes to swing by its height (Table 31), s.
     period: float = 0.0
+    #: How the earthquake was worked out (:class:`core.calc_quake.Report`).
+    quake: object = None
 
 
 def downwards(nodes, members, slabs, cases):
@@ -545,6 +547,9 @@ class Sideways:
         rep = self.report
         rep.base_moment[case] = rep.base_moment.get(case, 0.0) + abs(
             force) * (z - self.foot)
+        self.place(case, key, force, at)
+
+    def place(self, case: str, key: str, force: complex, at) -> None:
         if key in self.floors:
             self.carry.put(case, {"type": "floor", "floor": key,
                                   "f": [force.real, force.imag, 0.0],

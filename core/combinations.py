@@ -11,7 +11,7 @@ from core.units import localized
 
 #: What a load is.
 NATURES = ("dead", "use", "wind", "heat", "special", "exceptional", "tilt",
-           "set")
+           "set", "quake")
 #: What supports that move and shrinkage are multiplied by where they do harm
 #: (Table 11.1); where they help they are left out.
 SET = {"normal": 1.2, "special": 1.2, "exceptional": 0.0}
@@ -59,6 +59,9 @@ class Case:
     #: The user's own factors: the ultimate one, and the three ψ.
     gamma: float | None = None
     psi: tuple | None = None
+    #: Of an earthquake: what it adds to the permanent loads or takes, up and
+    #: down.
+    upright: float = 0.0
 
     def psis(self) -> tuple:
         return self.psi or PSI.get(self.sort or self.nature, (1.0, 1.0, 1.0))
@@ -247,7 +250,40 @@ def ultimate(cases, code: str = "concrete", lighter: bool = False,
                 put(kind, {**permanent(kind, False), c.id: whole, **{
                     o.id: gamma(o, kind) * psis_of(o, own)[0]
                     for o, _m in taken}}, c.id)
+    for c, light, along in _shaken(cases, own):
+        k = gammas["exceptional"][0]
+        k = 1.0 - c.upright if light else max(k, QUAKE) + c.upright
+        factors = {**{d.id: k for d in dead}, c.id: 1.0, **{
+            i: round(f * (gammas["exceptional"][3] if n == "heat" else 1.0),
+                     6) for i, (n, f) in along.items()}}
+        factors = {i: f for i, f in factors.items() if f}
+        key = tuple(sorted(factors.items()))
+        if ("exceptional", key) not in out:
+            out["exceptional", key] = Combination(
+                f"E{len(out) + 1}", "exceptional", factors, "quake",
+                "NBR 15421:2023, 5.4")
     return [*out.values(), *_mine(cases, "ultimate", own)]
+
+
+#: What the permanent loads are multiplied by at the least beside a quake,
+#: where the loads of use are of up to 5 kN/m² (NBR 15421:2023, 5.4, a).
+QUAKE = 1.2
+
+
+def _shaken(cases, own):
+    """Each quake, with the permanent loads as they are or more, and what of
+    the loads of use and of the temperature goes along, by ψ2 (NBR 8681:2003,
+    5.1.3.3); neither the wind nor what settles and shrinks (5.4)."""
+    actions = [a for a in _actions(cases) if a[0].nature != "wind"]
+    for c in cases:
+        if c.nature != "quake":
+            continue
+        for light in (False, True):
+            for taken in _spread(actions, -1):
+                yield c, light, {o.id: (o.nature, c.psi[2] if c.psi
+                                        and o.nature == "use"
+                                        else psis_of(o, own)[2])
+                                 for o, _m in taken}
 
 
 #: Of a structure of steel in a fire: its permanent loads together (NBR
@@ -288,7 +324,17 @@ def fire(cases, own: dict | None = None, leans: bool = False
 
 
 def service(cases, kind: str, own: dict | None = None) -> list[Combination]:
-    """The combinations of service of a kind (NBR 6118, 11.8.3.2)."""
+    """The combinations of service of a kind (NBR 6118, 11.8.3.2);
+    ``shaken``: an earthquake with the loads as they are, for the ground."""
+    if kind == "shaken":
+        return [Combination(f"Q{n + 1}", kind, {
+            i: f for i, f in {**{d.id: 1 + (-c.upright if light
+                                            else c.upright)
+                                 for d in cases if d.nature == "dead"},
+                              c.id: 1.0, **{i: f for i, (o, f) in
+                                            along.items() if o == "use"}
+                              }.items() if f}, "quake", "NBR 15421:2023, 5.4")
+            for n, (c, light, along) in enumerate(_shaken(cases, own))]
     dead = {c.id: 1.0 for c in cases if c.nature == "dead"}
     actions = _actions(cases)
     first, rest = {"quasi": (2, 2), "frequent": (1, 2), "rare": (None, 1)}[

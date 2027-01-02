@@ -62,6 +62,8 @@ class Raft:
     piles: tuple = ()
     straps: tuple = ()
     kind: str = "raft"
+    #: Which of its combinations of service are of an earthquake.
+    quaked: np.ndarray | None = None
 
     @property
     def h(self) -> float:
@@ -143,11 +145,13 @@ def raft_of(n: int, plan: Polygon, z: tuple, posts, feet, walls, a, criteria,
     as :meth:`Answer.feet` has them) and its walls."""
     _c, ult = a.combos("ultimate", False, True)
     _c, rare = a.combos("rare", False, True)
+    shaken, more_ = a.combos("shaken", False, True)
+    rare = np.vstack([rare, more_]) if shaken else rare
     often_c, often = a.combos("frequent", False, True)
     out = Raft(tr("Raft") + f" [{n}]", (n,), plan, z, posts, more["concrete"],
                more["cover"], more["soil"], more["buried"], more["windy"],
                more["names"], more["exposure"], dead=sum(
-                   p.dead for p in posts))
+                   p.dead for p in posts), quaked=more["quaked"])
     points, lines, _floors = walls
     on = [r for r in points if plan.buffer(.02).contains(Point(r[:2]))
           and abs(r[2] - z[1]) < .60]
@@ -274,7 +278,7 @@ def _ground(b: Raft, rows) -> None:
     most = b.press.max(1)
     f = b.field
     if takes:
-        limit = np.where(b.windy, b.soil.get("gust", cf.WIND), 1.0) * takes
+        limit = cf.allowed(b, takes)
         k = int((most / limit).argmax())
         rows.append(compared(
             "Pressure on the ground", "NBR 6122, 7.6", float(most[k]), float(

@@ -118,7 +118,7 @@ class Answer:
                 found = [combinations.on_columns(c, cases) for c in found]
             # In service, what pushes it sideways is of the first order and
             # of the whole section.
-            own = {i: PLAIN + i if kind not in ("ultimate", "fire")
+            own = {i: PLAIN + i if kind not in ("ultimate", "fire", "shaken")
                    and PLAIN + i
                    in self.order else i for i in self._cases}
             at = {i: k for k, i in enumerate(self.order)}
@@ -134,7 +134,7 @@ class Answer:
         day: those a fire is taken from (NBR 15200, 8.1)."""
         found, _rows = self.combos("ultimate", False, column)
         return np.array([c.kind != "exceptional" and not any(
-            k and self._cases[i].nature == "wind"
+            k and self._cases[i].nature in ("wind", "quake")
             for i, k in c.factors.items()) for c in found], bool)
 
     @property

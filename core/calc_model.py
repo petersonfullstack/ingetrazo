@@ -1680,8 +1680,7 @@ def _tee(s: SlabPiece, wide: float) -> calc_read.Section:
 
 def build(link, scene, criteria) -> Structure:
     """The structure of the document as it is now."""
-    from core import calc_wind
-    from core import calc_criteria
+    from core import calc_criteria, calc_quake, calc_wind
     from core.calc_carry import Carry
     kept, hand = calc_loads.uses(scene), calc_loads.by_hand(scene)
     held = {**{k: {} for k in ("beams", "columns", "slabs")},
@@ -1691,6 +1690,7 @@ def build(link, scene, criteria) -> Structure:
     make.naming = criteria["names"]
     make.wind, make.sway = (calc_wind.said(scene, k) for k in ("wind",
                                                                "sway"))
+    make.quake = calc_quake.said(scene)
     make.find_storeys()
     make.find_columns()
     for st in make.storeys:
@@ -1746,7 +1746,7 @@ def now(scene) -> Structure | None:
         return None
     data = {k: v for k, v in scene.plugin_data[calc_store.KEY].items()
             if k in ("criteria", "uses", "loads", "restraints", "wind",
-                     "sway")}
+                     "sway", "quake")}
     soil = calc_criteria.soil(scene)      # what pushes the walls
     data["soil"] = [soil.get(k) for k in ("weight", "angle", "water")]
     key = (link.project["revision"], link.phase, len(link.shown), json.dumps(

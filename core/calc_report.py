@@ -18,8 +18,8 @@ import numpy as np
 
 from shapely.geometry import Polygon
 
-from core import (calc_drawings, calc_fire, calc_memo, calc_slabs, calc_sway,
-                  combinations)
+from core import (calc_drawings, calc_fire, calc_memo, calc_quake, calc_slabs,
+                  calc_sway, combinations)
 from core.calc_checks import FAIL, UNVERIFIED, code_of
 from core.calc_criteria import class_name
 from core.cold_formed import Cold
@@ -312,6 +312,7 @@ def _summary(whole, s, _a) -> str:
     out = [_table([
         (f"<b>{tr('Codes')}</b>", "NBR 6118:2023 + Em. 1:2026, NBR 6120:2019, "
          "NBR 6122:2022, NBR 6123:2023, NBR 8681:2003, NBR 7480"
+         + (", NBR 15421:2023" if s.wind.quake is not None else "")
          + (", NBR 8800:2024" if metal else "")
          + (", NBR 14762:2010" if any(isinstance(p.profile, Cold)
                                       for m in metal for p in m.parts)
@@ -350,7 +351,7 @@ def _summary(whole, s, _a) -> str:
                                if volume and area else "") + (
              f"; {num(profiles, 0)} kg " + tr("of profiles") + (
                  f", {num(profiles / area, 1)} kg/m²" if area else "")
-             if profiles else "") + (f"<br>{_bought(whole, kg)}" if kg
+             if profiles else "") + (f"<br>{_bought(whole, rows, kg)}" if kg
                                      else "")),
         (f"<b>{tr('Fire')}</b>", escape(calc_fire.words(c))),
     ])]
@@ -377,7 +378,8 @@ def _loads(_whole, s, _a) -> str:
     out.append("<h4>" + tr("Cases") + "</h4>" + _table([
         (escape(c.name), tr({"dead": "permanent", "use": "of use", "wind":
                              "wind", "tilt": "out of plumb", "set":
-                             "imposed", "heat": "temperature"}.get(
+                             "imposed", "heat": "temperature", "quake":
+                             "earthquake"}.get(
                                  c.nature, c.nature)), " / ".join(
                                      num(v, 2) for v in combinations.psis_of(
                                          c, s.factors))
@@ -420,6 +422,7 @@ def _stability(_whole, s, a) -> str:
     if w["period"]:
         out.append(_p(tr("It swings in {t} s (NBR 6123, 9).", t=num(
             w["period"]))))
+    out.append(_quake(s, w.get("quake")))
     floors = {st.key: st.name for st in s.storeys}
     if w["drift"]:
         whole_, between = w["limits"]
@@ -433,6 +436,34 @@ def _stability(_whole, s, a) -> str:
                      tr("Column"))) + (_p(tr(
                          "At the top, H/{n} at the most (Table 13.3).",
                          n=whole_)) if whole_ else ""))
+    return "".join(out)
+
+
+def _quake(s, got: dict | None) -> str:
+    """The earthquake: where it comes from, what pushes each floor and how far
+    each goes."""
+    rep = getattr(s.wind, "quake", None)
+    if rep is None:
+        return ""
+    out = ["<h4>" + tr("Earthquake") + " (NBR 15421:2023)</h4>", *(
+        _p(escape(line)) for line in calc_quake.told(rep))]
+    if rep.floors:
+        out.append(_table([(escape(f.name), num(f.z), num(f.weight, 0), *(
+            num(v, 1) for v in f.force)) for f in reversed(rep.floors)], (
+                tr("Storey"), "z (m)", tr("Weight of it") + " (kN)", "Fx (kN)",
+                "Fy (kN)")))
+    if got and got["rows"]:
+        out.append(_table([(
+            escape(r["name"]), "XY"[r["axis"]], num(1000 * r["between"], 1),
+            num(1000 * r["limit"], 1), num(r["theta"], 3), num(
+                r["unstable"], 3), num(r["uneven"], 2), "; ".join(
+                    tr(calc_quake.WRONG[w]) for w in r["bad"]) or tr("good"))
+            for r in got["rows"]], (
+                tr("Storey"), "", "Δx (mm)", tr("Its limit") + " (mm)", "θ",
+                "θmax", "δmax/δ", "")))
+        out.append(_p(tr(
+            "Irregularities of Tables 7 and 8 other than the twist are for "
+            "the engineer to look at.")))
     return "".join(out)
 
 
