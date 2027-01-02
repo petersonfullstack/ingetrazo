@@ -19,19 +19,25 @@ FORMS = {"hooks": "Hooks of 135° and 180°", "135": "Hooks of 135°",
          "180": "Hooks of 180°", "S": "In S", "closed": "Closed"}
 #: Which of the bars between the corners are tied: every one, one in so many,
 #: or those alone that the code asks for (0).
-EACH = {1: "Every bar", 2: "One in 2", 3: "One in 3",
+EACH = {1: "Every bar", 2: "One in 2", 3: "One in 3", 4: "One in 4",
+        5: "One in 5",
         0: "Only those the code asks for"}
 #: Bars nearer than this to a line of bars are in it.
 LINE = .012
+#: The limits of each way to tie, over which the criteria may say others.
 #: Two stirrups that lap: from what ratio of the sides, for what long sides,
 #: how long one may be, and how much they lap: at the least, at the most, and
-#: that as a part of the one they make.
-OVER = {"ratio": 2.0, "from": .40, "to": 1.50, "long": 1.00, "least": .20,
-        "most": .50, "part": 2 / 3}
-#: A loop inside the other one: its least side and the bars within its side.
-LOOP = {"side": .15, "bars": 3}
-#: A diamond: the most of the ratio of the sides, and the sides it is for.
-DIAMOND = {"ratio": 1.25, "from": .40, "to": 1.20}
+#: that as a part of the one they make. A loop inside the other one: its least
+#: side and the bars within its side. A diamond: the most of the ratio of the
+#: sides, and the sides it is for.
+LIMITS = {"over": {"ratio": 2.0, "from": .40, "to": 1.50, "long": 1.00,
+                   "least": .20, "most": .50, "part": 2 / 3},
+          "loops": {"side": .15, "bars": 3},
+          "diamond": {"ratio": 1.25, "from": .40, "to": 1.20}}
+
+
+def limits(rules: dict, kind: str) -> dict:
+    return {**LIMITS[kind], **(rules.get("limits") or {}).get(kind, {})}
 
 
 @dataclass(frozen=True)
@@ -233,9 +239,10 @@ def laid(size, spots, d: float, t: float, rules: dict, free=()
     long = int(np.argmax(size))
     short, side = min(size), max(size)
     sides = dict(_sides(p))
-    cut = _lapping(sides[long], far[long], r) if rules.get("over") \
-        and side >= OVER["ratio"] * short - 1e-6 and OVER["from"] - 1e-6 \
-        <= side <= OVER["to"] + 1e-6 else None
+    lap, wide = limits(rules, "over"), limits(rules, "diamond")
+    cut = _lapping(sides[long], far[long], r, lap) if rules.get("over") \
+        and side >= lap["ratio"] * short - 1e-6 and lap["from"] - 1e-6 \
+        <= side <= lap["to"] + 1e-6 else None
     if cut:
         # Each goes from an end to a bar past the middle.
         for a, b in cut:
@@ -246,8 +253,8 @@ def laid(size, spots, d: float, t: float, rules: dict, free=()
     else:
         shapes.append(_ring(-x, x, -y, y, True))
         at = [(sx * far[0], sy * far[1]) for sx in (-1, 1) for sy in (-1, 1)]
-    if rules.get("diamond") and side <= DIAMOND["ratio"] * short + 1e-6 \
-            and short >= DIAMOND["from"] - 1e-6 and side <= DIAMOND["to"] \
+    if rules.get("diamond") and side <= wide["ratio"] * short + 1e-6 \
+            and short >= wide["from"] - 1e-6 and side <= wide["to"] \
             + 1e-6 and all(any(abs(v) < LINE for v in s)
                            for s in sides.values()):
         k = r * math.sqrt(2)
@@ -271,7 +278,8 @@ def laid(size, spots, d: float, t: float, rules: dict, free=()
             "free", 0.0)), [not fine(v) for v in bare], float(far[way]))
         tied = [v for v, on in zip(bare, picks) if on]
         if rules.get("loops"):
-            tied = _loops(shapes, tied, bare, spot, r, way, reach)
+            tied = _loops(shapes, tied, bare, spot, r, way, reach,
+                          limits(rules, "loops"))
         shapes += [_tie(spot(v, -1), spot(v, 1), rules.get("form", "hooks"),
                         r, t) for v in tied]
     for some in free:
@@ -293,7 +301,7 @@ def _round(q, r: float) -> Shape:
                        ring.exterior.coords[:-1]), True)
 
 
-def _lapping(at: list, far: float, r: float) -> tuple | None:
+def _lapping(at: list, far: float, r: float, lap: dict) -> tuple | None:
     """Where two stirrups that lap go from and to along the long side; None
     when no bars of it serve."""
     whole = 2 * (far + r)
@@ -302,8 +310,8 @@ def _lapping(at: list, far: float, r: float) -> tuple | None:
         for b in at:
             over = b - a + 2 * r
             one = max(b + far, far - a) + 2 * r
-            if b <= a or one > OVER["long"] + 1e-6 or over < OVER["least"] \
-                    - 1e-6 or over > min(OVER["most"], OVER["part"] * whole
+            if b <= a or one > lap["long"] + 1e-6 or over < lap["least"] \
+                    - 1e-6 or over > min(lap["most"], lap["part"] * whole
                                          ) + 1e-6:
                 continue
             uneven = abs(a + b)
@@ -313,16 +321,16 @@ def _lapping(at: list, far: float, r: float) -> tuple | None:
 
 
 def _loops(shapes: list, tied: list, bars: list, spot, r: float, way: int,
-           reach: float) -> list:
+           reach: float, of: dict) -> list:
     """Closed loops round neighbours of a side, two of the tied ones at the
     corners of each and the ones between them near enough; what is left for
     ties."""
     left, rest = list(tied), []
     while left:
         a = left.pop(0)
-        b = next((v for v in reversed(left) if v - a + 2 * r >= LOOP[
+        b = next((v for v in reversed(left) if v - a + 2 * r >= of[
             "side"] - 1e-6 and sum(a - 1e-6 <= w <= v + 1e-6 for w in bars
-                                   ) <= LOOP["bars"] and all(
+                                   ) <= of["bars"] and all(
             min(w - a, v - w) <= reach for w in left if w <= v)), None)
         if b is None:
             rest.append(a)

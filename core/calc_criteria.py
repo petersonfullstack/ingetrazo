@@ -162,7 +162,11 @@ SUGGESTED = {
         "foundation_stirrup": [["CA-60", .005], ["CA-50", .0063],
                                ["CA-50", .008], ["CA-50", .010]]},
     "hook": 135, "stock": 12.0, "waste": .10, "blinding": .05,
-    "target": 1.0, "consequence": 0, "torsion": .15, "built": "floors", "steel": "MR250", "pieces": {},
+    "target": 1.0, "consequence": 0, "torsion": .15, "built": "floors",
+    # How stiff the columns are in torsion and, of each stack, where the last
+    # one is held by its floor: a part of what they are.
+    "twist": 1.0, "head": 1.0,
+    "steel": "MR250", "pieces": {},
     # What the engineer multiplies the forces by, over the code.
     "margin": {"beam": 1.0, "column": 1.0, "slab": 1.0, "foundation": 1.0},
     # The bars the work is to keep to, by kind of piece: the ``first`` one,
@@ -205,7 +209,12 @@ SUGGESTED = {
     "column": {"gap": 0.0, "apart": 0.0, "face": 0.0, "least": 0.0,
                "most": 0.0, "sizes": {}, "round": {},
                "ties": {"form": "hooks", "each": 1, "free": 0.0,
-                        "over": False, "loops": False, "diamond": False},
+                        "over": False, "loops": False, "diamond": False,
+                        # Of :data:`core.column_ties.LIMITS`, those changed.
+                        "limits": {}},
+               # From which lift down ``thick`` and ``many`` go: 1, the one
+               # under the last; 2, the next.
+               "since": 1,
                "dense": {"long": 0.0, "apart": 0.0}, "even": 0.0,
                "thick": True, "many": True, "short": False, "long": 0.0,
                "join": 0.0, "walls": 1.0,
@@ -531,6 +540,8 @@ def refusal(criteria: Criteria) -> str | None:
                   "(NBR 6118:2023, 17.3.5.2.3 and 18.3.5)")
     if not .9 - 1e-9 <= k["walls"] <= 1 + 1e-9:
         return tr("At least 90 % of the points of a wall have to do")
+    if not 0 < criteria["twist"] <= 1 or not 0 < criteria["head"] <= 1:
+        return tr("A part goes from 0 to 100 %")
     if any(k < 1 for k in criteria["margin"].values()):
         return tr("The margin of the engineer is never under 1")
     for use, (_group, name) in USES.items():

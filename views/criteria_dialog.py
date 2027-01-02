@@ -53,7 +53,8 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         "mixes": ("", "", "beams"), "layers": ("", "", "beams"),
         "lengths": ("", "", "beams"), "skin": ("", "", "beams"),
         "columns": ("", "", "bars"),
-        "corners": ("", "", "columns"), "footings": ("", "", "bars"),
+        "corners": ("", "", "columns"), "tie_limits": ("", "", "columns"),
+        "footings": ("", "", "bars"),
         "soil": ("criteria-ground", "", ""),
         "piles": ("", "", "soil"),
         "metal": ("criteria-steel", "Profiles, and the slabs on a steel deck.", ""), "deck": ("", "", "metal"),
@@ -85,6 +86,7 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
             (tr("Skin of the beams"), "skin"),
             (tr("Bars of the columns"), "columns"),
             (tr("By the bar at the corners"), "corners"),
+            (tr("Limits of the ties"), "tie_limits"),
             (tr("Footings"), "footings"), (tr("Foundation"), "soil"),
             (tr("Piles"), "piles"), (tr("Steel structure"), "metal"),
             (tr("Steel deck"), "deck"), (tr("Wind"), "wind_page"),
@@ -739,7 +741,49 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
                         "Those stirrups")), self.number(
                     start["apart"] * 100, lambda v: starter("apart")(v / 100),
                     5, 30, " cm", 0, tr("Every"))), yours)
+        name = tr("Those two go on from")
+        self.line(table, name, self.choice(k["since"], [
+            (1, tr("the lift under the last one, down")), (2, tr(
+                "the second under the last one, down"))], put(
+                    "", "since", 1), name), yours)
         self.way(table, tr("By the bar at the corners"), "", "corners")
+        self.way(table, tr("Limits of the ties"), "", "tie_limits")
+
+    def tie_limits(self, box) -> None:
+        """For which sections each way to tie is, and how it is laid."""
+        ties = self.criteria["column"]["ties"]
+        for kind, head, fields in (
+                ("over", tr("Two stirrups that lap"), (
+                    ("ratio", tr("Long side over the short one, at the "
+                                 "least"), 1, 10, "", 2),
+                    ("from", tr("Long side, from"), 100, 400, " cm", 0),
+                    ("to", tr("Long side, up to"), 100, 400, " cm", 0),
+                    ("long", tr("Side of a stirrup, at the most"), 100, 400,
+                     " cm", 0),
+                    ("least", tr("They lap, at the least"), 100, 200, " cm",
+                     0),
+                    ("most", tr("They lap, at the most"), 100, 200, " cm", 0),
+                    ("part", tr("They lap, at the most, of the whole"), 100,
+                     100, " %", 1))),
+                ("loops", tr("Closed stirrups inside"), (
+                    ("side", tr("Their side, at the least"), 100, 100, " cm",
+                     0),
+                    ("bars", tr("Bars in each, at the most"), 1, 9, "", 0))),
+                ("diamond", tr("A diamond"), (
+                    ("ratio", tr("Long side over the short one, at the "
+                                 "most"), 1, 5, "", 2),
+                    ("from", tr("Short side, from"), 100, 400, " cm", 0),
+                    ("to", tr("Long side, up to"), 100, 400, " cm", 0)))):
+            now, rows = column_ties.limits(ties, kind), self.rows(box, head)
+            own = (ties.get("limits") or {}).get(kind, {})
+            for key, text, unit, most, suffix, places in fields:
+                self.line(rows, text, self.number(
+                    now[key] * unit, lambda v, kind=kind, key=key, own=own,
+                    unit=unit: self.change(column={"ties": {
+                        **ties, "limits": {**(ties.get("limits") or {}), kind:
+                                           {**own, key: v / unit}}}}),
+                    0, most, suffix, places, f"{head} · {text}"),
+                    tr("Your choice"))
 
     def corners(self, box) -> None:
         c, k = self.criteria, self.criteria["column"]
@@ -1089,6 +1133,12 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
                       blinding=v / 100), 5.0, 20.0, " cm", 0, tr(
                           "Lean concrete under the foundations")),
                   f"{yours} · NBR 6122:2022, 7.7.3")
+        for key, name in (("twist", tr("Stiffness of the columns in "
+                                       "torsion")), ("head", tr(
+                "Top of the last column of each stack, held by its floor"))):
+            self.line(table, name, self.number(
+                c[key] * 100, lambda v, key=key: self.change(**{key: v / 100}),
+                1, 100, " %", 0, name), yours)
         self.way(table, tr("Out of plumb and second order"), "", "plumb")
         self.way(table, tr("Forces multiplied by"), "", "margins")
 

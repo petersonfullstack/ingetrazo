@@ -183,4 +183,17 @@ KNOWN_AS = {
     "Most layers of bars": (
         "beams", "Layers and bars in a layer"),
     "Most bars in each layer": (
-        "beams", "Layers and bars in a layer")}
+        "beams", "Layers and bars in a layer"),
+    "Criteria of continuity: from which storey": (
+        "columns", "Those two go on from"),
+    "Fixity of the columns at the last floor": (
+        "design", "Top of the last column of each stack, held by its "
+            "floor"),
+    "Coefficient of stiffness in torsion, columns": (
+        "design", "Stiffness of the columns in torsion"),
+    "Coefficient of axial stiffness": (
+        "design", "How the work goes up"),
+    "Stirrups that overlap: ratio and sizes of the column": (
+        "columns", "Limits of the ties"),
+    "Diamond stirrups: ratio and sizes of the column": (
+        "columns", "Limits of the ties")}

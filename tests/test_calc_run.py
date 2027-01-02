@@ -1258,3 +1258,28 @@ def test_loads_given_to_the_pieces_clicked():
     factors = [p[1] for p in d._pages].index("factors")
     d.tabs.setCurrentIndex(factors)
     d.close()
+
+
+def test_how_stiff_the_columns_are_by_the_criteria():
+    """The last column of a stack held in part by its floor, a spring of
+    4EI/L · k / (1 - k) after it; the one below as it is; and what was worked
+    out is out of date."""
+    h = House(frame, (0, 3, 6))
+
+    def told(**change):
+        new, _ = calc_criteria.changed(calc_criteria.of(h.scene), **change)
+        h.run(calc_criteria.keep(h.scene, new))
+        return h.now(), {m["id"]: m for m in h.now().model["members"]}
+    s, was = told()
+    mark, top = calc_run.mark(s), f"c{h.ids['c02']}.1"
+    assert "release" not in was[top]
+    s, now = told(head=.30, twist=.16)
+    m = now[top]
+    full = 4 * m["e"] * m["iy"] / 3
+    spring = m["release"][1][4]
+    assert spring * full / (spring + full) == pytest.approx(.30 * full)
+    assert "release" not in now[f"c{h.ids['c01']}.1"]
+    assert calc_run.mark(s) != mark
+    assert all(a["torsion"]["column"] == .16 for a in s.model["analyses"])
+    free = results(s)
+    assert free.summary["sums"]

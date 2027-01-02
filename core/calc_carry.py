@@ -956,7 +956,8 @@ class Carry:
                 in calc_wind.SIDEWAYS]
         swelling = [i for i in make.cases if i.startswith("heat|")
                     or i == "set|shrink"]
-        torsion = {"beam": criteria["torsion"] or 1e-3}
+        torsion = {"beam": criteria["torsion"] or 1e-3,
+                   "column": criteria["twist"]}
 
         def with_(i: str) -> dict:
             return dict.fromkeys(filter(None, (i, beside.get(i))), 1.0)
@@ -992,8 +993,30 @@ class Carry:
                       make.nodes.items() if i in used],
             "supports": [{"node": i, "fix": fix} for i, fix in
                          make.supports.items()],
-            "members": make.members, "slabs": slabs,
+            "members": _heads(make, criteria["head"]), "slabs": slabs,
             "floors": whole, "cases": cases, "analyses": analyses}
+
+
+def _heads(make, part: float) -> list:
+    """The bars, the last one of each stack of columns as stiff at its top as
+    that ``part`` of what it is: a spring after it, of 4EI/L · k / (1 - k)."""
+    if part >= 1:
+        return make.members
+    tops = {[b for b in make.bars.values() if b.piece == s.pieces[-1]][-1].id
+            for s in make.stacks if any(b.piece == s.pieces[-1]
+                                        for b in make.bars.values())}
+    out = []
+    for m in make.members:
+        if m["id"] in tops and m["kind"] == "column":
+            long = math.dist(make.nodes[m["i"]], make.nodes[m["j"]])
+            release = [list(r) for r in m.get("release", [[None] * 6] * 2)]
+            for k, i in ((4, "iy"), (5, "iz")):
+                if release[1][k] is None:
+                    release[1][k] = 4 * m["e"] * m[i] / long * part / (
+                        1 - part)
+            m = {**m, "release": release}
+        out.append(m)
+    return out
 
 
 def _stages(make, slabs) -> None:

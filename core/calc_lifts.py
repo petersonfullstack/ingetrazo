@@ -983,7 +983,8 @@ def stacked(rows: list, criteria, prices: dict | None = None) -> list:
         lift = rows[k]
         found = options(lift, criteria, prices)
         rules = criteria["column"]
-        fits = [a for a in found if above is None or above[1] is None or (
+        fits = [a for a in found if above is None or above[1] is None or len(
+                rows) - 1 - k < rules["since"] or (
             not rules["thick"] or a.d >= above[1].d - 1e-6 and a.steel
             == above[1].steel and (a.thin or a.d) >= (
                 above[1].thin or above[1].d) - 1e-6) and (

@@ -141,3 +141,22 @@ def test_two_stirrups_that_lap_and_a_diamond_and_loops():
     assert len(got) == 2 and all(s.closed for s in got)
     assert held(p, [c for s in got for c in np.array(s.points) * (
         1 - .0132 / np.abs(np.array(s.points)))], .126).sum() == 8
+
+
+def test_the_limits_of_each_way_are_those_of_the_criteria():
+    """20 x 80 takes two stirrups that lap; not when only longer sides may.
+    50 x 50 takes a diamond; not from 60 cm on. A loop round two bars alone."""
+    p = bars(.20, .80, 2, 5)
+    both = [sum(s.main for s in laid((.20, .80), p, .016, .005, {
+        "over": True, "limits": {"over": of}})) for of in (
+            {}, {"from": .90}, {"ratio": 5.0}, {"least": .45, "most": .46})]
+    assert both == [2, 1, 1, 1]
+    p = bars(.50, .50, 3, 3)
+    assert [len([s for s in laid((.50, .50), p, .020, .0063, {
+        "diamond": True, "limits": {"diamond": of}}) if s.closed
+        and not s.main]) for of in ({}, {"from": .60})] == [1, 0]
+    p = bars(.60, .60, 4, 4)
+    closed = [sum(s.closed for s in ends(laid((.60, .60), p, .020, .0063, {
+        "loops": True, "limits": {"loops": of}}))) for of in (
+            {}, {"side": .50})]
+    assert closed == [2, 0]
