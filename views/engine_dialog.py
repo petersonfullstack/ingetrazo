@@ -98,6 +98,7 @@ class EngineDialog(QDialog):
     #: Whether only the page looked at is filled, the others when they are
     #: gone to: for pages that take long.
     lazy = False
+    sheet = SHEET
 
     def __init__(self, window, title: str, size=(860, 520),
                  pages=()) -> None:
@@ -110,12 +111,12 @@ class EngineDialog(QDialog):
         self._state = None
         self.setWindowTitle(title)
         self.resize(*size)
-        theme.style(self, SHEET)
+        theme.style(self, self.sheet)
         box = QVBoxLayout(self)
         box.setContentsMargins(16, 14, 16, 14)
         box.setSpacing(10)
         self._pages = pages
-        self.tabs = QTabWidget()
+        self.tabs = self.make_tabs()
         if pages:
             box.addWidget(self.tabs, 1)
             self._stale: set = set()
@@ -125,16 +126,19 @@ class EngineDialog(QDialog):
         else:
             self.body = QWidget()
             box.addWidget(self.body, 1)
-        foot = QHBoxLayout()
+        holder = QWidget()
+        holder.setObjectName("foot")
+        self.foot = QHBoxLayout(holder)
+        self.foot.setContentsMargins(0, 0, 0, 0)
         self.wrong = QLabel()
         self.wrong.setWordWrap(True)
-        foot.addWidget(self.wrong, 1)
-        close = QPushButton(tr("Close"))
-        close.setObjectName("main")
-        close.setAutoDefault(False)
-        close.clicked.connect(self.accept)
-        foot.addWidget(close)
-        box.addLayout(foot)
+        self.foot.addWidget(self.wrong, 1)
+        self.ok = QPushButton(tr("Close"))
+        self.ok.setObjectName("main")
+        self.ok.setAutoDefault(False)
+        self.ok.clicked.connect(self.accept)
+        self.foot.addWidget(self.ok)
+        box.addWidget(holder)
         self.refresh()
         # What is undone, selected or changed outside is read again.
         self._watch = QTimer(self)
@@ -142,6 +146,9 @@ class EngineDialog(QDialog):
         self._watch.timeout.connect(self._look)
         self._watch.start()
         self.finished.connect(self._watch.stop)
+
+    def make_tabs(self):
+        return QTabWidget()
 
     # ---- the project ------------------------------------------------------------
     @property

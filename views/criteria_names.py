@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#: The names these options go by in CYPECAD, for who comes from it.
+KNOWN_AS = {
+    "Longest bar sold": (
+        "bars", "Length of the bars bought"),
+    "Losses of steel": (
+        "bars", "Steel lost in cutting"),
+    "Hook that anchors a stirrup": (
+        "bars", "Hooks of the stirrups"),
+    "Covers of beams": (
+        "concrete", "Cover"),
+    "Covers of slabs": (
+        "concrete", "Cover"),
+    "Covers of columns": (
+        "concrete", "Cover"),
+    "What the aggregate is like": (
+        "concrete", "Rock of the aggregate"),
+    "Environment (class)": (
+        "concrete", "Aggressiveness of the environment"),
+    "Kinds of steel of the bars": (
+        "bars", "Bars by use"),
+    "Tables of reinforcement": (
+        "bars", "Bars by use"),
+    "Diameters allowed": (
+        "bars", "Bars by use"),
+    "Skin bars, diameters": (
+        "bars", "Bars by use"),
+    "Bars that hold the stirrups": (
+        "beams", "Bars along the top"),
+    "Assembly bars along the span": (
+        "beams", "Bars along the top"),
+    "Lap with the top bars": (
+        "beams", "Beside those over the supports"),
+    "Top steel covered by the base bars": (
+        "beams", "Part of the top steel in the bars from end to end"),
+    "Bottom steel covered by the base bars": (
+        "beams", "Part of the bottom steel in the bars from end to "
+            "end"),
+    "Symmetrical top bars in beams of one span": (
+        "beams", "Top bars alike at both ends of a single span, when"
+            " they differ by no more than"),
+    "Length of the hooks, top bars": (
+        "beams", "Hooks of the top bars, at the least"),
+    "Length of the hooks, bottom bars": (
+        "beams", "Hooks of the bottom bars, at the least"),
+    "Bends at the ends of beams": (
+        "beams", "Bottom bars bent at the last supports also where "
+            "they are held straight"),
+    "Reinforcements centred in the span": (
+        "beams", "What reinforces the bottom centred in the span"),
+    "Clear distance between bars, beams": (
+        "beams", "Clear between the bars, at the least"),
+    "Where stirrups begin, on columns": (
+        "beams", "Stirrups into the columns"),
+    "Where stirrups begin, on beams": (
+        "beams", "Stirrups into the beams that hold it"),
+    "Least stretch of stirrups": (
+        "beams", "Shortest stretch of stirrups at one distance"),
+    "Symmetry of the stirrups": (
+        "beams", "Stirrups the same from both ends of a span"),
+    "Tie all the main bars": (
+        "beams", "Ties that hold every bar"),
+    "Stirrups of more than one diameter in a beam": (
+        "beams", "Thicker stirrups where thin ones stand too near"),
+    "Coefficients that multiply the forces, bottom": (
+        "beams", "Moments that pull the bottom, multiplied by"),
+    "Coefficients that multiply the forces, top": (
+        "beams", "Moments that pull the top, multiplied by"),
+    "Top and bottom reinforcements": (
+        "beams", "Bars that go together"),
+    "Coefficient that redistributes the top moments": (
+        "design", "Part of the moments over the supports that is kept"),
+    "Torsion bars of the beams": (
+        "design", "Torsion left out, of what the struts take"),
+    "Section where the shear is verified": (
+        "design", "Shear near the columns taken d/2 from their face"),
+    "Coefficient of stiffness in torsion": (
+        "design", "Stiffness of the beams in torsion"),
+    "Second order effects": (
+        "design", "Out of plumb and second order"),
+    "Clear distance between bars, columns": (
+        "columns", "Clear between the main bars, at the least"),
+    "Greatest distance between bars": (
+        "columns", "From bar to bar, at the most"),
+    "Side of a column from which faces have bars": (
+        "columns", "Side from which a face has bars between its "
+            "corners"),
+    "Least ratio of steel": (
+        "columns", "Steel of the section, at the least"),
+    "Greatest ratio of steel": (
+        "columns", "Steel of the section with its laps, at the most"),
+    "Criteria of symmetry": (
+        "columns", "The same bars on the four faces, for so much more "
+            "steel"),
+    "Criteria of continuity, diameter": (
+        "columns", "Below, bars no thinner than those of the lift "
+            "above"),
+    "Criteria of continuity, number of bars": (
+        "columns", "Below, no fewer bars than in the lift above"),
+    "Shorter anchorages in columns": (
+        "columns", "Laps shortened by the steel there is to spare"),
+    "Longest upright bars": (
+        "columns", "Longest upright bar"),
+    "Length that joins short lifts": (
+        "columns", "Two lifts with the same bars and no lap, when "
+            "together no higher than"),
+    "Options of the starter bars": (
+        "columns", "Bend of the starter bars in the foundation"),
+    "Stirrups of the starter bars": (
+        "columns", "Stirrups of the starter bars in the foundation"),
+    "How the ties are laid": (
+        "columns", "The ties"),
+    "Main bars held by ties": (
+        "columns", "Bars that are tied"),
+    "Stirrups that overlap": (
+        "columns", "Two stirrups that lap, in sections over 2 to 1 of "
+            "40 to 150 cm"),
+    "Closed inner stirrups": (
+        "columns", "Closed stirrups inside, round up to three bars"),
+    "Stirrups in a diamond": (
+        "columns", "A diamond, in sections of 40 to 120 cm that are "
+            "nearly square"),
+    "Stirrups nearer at the ends": (
+        "columns", "Stirrups nearer to one another at the ends, along"),
+    "Part of a wall that has to do": (
+        "columns", "Points of a concrete wall whose bars have to do, "
+            "at the least"),
+    "Faces and corners of columns, least and greatest side": (
+        "columns", "By the bar at the corners"),
+    "Admissible stress": (
+        "soil", "Admissible pressure"),
+    "Foundations on the ground": (
+        "soil", "Admissible pressure"),
+    "Angle of friction between ground and footing": (
+        "soil", "Friction under the footings"),
+    "Modulus of subgrade reaction": (
+        "soil", "Coefficient of the ground"),
+    "Steel, rolled and welded, kind": (
+        "metal", "Steel of the profiles"),
+    "Steel bent from a sheet, kind": (
+        "metal", "Steel of the profiles bent from a sheet"),
+    "With the wind": (
+        "wind_page", "Basic speed, V0"),
+    "Verify the fire resistance": (
+        "fire", "Time it has to stand (TRRF)"),
+    "Limit states (combinations)": (
+        "loads", "Factors"),
+    "Additional loads": (
+        "loads", "Loads of the storeys, slabs and walls"),
+    "Categories of use": (
+        "loads", "Loads of the storeys, slabs and walls"),
+    "Choice of codes": (
+        "codes", "Concrete")}

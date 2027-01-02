@@ -27,12 +27,12 @@ GAMMA = {
     "steel": {"normal": (1.35, 1.5, 1.4, 1.2), "special": (1.25, 1.3, 1.2, 1.0),
               "exceptional": (1.15, 1.0, 1.0, 1.0)}}
 CLAUSES = {
-    "concrete": {"normal": "NBR 6118, Table 11.3",
-                 "special": "NBR 6118, Table 11.3",
-                 "exceptional": "NBR 6118, Table 11.3"},
-    "steel": {"normal": "NBR 8800, 4.8.7.2.1",
-              "special": "NBR 8800, 4.8.7.2.2",
-              "exceptional": "NBR 8800, 4.8.7.2.4"}}
+    "concrete": {"normal": "NBR 6118:2023, Table 11.3",
+                 "special": "NBR 6118:2023, Table 11.3",
+                 "exceptional": "NBR 6118:2023, Table 11.3"},
+    "steel": {"normal": "NBR 8800:2024, 4.8.7.2.1",
+              "special": "NBR 8800:2024, 4.8.7.2.2",
+              "exceptional": "NBR 8800:2024, 4.8.7.2.4"}}
 #: The combinations of service (NBR 6118, Table 11.4): almost permanent,
 #: frequent and rare.
 SERVICE = ("quasi", "frequent", "rare")

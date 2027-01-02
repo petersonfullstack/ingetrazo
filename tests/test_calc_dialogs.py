@@ -3,6 +3,8 @@
 real engine."""
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QLabel, QLineEdit,
                                QPushButton)
 
@@ -12,7 +14,7 @@ from core.calc_checks import FAIL
 from core.calc_criteria import Criteria
 from tests.test_bim_phases import (_do, _named, _press, _Window, model,
                                    pytestmark)  # noqa: F401
-from views import calc_dialogs
+from views import calc_dialogs, criteria_dialog, settings_pages
 
 
 class _Views(_Window):
@@ -46,14 +48,14 @@ def _says(dialog) -> str:
 def test_the_criteria_are_used_only_once_confirmed(model) -> None:  # noqa: F811
     scene, history = model
     window = _Views(scene, history)
-    dialog = calc_dialogs.CriteriaDialog(window)
+    dialog = criteria_dialog.CriteriaDialog(window)
     _choose(dialog, "Aggressiveness of the environment", "III")
     assert not calc_criteria.confirmed(scene), "a draft until confirmed"
     assert dialog.criteria.grade("beam") == 30
     assert "raised to C30" in dialog.wrong.text()
     _press(dialog, "Use these criteria")
-    dialog.refresh()
     assert calc_criteria.of(scene)["exposure"] == 3
+    dialog = criteria_dialog.CriteriaDialog(window)
     # From then on each change is a step; what the code refuses is told.
     _choose(dialog, "Beams · Concrete", "C20")
     assert calc_criteria.of(scene).grade("beam") == 30
@@ -64,12 +66,53 @@ def test_the_criteria_are_used_only_once_confirmed(model) -> None:  # noqa: F811
     assert calc_criteria.of(scene).grade("beam") == 30
 
 
+def test_cancel_leaves_the_criteria_as_they_were(model) -> None:  # noqa: F811
+    scene, history = model
+    history.execute(calc_criteria.keep(scene, Criteria()))
+    was = calc_criteria.of(scene).data
+    window = _Views(scene, history)
+    window.viewport.flash_status = lambda text, _ms: told.append(text)
+    told: list = []
+    dialog = criteria_dialog.CriteriaDialog(window)
+    _choose(dialog, "Beams · Concrete", "C40")
+    dialog.change(beam={"bend": False})
+    dialog.reject()
+    assert calc_criteria.of(scene).data == was and not told
+    # What was done after it is not undone with it.
+    dialog = criteria_dialog.CriteriaDialog(window)
+    _choose(dialog, "Beams · Concrete", "C40")
+    history.execute(calc_criteria.keep_values(scene, "prices", steel=9.0))
+    dialog.reject()
+    assert calc_criteria.of(scene).grade("beam") == 40
+    assert calc_criteria.prices(scene) == {"steel": 9.0} and told
+
+
+def test_every_option_is_found_by_its_name_and_by_that_of_cypecad(
+        model) -> None:  # noqa: F811
+    scene, history = model
+    history.execute(calc_criteria.keep(scene, Criteria()))
+    dialog = criteria_dialog.CriteriaDialog(_Views(scene, history))
+    options = set(dialog._read_options())
+    lost = [name for name, (page, option) in dialog.KNOWN_AS.items()
+            if (page, option) not in options and option not in (
+                # Said once the page has what it is about.
+                "Basic speed, V0", "Beside those over the supports")]
+    assert not lost
+    dialog.tabs.search.setText("losses")
+    hit, = dialog.tabs._hits.findChildren(settings_pages.Row)
+    assert hit.name == "Losses of steel"
+    QTest.keyClick(hit, Qt.Key_Return)
+    assert dialog._pages[dialog.tabs.currentIndex()][1] == "bars"
+    dialog.tabs.search.clear()
+    assert dialog.tabs._hits is None
+
+
 def test_bars_soil_and_prices_are_kept(model) -> None:  # noqa: F811
     scene, history = model
     history.execute(calc_criteria.keep(scene, Criteria()))
-    dialog = calc_dialogs.CriteriaDialog(_Views(scene, history))
+    dialog = criteria_dialog.CriteriaDialog(_Views(scene, history))
     assert not _named(dialog, QLineEdit, "Admissible pressure")
-    _page(dialog, "bars")
+    _page(dialog, "sizes")
     box = _named(dialog, QCheckBox, "Beams: main bars · ø 20 mm CA-50")[0]
     assert box.isChecked()
     box.click()

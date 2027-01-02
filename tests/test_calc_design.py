@@ -26,7 +26,7 @@ from tests.test_calc_beams import solved
 from tests.test_calc_model import House, room, solid
 from tests.test_calc_run import _wait, keep
 from tests.test_steel_code import real
-from views import calc_dialogs, design_dialogs
+from views import criteria_dialog, design_dialogs
 
 pytestmark = [real, solved]
 
@@ -427,7 +427,7 @@ def test_the_sizes_of_the_work_are_compared(house):
 
 
 def test_how_it_is_designed_is_said_in_the_criteria(house):
-    d = calc_dialogs.CriteriaDialog(house.window)
+    d = criteria_dialog.CriteriaDialog(house.window)
     d.show()
     d.change(design={"model": 2})
     d.refresh()
@@ -447,7 +447,7 @@ def test_the_report_in_its_window(house):
     arm(house)
     d = design_dialogs.MemoDialog(house.window)
     d.show()
-    assert "NBR 6118, Table 11.3" in d._html
+    assert "NBR 6118:2023, Table 11.3" in d._html
     d.of(next(g.key for g in d.whole.groups if g.kind == "beams"))
     assert "17.2.2" in d._html
     d.of(next(g.key for g in d.whole.groups if g.kind == "columns"))

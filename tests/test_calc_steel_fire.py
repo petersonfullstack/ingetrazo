@@ -29,7 +29,7 @@ from tests.test_calc_dialogs import _Views
 from tests.test_calc_model import House, solid
 from tests.test_calc_steel import _frame, _kind, _read
 from tests.test_steel_code import real
-from views import calc_dialogs, steel_bar_dialogs
+from views import criteria_dialog, steel_bar_dialogs
 
 W310 = Profile("W310x97", "i", .308, .305, .0099, .0154, .016, False)
 W360 = Profile("W360x51", "i", .355, .171, .0072, .0116, .016, False)
@@ -694,7 +694,7 @@ def test_the_windows_ask_for_the_protection_and_tell_it(frame):
     beam = h.ids["h101"]
     _whole, by = _burn(h, {**SPRAYED, "least": 0.0})
     views = _Views(h.scene, h.history)
-    window = calc_dialogs.CriteriaDialog(views)
+    window = criteria_dialog.CriteriaDialog(views)
     window.change(fire={"steel": {**SPRAYED, "k": .15}})
     assert calc_criteria.of(h.scene)["fire"]["steel"]["k"] == .15
     bars = steel_bar_dialogs.SteelBarDialog(views)

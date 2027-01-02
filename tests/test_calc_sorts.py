@@ -187,14 +187,14 @@ def test_the_window_says_why_it_does_not_take_them():
     from PySide6.QtWidgets import QApplication
 
     from tests.test_calc_dialogs import _Views
-    from views import calc_dialogs
+    from views import criteria_dialog
     QApplication.instance() or QApplication([])
     h = House(lambda link, level: room(link, level), (0, 3))
     n = h.ids["v0"] if "v0" in h.ids else h.ids["c0"]
     told(h, exposure=1)
     h.run(calc_criteria.keep(h.scene, calc_criteria.with_piece(
         calc_criteria.of(h.scene), "beam", n, grade=20)))
-    d = calc_dialogs.CriteriaDialog(_Views(h.scene, h.history))
+    d = criteria_dialog.CriteriaDialog(_Views(h.scene, h.history))
     was = calc_criteria.of(h.scene).data
     d.of_program()                        # back to class II, C20 is too low
     assert "7.1" in d.wrong.text()

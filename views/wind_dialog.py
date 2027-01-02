@@ -33,30 +33,13 @@ RUBS = {.01: "Smooth (0.01)", .02: "Corrugated across the wind (0.02)",
         .04: "Ribbed across the wind (0.04)"}
 
 
-class WindDialog(ModelDialog):
-    def __init__(self, window) -> None:
-        #: The way it blows in the lists and over the model.
-        self._way = 0
-        super().__init__(window, tr("Wind and Stability"), (1300, 800), [
-            (tr("Wind"), "blow"), (tr("Walls and roofs of sheds"), "faces"),
-            (tr("Out of plumb and second order"), "plumb"),
-            (tr("Temperature and supports"), "imposed")])
-        self.finished.connect(self._leave)
-        self.tabs.currentChanged.connect(lambda _k: self._arrows())
+class WindPages:
+    """What is said of the wind, of the structure out of plumb and of what is
+    imposed on it, in the windows that have it (:class:`ModelDialog`)."""
 
-    def read(self) -> None:
-        super().read()
+    def _read_wind(self) -> None:
         self.wind = calc_wind.said(self._scene, "wind")
         self.sway = calc_wind.said(self._scene, "sway")
-
-    def refresh(self) -> None:
-        super().refresh()
-        self._arrows()
-
-    def _leave(self) -> None:
-        self._scene.calc_shown = None
-        for view in self._window.shown_viewports():
-            view.update()
 
     def say(self, section: str = "wind", **change) -> bool:
         try:
@@ -66,64 +49,6 @@ class WindDialog(ModelDialog):
             self.later()
             return False
         return self.apply(step)
-
-    def _arrows(self) -> None:
-        """The force on each floor over the model, the greatest 3 m long."""
-        shown, s = None, self.structure
-        if s is not None and self.wind["speed"] and s.wind.floors \
-                and self.tabs.currentIndex() == 0:
-            k = self._way
-            n, sign = k // 2, 1 - 2 * (k % 2)
-            most = max(f.forces[k] for f in s.wind.floors)
-            axis = cmath.exp(1j * math.radians(s.wind.turn))
-            way = sign * (1j if n else 1) * axis
-            rows, words = [], []
-            for f in s.wind.floors:
-                if f.forces[k] < 1e-6:
-                    continue
-                x0, y0, x1, y1 = f.plan
-                face = complex(x0 if sign > 0 else x1, (y0 + y1) / 2) \
-                    if n == 0 else complex((x0 + x1) / 2,
-                                           y0 if sign > 0 else y1)
-                tip = face * axis
-                long = 3 * f.forces[k] / most
-                tail = tip - way * long
-                head = [tip - way * .45 * cmath.exp(1j * a)
-                        for a in (.4, -.4)]
-                for a, b in ((tail, tip), (head[0], tip), (head[1], tip)):
-                    rows.append(((a.real, a.imag, f.z), (b.real, b.imag,
-                                                         f.z)))
-                words.append(((tail.real, tail.imag, f.z), number_text(
-                    f.forces[k], 1) + " kN", MOST))
-            shown = Shown([(np.array(rows, float), MOST, 2.2)] if rows
-                          else [], words)
-        self._scene.calc_shown = shown
-        for view in self._window.shown_viewports():
-            view.update()
-
-    # ---- the wind --------------------------------------------------------------------
-    def blow(self, box) -> None:
-        if not self.ready(box):
-            return
-        w = self.wind
-        if w["speed"] is None:
-            label = QLabel("<b>" + tr(
-                "Say the basic speed of the place, from the map of NBR 6123 "
-                "(Figure 1): it goes from 30 to 50 m/s. Till then there is no "
-                "wind in the calculation.") + "</b>")
-            label.setWordWrap(True)
-            label.setStyleSheet(f"color: {AMBER}")
-            box.addWidget(label)
-        left = QWidget()
-        side = QVBoxLayout(left)
-        side.setContentsMargins(0, 0, 6, 0)
-        form = self.grid(side, [tr("Wind"), tr("Value")], (1,))
-        self._form(form)
-        right = QWidget()
-        side = QVBoxLayout(right)
-        side.setContentsMargins(6, 0, 0, 0)
-        self._floors(side)
-        self.halves(box, left, right, (640, 620))
 
     def _form(self, form) -> None:
         w, rep = self.wind, self.structure.wind
@@ -229,6 +154,168 @@ class WindDialog(ModelDialog):
                 **{i: v for i, v in self.wind["off"].items() if i != str(k)},
                 **({} if on else {str(k): True})}), name, name)
             for k, name in enumerate(WAYS))))
+
+    def plumb(self, box) -> None:
+        if not self.ready(box):
+            return
+        y, rep = self.sway, self.structure.wind
+        table = self.grid(box, [tr("What"), tr("Value")], (0,))
+        table.setMaximumHeight(170)
+        self.line(table, tr("Out of plumb (NBR 6118, 11.3.3.4.1)"),
+                  self.check(y["tilt"], lambda on: self.say(
+                      "sway", tilt=on), "", tr(
+                          "Out of plumb (NBR 6118, 11.3.3.4.1)")))
+        self.line(table, tr("Second order of the whole (15.7)"), self.choice(
+            y["second"], [(k, tr(v)) for k, v in SECOND.items()],
+            lambda v: self.say("sway", second=v),
+            tr("Second order of the whole (15.7)")))
+        self.line(table, tr("Its loads over γf3 = 1.1, as 15.3.1 allows"),
+                  self.check(y["gf3"], lambda on: self.say("sway", gf3=on),
+                             "", tr("Its loads over γf3 = 1.1, as 15.3.1 "
+                                    "allows")))
+        if rep.plumb:
+            rows = self.grid(box, [tr("Along"), tr(
+                "Moment of the wind at the base"), tr("Out of plumb by"), tr(
+                    "Its moment at the base"), tr("What counts")], (0,))
+            for axis, (wind, lean, angle, how, n) in zip("XY", rep.plumb):
+                self.line(rows, axis, number_text(wind, 0) + " kNm",
+                          f"1/{number_text(1 / angle, 0)}", number_text(
+                              lean, 0) + " kNm", tr(COUNTS[how]))
+        self.hint(box, tr(
+            "Out of plumb by 1/(100·√H), at most 1/200, less the more columns "
+            "there are; of steel, 0.3 % of the weights (NBR 8800, 4.10.7.1.1). "
+            "Where 30 % of the wind is over it, the wind counts alone; where "
+            "the wind is under 30 % of it, it counts alone, by no less than "
+            "1/300; in between, both. The second order is worked out with what "
+            "cracks at 0.8 (columns), 0.4 (beams) and 0.3 (slabs) of its "
+            "stiffness; γz and what came of it are in Forces and Diagrams › "
+            "Stability, once calculated."))
+        box.addStretch(1)
+
+    # ---- imposed ----------------------------------------------------------------------------
+    def imposed(self, box) -> None:
+        if not self.ready(box):
+            return
+        y, s = self.sway, self.structure
+        table = self.grid(box, [tr("What"), tr("Value"), tr(
+            "What the code says")], (0,))
+        table.setMaximumHeight(170)
+        for key, name in (("rise", tr("Warmer than the mean by")),
+                          ("fall", tr("Colder than the mean by"))):
+            self.line(table, name, self.number(
+                y[key], lambda v, key=key: self.say("sway", **{key: v}), 0,
+                60, " °C", 1, name, tr("not looked at")),
+                tr("10 to 15 °C, up to 50 cm thick (NBR 6118, 11.4.2.1)"))
+        self.line(table, tr("Shrinkage of the concrete"), self.check(
+            y["shrink"], lambda on: self.say("sway", shrink=on), "",
+            tr("Shrinkage of the concrete")), tr(
+                "15·10⁻⁵, 75 % humid or more (NBR 6118, 11.3.3.1)"))
+        rows = self.grid(box, [tr("Column"), tr("Its foot goes down by")],
+                         (0,))
+        held = set(r["node"] for r in s.model["supports"])
+        for stack in s.stacks:
+            first = str(stack.pieces[0])
+            if not any(b.i in held for b in s.bars.values()
+                       if b.piece in stack.pieces):
+                continue
+
+            def sink(v, first=first) -> None:
+                rest = {k: x for k, x in self.sway["settle"].items()
+                        if k != first}
+                self.say("sway", settle={**rest, **({first: v / 1000} if v
+                                                    else {})})
+            self.line(rows, stack.name, self.number(
+                1000 * (y["settle"].get(first) or 0.0), sink, 0, 200, " mm",
+                1, tr("Its foot goes down by"), tr("nothing")))
+        self.hint(box, tr(
+            "What is not said is not looked at, and the report says so. They "
+            "are worked out elastic, of the whole section: creep, which eases "
+            "them, is not counted. Supports that move and shrinkage count by "
+            "1.2 where they do harm and are left out where they help "
+            "(Table 11.1)."))
+
+
+class WindDialog(WindPages, ModelDialog):
+    def __init__(self, window) -> None:
+        #: The way it blows in the lists and over the model.
+        self._way = 0
+        super().__init__(window, tr("Wind and Stability"), (1300, 800), [
+            (tr("Wind"), "blow"), (tr("Walls and roofs of sheds"), "faces"),
+            (tr("Out of plumb and second order"), "plumb"),
+            (tr("Temperature and supports"), "imposed")])
+        self.finished.connect(self._leave)
+        self.tabs.currentChanged.connect(lambda _k: self._arrows())
+
+    def read(self) -> None:
+        super().read()
+        self._read_wind()
+
+    def refresh(self) -> None:
+        super().refresh()
+        self._arrows()
+
+    def _leave(self) -> None:
+        self._scene.calc_shown = None
+        for view in self._window.shown_viewports():
+            view.update()
+
+    def _arrows(self) -> None:
+        """The force on each floor over the model, the greatest 3 m long."""
+        shown, s = None, self.structure
+        if s is not None and self.wind["speed"] and s.wind.floors \
+                and self.tabs.currentIndex() == 0:
+            k = self._way
+            n, sign = k // 2, 1 - 2 * (k % 2)
+            most = max(f.forces[k] for f in s.wind.floors)
+            axis = cmath.exp(1j * math.radians(s.wind.turn))
+            way = sign * (1j if n else 1) * axis
+            rows, words = [], []
+            for f in s.wind.floors:
+                if f.forces[k] < 1e-6:
+                    continue
+                x0, y0, x1, y1 = f.plan
+                face = complex(x0 if sign > 0 else x1, (y0 + y1) / 2) \
+                    if n == 0 else complex((x0 + x1) / 2,
+                                           y0 if sign > 0 else y1)
+                tip = face * axis
+                long = 3 * f.forces[k] / most
+                tail = tip - way * long
+                head = [tip - way * .45 * cmath.exp(1j * a)
+                        for a in (.4, -.4)]
+                for a, b in ((tail, tip), (head[0], tip), (head[1], tip)):
+                    rows.append(((a.real, a.imag, f.z), (b.real, b.imag,
+                                                         f.z)))
+                words.append(((tail.real, tail.imag, f.z), number_text(
+                    f.forces[k], 1) + " kN", MOST))
+            shown = Shown([(np.array(rows, float), MOST, 2.2)] if rows
+                          else [], words)
+        self._scene.calc_shown = shown
+        for view in self._window.shown_viewports():
+            view.update()
+
+    # ---- the wind --------------------------------------------------------------------
+    def blow(self, box) -> None:
+        if not self.ready(box):
+            return
+        w = self.wind
+        if w["speed"] is None:
+            label = QLabel("<b>" + tr(
+                "Say the basic speed of the place, from the map of NBR 6123 "
+                "(Figure 1): it goes from 30 to 50 m/s. Till then there is no "
+                "wind in the calculation.") + "</b>")
+            label.setWordWrap(True)
+            label.setStyleSheet(f"color: {AMBER}")
+            box.addWidget(label)
+        left = QWidget()
+        side = QVBoxLayout(left)
+        side.setContentsMargins(0, 0, 6, 0)
+        form = self.grid(side, [tr("Wind"), tr("Value")], (1,))
+        self._form(form)
+        right = QWidget()
+        side = QVBoxLayout(right)
+        side.setContentsMargins(6, 0, 0, 0)
+        self._floors(side)
+        self.halves(box, left, right, (640, 620))
 
     def _floors(self, box) -> None:
         w, rep = self.wind, self.structure.wind
@@ -360,84 +447,6 @@ class WindDialog(ModelDialog):
             "at the edges (cpe) are for tiles and purlins and are not here."))
 
     # ---- out of plumb --------------------------------------------------------------------
-    def plumb(self, box) -> None:
-        if not self.ready(box):
-            return
-        y, rep = self.sway, self.structure.wind
-        table = self.grid(box, [tr("What"), tr("Value")], (0,))
-        table.setMaximumHeight(170)
-        self.line(table, tr("Out of plumb (NBR 6118, 11.3.3.4.1)"),
-                  self.check(y["tilt"], lambda on: self.say(
-                      "sway", tilt=on), "", tr(
-                          "Out of plumb (NBR 6118, 11.3.3.4.1)")))
-        self.line(table, tr("Second order of the whole (15.7)"), self.choice(
-            y["second"], [(k, tr(v)) for k, v in SECOND.items()],
-            lambda v: self.say("sway", second=v),
-            tr("Second order of the whole (15.7)")))
-        self.line(table, tr("Its loads over γf3 = 1.1, as 15.3.1 allows"),
-                  self.check(y["gf3"], lambda on: self.say("sway", gf3=on),
-                             "", tr("Its loads over γf3 = 1.1, as 15.3.1 "
-                                    "allows")))
-        if rep.plumb:
-            rows = self.grid(box, [tr("Along"), tr(
-                "Moment of the wind at the base"), tr("Out of plumb by"), tr(
-                    "Its moment at the base"), tr("What counts")], (0,))
-            for axis, (wind, lean, angle, how, n) in zip("XY", rep.plumb):
-                self.line(rows, axis, number_text(wind, 0) + " kNm",
-                          f"1/{number_text(1 / angle, 0)}", number_text(
-                              lean, 0) + " kNm", tr(COUNTS[how]))
-        self.hint(box, tr(
-            "Out of plumb by 1/(100·√H), at most 1/200, less the more columns "
-            "there are; of steel, 0.3 % of the weights (NBR 8800, 4.10.7.1.1). "
-            "Where 30 % of the wind is over it, the wind counts alone; where "
-            "the wind is under 30 % of it, it counts alone, by no less than "
-            "1/300; in between, both. The second order is worked out with what "
-            "cracks at 0.8 (columns), 0.4 (beams) and 0.3 (slabs) of its "
-            "stiffness; γz and what came of it are in Forces and Diagrams › "
-            "Stability, once calculated."))
-        box.addStretch(1)
-
-    # ---- imposed ----------------------------------------------------------------------------
-    def imposed(self, box) -> None:
-        if not self.ready(box):
-            return
-        y, s = self.sway, self.structure
-        table = self.grid(box, [tr("What"), tr("Value"), tr(
-            "What the code says")], (0,))
-        table.setMaximumHeight(170)
-        for key, name in (("rise", tr("Warmer than the mean by")),
-                          ("fall", tr("Colder than the mean by"))):
-            self.line(table, name, self.number(
-                y[key], lambda v, key=key: self.say("sway", **{key: v}), 0,
-                60, " °C", 1, name, tr("not looked at")),
-                tr("10 to 15 °C, up to 50 cm thick (NBR 6118, 11.4.2.1)"))
-        self.line(table, tr("Shrinkage of the concrete"), self.check(
-            y["shrink"], lambda on: self.say("sway", shrink=on), "",
-            tr("Shrinkage of the concrete")), tr(
-                "15·10⁻⁵, 75 % humid or more (NBR 6118, 11.3.3.1)"))
-        rows = self.grid(box, [tr("Column"), tr("Its foot goes down by")],
-                         (0,))
-        held = set(r["node"] for r in s.model["supports"])
-        for stack in s.stacks:
-            first = str(stack.pieces[0])
-            if not any(b.i in held for b in s.bars.values()
-                       if b.piece in stack.pieces):
-                continue
-
-            def sink(v, first=first) -> None:
-                rest = {k: x for k, x in self.sway["settle"].items()
-                        if k != first}
-                self.say("sway", settle={**rest, **({first: v / 1000} if v
-                                                    else {})})
-            self.line(rows, stack.name, self.number(
-                1000 * (y["settle"].get(first) or 0.0), sink, 0, 200, " mm",
-                1, tr("Its foot goes down by"), tr("nothing")))
-        self.hint(box, tr(
-            "What is not said is not looked at, and the report says so. They "
-            "are worked out elastic, of the whole section: creep, which eases "
-            "them, is not counted. Supports that move and shrinkage count by "
-            "1.2 where they do harm and are left out where they help "
-            "(Table 11.1)."))
 
 
 #: The shapes of the roofs, in words.

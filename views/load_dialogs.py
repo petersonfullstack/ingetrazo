@@ -19,7 +19,7 @@ from core import (calc_columns, calc_criteria, calc_loads, calc_model, calc_stor
 from core.calc_model import STOPS, TABLE
 from core.history import CommandRejected
 from core.i18n import tr
-from views.calc_dialogs import CalcDialog, CriteriaDialog, number_text
+from views.calc_dialogs import CalcDialog, number_text
 from views.calc_plan import PlanView
 
 RED, AMBER, GREEN = "#d64545", "#c98a1b", "#2e9d62"
@@ -77,8 +77,7 @@ class ModelDialog(CalcDialog):
             self.hint(box, tr("Confirm the project's criteria first: the "
                               "structure needs its concrete."))
             box.addWidget(self.row(self.button(
-                tr("Project Criteria"), lambda: CriteriaDialog(
-                    self._window).show()), None))
+                tr("Project Criteria"), self.to_criteria), None))
             box.addStretch(1)
             return False
         if not self.structure.storeys:
@@ -152,7 +151,175 @@ class ModelDialog(CalcDialog):
 
 # ---- the loads -----------------------------------------------------------------------
 
-class LoadsDialog(ModelDialog):
+class FactorsPage:
+    """The factors of each limit state and the combinations of the user, in
+    the windows that have them (:class:`ModelDialog`)."""
+
+    _code, _mine = "concrete", 0
+
+    def factors(self, box) -> None:
+        """The factors of each limit state, and combinations of one's own."""
+        if not self.ready(box):
+            return
+        own = self.by_hand.get("factors") or {}
+        heads = [tr("Permanent"), tr("Of use"), tr("Wind"), tr("Temperature")]
+        box.addWidget(self.row(tr("Ultimate limit state"), self.choice(
+            self._code, [("concrete", tr("concrete (NBR 6118)")), (
+                "steel", tr("steel (NBR 8800:2024)"))], lambda v: (setattr(
+                    self, "_code", v), self.later()), tr("For")), None))
+        left, right = QWidget(), QWidget()
+        side, other = QVBoxLayout(left), QVBoxLayout(right)
+        side.setContentsMargins(0, 0, 6, 0)
+        other.setContentsMargins(6, 0, 0, 0)
+        table = self.grid(side, [tr("Combination"), *heads], (0,))
+        table.verticalHeader().setDefaultSectionSize(34)
+        gamma = own.get("gamma") or {}
+        under = False
+        for kind, words in (("normal", "Normal"), ("special", "Special, of "
+                            "short stay"), ("exceptional", "Exceptional")):
+            usual = combinations.GAMMA[self._code][kind]
+            said = (gamma.get(self._code) or {}).get(kind) or [None] * 4
+
+            def put(k, v, kind=kind, said=said, usual=usual) -> None:
+                new = list(said)
+                new[k] = None if not v or v == usual[k] else v
+                mine = {**(gamma.get(self._code) or {}), kind: new}
+                mine = {q: r for q, r in mine.items() if any(
+                    x is not None for x in r)}
+                all_ = {**gamma, self._code: mine}
+                self.try_to(lambda: calc_loads.put_factors(
+                    self._scene, gamma={q: r for q, r in all_.items() if r}))
+            under |= any(a is not None and a < b
+                         for a, b in zip(said, usual))
+            self.line(table, tr(words), *(self.number(
+                said[k] or 0.0, lambda v, k=k, put=put: put(k, v), 0, 3, "",
+                2, f"{tr(words)} · {heads[k]}", number_text(usual[k], 2))
+                for k in range(4)))
+        if under:
+            label = QLabel("<b>" + tr(
+                "A factor under the one of the code is the word of the "
+                "engineer.") + "</b>")
+            label.setStyleSheet(f"color: {AMBER}")
+            label.setWordWrap(True)
+            side.addWidget(label)
+        table = self.grid(other, [tr("What loads of use and others are "
+                                     "reduced by"), "ψ0", "ψ1", "ψ2"], (0,))
+        table.verticalHeader().setDefaultSectionSize(34)
+        psi = own.get("psi") or {}
+        for sort, words in (*SORTS.items(), ("wind", "Wind"), (
+                "heat", "Temperature")):
+            usual = combinations.PSI[sort]
+            said = psi.get(sort) or usual
+
+            def give(k, v, sort=sort, said=said, usual=usual) -> None:
+                new = list(said)
+                new[k] = v
+                rows = {q: r for q, r in psi.items() if q != sort}
+                if tuple(new) != usual:
+                    rows[sort] = new
+                self.try_to(lambda: calc_loads.put_factors(
+                    self._scene, psi=rows))
+            self.line(table, tr(words), *(self.number(
+                said[k], lambda v, k=k, give=give: give(k, v), 0, 1, "", 2,
+                f"{tr(words)} · ψ{k}") for k in range(3)))
+        for part in (left, right):
+            part.setMinimumHeight(220)
+        self.halves(box, left, right, (620, 600))
+        self._cases(box)
+        self._own_combos(box, own.get("mine") or [])
+
+    def _own_combos(self, box, mine: list) -> None:
+        cases = self.structure.cases
+
+        def keep(rows) -> None:
+            self.try_to(lambda: calc_loads.put_factors(self._scene,
+                                                       mine=rows))
+
+        def change(k, **more) -> None:
+            keep([{**r, **more} if i == k else r for i, r in enumerate(mine)])
+        named = combinations.groups(cases)
+        if mine:
+            self._mine = min(self._mine, len(mine) - 1)
+            table = self.grid(box, [tr("Combination of your own"), tr("For"),
+                                    tr("What adds up"), ""], (2,))
+            table.setMaximumHeight(46 + 38 * min(len(mine), 4))
+            for k, r in enumerate(mine):
+                words = " + ".join(
+                    f"{number_text(v, 2)} × {named[g][0]}"
+                    for g, v in r["factors"].items() if g in named and v)
+                self.line(table, self.edit(r["name"], lambda v, k=k: change(
+                    k, name=v or tr("Mine")), tr("Name")), self.choice(
+                        r["state"], [(s, tr(w)) for s, w in
+                                     combinations.STATES.items()],
+                        lambda v, k=k: change(k, state=v), tr("For")),
+                    words or "—", self.row(self.button(
+                        tr("Factors…"), lambda k=k: (setattr(
+                            self, "_mine", k), self.later())), self.small(
+                                "delete", tr("Remove"), lambda k=k: keep([
+                                    q for i, q in enumerate(mine)
+                                    if i != k]))))
+            one = mine[self._mine]
+            cells = []
+            for key, (name, _ids) in named.items():
+                cells += [name, self.number(
+                    one["factors"].get(key) or 0.0, lambda v, key=key: change(
+                        self._mine, factors={**one["factors"], key: v}), 0, 3,
+                    "", 2, f"{one['name']} · {name}", "—")]
+            for k in range(0, len(cells), 8):
+                box.addWidget(self.row(f"<b>{one['name']}</b>" if not k
+                                       else "", *cells[k:k + 8], None))
+        box.addWidget(self.row(self.button(
+            tr("Add a combination"), lambda: (setattr(
+                self, "_mine", len(mine)), keep([*mine, {
+                    "name": tr("Mine {n}", n=len(mine) + 1),
+                    "state": "ultimate", "factors": {
+                        k: 1.0 for k, (_n, ids) in named.items()
+                        if any(c.id in ids and c.nature == "dead"
+                               for c in cases)}}])), tr(
+                                   "Worked out beside those of the code")),
+            None))
+
+    def _cases(self, box) -> None:
+        """The cases of the user's own, with their factors."""
+        table = self.grid(box, [tr("Case of your own"), tr("What it is"),
+                                "γ", "ψ0", "ψ1", "ψ2", ""], (0,))
+        for c in self.by_hand["cases"]:
+            def put(c=c, **change) -> None:
+                self.try_to(lambda: calc_loads.put_case(
+                    self._scene, {**c, **change}))
+            psi = list(c.get("psi") or combinations.PSI.get(
+                c.get("sort") or c["nature"], (1.0, 1.0, 1.0)))
+            gamma = c.get("gamma")
+            free = c["nature"] in ("use", "wind", "heat")
+
+            def share(v, k, put=put, psi=psi) -> None:
+                put(psi=[*psi[:k], v, *psi[k + 1:]])
+            self.line(
+                table, self.edit(c["name"], lambda v, put=put: put(name=v),
+                                 tr("Name")),
+                self.choice(c["nature"], [(k, tr(v)) for k, v in
+                                          NATURES.items()],
+                            lambda k, put=put: put(
+                                nature=k, psi=None, gamma=None, sort="store"
+                                if k == "use" else ""), tr("What it is")),
+                self.number(gamma or 0.0, lambda v, put=put: put(
+                    gamma=v or None), 0.0, 3.0, "", 2, "γ", tr("the code's")),
+                *(self.number(psi[k], lambda v, k=k, share=share: share(v, k),
+                              0.0, 1.0, "", 2, f"ψ{k}") if free else "—"
+                  for k in range(3)),
+                self.small("delete", tr("Remove, with its loads"),
+                           lambda c=c: self.apply(calc_loads.drop_case(
+                               self._scene, c["id"]))))
+        box.addWidget(self.row(self.button(tr("Add a case"), lambda: self
+                               .try_to(lambda: calc_loads.put_case(
+                                   self._scene, {
+                                       "name": tr("Equipment"),
+                                       "nature": "use", "sort": "store"})),
+                               tr("A load of your own, with its own factors")
+                               ), None))
+
+
+class LoadsDialog(FactorsPage, ModelDialog):
     def __init__(self, window) -> None:
         self._new: dict = {"kind": "point", "value": 0.0, "nature": "dead",
                            "sort": "home"}
@@ -681,45 +848,6 @@ class LoadsDialog(ModelDialog):
         if not self.by_hand["items"]:
             self.line(table, tr("None yet."), "", "", "", "")
 
-    def _cases(self, box) -> None:
-        """The cases of the user's own, with their factors."""
-        table = self.grid(box, [tr("Case of your own"), tr("What it is"),
-                                "γ", "ψ0", "ψ1", "ψ2", ""], (0,))
-        for c in self.by_hand["cases"]:
-            def put(c=c, **change) -> None:
-                self.try_to(lambda: calc_loads.put_case(
-                    self._scene, {**c, **change}))
-            psi = list(c.get("psi") or combinations.PSI.get(
-                c.get("sort") or c["nature"], (1.0, 1.0, 1.0)))
-            gamma = c.get("gamma")
-            free = c["nature"] in ("use", "wind", "heat")
-
-            def share(v, k, put=put, psi=psi) -> None:
-                put(psi=[*psi[:k], v, *psi[k + 1:]])
-            self.line(
-                table, self.edit(c["name"], lambda v, put=put: put(name=v),
-                                 tr("Name")),
-                self.choice(c["nature"], [(k, tr(v)) for k, v in
-                                          NATURES.items()],
-                            lambda k, put=put: put(
-                                nature=k, psi=None, gamma=None, sort="store"
-                                if k == "use" else ""), tr("What it is")),
-                self.number(gamma or 0.0, lambda v, put=put: put(
-                    gamma=v or None), 0.0, 3.0, "", 2, "γ", tr("the code's")),
-                *(self.number(psi[k], lambda v, k=k, share=share: share(v, k),
-                              0.0, 1.0, "", 2, f"ψ{k}") if free else "—"
-                  for k in range(3)),
-                self.small("delete", tr("Remove, with its loads"),
-                           lambda c=c: self.apply(calc_loads.drop_case(
-                               self._scene, c["id"]))))
-        box.addWidget(self.row(self.button(tr("Add a case"), lambda: self
-                               .try_to(lambda: calc_loads.put_case(
-                                   self._scene, {
-                                       "name": tr("Equipment"),
-                                       "nature": "use", "sort": "store"})),
-                               tr("A load of your own, with its own factors")
-                               ), None))
-
     def _place(self) -> None:
         self._placing = []
         self.later()
@@ -849,128 +977,6 @@ class LoadsDialog(ModelDialog):
         for c in found[:200]:
             self.line(table, c.id, c.text(cases), c.clause.replace(
                 "Table", tr("Table")))
-
-    def factors(self, box) -> None:
-        """The factors of each limit state, and combinations of one's own."""
-        if not self.ready(box):
-            return
-        own = self.by_hand.get("factors") or {}
-        heads = [tr("Permanent"), tr("Of use"), tr("Wind"), tr("Temperature")]
-        box.addWidget(self.row(tr("Ultimate limit state"), self.choice(
-            self._code, [("concrete", tr("concrete (NBR 6118)")), (
-                "steel", tr("steel (NBR 8800:2024)"))], lambda v: (setattr(
-                    self, "_code", v), self.later()), tr("For")), None))
-        left, right = QWidget(), QWidget()
-        side, other = QVBoxLayout(left), QVBoxLayout(right)
-        side.setContentsMargins(0, 0, 6, 0)
-        other.setContentsMargins(6, 0, 0, 0)
-        table = self.grid(side, [tr("Combination"), *heads], (0,))
-        table.verticalHeader().setDefaultSectionSize(34)
-        gamma = own.get("gamma") or {}
-        under = False
-        for kind, words in (("normal", "Normal"), ("special", "Special, of "
-                            "short stay"), ("exceptional", "Exceptional")):
-            usual = combinations.GAMMA[self._code][kind]
-            said = (gamma.get(self._code) or {}).get(kind) or [None] * 4
-
-            def put(k, v, kind=kind, said=said, usual=usual) -> None:
-                new = list(said)
-                new[k] = None if not v or v == usual[k] else v
-                mine = {**(gamma.get(self._code) or {}), kind: new}
-                mine = {q: r for q, r in mine.items() if any(
-                    x is not None for x in r)}
-                all_ = {**gamma, self._code: mine}
-                self.try_to(lambda: calc_loads.put_factors(
-                    self._scene, gamma={q: r for q, r in all_.items() if r}))
-            under |= any(a is not None and a < b
-                         for a, b in zip(said, usual))
-            self.line(table, tr(words), *(self.number(
-                said[k] or 0.0, lambda v, k=k, put=put: put(k, v), 0, 3, "",
-                2, f"{tr(words)} · {heads[k]}", number_text(usual[k], 2))
-                for k in range(4)))
-        if under:
-            label = QLabel("<b>" + tr(
-                "A factor under the one of the code is the word of the "
-                "engineer.") + "</b>")
-            label.setStyleSheet(f"color: {AMBER}")
-            label.setWordWrap(True)
-            side.addWidget(label)
-        table = self.grid(other, [tr("What loads of use and others are "
-                                     "reduced by"), "ψ0", "ψ1", "ψ2"], (0,))
-        table.verticalHeader().setDefaultSectionSize(34)
-        psi = own.get("psi") or {}
-        for sort, words in (*SORTS.items(), ("wind", "Wind"), (
-                "heat", "Temperature")):
-            usual = combinations.PSI[sort]
-            said = psi.get(sort) or usual
-
-            def give(k, v, sort=sort, said=said, usual=usual) -> None:
-                new = list(said)
-                new[k] = v
-                rows = {q: r for q, r in psi.items() if q != sort}
-                if tuple(new) != usual:
-                    rows[sort] = new
-                self.try_to(lambda: calc_loads.put_factors(
-                    self._scene, psi=rows))
-            self.line(table, tr(words), *(self.number(
-                said[k], lambda v, k=k, give=give: give(k, v), 0, 1, "", 2,
-                f"{tr(words)} · ψ{k}") for k in range(3)))
-        for part in (left, right):
-            part.setMinimumHeight(220)
-        self.halves(box, left, right, (620, 600))
-        self._cases(box)
-        self._own_combos(box, own.get("mine") or [])
-
-    def _own_combos(self, box, mine: list) -> None:
-        cases = self.structure.cases
-
-        def keep(rows) -> None:
-            self.try_to(lambda: calc_loads.put_factors(self._scene,
-                                                       mine=rows))
-
-        def change(k, **more) -> None:
-            keep([{**r, **more} if i == k else r for i, r in enumerate(mine)])
-        named = combinations.groups(cases)
-        if mine:
-            self._mine = min(self._mine, len(mine) - 1)
-            table = self.grid(box, [tr("Combination of your own"), tr("For"),
-                                    tr("What adds up"), ""], (2,))
-            table.setMaximumHeight(46 + 38 * min(len(mine), 4))
-            for k, r in enumerate(mine):
-                words = " + ".join(
-                    f"{number_text(v, 2)} × {named[g][0]}"
-                    for g, v in r["factors"].items() if g in named and v)
-                self.line(table, self.edit(r["name"], lambda v, k=k: change(
-                    k, name=v or tr("Mine")), tr("Name")), self.choice(
-                        r["state"], [(s, tr(w)) for s, w in
-                                     combinations.STATES.items()],
-                        lambda v, k=k: change(k, state=v), tr("For")),
-                    words or "—", self.row(self.button(
-                        tr("Factors…"), lambda k=k: (setattr(
-                            self, "_mine", k), self.later())), self.small(
-                                "delete", tr("Remove"), lambda k=k: keep([
-                                    q for i, q in enumerate(mine)
-                                    if i != k]))))
-            one = mine[self._mine]
-            cells = []
-            for key, (name, _ids) in named.items():
-                cells += [name, self.number(
-                    one["factors"].get(key) or 0.0, lambda v, key=key: change(
-                        self._mine, factors={**one["factors"], key: v}), 0, 3,
-                    "", 2, f"{one['name']} · {name}", "—")]
-            for k in range(0, len(cells), 8):
-                box.addWidget(self.row(f"<b>{one['name']}</b>" if not k
-                                       else "", *cells[k:k + 8], None))
-        box.addWidget(self.row(self.button(
-            tr("Add a combination"), lambda: (setattr(
-                self, "_mine", len(mine)), keep([*mine, {
-                    "name": tr("Mine {n}", n=len(mine) + 1),
-                    "state": "ultimate", "factors": {
-                        k: 1.0 for k, (_n, ids) in named.items()
-                        if any(c.id in ids and c.nature == "dead"
-                               for c in cases)}}])), tr(
-                                   "Worked out beside those of the code")),
-            None))
 
     def sums(self, box) -> None:
         if not self.ready(box):

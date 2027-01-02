@@ -306,14 +306,15 @@ class BimActions:
 
     def calculation(self, key: str) -> None:
         if self._link() is not None:
-            from views import (adjust_dialog, calc_dialogs, design_dialogs,
+            from views import (adjust_dialog, calc_dialogs, criteria_dialog,
+                               design_dialogs,
                                load_dialogs, mask_dialog, result_dialogs,
                                slab_dialogs,
                                steel_bar_dialogs, structure_in_dialog,
                                structure_sheets,
                                wind_dialog)
             calc_dialogs.opened(self._window, {
-                "criteria": calc_dialogs.CriteriaDialog,
+                "criteria": criteria_dialog.CriteriaDialog,
                 "check_rebar": calc_dialogs.CheckDialog,
                 "rebar_bars": calc_dialogs.BarsDialog,
                 "loads": load_dialogs.LoadsDialog,
