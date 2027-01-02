@@ -89,6 +89,9 @@ def opened(window, kind, *args) -> CalcDialog:
 # ---- the criteria -----------------------------------------------------------------
 
 class CriteriaDialog(CalcDialog):
+    #: Twelve pages of fields: each is made when it is looked at.
+    lazy = True
+
     def __init__(self, window) -> None:
         #: What is changed before it is confirmed.
         self._draft: calc_criteria.Criteria | None = None

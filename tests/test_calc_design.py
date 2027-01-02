@@ -438,6 +438,7 @@ def test_how_it_is_designed_is_said_in_the_criteria(house):
     d.change(design={"angle": 20.0})
     assert calc_criteria.of(house.scene)["design"]["angle"] == 35.0
     assert d.wrong.text()
+    d.tabs.setCurrentIndex([f for _t, f in d._pages].index("design"))
     assert _named(d, QComboBox, "Shear of the beams")
     d.close()
 

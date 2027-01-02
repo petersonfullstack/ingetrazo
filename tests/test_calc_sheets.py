@@ -694,7 +694,7 @@ def test_what_the_ground_takes_is_of_each_kind_and_of_each_foundation(
     from PySide6.QtWidgets import QLineEdit
 
     from core import calc_design, calc_footings
-    from tests.test_calc_dialogs import _named, _Views
+    from tests.test_calc_dialogs import _named, _page, _Views
     from views import calc_dialogs
     h, whole, s, a = founded
 
@@ -712,6 +712,7 @@ def test_what_the_ground_takes_is_of_each_kind_and_of_each_foundation(
     for text, value in (("Load of a pile", "400"),
                         ("Load of a pile with the wind", "430")):
         window = calc_dialogs.CriteriaDialog(_Views(h.scene, h.history))
+        _page(window, "soil")
         field, = _named(window, QLineEdit, f"{name} · {text}")
         field.setText(value)
         field.editingFinished.emit()

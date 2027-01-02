@@ -34,6 +34,11 @@ def _choose(dialog, name: str, key_text: str) -> None:
     dialog.refresh()
 
 
+def _page(dialog, fill: str) -> None:
+    """That page to the front: each is made when it is looked at."""
+    dialog.tabs.setCurrentIndex([f for _t, f in dialog._pages].index(fill))
+
+
 def _says(dialog) -> str:
     return " ".join(w.text() for w in dialog.findChildren(QLabel))
 
@@ -63,13 +68,16 @@ def test_bars_soil_and_prices_are_kept(model) -> None:  # noqa: F811
     scene, history = model
     history.execute(calc_criteria.keep(scene, Criteria()))
     dialog = calc_dialogs.CriteriaDialog(_Views(scene, history))
+    assert not _named(dialog, QLineEdit, "Admissible pressure")
+    _page(dialog, "bars")
     box = _named(dialog, QCheckBox, "Beams: main bars · ø 20 mm CA-50")[0]
     assert box.isChecked()
     box.click()
     assert ("CA-50", .020) not in calc_criteria.of(scene).bars("beam_main")
-    for name, text in (("Admissible pressure", "250"),
-                       ("Friction under the footings", "0,45"),
-                       ("Steel, cut and bent", "9,50")):
+    for name, text, page in (("Admissible pressure", "250", "soil"), (
+            "Friction under the footings", "0,45", "soil"), (
+                "Steel, cut and bent", "9,50", "prices")):
+        _page(dialog, page)
         edit = _named(dialog, QLineEdit, name)[0]
         edit.setText(text)
         edit.editingFinished.emit()
