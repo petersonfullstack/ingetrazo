@@ -4,6 +4,8 @@ which scale it is, the dimensions that hold to it, and how they follow the
 model."""
 from __future__ import annotations
 
+from types import SimpleNamespace as Plain
+
 import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication
@@ -52,6 +54,25 @@ def test_the_navigator_lists_every_drawing_and_each_goes_on_a_sheet(shelf):
     for view in sheet_views.tables():
         assert sheet_views.item_for(shelf.scene, shelf, comp, view[
             "key"]).role == "table"
+
+
+def test_the_top_of_the_building_has_its_views_in_3d(monkeypatch):
+    """A machine room, and a tank over it whose columns are 88 cm high: a
+    view as far as each, and one with the whole of them."""
+    monkeypatch.setattr(calc_sheets, "_details", lambda _whole: [])
+    at = [("A", 0.0, 100), ("B", 3.0, 100), ("C", 4.8, 10), ("D", 5.7, 5),
+          ("E", 6.9, 5)]
+    whole = Plain(groups=[], storeys={}, structure=Plain(
+        storeys=[Plain(key=n, name=n, z=z, flat=True) for n, z, _a in at],
+        panels=[Plain(storey=n, area=Plain(area=a)) for n, _z, a in at],
+        shells=[Plain(z=(5.7, 6.9))], cases=[], read=Plain(columns=[
+            Plain(z=z) for z in ((-.8, 0.0), (0.0, 3.0), (3.0, 4.8),
+                                 (4.8, 5.7), (5.7, 6.9))])))
+    got = [v["key"] for v in sheet_views.threes(whole)]
+    assert [k[2] for k in got if k[1] == "to"] == ["B", "C", "D", "E"]
+    assert [k[2] for k in got if k[1] == "top"] == ["all", "C", "D"]
+    top = sheet_views.three_view(whole, ("three", "top", "all")).spec
+    assert top["z"][0] == 3.0 and top["z"][1] > 6.9
 
 
 def beam(shelf):

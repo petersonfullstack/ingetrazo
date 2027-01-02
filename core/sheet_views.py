@@ -273,8 +273,10 @@ def threes(whole) -> list[dict]:
     done: set = set()
 
     def stands(st) -> bool:
-        """Whether columns go up to it: not the ground."""
-        return any(c.z[0] < st.z - 1.0 and c.z[1] > st.z - .5
+        """Whether columns go up to it: not the ground, where they start;
+        over it, also the low storey under a tank."""
+        low = 1.0 if st is floors[0] else .3
+        return any(c.z[0] < st.z - low and c.z[1] > st.z - .5
                    for c in whole.structure.read.columns)
     for st in floors:
         if not stands(st):
@@ -313,7 +315,12 @@ def _parts(whole) -> dict:
             view.title = f"{tr('Stair')} {g.name}" + (
                 f" · {len(same)}x" if len(same) > 1 else "")
             out["stair", str(g.pieces[0])] = view
-    for group in made._small():
+    small = made._small()
+    if len(small) > 1:
+        view = made._of_top()
+        view.title = view.title.replace(in_3d(""), "")
+        out["top", "all"] = view
+    for group in small:
         zs = group[0].z - .3, group[-1].z + .3
         walls = any(w.z[0] <= zs[1] and w.z[1] >= zs[0]
                     for w in whole.structure.shells)
