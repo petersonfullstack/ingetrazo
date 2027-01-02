@@ -716,6 +716,8 @@ class Stair:
     concrete: object
     cover: float
     widest: float
+    #: How far into its ends its bars go at the least, m.
+    into: float = field(default=.20, kw_only=True)
     #: The greatest moments of the ultimate combination, kNm/m: ``{(face,
     #: way): m}``, and the shear.
     m: dict = field(default_factory=dict)
@@ -977,10 +979,11 @@ def design(g: Stair, criteria):
     from core.calc_slab_bars import pick
     if g.why:
         return Design([], verify(g, []), [g.why])
-    kinds = criteria.bars("stair")
+    kinds, rules = criteria.bars("stair"), criteria["stair"]
+    g.into = rules["into"]
     least, more, tried = least_of(g), 1.0, []
     for _try in range(4):
-        rods, left, along = [], [], 0.0
+        rods, left, along, along_ = [], [], 0.0, 0.0
         for (face, way), use in USES.items():
             want = g.steel[face, way] * (more if use == "along" else 1.0)
             if face == "high" and _plain(g, face, way):
@@ -989,6 +992,11 @@ def design(g: Stair, criteria):
                 left.append(g.name)
                 continue
             want = max(want, least[way] if face == "low" else 0.0)
+            if rules["same"]:
+                other = g.steel["high" if face == "low" else "low", way]
+                want = max(want, least[way], other * (
+                    more if use == "along" else 1.0) if math.isfinite(other)
+                    and not _plain(g, "high", way) else 0.0)
             if use == "across":
                 want = max(want, .2 * along)
             got = pick([b for b in kinds if b[1] >= (
@@ -998,6 +1006,13 @@ def design(g: Stair, criteria):
                 left.append(g.name)
                 continue
             steel, d, apart = got[0]
+            if rules["multiple"] and way == "across" and along_:
+                # As many times that of the bars it crosses, or a part of it.
+                apart = along_ * math.floor(apart / along_ + 1e-6) \
+                    if apart >= along_ - 1e-6 else along_ / math.ceil(
+                        along_ / apart - 1e-6)
+            if way == "along":
+                along_ = apart
             if use == "along":
                 along = code.area(d) / apart * code.YIELD[steel] \
                     / code.YIELD["CA-50"]
@@ -1022,7 +1037,7 @@ def _lines(g: Stair, use: str, steel: str, d: float, apart: float) -> list:
     top = use.startswith("top")
     off = g.h / 2 - g.cover - d / 2 - (0.0 if use in ("along", "top")
                                        else .010)
-    hold = max(code.basic_anchorage(g.concrete, steel, d, True), .20)
+    hold = max(code.basic_anchorage(g.concrete, steel, d, True), g.into)
     for first, last, *arc in p.arcs:
         lines = _curved_lines(g, use, d, apart, arc)
         if use in ("along", "top"):       # on past its two ends

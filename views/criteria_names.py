@@ -185,7 +185,7 @@ KNOWN_AS = {
     "Most bars in each layer": (
         "beams", "Layers and bars in a layer"),
     "Criteria of continuity: from which storey": (
-        "columns", "Those two go on from"),
+        "columns", "Those go on from"),
     "Fixity of the columns at the last floor": (
         "design", "Top of the last column of each stack, held by its "
             "floor"),
@@ -230,4 +230,24 @@ KNOWN_AS = {
     "Combinations with the wind, pressure on the ground": (
         "soil", "With the wind as the main action, the pressure by"),
     "Concrete: usual, unfavourable conditions": (
-        "concrete", "Concrete of each piece")}
+        "concrete", "Concrete of each piece"),
+    "With the seismic action": (
+        "quake_page", "Acceleration of the place, ag"),
+    "Characteristic seismic acceleration": (
+        "quake_page", "Acceleration of the place, ag"),
+    "Seismic map": (
+        "quake_page", "Seismic zones"),
+    "Admissible stress, seismic combinations": (
+        "soil", "Admissible pressure in an earthquake"),
+    "Least moments of beams, bottom": (
+        "beams", "Least moment in the span, P·L² over"),
+    "Least moments of beams, top": (
+        "beams", "Least moment over the supports, P·L² over"),
+    "Criteria of continuity, area": (
+        "columns", "Below, no less steel than in the lift above"),
+    "Stairs: top and bottom alike": (
+        "stairs", "The same bars on top and below"),
+    "Stairs: distances that are multiples": (
+        "stairs", "Distances across a multiple of those along"),
+    "Stairs: length that anchors in the slab": (
+        "stairs", "Bars past each fold, into the next flight or landing")}

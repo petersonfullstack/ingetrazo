@@ -223,6 +223,8 @@ SUGGESTED = {
                # From which lift down ``thick`` and ``many`` go: 1, the one
                # under the last; 2, the next.
                "since": 1,
+               # Whether a lift has no less steel than the one over it.
+               "area": False,
                "dense": {"long": 0.0, "apart": 0.0}, "even": 0.0,
                "thick": True, "many": True, "short": False, "long": 0.0,
                "join": 0.0, "walls": 1.0,
@@ -265,11 +267,18 @@ SUGGESTED = {
              # What the slab pulls a ledge by, as a part of what it puts on
              # it, by what it lies on (:data:`PULLS`).
              "pull": .50,
+             # The moments no span and no support is armed for less than: the
+             # ``n`` of P·L²/n, P being all there is on the span; 0: none.
+             "least_low": 0.0, "least_top": 0.0,
              "needle": .035, "layers": [], "row": [], "past": [0.0, 0.0, 0.0],
              "under": [0.0, 0.0], "join": 0.0, "over": 0.0, "down": 0.0,
              "hold": 0.0, "inside": 0.0, "run_part": 0.0, "run_middle": 0.0,
              "skin": {"from": 0.0, "apart": 0.0, "least": 0.0}, "step": 0.0,
              "more_top": 1.0, "more_low": 1.0, "peaks": False},
+    # Of the stairs: the ``same`` bars on top and below; the distances of
+    # those of a face one a multiple of the other (``multiple``); and how far
+    # past a fold the bars go into the next flight or landing, m.
+    "stair": {"same": False, "multiple": False, "into": .20},
     # Of the bars of the plates, over what the code asks: the least of the
     # bottom (``low``) and of the ``top``, parts of the section; the least of
     # the bottom across the main bars as a part of those (``other``); how far
@@ -322,7 +331,7 @@ SUGGESTED = {
                # class of aggressiveness (0).
                "crack": 0.0}}
 SOIL = ("pressure", "depth", "spring", "piles", "friction", "weight",
-        "angle", "water", "sound", "gust", "grip")
+        "angle", "water", "sound", "gust", "grip", "shock")
 PRICES = ("steel", "concrete", "formwork", "labour", "profile")
 
 
@@ -352,7 +361,7 @@ class Criteria:
         # What came later than a document has its usual value there.
         return {**SUGGESTED[key], **kept} if key in (
             "margin", "design", "metal", "fire", "column", "beam", "slab",
-            "names", "footing", "beta") else kept
+            "names", "footing", "beta", "stair") else kept
 
     def own(self, piece) -> dict:
         """What the piece (the engine's number) has of its own."""
@@ -602,6 +611,12 @@ def refusal(criteria: Criteria) -> str | None:
                   "(NBR 6118:2023, 17.3.5.2.3 and 18.3.5)")
     if not .9 - 1e-9 <= k["walls"] <= 1 + 1e-9:
         return tr("At least 90 % of the points of a wall have to do")
+    if any(0 < criteria["beam"][k] < 8 for k in ("least_low", "least_top")):
+        return tr("P·L²/8 is all a span has: the least moments go from there "
+                  "down")
+    if criteria["stair"]["into"] < .10:
+        return tr("The bars of a stair go 10 cm past a fold at the least "
+                  "(NBR 6118:2023, 9.4.2.5)")
     b = criteria["slab"]
     if max(b["low"], b["top"]) > .04 or max(b["other"], b["over"], b[
             "rim"]) > 1 or not .01 - 1e-9 <= b["step"] <= .50:
@@ -645,7 +660,7 @@ def _merged(kept: dict, change: dict) -> dict:
         if key in ("grade", "cover", "bars", "margin", "design",
                    "standard", "metal", "fire", "column", "beam",
                    "footing", "exposures", "gravel", "rocks", "slab",
-                   "names", "losses", "hard", "steels", "beta"):
+                   "names", "losses", "hard", "steels", "beta", "stair"):
             out[key] = {k: v for k, v in {**out.get(key, {}), **value
                                           }.items() if v is not None}
         else:
@@ -748,7 +763,8 @@ def soil(scene) -> dict:
     deep the ``water`` is (m); and whether it is ``sound`` round the piles:
     it neither settles beside them nor leaves them free. ``gust``: how many
     times that pressure it takes with the wind as the main action, 1.15 when
-    it is not said; ``grip``: what it holds the concrete by, kN/m². What is not there was not given, and nothing
+    it is not said; ``shock``: the pressure it takes in an earthquake, when it
+    is another; ``grip``: what it holds the concrete by, kN/m². What is not there was not given, and nothing
     stands for it."""
     return dict(calc_store.section(scene, "soil") or {})
 

@@ -989,7 +989,8 @@ def stacked(rows: list, criteria, prices: dict | None = None) -> list:
             == above[1].steel and (a.thin or a.d) >= (
                 above[1].thin or above[1].d) - 1e-6) and (
                     not rules["many"] or lift.size != above[0].size or all(
-                        p >= q for p, q in zip(a.count, above[1].count)))]
+                        p >= q for p, q in zip(a.count, above[1].count)))
+                and (not rules["area"] or a.area >= above[1].area - 1e-9)]
         # Of the cheapest, the first that also stands in a fire, before the
         # first that is not known not to.
         some, unsure = fits or found or [None], None

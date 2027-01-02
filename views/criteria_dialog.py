@@ -8,9 +8,10 @@ from datetime import date
 from PySide6.QtWidgets import QMenu
 
 from core import (calc_criteria, calc_footings, calc_loads, calc_model,
-                  calc_report, calc_store,
+                  calc_quake, calc_report, calc_store,
                   column_ties, combinations, rebar_code)
 from core import nbr6118 as code
+from core import nbr15421
 from core.i18n import tr
 from core.units import localized
 from views.calc_dialogs import bar_text, number_text, opened
@@ -38,6 +39,7 @@ CODES = (("Concrete", "NBR 6118:2023", "sum_concrete"),
          ("Foundations", "NBR 6122:2022", ""),
          ("Loads", "NBR 6120:2019", ""),
          ("Wind", "NBR 6123:2023", ""),
+         ("Earthquake", "NBR 15421:2023", ""),
          ("Fire, concrete", "NBR 15200:2024", ""),
          ("Fire, steel and composite", "NBR 14323:2013", ""))
 
@@ -60,12 +62,15 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         "columns": ("", "", "bars"),
         "corners": ("", "", "columns"), "tie_limits": ("", "", "columns"),
         "footings": ("", "", "bars"),
-        "slabs": ("", "", "bars"), "losses": ("", "", "bars"),
+        "slabs": ("", "", "bars"), "stairs": ("", "", "bars"),
+        "losses": ("", "", "bars"),
         "names": ("", "", "bars"),
         "soil": ("criteria-ground", "", ""),
         "piles": ("", "", "soil"),
         "metal": ("criteria-steel", "Profiles, and the slabs on a steel deck.", ""), "deck": ("", "", "metal"),
         "wind_page": ("criteria-wind", "What pushes the whole structure sideways.", ""),
+        "quake_page": ("criteria-quake", "What the ground pushes the structure with.", ""),
+        "zones": ("", "", "quake_page"),
         "fire": ("criteria-fire", "", ""), "shield": ("", "", "fire"),
         "loads": ("criteria-loads", "What is on the structure and how it adds up.", ""),
         "factors": ("", "", "loads"), "imposed": ("", "", "loads"),
@@ -95,6 +100,7 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
             (tr("By the bar at the corners"), "corners"),
             (tr("Limits of the ties"), "tie_limits"),
             (tr("Bars of the slabs"), "slabs"),
+            (tr("Bars of the stairs"), "stairs"),
             (tr("Steel lost by kind of piece"), "losses"),
             (tr("Names of the pieces"), "names"),
             (tr("Footings"), "footings"), (tr("Foundation"), "soil"),
@@ -102,6 +108,7 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
             (tr("Steels of your own"), "steels"),
             (tr("Buckling lengths of the columns"), "betas"),
             (tr("Steel deck"), "deck"), (tr("Wind"), "wind_page"),
+            (tr("Earthquake"), "quake_page"), (tr("Seismic zones"), "zones"),
             (tr("Fire"), "fire"), (tr("Protection of the steel"), "shield"),
             (tr("Loads and combinations"), "loads"),
             (tr("Factors"), "factors"),
@@ -407,8 +414,9 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
                 tr("Bars of the beams"), "beams"), (
                     tr("Bars of the columns"), "columns"), (
                         tr("Bars of the slabs"), "slabs"), (
-                            tr("Footings"), "footings"), (
-                                tr("Names of the pieces"), "names")):
+                            tr("Bars of the stairs"), "stairs"), (
+                                tr("Footings"), "footings"), (
+                                    tr("Names of the pieces"), "names")):
             self.way(rows, name, "", page)
         rows = self.rows(box, tr("Bars bought"))
         yours = tr("Your choice")
@@ -460,6 +468,23 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         name = tr("Ends over the beams bent down to the formwork")
         self.line(rows, name, self.check(b["fold"], lambda on: self.change(
             slab={"fold": on}), "", name), yours)
+        self.way(rows, tr("Cover"), "", "cover")
+
+    def stairs(self, box) -> None:
+        """What the bars of the stairs and ramps keep to over the code."""
+        b, rows = self.criteria["stair"], self.rows(box)
+        for key, name in (("same", tr("The same bars on top and below")), (
+                "multiple", tr("Distances across a multiple of those "
+                               "along"))):
+            self.line(rows, name, self.check(
+                b[key], lambda on, key=key: self.change(stair={key: on}), "",
+                name), tr("Your choice"))
+        name = tr("Bars past each fold, into the next flight or landing")
+        self.line(rows, name, self.number(
+            b["into"] * 100, lambda v: self.change(stair={"into": v / 100}),
+            10, 200, " cm", 0, name),
+            f"{tr('Your choice')} · NBR 6118:2023, 9.4.2.5")
+        self.way(rows, tr("Bars by use"), "", "sizes")
         self.way(rows, tr("Cover"), "", "cover")
 
     def names(self, box) -> None:
@@ -643,6 +668,11 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
             (v, f"{v * 100:.0f} % · {tr(words)}")
             for v, words in calc_criteria.PULLS], lambda v: self.change(
                 beam={"pull": v}), name), "NBR 9062 · NBR 6118:2023, 22.5.1.2")
+        for key, text in (
+                ("least_low", tr("Least moment in the span, P·L² over")), (
+                    "least_top", tr("Least moment over the supports, P·L² "
+                                    "over"))):
+            size(text, key, 0, 100, unit=1.0, suffix="", none=tr("no"))
         self.way(table, tr("Bars that go together"), "", "mixes")
         self.way(table, tr("Layers and bars in a layer"), "", "layers")
         self.way(table, tr("Lengths of the bars of the beams"), "", "lengths")
@@ -851,7 +881,8 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
                         "Those stirrups")), self.number(
                     start["apart"] * 100, lambda v: starter("apart")(v / 100),
                     5, 30, " cm", 0, tr("Every"))), yours)
-        name = tr("Those two go on from")
+        tick(tr("Below, no less steel than in the lift above"), "area", "")
+        name = tr("Those go on from")
         self.line(table, name, self.choice(k["since"], [
             (1, tr("the lift under the last one, down")), (2, tr(
                 "the second under the last one, down"))], put(
@@ -1098,6 +1129,96 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         rows = self.rows(box, tr("What comes of it"))
         self.way_out(rows, tr("Forces on each floor, walls and roofs"),
                      WindDialog)
+
+    def quake_page(self, box) -> None:
+        """What is said of earthquakes, and what comes of it."""
+        q = calc_quake.said(self._scene)
+
+        def put(key):
+            return lambda v: self._say_quake(**{key: v})
+        rows, given = self.rows(box), "NBR 15421:2023, "
+        name = tr("Acceleration of the place, ag")
+        self.line(rows, name, self.number(
+            q["ag"], put("ag"), 0, .15, " g", 3, name, tr("no earthquake")),
+            f"{nbr15421.zone_words(q['ag'])} · {given}6.1" if q["ag"]
+            else f"{given}6.1")
+        self.way(rows, tr("Seismic zones"), "", "zones")
+        if not q["ag"]:
+            return
+        name = tr("Ground")
+        self.line(rows, name, self.choice(q["ground"], [
+            (k, tr(v)) for k, v in nbr15421.GROUNDS.items()], put("ground"),
+            name), f"{given}{tr('Table')} 2")
+        name = tr("Category of use")
+        self.line(rows, name, self.choice(q["use"], [
+            (k, f"{tr(v[0])} · I = {number_text(v[1])}")
+            for k, v in nbr15421.USES.items()], put("use"), name),
+            f"{given}{tr('Table')} 4")
+        for axis in (0, 1):
+            name = tr("What resists along {axis}", axis="XY"[axis])
+            self.line(rows, name, self.choice(q["system"][axis], [
+                ("", tr("by the model")), *((k, tr(v[0])) for k, v in
+                                            nbr15421.SYSTEMS.items())],
+                lambda v, axis=axis: self._say_quake(system=[
+                    v if k == axis else w for k, w in enumerate(
+                        q["system"])]), name), f"{given}{tr('Table')} 6")
+        for axis in (0, 1):
+            name = tr("Period along {axis}", axis="XY"[axis])
+            self.line(rows, name, self.number(
+                q["period"][axis], lambda v, axis=axis: self._say_quake(
+                    period=[v if k == axis else w for k, w in enumerate(
+                        q["period"])]), 0, 10, " s", 3, name,
+                tr("of the code")), f"{given}9.2 · " + tr(
+                    "counts up to Cup·Ta"))
+        rows = self.rows(box, tr("How it is worked out"))
+        for key, name, where in (
+                ("upright", tr("Vertical earthquake in every piece"), "8.4"),
+                ("both", tr("30 % across along with each way"), "8.5"),
+                ("use_too", tr("Loads of use along with it, by ψ2"),
+                 "5.4 · NBR 8681:2003, " + tr("Table") + " 6"),
+                ("under", tr("Floors under the ground count"), "9.3")):
+            self.line(rows, name, self.check(q[key], put(key), "", name),
+                      given + where)
+        name = tr("Part of the loads of storage that weighs")
+        self.line(rows, name, self.number(
+            q["stored"] * 100, lambda v: self._say_quake(stored=v / 100), 25,
+            100, " %", 0, name), f"{given}8.7.2")
+        name = tr("Accidental twist multiplied by, Ax")
+        self.line(rows, name, self.number(
+            q["turns"], put("turns"), 1, 3, "", 2, name), f"{given}9.4.2")
+        if not self.ready(box):
+            return
+        rep = self.structure.wind.quake
+        for line in calc_quake.told(rep):
+            self.hint(box, line)
+        if rep is not None and rep.floors:
+            table = self.grid(box, [tr("Storey"), "z (m)", tr("Weight of it")
+                                    + " (kN)", "Fx (kN)", "Fy (kN)"])
+            for f in reversed(rep.floors):
+                self.line(table, f.name, number_text(f.z), number_text(
+                    f.weight, 0), *(number_text(v, 1) for v in f.force))
+
+    def _say_quake(self, **change) -> None:
+        try:
+            self.apply(calc_quake.keep(self._scene, **change))
+        except calc_quake.Refused as why:
+            self.wrong.setText(str(why))
+            self.later()
+
+    def zones(self, box) -> None:
+        table = self.grid(box, [tr("Seismic zone"), "ag", tr("Category"), tr(
+            "What is asked for")], (3,))
+        for zone, ag, kind, words in (
+                ("0", "0.025 g", "A", tr("nothing is asked for")),
+                ("1", "0.025 – 0.05 g", "A", tr(
+                    "1 % of the weight of each floor along each way")),
+                ("2", "0.05 – 0.10 g", "B", tr("section 9, 10 or 11")),
+                ("3", "0.10 – 0.15 g", "C", tr("section 9, 10 or 11")),
+                ("4", "0.15 g", "C", tr("section 9, 10 or 11"))):
+            self.line(table, zone, localized(ag), kind, words)
+        self.hint(box, tr("The acceleration of the place is read on the map "
+                          "of the code, NBR 15421:2023, Figure 1, between "
+                          "its curves."))
 
     def way_out(self, rows, name: str, kind) -> None:
         """A line that opens another window."""
@@ -1348,6 +1469,9 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
                  tr("of what is against the retaining walls")),
                 ("angle", tr("Friction of the earth"), "°", 1, 50.0,
                  tr("its own angle, for what it pushes the walls with")),
+                ("shock", tr("Admissible pressure in an earthquake"),
+                 " kN/m²", 0, 5000.0, tr("when the report gives another; the "
+                                         "code gives none")),
                 ("grip", tr("Adhesion under the footings"), " kN/m²", 1,
                  500.0, tr("what it holds the concrete by, against "
                            "sliding"))):

@@ -834,6 +834,22 @@ def test_stretches_of_stirrups_and_skin_by_the_criteria():
     assert much.count * calc_beam_bars.code.area(much.d) >= .003 * .15
 
 
+def test_the_least_moments_of_the_criteria():
+    """60 kN/m on 6 m held hard at both ends: P·L²/20 in the middle and /32
+    over the supports, the rest as it was."""
+    r = run((6.0,), 60, (-250, -10), b=.25, h=.50)
+    was, whole = r.m.copy(), 1.4 * 60 * 36
+    r.rules = {**r.rules, "least_low": 20.0, "least_top": 32.0}
+    calc_beams._at_least(r)
+    mid = r.at(3.0)
+    assert r.m[0, mid] == pytest.approx(max(was[0, mid], whole / 20), rel=.01)
+    assert r.m[0, -1] == pytest.approx(-whole / 32, rel=.01)
+    assert r.m[0, 0] == pytest.approx(was[0, 0])
+    s = r.x / 6
+    same = (s > .76) & (s < .80) | (s > .2) & (s < .24)
+    assert r.m[0, same].max() <= was[0, same].max() + 1e-6
+
+
 def test_side_by_side_ties_and_clips():
     """Two stirrups at a place are worth two; each bar with no leg beside it
     gets a tie; a clip holds as two bars with hooks."""

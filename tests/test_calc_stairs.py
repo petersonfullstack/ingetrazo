@@ -571,3 +571,32 @@ def test_a_free_landing_pulls_the_wall_that_holds_the_top():
                     if v["type"] == "node"), np.zeros(2))
         said = [p for p in now.problems if "along the ground" in p.text]
         assert (np.hypot(*pull) > 10) == concrete == (not said)
+
+
+@solved
+def test_the_bars_of_a_stair_by_the_criteria():
+    """Top and bottom alike, distances that are multiples, and farther past
+    the folds."""
+    h = stair("u_shaped", waist=.15)
+    keep(h)
+    whole = calc_design.read(h.scene)
+    (g,) = [g.of for g in whole.groups if g.kind == "stairs"]
+    was = calc_stairs.design(g, whole.criteria)
+    new, _ = calc_criteria.changed(whole.criteria, stair={
+        "same": True, "multiple": True, "into": .80})
+    d = calc_stairs.design(g, new)
+    assert not d.verdict.fails
+    by = {r.use: r for r in d.rods}
+    worth = {u: r.d ** 2 / r.apart for u, r in by.items()}
+    for low, top in (("along", "top"), ("across", "top_across")):
+        if top in by:
+            assert worth[top] == pytest.approx(worth[low], rel=.35)
+    ratio = by["across"].apart / by["along"].apart
+    assert min(abs(ratio - round(ratio)), abs(1 / ratio - round(
+        1 / ratio))) < 1e-6
+
+    def long(design) -> float:
+        return max(sum(float(np.linalg.norm(np.subtract(p, q)))
+                       for p, q in zip(r, r[1:])) for x in design.rods
+                   if x.use == "along" for r in x.lines)
+    assert long(d) > long(was) + .5

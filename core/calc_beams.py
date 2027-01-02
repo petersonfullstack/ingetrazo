@@ -534,7 +534,38 @@ def run_of(s, a: Answer, line, members, criteria) -> Run:
                 f"{how['short'] * 100:g}")))
     _redistribute(run, s)
     _round(run)
+    _at_least(run)
     return run
+
+
+def _at_least(run: Run) -> None:
+    """The moments the criteria ask for at the least in each span, P·L²/n, P
+    being the load that bends it the most: that of its middle with no moment
+    at its ends, and that of its supports, gone a quarter into the span."""
+    rules = run.rules
+    if not rules["least_low"] and not rules["least_top"]:
+        return
+    for span in run.spans:
+        if not span.held:
+            continue
+        on = (run.x >= span.a - 1e-9) & (run.x <= span.b + 1e-9)
+        k = np.flatnonzero(on)
+        s = (run.x[k] - span.a) / (span.b - span.a)
+        mid = run.m[:, run.at((span.a + span.b) / 2)]
+        bends = mid - (run.m[:, k[0]] + run.m[:, k[-1]]) / 2
+        row = int(bends.argmax())
+        whole = 8 * float(bends[row])     # P·L²
+        if whole <= 0:
+            continue
+        m = run.m[row, k]
+        if rules["least_low"]:
+            m = np.where(np.abs(s - .5) <= .25, np.maximum(
+                m, 4 * s * (1 - s) * whole / rules["least_low"]), m)
+        if rules["least_top"]:
+            near = np.minimum(s, 1 - s)
+            m = np.where(near < .25, np.minimum(
+                m, -(1 - 4 * near) * whole / rules["least_top"]), m)
+        run.m[row, k] = m
 
 
 def _amplified(m, rules: dict) -> np.ndarray:
