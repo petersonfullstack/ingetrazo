@@ -23,8 +23,6 @@ from core.calc_checks import compared
 from core.i18n import tr
 from core.units import localized
 
-#: The room the needle of the vibrator goes down by between the top bars, m.
-NEEDLE = .035
 #: The distances between stirrups the work measures, m.
 SPACINGS = (.05, .06, .07, .08, .09, .10, .12, .15, .18, .20, .25, .30)
 #: Lengths go by this, m, and bars nearer than it to a support go into it.
@@ -196,6 +194,12 @@ class Design:
 
 # ---- where bars stand --------------------------------------------------------------------------
 
+def _most(rows, size: float) -> int:
+    """How many the criteria let for that size: ``[[how many, up to]]``."""
+    fits = [(upto, many) for many, upto in rows if size <= upto + 1e-6]
+    return int(min(fits)[1]) if fits else 99
+
+
 def per_layer(run: Run, width: float, t: float, d: float, top: bool) -> int:
     """How many bars of ``d`` go side by side (18.3.2.2), leaving room for
     the needle at the top."""
@@ -203,9 +207,10 @@ def per_layer(run: Run, width: float, t: float, d: float, top: bool) -> int:
     gap = max(code.clear_between(d, run.aggregate), run.rules["gap"])
     many = int(math.floor((room + gap) / (d + gap) + 1e-6))
     if top:
-        while many > 2 and (room - many * d) / (many - 1) < NEEDLE - 1e-6:
+        while many > 2 and (room - many * d) / (many - 1) < run.rules[
+                "needle"] - 1e-6:
             many -= 1
-    return max(many, 0)
+    return max(min(many, _most(run.rules["row"], width)), 0)
 
 
 def _between_them(run: Run, width: float, t: float, d: float, base: float,
@@ -214,7 +219,7 @@ def _between_them(run: Run, width: float, t: float, d: float, base: float,
     over the width, as many in each gap as leave the clear distance."""
     thick = max(d, base)
     gap = max(code.clear_between(thick, run.aggregate), run.rules["gap"],
-              NEEDLE if top else 0.0)
+              run.rules["needle"] if top else 0.0)
     gaps = max(inner, 2) - 1
     wide = (width - 2 * (run.cover + t) - thick) / gaps - base
     return gaps * max(int((wide - gap) / (d + gap) + 1e-6), 0)
@@ -476,6 +481,14 @@ def _tip(run: Run, end: int, d: float, top: bool, steel: str) -> tuple:
         return edge - way * (run.cover + d / 2), leg if top else 0.0
     far = (hold.within or (hold.low, hold.high))[1 if end else 0]
     x = far - way * (run.cover + d / 2)
+    wide = run.rules["inside"]
+    if wide and hold.kind == "column" and hold.high - hold.low > wide + 1e-6:
+        # Held straight from the near face, when there is room for it.
+        face = span.high if end else span.low
+        lb = max(code.basic_anchorage(run.concrete, steel, d, code.good_bond(
+            h, h - .05) if top else True), .10, run.rules["hold"])
+        if (x - face) * way >= _up(lb):
+            return face + way * _up(lb), 0.0
     if top and hold.kind == "column":
         # Bent in the corner, it is held along its curve and its leg
         # (18.2.2, 9.4.2.4).
@@ -490,6 +503,8 @@ def _tip(run: Run, end: int, d: float, top: bool, steel: str) -> tuple:
         lb = code.basic_anchorage(run.concrete, steel, d, True)
         if (x - face) * way >= max(lb, .10) - 5e-3:
             return x, 0.0
+    if top and run.rules["down"]:
+        leg = max(leg, min(most, run.rules["down"]))
     return x, _up(leg)
 
 
@@ -655,8 +670,10 @@ def _more(run: Run, need, have, where, steel, d, per: int, first: int,
     many = max(int(math.ceil(lack.max() / area - 1e-3)), 0 if base else 2)
     rows = []                             # how many in each layer
     room, layer = first, 0
+    most = min(_most(run.rules["layers"], float(run.height[
+        np.flatnonzero(where)[0]])), 5)
     while many > 0:
-        if layer > 4:
+        if layer >= most:
             return None
         here = min(many, room)
         if here:
@@ -673,8 +690,8 @@ def _more(run: Run, need, have, where, steel, d, per: int, first: int,
     out, given = [], have.copy()
     for layer, count in rows:
         deep = height_of(run, t, d, layer)
-        lb = code.basic_anchorage(run.concrete, steel, d, code.good_bond(
-            h, h - deep if top else deep))
+        lb = max(code.basic_anchorage(run.concrete, steel, d, code.good_bond(
+            h, h - deep if top else deep)), run.rules["hold"])
         # Where the ones before are not enough, and the whole of these is
         # needed.
         off = np.flatnonzero(where & (need > given + 1e-7))
@@ -776,9 +793,13 @@ def _reinforced(run: Run, want, base, hoop, steel, d, d_base, top: bool,
             return None
         for b in got:
             b.legs = tuple(0.0 if leg < 1e-6 else leg for leg in b.legs)
+            _as_long(run, b, top)
             # Those that nearly meet the ones of the support before are one.
+            far = max(NEARLY, (1 - run.rules["join"]) * next((
+                s.high - s.low for s in run.spans if s.low <= b.a <= s.high),
+                0.0) if run.rules["join"] else 0.0)
             last = next((o for o in out if top and o.layer == b.layer
-                         and b.a - o.b < NEARLY and not o.legs[1]
+                         and b.a - o.b < far and not o.legs[1]
                          and not b.legs[0]), None)
             if last is not None and b.b - last.a + last.legs[0] + b.legs[
                     1] <= stock:
@@ -800,6 +821,58 @@ def _reinforced(run: Run, want, base, hoop, steel, d, d_base, top: bool,
                 b.a, b.b = (round(span.middle + k * half, 3)
                             for k in (-1, 1))
     return out
+
+
+def _as_long(run: Run, b: Bars, top: bool) -> None:
+    """A reinforcing bar no shorter than the parts of the span the criteria
+    say, and alike at both sides of an inner support."""
+    rules, k = run.rules, b.layer
+    if not top:
+        part = rules["under"][min(k, 1)]
+        span = next((s for s in run.spans if s.a <= (b.a + b.b) / 2 <= s.b),
+                    None)
+        if part and span is not None and not any(b.legs):
+            more = (part * (span.high - span.low) - (b.b - b.a)) / 2
+            if more > 0:
+                b.a = round(max(b.a - more, min(span.low, b.a)), 3)
+                b.b = round(min(b.b + more, max(span.high, b.b)), 3)
+        return
+    part = rules["past"][min(k, 2)]
+    before = next((s for s in run.spans if s.low <= b.a <= s.high), None)
+    after = next((s for s in run.spans if s.low <= b.b <= s.high), None)
+    if before is after:                   # from end to end of one, or a tip
+        before = None if b.legs[0] or b.a < run.spans[0].low else before
+        after = None if b.legs[1] or b.b > run.spans[-1].high else after
+        if before is after:
+            return
+    goes = [before.high - b.a if before and not b.legs[0] else None,
+            b.b - after.low if after and not b.legs[1] else None]
+    if part:
+        goes = [g if g is None else max(g, _up(part * (s.high - s.low)))
+                for g, s in zip(goes, (before, after))]
+    if None not in goes and min(goes) >= (1 - rules["over"]) * max(goes):
+        goes = [max(goes)] * 2
+    if goes[0] is not None:
+        b.a = round(max(before.high - goes[0], before.low), 3)
+    if goes[1] is not None:
+        b.b = round(min(after.low + goes[1], after.high), 3)
+
+
+def _whole(run: Run, bars, stock: float) -> None:
+    """Each bar, with its legs, a whole number of steps long: it grows by the
+    ends that are free in a span."""
+    step = run.rules["step"]
+    if not step:
+        return
+    for b in bars:
+        long = b.b - b.a + sum(b.legs)
+        more = _up(long, step) - long
+        free = [not b.legs[0] and b.a > run.spans[0].low + 1e-6,
+                not b.legs[1] and b.b < run.spans[-1].high - 1e-6]
+        if more < 1e-4 or not any(free) or long + more > stock + 1e-6:
+            continue
+        b.a = round(b.a - free[0] * more / sum(free), 4)
+        b.b = round(b.b + free[1] * more / sum(free), 4)
 
 
 def _alike_ends(run: Run, tops) -> None:
@@ -1033,6 +1106,34 @@ def _spaced(most: float) -> float | None:
     return max(fits) if fits else None
 
 
+def _stretched(runs: list, least: float, calm: float) -> list:
+    """Stretches of stirrups, those closer together no shorter than
+    ``least``: they take it from what is beside them, which goes with them
+    when it is left shorter than ``calm``."""
+    runs = [list(r) for r in runs]
+    for k, (hard, p, q) in enumerate(runs):
+        more = least - (q - p)
+        if not hard or more <= 1e-6:
+            continue
+        sides = [j for j in (k - 1, k + 1) if 0 <= j < len(runs)]
+        for j in sides:
+            give = more / len(sides)
+            if j < k:
+                runs[k][1] = runs[j][2] = max(p - give, runs[j][1])
+            else:
+                runs[k][2] = runs[j][1] = min(q + give, runs[j][2])
+    out: list = []
+    for hard, p, q in runs:
+        hard = hard or q - p < calm and len(runs) > 1
+        if q - p <= 1e-6:
+            continue
+        if out and out[-1][0] == hard:
+            out[-1][2] = q
+        else:
+            out.append([hard, p, q])
+    return out
+
+
 def stirrups(run: Run, want, steel: str, t: float, thicker=()
              ) -> list | None:
     """The stirrups of a line of that bar; None when they come too near one
@@ -1082,17 +1183,20 @@ def stirrups(run: Run, want, steel: str, t: float, thicker=()
                     x[idx[j - 1]])])
                 start = j
         # Short stretches go with what is by them.
+        long = span.high - span.low
         brief = run.rules["run"]
+        calm = max(brief, run.rules["run_middle"] * long)
         merged: list = []
         for hard, p, q in runs:
             if merged and (merged[-1][0] == hard or (
-                    not hard and q - p < brief)):
+                    not hard and q - p < calm)):
                 merged[-1][2] = q
             elif merged and not merged[-1][0] and merged[-1][2] - merged[
-                    -1][1] < brief:
+                    -1][1] < calm:
                 merged[-1] = [True, merged[-1][1], q]
             else:
                 merged.append([hard, p, q])
+        merged = _stretched(merged, run.rules["run_part"] * long, calm)
         round_ = 2 * (w - 2 * run.cover - t) + 2 * (
             h - 2 * run.cover - t)
         hooks = 2 * code.stirrup_tail(t, run.hook) + 2 * t
@@ -1340,12 +1444,14 @@ def _sides_for(run: Run, want, criteria, t: float, more: float
         w, h = float(run.width[j]), float(run.height[j])
         here = (run.x >= span.low) & (run.x <= span.high)
         twist = float(want.sides[here].max())
-        deep = h > code.BEAM_SKIN + 1e-6
+        skin = run.rules["skin"]
+        deep = h > (skin["from"] or code.BEAM_SKIN) + 1e-6
         if not deep and twist <= 1e-9:
             continue
         d = float(want.d_low[j])
-        apart = min(d / 3, code.SKIN_APART) if deep else .35
-        need = max(twist * more, code.least_skin(w, h) if deep else 0.0)
+        apart = min(d / 3, skin["apart"] or code.SKIN_APART) if deep else .35
+        need = max(twist * more, code.least_skin(w, h) if deep else 0.0,
+                   skin["least"] * w * h if deep else 0.0)
         inside = h - 2 * (run.cover + t + .0075)
         many = max(int(math.ceil(inside / apart - 1e-6)) - 1, 1)
         for steel, s in criteria.bars("beam_skin") + [
@@ -1425,6 +1531,7 @@ def _compose(run: Run, criteria, hoop, low, high, hanger) -> Design | None:
                 b.layer for b in more_high) and e2 < d2 - 1e-6:
             return None
         bars = [*base_low, *more_low, *base_high, *more_high]
+        _whole(run, bars, stock)
         now = rods_of(run, bars, t)
         same = [(r.z, r.a, r.b) for r in now] == [
             (r.z, r.a, r.b) for r in rods]

@@ -226,6 +226,20 @@ SUGGESTED = {
     # ``part_low``), the clear ``gap`` between bars, and, by the bar that goes
     # from end to end, those that may reinforce it. What the moments are
     # multiplied by: all along, or their peaks alone (``peaks``).
+    # The ``needle`` of the vibrator between the top bars, m; how many
+    # ``layers`` of bars by the height of the beam and how many in a layer
+    # (``row``) by its width, ``[[how many, up to, m]]``. How far past its
+    # support the top reinforcement of each layer goes (``past``) and how long
+    # that of the bottom is (``under``), as parts of the span; that of two
+    # supports is one bar when together they pass a part of it (``join``).
+    # Alike at both sides of an inner support when they differ by no more than
+    # ``over``. Top hooks that go ``down`` the whole height, up to, m; the
+    # least a bar is held by (``hold``), and the width of a column from which
+    # bars are held from its near face and not taken to the far one
+    # (``inside``). The shortest stretch of stirrups as a part of the span, and
+    # that of the middle (``run_part``, ``run_middle``). The skin: from what
+    # height, no farther ``apart`` than, and its ``least`` on a face, a part
+    # of the section. Lengths of whole bars by a ``step``, m.
     "beam": {"hangers": "whole", "overlap": .20, "shortest": 4.0,
              "alike": 0.0, "top": 0.0, "low": 0.0, "bend": True,
              "centred": False, "column": "face", "beam": "face", "run": .50,
@@ -234,6 +248,10 @@ SUGGESTED = {
              # What the slab pulls a ledge by, as a part of what it puts on
              # it, by what it lies on (:data:`PULLS`).
              "pull": .50,
+             "needle": .035, "layers": [], "row": [], "past": [0.0, 0.0, 0.0],
+             "under": [0.0, 0.0], "join": 0.0, "over": 0.0, "down": 0.0,
+             "hold": 0.0, "inside": 0.0, "run_part": 0.0, "run_middle": 0.0,
+             "skin": {"from": 0.0, "apart": 0.0, "least": 0.0}, "step": 0.0,
              "more_top": 1.0, "more_low": 1.0, "peaks": False},
     # Of the footings, over what the code asks: a mesh on ``top`` and bars
     # round their sides (``belt``) in all of them, how the bars of the bottom
@@ -507,6 +525,10 @@ def refusal(criteria: Criteria) -> str | None:
     if not 0 <= b["alike"] <= 1 or max(b["part_top"], b["part_low"], b[
             "pull"]) > 1 or b["pull"] < 0:
         return tr("A part goes from 0 to 100 %")
+    if b["skin"]["from"] > code.BEAM_SKIN + 1e-9 or b["skin"]["apart"] \
+            > code.SKIN_APART + 1e-9:
+        return tr("Beams over 60 cm have skin bars, no more than 20 cm apart "
+                  "(NBR 6118:2023, 17.3.5.2.3 and 18.3.5)")
     if not .9 - 1e-9 <= k["walls"] <= 1 + 1e-9:
         return tr("At least 90 % of the points of a wall have to do")
     if any(k < 1 for k in criteria["margin"].values()):

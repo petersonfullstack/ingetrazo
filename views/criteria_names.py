@@ -150,4 +150,37 @@ KNOWN_AS = {
     "Categories of use": (
         "loads", "Loads of the storeys, slabs and walls"),
     "Choice of codes": (
-        "codes", "Concrete")}
+        "codes", "Concrete"),
+    "Lengths of the bars: top, first layer": (
+        "lengths", "First layer, past the support"),
+    "Lengths of the bars: bottom, first layer": (
+        "lengths", "First layer, along the span"),
+    "Longest sum of the reinforcements of both supports": (
+        "lengths", "Of two supports one bar, when together they pass"),
+    "Largest vibrator": (
+        "layers", "Room for the vibrator between the top bars"),
+    "Difference for symmetrical top bars": (
+        "lengths", "Alike at both sides of a support, when they differ"
+            " by no more than"),
+    "Length of the hooks: the height less the cover": (
+        "lengths", "Top hooks down the whole height, up to"),
+    "Least length of anchorage": (
+        "lengths", "Anchorage, at the least"),
+    "Anchored from the inner face of the column": (
+        "lengths", "Held from the near face in columns wider than"),
+    "Lengths of bars rounded": (
+        "lengths", "Whole lengths by steps of"),
+    "Least stretch of stirrups, relative": (
+        "lengths", "Those closer together, no shorter than"),
+    "Least stretch of stirrups, in the middle": (
+        "lengths", "The middle one, no shorter than"),
+    "Skin bars: least height": (
+        "skin", "In beams higher than"),
+    "Skin bars: greatest distance": (
+        "skin", "Skin bars no farther apart than"),
+    "Skin bars: least ratio": (
+        "skin", "Skin steel of a face, at the least, of the section"),
+    "Most layers of bars": (
+        "beams", "Layers and bars in a layer"),
+    "Most bars in each layer": (
+        "beams", "Layers and bars in a layer")}

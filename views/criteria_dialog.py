@@ -50,7 +50,9 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
         "pieces": ("", "", "concrete"), "cover": ("", "", "concrete"),
         "bars": ("criteria-bars", "The bars the work uses and how they are laid.", ""),
         "sizes": ("", "", "bars"), "beams": ("", "", "bars"),
-        "mixes": ("", "", "beams"), "columns": ("", "", "bars"),
+        "mixes": ("", "", "beams"), "layers": ("", "", "beams"),
+        "lengths": ("", "", "beams"), "skin": ("", "", "beams"),
+        "columns": ("", "", "bars"),
         "corners": ("", "", "columns"), "footings": ("", "", "bars"),
         "soil": ("criteria-ground", "", ""),
         "piles": ("", "", "soil"),
@@ -78,6 +80,9 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
             (tr("Reinforcement"), "bars"), (tr("Bars by use"), "sizes"),
             (tr("Bars of the beams"), "beams"),
             (tr("Bars that go together"), "mixes"),
+            (tr("Layers and bars in a layer"), "layers"),
+            (tr("Lengths of the bars of the beams"), "lengths"),
+            (tr("Skin of the beams"), "skin"),
             (tr("Bars of the columns"), "columns"),
             (tr("By the bar at the corners"), "corners"),
             (tr("Footings"), "footings"), (tr("Foundation"), "soil"),
@@ -527,6 +532,97 @@ class CriteriaDialog(Settings, WindPages, FactorsPage, ModelDialog):
             for v, words in calc_criteria.PULLS], lambda v: self.change(
                 beam={"pull": v}), name), "NBR 9062 · NBR 6118:2023, 22.5.1.2")
         self.way(table, tr("Bars that go together"), "", "mixes")
+        self.way(table, tr("Layers and bars in a layer"), "", "layers")
+        self.way(table, tr("Lengths of the bars of the beams"), "", "lengths")
+        self.way(table, tr("Skin of the beams"), "", "skin")
+
+    def _beam_size(self, rows, text: str, key: str, most: float, k: float,
+                   suffix: str, none: str, n: int | None = None,
+                   low: float = 0.0, places: int = 0, whose: str = "") -> None:
+        """A length or a part of the rules of the beams; ``n``, of a list."""
+        b = self.criteria["beam"]
+        now = b[key] if n is None else b[key][n]
+
+        def put(v) -> None:
+            self.change(beam={key: v / k if n is None else [
+                v / k if j == n else q for j, q in enumerate(b[key])]})
+        self.line(rows, text, self.number(now * k, put, low, most, suffix,
+                                          places, text, none),
+                  whose or tr("Your choice"))
+
+    def layers(self, box) -> None:
+        """How many bars there is room for, over what the code asks."""
+        b, size = self.criteria["beam"], self._beam_size
+        rows = self.rows(box)
+        size(rows, tr("Room for the vibrator between the top bars"), "needle",
+             10, 100.0, " cm", "", low=2, places=1)
+        for key, head, upto in (
+                ("layers", tr("Most layers"), tr("Beams up to, high")),
+                ("row", tr("Most bars in a layer"), tr("Beams up to, wide"))):
+            table = self.grid(box, [head, upto, ""])
+            for k, (many, far) in enumerate(b[key]):
+                def put(k=k, key=key, **new) -> None:
+                    now = [list(q) for q in self.criteria["beam"][key]]
+                    now[k] = [new.get("many", now[k][0]), new.get(
+                        "far", now[k][1])]
+                    self.change(beam={key: now})
+                self.line(table, self.number(
+                    many, lambda v, put=put: put(many=int(v)), 1, 20, "", 0,
+                    f"{head} {k + 1}"), self.number(
+                        far * 100, lambda v, put=put: put(far=v / 100), 10,
+                        400, " cm", 0, f"{upto} {k + 1}"), self.small(
+                            "delete", tr("Remove"), lambda k=k, key=key:
+                            self.change(beam={key: [
+                                q for j, q in enumerate(self.criteria[
+                                    "beam"][key]) if j != k]})))
+            new = [2, .50] if key == "layers" else [4, .30]
+            box.addWidget(self.row(self.button(
+                tr("Add a line"), lambda key=key, new=new: self.change(beam={
+                    key: [*self.criteria["beam"][key], new]})), None))
+
+    def lengths(self, box) -> None:
+        """How long the bars of the beams are, over what the code asks."""
+        size, code_, no = self._beam_size, tr("of the code"), tr("no")
+        rows = self.rows(box, tr("Top reinforcement"))
+        for n, name in enumerate((tr("First layer, past the support"), tr(
+                "Second layer, past the support"), tr(
+                    "Other layers, past the support"))):
+            size(rows, name, "past", 100, 100.0, " % L", code_, n)
+        size(rows, tr("Alike at both sides of a support, when they differ by "
+                      "no more than"), "over", 100, 100.0, " %", no)
+        size(rows, tr("Of two supports one bar, when together they pass"),
+             "join", 100, 100.0, " % L", no)
+        size(rows, tr("Top hooks down the whole height, up to"), "down", 300,
+             100.0, " cm", no)
+        rows = self.rows(box, tr("Bottom reinforcement"))
+        for n, name in enumerate((tr("First layer, along the span"), tr(
+                "Other layers, along the span"))):
+            size(rows, name, "under", 100, 100.0, " % L", code_, n)
+        rows = self.rows(box, tr("Held in the concrete"))
+        size(rows, tr("Anchorage, at the least"), "hold", 300, 100.0, " cm",
+             code_, whose=f"{tr('Your choice')} · NBR 6118:2023, 9.4.2.5")
+        size(rows, tr("Held from the near face in columns wider than"),
+             "inside", 300, 100.0, " cm", no)
+        size(rows, tr("Whole lengths by steps of"), "step", 100, 100.0, " cm",
+             no)
+        rows = self.rows(box, tr("Stretches of stirrups"))
+        size(rows, tr("Those closer together, no shorter than"), "run_part",
+             50, 100.0, " % L", no)
+        size(rows, tr("The middle one, no shorter than"), "run_middle", 100,
+             100.0, " % L", no)
+
+    def skin(self, box) -> None:
+        now, rows = self.criteria["beam"]["skin"], self.rows(box)
+        for key, name, most, suffix, places in (
+                ("from", tr("In beams higher than"), 60, " cm", 0),
+                ("apart", tr("Skin bars no farther apart than"), 20, " cm", 0),
+                ("least", tr("Skin steel of a face, at the least, of the "
+                             "section"), 1, " %", 2)):
+            self.line(rows, name, self.number(
+                now[key] * 100, lambda v, key=key: self.change(beam={
+                    "skin": {**now, key: v / 100}}), 0, most, suffix, places,
+                name, tr("of the code")),
+                f"{tr('Your choice')} · NBR 6118:2023, 17.3.5.2.3")
 
     def mixes(self, box) -> None:
         c, k = self.criteria, self.criteria["beam"]

@@ -753,6 +753,87 @@ def test_stirrups_by_the_criteria():
     assert all(q.spacing >= .10 - 1e-6 for q in loops if q.d > .005)
 
 
+def _heavy(**rules):
+    r = run((6.0,), 60, (-60, -160), b=.25, h=.50)
+    return r, bent(r, **rules)
+
+
+def test_how_far_the_reinforcement_goes_by_the_criteria(vs1):
+    """The top one past each face and that of the bottom along the span; of
+    both sides of a support alike; of two supports as one."""
+    r, d = _heavy(past=[.35, .30, .30], under=[.75, .70])
+    for b in d.bars:
+        if b.base or b.face == "sides" or b.across is None:
+            continue
+        past = (.35, .30)[min(b.layer, 1)]
+        if b.face == "high":
+            into = 5.85 - b.a if b.legs[1] else b.b - .15
+            assert into >= past * 5.70 - 1e-3
+        elif not any(b.legs):
+            assert b.b - b.a >= (.75, .70)[min(b.layer, 1)] * 5.70 - 1e-3
+    mid = vs1.holds[1]
+    for b in tops(bent(vs1, over=1.0), False):
+        if b.a < mid.low and b.b > mid.high and not any(b.legs):
+            assert mid.low - b.a == pytest.approx(b.b - mid.high, abs=2e-3)
+    _r, one = _heavy(join=.10)
+    assert any(b.legs[0] and b.legs[1] for b in tops(one, False)) \
+        or not tops(one, False)
+
+
+def test_layers_rows_and_the_needle_by_the_criteria():
+    _r, d = _heavy()
+    _r, e = _heavy(row=[[3, .25]])
+    for face in ("high", "low"):
+        assert max(b.count for b in e.bars if b.face == face) <= 3
+    r = run((6.0,), 40, (-40, -80), b=.30, h=.50)
+    assert all(not b.layer for b in bent(r, layers=[[1, .55]]).bars)
+    r = run((6.0,), 60, (-60, -160), b=.25, h=.50)
+    some = [calc_beam_bars.per_layer(replace(r, rules={
+        **r.rules, "needle": n}), .25, .0063, .016, True)
+        for n in (.02, .035, .06)]
+    assert some[0] >= some[1] > some[2]
+
+
+def test_hooks_anchorages_and_whole_lengths_by_the_criteria():
+    _r, d = _heavy(down=.60)
+    assert all(leg >= .44 for b in tops(d) for leg in b.legs if leg)
+    assert min(leg for b in tops(_heavy()[1]) for leg in b.legs if leg) < .2
+    _r, d = _heavy(step=.25)
+    free = [b for b in d.bars if b.face in ("high", "low") and not all(
+        b.legs)]
+    assert free and all(abs((b.b - b.a + sum(b.legs)) / .25 - round((
+        b.b - b.a + sum(b.legs)) / .25)) < 1e-2 for b in free)
+    # In a column of 1.40 m they are held straight from its near face.
+    r = run((6.0,), 40, (-60, -60), b=.25, h=.50, faces=.70)
+    d = bent(r, inside=.50)
+    first = tops(d, True)[0]
+    assert first.legs == (0.0, 0.0) and first.a > r.holds[0].low + .10
+    assert r.spans[0].low - first.a >= calc_beam_bars.code.basic_anchorage(
+        r.concrete, first.steel, first.d, False) - 1e-3
+    short = _heavy(hold=1.0)[1]
+    assert sum(b.b - b.a for b in short.bars) > sum(
+        b.b - b.a for b in _heavy()[1].bars)
+
+
+def test_stretches_of_stirrups_and_skin_by_the_criteria():
+    _r, d = _heavy(run=.10, run_part=.30)
+    assert all(q.b - q.a >= .30 * 5.70 - .35 for q in (
+        d.loops[0], d.loops[-1]))
+    _r, d = _heavy(run=.10, run_middle=.95)
+    assert len(d.loops) <= len(_heavy(run=.10)[1].loops)
+
+    def skin(**rules):
+        r = run((6.0,), 50, (-60, -60), b=.25, h=.60)
+        r.rules = {**r.rules, "skin": {**r.rules["skin"], **rules}}
+        return calc_beam_bars._sides_for(r, calc_beams.asked(
+            r, [], ("CA-50", .0063)), Criteria(), .0063, 1.0)
+    assert not skin()                     # 60 cm high, and no higher
+    (usual,), (near,), (much,) = (skin(**{"from": .50, **more}) for more in (
+        {}, {"apart": .08}, {"least": .003}))
+    assert near.count > usual.count
+    assert much.count * calc_beam_bars.code.area(much.d) >= .003 * .15
+
+
 def test_side_by_side_ties_and_clips():
     """Two stirrups at a place are worth two; each bar with no leg beside it
     gets a tie; a clip holds as two bars with hooks."""
